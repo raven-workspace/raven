@@ -107,7 +107,7 @@ pub struct Mark {
     /// The exit code a `133;D` carried, if any.
     pub exit_code: Option<i32>,
     /// The command line a `133;C` carried (`cmdline_url=`), decoded; empty if the shell sent none. Untrusted: target
-    /// output can print this mark too. A command line Raven files comes from `signed_marks` (RAV-107).
+    /// output can print this mark too. A command line Raven files comes from `signed_marks` (terminal spec §5.2).
     pub command: Vec<u8>,
 }
 

@@ -84,7 +84,7 @@ fn scrollback_keeps_what_scrolled_off_the_screen() {
 
 #[test]
 fn libghostty_vt_reads_a_signed_command_mark_like_any_other() {
-    // The integration adds `raven_secret=` to its `133;C` marks (RAV-107); libghostty-vt ignores the option.
+    // The integration adds `raven_secret=` to its `133;C` marks (terminal spec §5.2); libghostty-vt ignores the option.
     let mut screen = Screen::new(80, 24).unwrap();
     screen.feed(b"\x1b]133;C;cmdline_url=id%20-a;raven_secret=0123456789abcdef0123456789abcdef\x07uid=0\r\n");
     let marks = screen.marks();

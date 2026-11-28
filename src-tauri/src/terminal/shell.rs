@@ -44,7 +44,7 @@ pub fn login_shell_path() -> PathBuf {
 }
 
 /// Everything a session's environment carries beyond what Raven inherited (docs/specs/terminal.md §5.1).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SessionEnv {
     /// `RAVEN_ENGAGEMENT`: the engagement's name.
     pub engagement: String,
@@ -52,9 +52,9 @@ pub struct SessionEnv {
     pub rhost: Option<String>,
     /// `LHOST`: Settings → Your IP. Unset while that is blank.
     pub lhost: Option<String>,
-    /// The secret the integration signs its `133;C` marks with (`signed_marks`). Only zsh and bash get it: no other
-    /// shell runs Raven's integration.
-    pub secret: Option<SessionSecret>,
+    /// `RAVEN_SESSION_SECRET`: what the integration signs its `133;C` marks with (`signed_marks`). Only zsh and bash
+    /// get it: no other shell runs Raven's integration.
+    pub secret: SessionSecret,
 }
 
 /// Build the command for `shell` starting in `cwd`. `integration_dir` holds the files `write_integration` wrote;
@@ -97,10 +97,8 @@ pub fn command(
     if preload && kind.preloads_history() {
         cmd.env("RAVEN_HISTORY_FD", HISTORY_FD.to_string());
     }
-    if let Some(secret) = &env.secret
-        && kind != ShellKind::Other
-    {
-        cmd.env(SECRET_ENV, secret.as_str());
+    if kind != ShellKind::Other {
+        cmd.env(SECRET_ENV, env.secret.as_str());
     }
 
     match kind {
@@ -170,9 +168,11 @@ const ZSH_FILES: [(&str, &str); 5] = [
 # user's own file of the same name. Nothing here writes a file.
 #
 # The session's secret, which raven-integration.zsh adds to every command mark so Raven can tell its marks from
-# ones target output prints (RAV-107). Out of the environment before any user file runs, so nothing the session
-# starts inherits it.
+# ones target output prints (terminal spec §5.2, RAV-107). Out of the environment before any user file runs, so
+# nothing the session starts inherits it.
 typeset -g __raven_secret=$RAVEN_SESSION_SECRET
+# Never exported, even if /etc/zshenv set allexport.
+typeset +x __raven_secret
 unset RAVEN_SESSION_SECRET
 
 # This engagement's command lines come first, before any user file runs: a user file could reuse the pipe's
@@ -285,9 +285,11 @@ preexec_functions+=(__raven_preexec)
 const BASH_RC: &str = r#"# Raven's shell integration (docs/specs/terminal.md §5.2). Nothing here writes a file.
 
 # The session's secret, which __raven_preexec adds to every command mark so Raven can tell its marks from ones
-# target output prints (RAV-107). Out of the environment before any user file runs, so nothing the session starts
-# inherits it.
+# target output prints (terminal spec §5.2, RAV-107). Out of the environment before any user file runs, so nothing
+# the session starts inherits it.
 __raven_secret=$RAVEN_SESSION_SECRET
+# Never exported, even if an inherited SHELLOPTS set allexport.
+export -n __raven_secret
 unset RAVEN_SESSION_SECRET
 
 # This engagement's command lines come first, before any user file runs: a user file could reuse the pipe's
@@ -398,7 +400,7 @@ mod tests {
             engagement: "Forge".into(),
             rhost: Some("192.0.2.5".into()),
             lhost: None,
-            secret: Some(secret.clone()),
+            secret: secret.clone(),
         };
         let cmd = command(Path::new("/bin/zsh"), Path::new("/i"), Path::new("/w"), &env, true, &[]);
         let vars: Vec<(String, Option<String>)> = cmd

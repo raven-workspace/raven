@@ -36,7 +36,7 @@ pub trait OutputSink: Send + 'static {
 }
 
 /// Where typed command lines go: the vault (SR-4). Called on the session thread, so it must not block for long. Only
-/// command lines from marks signed with the session's secret arrive here (`signed_marks`, RAV-107).
+/// command lines from marks signed with the session's secret arrive here (`signed_marks`, terminal spec §5.2).
 pub trait HistorySink: Send + Sync + 'static {
     fn record(&self, engagement_id: &str, command: &str);
 }
@@ -190,7 +190,7 @@ impl SessionManager {
             engagement: request.engagement_name.clone(),
             rhost: request.host.as_ref().and_then(|host| host.ip.clone()),
             lhost: request.lhost.clone(),
-            secret: Some(secret.clone()),
+            secret: secret.clone(),
         };
         let preload = kind.preloads_history().then(|| shell::history_bytes(&request.history));
         let cmd = shell::command(

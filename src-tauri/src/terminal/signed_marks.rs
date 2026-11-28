@@ -1,8 +1,9 @@
-//! Which OSC 133 command lines Raven trusts (RAV-107). Target output reaches the terminal on the same stream as the
-//! shell's own marks, so `cat`-ing a hostile file can print `133;C;cmdline_url=…` too. Each session therefore gets a
-//! random secret when it spawns: Raven's shell integration reads it from the environment, takes it out of the
-//! environment before any user file runs, and adds it to every `133;C` mark it prints (`raven_secret=…`). A command
-//! line counts only when its mark carries that secret, as VS Code's shell integration does with its nonce.
+//! Which OSC 133 command lines Raven trusts (terminal spec §5.2, RAV-107). Target output reaches the terminal on the
+//! same stream as the shell's own marks, so `cat`-ing a hostile file can print `133;C;cmdline_url=…` too. Each
+//! session therefore gets a random secret when it spawns: Raven's shell integration reads it from the environment,
+//! takes it out of the environment before any user file runs, and adds it to every `133;C` mark it prints
+//! (`raven_secret=…`). A command line counts only when its mark carries that secret, as VS Code's shell integration
+//! does with its nonce.
 //!
 //! libghostty-vt doesn't report a mark's other options, so this reads Raven's marks from the raw byte stream itself.
 //! It only reads: the bytes still go to libghostty-vt and the webview unchanged, forged marks included.
