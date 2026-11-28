@@ -12,6 +12,7 @@ permissions = [
   "allow-settings-get",
   "allow-tun0-address",
   "allow-settings-update",
+  "allow-third-party-notices",
   "allow-nvd-lookup",
   "allow-backup-now",
   "allow-backups-list",
