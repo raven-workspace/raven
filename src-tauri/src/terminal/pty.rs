@@ -47,8 +47,10 @@ pub fn spawn(mut cmd: Command, cols: u16, rows: u16, history: Option<Vec<u8>>) -
 
     let pipe = history.as_ref().map(|_| pipe()).transpose()?;
     let read_fd: Option<RawFd> = pipe.as_ref().map(|(read, _)| read.as_raw_fd());
-    // SAFETY: the closure runs in the child between fork and exec and only calls async-signal-safe libc functions,
-    // except the /dev/fd listing, which portable-pty's own spawn does the same way.
+    // Worked out before the fork: the child may only make async-signal-safe calls, and must not allocate.
+    let max_fd = max_descriptor();
+    // SAFETY: the closure runs in the child between fork and exec. It allocates nothing and calls only
+    // async-signal-safe libc functions (signal, sigprocmask, setsid, ioctl, fcntl, dup2, close).
     unsafe {
         cmd.pre_exec(move || {
             for signal in [libc::SIGCHLD, libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM, libc::SIGALRM] {
@@ -74,7 +76,7 @@ pub fn spawn(mut cmd: Command, cols: u16, rows: u16, history: Option<Vec<u8>>) -
                     return Err(std::io::Error::last_os_error());
                 }
             }
-            close_descriptors_above(if read_fd.is_some() { HISTORY_FD } else { 2 });
+            close_descriptors(if read_fd.is_some() { HISTORY_FD } else { 2 }, max_fd);
             Ok(())
         });
     }
@@ -116,20 +118,26 @@ fn pipe() -> TerminalResult<(OwnedFd, OwnedFd)> {
     Ok((read, write))
 }
 
-/// Close every descriptor above `keep` in the child, as portable-pty does, so the shell inherits nothing Raven
-/// opened.
-fn close_descriptors_above(keep: RawFd) {
-    // macOS has /dev/fd as a directory of open descriptors; on Linux it links to /proc/self/fd.
-    if let Ok(dir) = std::fs::read_dir("/dev/fd") {
-        let fds: Vec<RawFd> = dir
-            .filter_map(|entry| entry.ok()?.file_name().into_string().ok()?.parse().ok())
-            .filter(|&fd| fd > keep)
-            .collect();
-        for fd in fds {
-            // SAFETY: closing descriptors in the child just before exec.
-            unsafe {
-                libc::close(fd);
-            }
+/// One past the highest descriptor the child could have open: the soft open-file limit, capped so the close
+/// loop stays short when the limit is huge or unlimited.
+fn max_descriptor() -> RawFd {
+    const CAP: RawFd = 65_536;
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: getrlimit writes into `limit`, which lives for the call.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return CAP;
+    }
+    RawFd::try_from(limit.rlim_cur).map_or(CAP, |max| max.clamp(3, CAP))
+}
+
+/// Close every descriptor above `keep` and below `max` in the child, so the shell inherits nothing Raven opened.
+/// Called between fork and exec: one `close` per descriptor, no allocation (portable-pty's listing of /dev/fd
+/// allocates, which can deadlock a child forked while another thread held the allocator's lock).
+fn close_descriptors(keep: RawFd, max: RawFd) {
+    for fd in keep + 1..max {
+        // SAFETY: close() is async-signal-safe; a descriptor that isn't open just returns EBADF.
+        unsafe {
+            libc::close(fd);
         }
     }
 }

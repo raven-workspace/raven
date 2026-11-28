@@ -47,8 +47,9 @@ pub fn default_folder_root() -> AppResult<PathBuf> {
 
 /// The engagement folder: an ordinary, unencrypted directory where the engagement's sessions start (GLOSSARY).
 ///
-/// The first call picks `<root>/<slug of the engagement's name>`, adding `-2`, `-3`, … if another engagement
-/// already has that folder, and stores it on the engagement, so a later rename never moves it. Every call creates
+/// The first call picks `<root>/<slug of the engagement's name>`, adding `-2`, `-3`, … while that name is another
+/// engagement's in this vault or already on disk (another vault's, or a deleted engagement's left behind), and
+/// stores it on the engagement, so a later rename never moves it. Every call creates
 /// the directory if it is missing, readable only by its owner.
 pub fn engagement_folder(conn: &Connection, root: &Path, engagement_id: &str) -> AppResult<PathBuf> {
     let row: Option<(String, Option<String>)> = conn
@@ -69,7 +70,9 @@ pub fn engagement_folder(conn: &Connection, root: &Path, engagement_id: &str) ->
                     params![candidate.to_string_lossy(), engagement_id],
                     |r| r.get(0),
                 )?;
-                if !taken {
+                // `~/Raven` is shared by every vault (dev, overhaul, release), and a deleted engagement's folder stays:
+                // a folder on disk may hold another engagement's files.
+                if !taken && !candidate.exists() {
                     break candidate;
                 }
                 n += 1;
@@ -213,6 +216,17 @@ mod tests {
         std::fs::remove_dir(&fa).unwrap();
         assert_eq!(engagement_folder(&c, root.path(), &a).unwrap(), fa, "kept after a rename");
         assert!(fa.is_dir(), "created again when missing");
+    }
+
+    #[test]
+    fn a_folder_already_on_disk_is_never_reused() {
+        let c = open();
+        let root = tempfile::tempdir().unwrap();
+        // Left by another vault, or by an engagement deleted since.
+        std::fs::create_dir_all(root.path().join("forge")).unwrap();
+        std::fs::write(root.path().join("forge").join("loot.txt"), "not this engagement's").unwrap();
+        let a = eng(&c, "Forge");
+        assert_eq!(engagement_folder(&c, root.path(), &a).unwrap(), root.path().join("forge-2"));
     }
 
     #[test]

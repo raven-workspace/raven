@@ -158,6 +158,18 @@ const ZSH_FILES: [(&str, &str); 5] = [
         ".zshenv",
         r#"# Raven's shell integration (docs/specs/terminal.md §5.2). Raven points ZDOTDIR here and each file sources the
 # user's own file of the same name. Nothing here writes a file.
+#
+# This engagement's command lines come first, before any user file runs: a user file could reuse the pipe's
+# descriptor (`exec 3<…`) or hand it to a daemon it starts. raven-integration.zsh adds them to history later.
+typeset -ga __raven_preload
+if [[ -n $RAVEN_HISTORY_FD ]]; then
+  # One NUL-ended entry at a time: `fc -R` can't read a pipe on Linux.
+  while IFS= builtin read -r -d '' __raven_line; do
+    __raven_preload+=("$__raven_line")
+  done <&$RAVEN_HISTORY_FD
+  builtin exec {RAVEN_HISTORY_FD}<&-
+  unset RAVEN_HISTORY_FD __raven_line
+fi
 __raven_zdotdir=$ZDOTDIR
 if [[ -r ${RAVEN_USER_ZDOTDIR:-$HOME}/.zshenv ]]; then
   ZDOTDIR=${RAVEN_USER_ZDOTDIR:-$HOME}
@@ -207,17 +219,13 @@ __raven_histfile=${HISTFILE:-$RAVEN_USER_ZDOTDIR/.zsh_history}
 # macOS's /etc/zshrc names a file in ZDOTDIR, which was Raven's at the time: the user's is in theirs.
 [[ $__raven_histfile == $__raven_zdotdir/* ]] && __raven_histfile=$RAVEN_USER_ZDOTDIR/${__raven_histfile:t}
 unset HISTFILE
-(( ${HISTSIZE:-0} < 10000 )) && HISTSIZE=10000
 [[ -r $__raven_histfile ]] && builtin fc -R "$__raven_histfile"
-if [[ -n $RAVEN_HISTORY_FD ]]; then
-  # One NUL-ended entry at a time: `fc -R` can't read a pipe on Linux.
-  while IFS= builtin read -r -d '' __raven_line; do
-    builtin print -sr -- "$__raven_line"
-  done <&$RAVEN_HISTORY_FD
-  # Close the pipe so nothing the shell runs inherits it.
-  builtin exec {RAVEN_HISTORY_FD}<&-
-fi
-unset __raven_histfile __raven_line RAVEN_HISTORY_FD
+# Room for the engagement's lines on top of the user's own, so neither pushes the other out of ↑.
+HISTSIZE=$(( ${HISTSIZE:-30} + ${#__raven_preload} ))
+for __raven_line in "${__raven_preload[@]}"; do
+  builtin print -sr -- "$__raven_line"
+done
+unset __raven_histfile __raven_line __raven_preload
 
 # OSC 133 marks: A prompt, B input, C output with the command line, D finished with its exit code.
 __raven_ran=0
@@ -255,27 +263,46 @@ preexec_functions+=(__raven_preexec)
     ),
 ];
 
-/// bash's `--rcfile`: the login startup files, as `bash -l` would read them, then history and OSC 133 marks.
+/// bash's `--rcfile`: the preload, the login startup files as `bash -l` reads them and `~/.bashrc`, then history
+/// and OSC 133 marks.
 const BASH_RC: &str = r#"# Raven's shell integration (docs/specs/terminal.md §5.2). Nothing here writes a file.
+
+# This engagement's command lines come first, before any user file runs: a user file could reuse the pipe's
+# descriptor (`exec 3<…`) or hand it to a daemon it starts. They are added to history below.
+__raven_preload=()
+if [[ -n $RAVEN_HISTORY_FD ]]; then
+  # One NUL-ended entry at a time: `history -r` can't read a pipe on Linux.
+  while IFS= read -r -d '' __raven_line; do
+    __raven_preload+=("$__raven_line")
+  done <&"$RAVEN_HISTORY_FD"
+  eval "exec $RAVEN_HISTORY_FD<&-"
+  unset RAVEN_HISTORY_FD __raven_line
+fi
+
+# The login files, as `bash -l` reads them, then ~/.bashrc as an interactive shell reads it, unless the profile
+# already sources it (Debian's and Kali's ~/.profile do).
 [[ -r /etc/profile ]] && . /etc/profile
+__raven_profile=
 for __raven_f in ~/.bash_profile ~/.bash_login ~/.profile; do
-  if [[ -r $__raven_f ]]; then . "$__raven_f"; break; fi
+  if [[ -r $__raven_f ]]; then . "$__raven_f"; __raven_profile=$__raven_f; break; fi
 done
-unset __raven_f
+if [[ -r ~/.bashrc ]] && ! { [[ -n $__raven_profile ]] && grep -qs bashrc "$__raven_profile"; }; then
+  . ~/.bashrc
+fi
+unset __raven_f __raven_profile
 
 # History (SR-4): read the user's history file, never write it, then this engagement's commands from Raven's pipe.
 __raven_histfile=${HISTFILE:-~/.bash_history}
 unset HISTFILE
 [[ -r $__raven_histfile ]] && builtin history -r "$__raven_histfile"
-if [[ -n $RAVEN_HISTORY_FD ]]; then
-  # One NUL-ended entry at a time: `history -r` can't read a pipe on Linux.
-  while IFS= read -r -d '' __raven_line; do
+# Room for the engagement's lines on top of the user's own, so neither pushes the other out of ↑.
+HISTSIZE=$(( ${HISTSIZE:-500} + ${#__raven_preload[@]} ))
+if (( ${#__raven_preload[@]} )); then
+  for __raven_line in "${__raven_preload[@]}"; do
     builtin history -s "$__raven_line"
-  done <&"$RAVEN_HISTORY_FD"
-  eval "exec $RAVEN_HISTORY_FD<&-"
-  unset __raven_line
+  done
 fi
-unset __raven_histfile RAVEN_HISTORY_FD
+unset __raven_histfile __raven_line __raven_preload
 
 # OSC 133 marks: A prompt, B input, C output with the command line, D finished with its exit code.
 __raven_ran=
@@ -307,9 +334,14 @@ __raven_preexec() {
   __raven_ready=
   local entry cmd=
   entry=$(HISTTIMEFORMAT= builtin history 1)
-  # A command history doesn't keep (HISTCONTROL=ignorespace) leaves the last entry as it was: send no command line.
-  if [[ $entry != "$__raven_last" && $entry =~ ^[[:space:]]*[0-9]+\*?[[:space:]]+(.*)$ ]]; then
-    cmd=${BASH_REMATCH[1]}
+  if [[ $entry =~ ^[[:space:]]*[0-9]+\*?[[:space:]]+(.*)$ ]]; then
+    if [[ $entry != "$__raven_last" ]]; then
+      cmd=${BASH_REMATCH[1]}
+    # Unchanged: ignoredups merged a repeat into the last entry, so the command is that entry again. A command
+    # history skipped for another reason (ignorespace, HISTIGNORE) doesn't start like the last entry: nothing is sent.
+    elif [[ -n $BASH_COMMAND && ${BASH_REMATCH[1]} == "$BASH_COMMAND"* ]]; then
+      cmd=${BASH_REMATCH[1]}
+    fi
   fi
   printf '\033]133;C;cmdline_url=%s\007' "$(__raven_urlencode "$cmd")"
   __raven_ran=1

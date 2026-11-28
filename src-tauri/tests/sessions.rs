@@ -166,8 +166,10 @@ fn forge() -> PinnedHost {
     PinnedHost { id: "h1".into(), name: "forge".into(), ip: Some("192.0.2.5".into()) }
 }
 
-/// A user's zsh setup like Kali's: a history file that zsh would normally read and append to.
-const ZSHRC: &str = "HISTFILE=~/.zsh_history\nHISTSIZE=1000\nSAVEHIST=2000\nsetopt inc_append_history share_history\nPS1='test$ '\n";
+/// A user's zsh setup like Kali's: a history file that zsh would normally read and append to. It also keeps only 3
+/// lines of history, fewer than Raven preloads, and takes fd 3 for itself, as rc files sometimes do: neither may cost
+/// the session its preloaded history. Emacs keys, as Kali's .zshrc sets (zsh picks vi keys when $EDITOR is vi).
+const ZSHRC: &str = "HISTFILE=~/.zsh_history\nHISTSIZE=3\nSAVEHIST=2000\nsetopt inc_append_history share_history\nexec 3</dev/null\nbindkey -e\nPS1='test$ '\n";
 const ZSH_HISTORY: &str = "echo from-user-history\n";
 /// Debian and Ubuntu's /etc/zsh/zshrc runs compinit, which stops at a prompt on CI runners whose completion
 /// folders it calls insecure. The user's own .zshenv can skip it; the tests do.
@@ -211,6 +213,14 @@ fn zsh_sessions_run_independently_share_history_through_raven_and_never_write_th
     r.wait_input(&three, "echo \"rhost=[$RHOST]\"");
     r.manager.write(&three.id, b"\x1b[A\x1b[A\x1b[A").unwrap();
     r.wait_input(&three, "echo from-user-history");
+    // Ctrl+R finds the first session's command too, and Enter runs it. Ctrl+C first: ↑ left the history position
+    // at the oldest entry, and a backward search starts from there.
+    r.manager.write(&three.id, b"\x03").unwrap();
+    r.wait_input(&three, "");
+    r.manager.write(&three.id, b"\x1240 + 2").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    r.manager.write(&three.id, b"\r").unwrap();
+    r.wait_for(&three, "Ctrl+R's command to run", |text| text.contains("\nraven-42\n"));
 
     for session in [&one, &two, &three] {
         r.manager.close(&session.id).unwrap();
@@ -341,6 +351,60 @@ fn bash_sessions_record_and_preload_history_without_writing_the_history_file() {
     r.manager.close(&two.id).unwrap();
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(std::fs::read_to_string(r.home.join(".bash_history")).unwrap(), BASH_HISTORY);
+}
+
+/// A Linux user's bash: everything in ~/.bashrc and no profile file. It skips repeats and space-prefixed commands
+/// (Kali's and Ubuntu's HISTCONTROL), appends to its history file after every command, keeps only 2 lines of
+/// history, and takes fd 3 for itself.
+const BASHRC: &str = "HISTFILE=~/.bash_history\nHISTSIZE=2\nHISTCONTROL=ignoreboth\nPROMPT_COMMAND='history -a'\n\
+                      exec 3</dev/null\nalias raven_alias='echo from-the-alias'\nPS1='test$ '\n";
+
+#[test]
+fn bash_reads_bashrc_records_repeats_and_never_writes_history_even_with_history_a() {
+    let r = rig("bash", &[(".bashrc", BASHRC), (".bash_history", BASH_HISTORY)]);
+    let before: Vec<PathBuf> = walk(&r.home);
+
+    let (one, _) = r.spawn(None);
+    r.wait_prompt(&one);
+    r.run(&one, "raven_alias");
+    r.wait_for(&one, "the alias from ~/.bashrc", |text| text.contains("\nfrom-the-alias\n"));
+    for _ in 0..2 {
+        r.wait_prompt(&one);
+        r.run(&one, "echo again");
+    }
+    r.wait_for(&one, "the repeat", |text| text.matches("\nagain\n").count() == 2);
+    r.wait_prompt(&one);
+    r.run(&one, " echo kept-out");
+    r.wait_for(&one, "the space-prefixed command", |text| text.contains("\nkept-out\n"));
+    r.wait_prompt(&one);
+    let start = Instant::now();
+    while r.history.of("e1").len() < 3 {
+        assert!(start.elapsed() < Duration::from_secs(5), "recorded {:?}", r.history.of("e1"));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    // The repeat ignoredups merged is still a command typed; what history skips by a leading space is not recorded.
+    assert_eq!(r.history.of("e1"), ["raven_alias", "echo again", "echo again"]);
+
+    // A new session finds both the engagement's commands and the user's own with Ctrl+R, though the user keeps only
+    // 2 lines of history and Raven preloads 3.
+    let (two, _) = r.spawn(None);
+    r.wait_prompt(&two);
+    r.manager.write(&two.id, b"\x12raven_al").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    r.manager.write(&two.id, b"\r").unwrap();
+    r.wait_for(&two, "Ctrl+R's engagement command to run", |text| text.contains("\nfrom-the-alias\n"));
+    r.wait_prompt(&two);
+    r.manager.write(&two.id, b"\x12from-user").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    r.manager.write(&two.id, b"\r").unwrap();
+    r.wait_for(&two, "Ctrl+R's user command to run", |text| text.contains("\nfrom-user-history\n"));
+
+    r.manager.close(&one.id).unwrap();
+    r.manager.close(&two.id).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(std::fs::read_to_string(r.home.join(".bash_history")).unwrap(), BASH_HISTORY);
+    assert_eq!(walk(&r.home), before, "files written in HOME");
 }
 
 fn walk(dir: &Path) -> Vec<PathBuf> {

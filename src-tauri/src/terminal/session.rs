@@ -2,9 +2,10 @@
 //! Rust, belonging to one engagement and pinned to a host or to the engagement alone. Sessions are keyed by id and
 //! listed per engagement; a webview reload reattaches to one with `attach`, which redraws it from Rust's state.
 //!
-//! Threads, per session: a reader moves the PTY's bytes onto a channel; the session thread owns the libghostty-vt
-//! `Screen` (which can't leave the thread that made it), feeds it, records command lines and sends output to the
-//! webview in batches; a reaper waits for the shell to exit. Writes and resizes go straight to the PTY.
+//! Threads, per session (four, though only one ever touches the terminal): the session thread owns the
+//! libghostty-vt `Screen` (which can't leave the thread that made it), feeds it, records command lines and sends
+//! output to the webview in batches; a reader moves the PTY's bytes onto its channel; a reaper waits for the shell to
+//! exit; and a short-lived one writes the history preload into its pipe. Writes and resizes go straight to the PTY.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
