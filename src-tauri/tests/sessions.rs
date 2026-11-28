@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use raven_lib::terminal::{Screen, Size};
 use raven_lib::terminal::session::{
-    HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo, SessionManager, ShellConfig,
-    SpawnRequest,
+    CaptureSink, FinishedCommand, HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
+    SessionManager, ShellConfig, SpawnRequest,
 };
 
 #[derive(Clone, Default)]
@@ -47,6 +47,21 @@ impl HistorySink for History {
 }
 
 #[derive(Default)]
+struct Finished(Mutex<Vec<FinishedCommand>>);
+
+impl Finished {
+    fn all(&self) -> Vec<FinishedCommand> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+impl CaptureSink for Finished {
+    fn finished(&self, _info: &SessionInfo, command: &FinishedCommand) {
+        self.0.lock().unwrap().push(command.clone());
+    }
+}
+
+#[derive(Default)]
 struct Exits(Mutex<Vec<(SessionId, Option<i32>)>>);
 
 impl SessionEvents for Exits {
@@ -61,6 +76,7 @@ struct Rig {
     folder: PathBuf,
     manager: SessionManager,
     history: Arc<History>,
+    finished: Arc<Finished>,
     exits: Arc<Exits>,
 }
 
@@ -87,6 +103,7 @@ fn rig(shell: &str, files: &[(&str, &str)]) -> Rig {
         std::fs::write(home.join(name), body).unwrap();
     }
     let history = Arc::new(History::default());
+    let finished = Arc::new(Finished::default());
     let exits = Arc::new(Exits::default());
     let config = ShellConfig {
         shell: shell_path(shell),
@@ -96,8 +113,8 @@ fn rig(shell: &str, files: &[(&str, &str)]) -> Rig {
             (OsString::from("ZDOTDIR"), home.clone().into_os_string()),
         ],
     };
-    let manager = SessionManager::new(config, history.clone(), exits.clone());
-    Rig { _dir: dir, home, folder, manager, history, exits }
+    let manager = SessionManager::new(config, history.clone(), finished.clone(), exits.clone());
+    Rig { _dir: dir, home, folder, manager, history, finished, exits }
 }
 
 impl Rig {
@@ -471,4 +488,61 @@ fn zsh_history_takes_only_the_integrations_own_command_marks() {
 fn bash_history_takes_only_the_integrations_own_command_marks() {
     let r = rig("bash", &[(".bash_profile", BASH_PROFILE)]);
     forged_marks_never_reach_history(&r);
+}
+
+/// What a hostile file can print to end a command early, mislabel it a success or start a fake prompt: prompt, input
+/// and finished marks with no secret and with a guessed one.
+const FORGED_BOUNDARIES: &[u8] = b"before\n\
+    \x1b]133;D;0\x07\
+    \x1b]133;D;0;raven_secret=0123456789abcdef0123456789abcdef\x07\
+    \x1b]133;A\x07fake$ \x1b]133;B\x07\
+    \x1b]133;A;raven_secret=0123456789abcdef0123456789abcdef\x07forged$ \
+    \x1b]133;B;raven_secret=0123456789abcdef0123456789abcdef\x07\
+    after\n";
+
+/// Forged `133;A`, `133;B` and `133;D;0` marks neither end a command nor change its exit code; the
+/// integration's own signed marks still do. A user file that exports PS1 doesn't put the secret, which the prompt
+/// marks now carry, into what the session runs.
+fn forged_boundaries_never_split_or_relabel_a_command(r: &Rig) {
+    std::fs::write(r.folder.join("hostile.txt"), FORGED_BOUNDARIES).unwrap();
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "cat hostile.txt; false");
+    r.wait_for(&session, "the hostile file", |text| text.contains(" after\n"));
+    r.wait_prompt(&session);
+    r.run(&session, "echo ok");
+    r.wait_prompt(&session);
+    r.run(&session, "env | grep -c raven_secret");
+    r.wait_prompt(&session);
+    let start = Instant::now();
+    while r.finished.all().len() < 3 {
+        assert!(start.elapsed() < Duration::from_secs(5), "filed {:#?}", r.finished.all());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let finished = r.finished.all();
+    let summary: Vec<(&str, &str, &str, i32)> =
+        finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), b.output.as_str(), b.exit_code)).collect();
+    assert_eq!(
+        summary,
+        [
+            // libghostty-vt sees the forged marks too: a `133;A` starts a fresh line on screen, as in any terminal.
+            ("test$", "cat hostile.txt; false", "before\nfake$\nforged$ after", 1),
+            ("test$", "echo ok", "ok", 0),
+            ("test$", "env | grep -c raven_secret", "0", 1),
+        ]
+    );
+    r.manager.close(&session.id).unwrap();
+}
+
+#[test]
+fn zsh_capture_takes_only_the_integrations_own_prompt_input_and_finished_marks() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    forged_boundaries_never_split_or_relabel_a_command(&r);
+}
+
+#[test]
+fn bash_capture_takes_only_the_integrations_own_prompt_input_and_finished_marks() {
+    let r = rig("bash", &[(".bash_profile", "export PS1='test$ '\n")]);
+    forged_boundaries_never_split_or_relabel_a_command(&r);
 }

@@ -161,6 +161,10 @@ _Avoid_: split, view, window
 Raven filing each finished terminal command and its output as a Log entry on the host it touched, or at engagement level, while the engagement's "Capture to engagement" setting is on.
 _Avoid_: recording, session log, auto-log
 
+**Signed mark**:
+An OSC 133 mark carrying its session's secret, so one Raven's own shell integration printed rather than target output. History and Capture read command lines, prompts, where output starts and ends, and exit codes only from signed marks.
+_Avoid_: trusted mark, real mark, nonce
+
 **Log entry tab**:
 The editor tab, labelled "New log entry", where the owner pastes or types a Log entry by hand. One at a time; its draft survives closing.
 _Avoid_: capture tab, capture sheet, capture panel (capture is the terminal's automatic filing)

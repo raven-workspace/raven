@@ -16,6 +16,7 @@ use libghostty_vt::effect::SemanticPromptKind;
 use libghostty_vt::fmt::{Format, Formatter};
 use libghostty_vt::point::{Coordinate, Point};
 use libghostty_vt::screen::CellSemanticContent;
+use libghostty_vt::selection::Selection;
 use libghostty_vt::fmt::Extras;
 use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
@@ -111,6 +112,13 @@ pub struct Mark {
     pub command: Vec<u8>,
 }
 
+/// A cell on the screen, in screen coordinates: `row` counts scrollback too, 0 at the top of history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Cursor {
+    pub row: u32,
+    pub col: u16,
+}
+
 /// A row of the screen split by OSC 133 semantic content.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SemanticRow {
@@ -183,6 +191,38 @@ impl Screen {
         let mut out = b"\x1bc".to_vec();
         out.extend_from_slice(&bytes);
         Ok(out)
+    }
+
+    /// Where the cursor is now, in screen coordinates.
+    pub fn cursor(&self) -> TerminalResult<Cursor> {
+        let history = self.terminal.scrollback_rows()?;
+        let y = usize::from(self.terminal.cursor_y()?);
+        Ok(Cursor { row: u32::try_from(history + y).unwrap_or(u32::MAX), col: self.terminal.cursor_x()? })
+    }
+
+    /// The plain text from `start` up to, not including, `end`: what was printed between two cursor positions.
+    /// Empty if `end` isn't after `start`. Trailing spaces are trimmed and soft-wrapped lines joined, as in
+    /// `plain_text`.
+    pub fn text_between(&self, start: Cursor, end: Cursor) -> TerminalResult<String> {
+        if end <= start {
+            return Ok(String::new());
+        }
+        // Selections are inclusive: the last cell is the one before `end`, at the end of the row above when `end`
+        // starts a row.
+        let last = match end.col {
+            0 => Cursor { row: end.row - 1, col: self.terminal.cols()?.saturating_sub(1) },
+            col => Cursor { row: end.row, col: col - 1 },
+        };
+        let at = |c: Cursor| self.terminal.grid_ref(Point::Screen(Coordinate { x: c.col, y: c.row }));
+        let selection = Selection::new(&self.terminal, at(start)?, at(last)?, false);
+        let mut formatter = Formatter::new(&self.terminal)?;
+        formatter
+            .set_format(Format::Plain)?
+            .set_trim(true)?
+            .set_unwrap(true)?
+            .set_selection(Some(selection))?;
+        let bytes = formatter.format_alloc(None)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     /// Rows in scrollback, above the active screen.
