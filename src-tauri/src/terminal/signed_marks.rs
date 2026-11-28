@@ -10,8 +10,6 @@
 
 use rand::RngCore;
 
-use super::MarkKind;
-
 /// The environment variable that hands a session's shell its secret. The integration unsets it on reading it.
 pub const SECRET_ENV: &str = "RAVEN_SESSION_SECRET";
 
@@ -58,13 +56,22 @@ enum State {
 /// One OSC 133 mark the session's own integration printed: it carried the session's secret.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignedMark {
-    pub kind: MarkKind,
-    /// The decoded command line of a `133;C`; empty for the other marks.
-    pub command: Vec<u8>,
-    /// The exit code of a `133;D`; `None` for the other marks.
-    pub exit_code: Option<i32>,
+    pub kind: SignedMarkKind,
     /// Where the mark ends in the bytes `feed` was given: the offset just past its terminator.
     pub end: usize,
+}
+
+/// Which OSC 133 step a signed mark reports, with what it carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignedMarkKind {
+    /// `133;A`: a prompt starts.
+    PromptStart,
+    /// `133;B`: the user can type.
+    InputStart,
+    /// `133;C`: the command runs, with its decoded command line.
+    OutputStart { command: Vec<u8> },
+    /// `133;D`: the command finished, with its exit code.
+    CommandEnd { exit_code: i32 },
 }
 
 /// Reads a session's output for the marks its own integration printed. It keeps its place between calls, so a mark
@@ -123,25 +130,13 @@ impl SignedMarks {
     fn finish(&mut self, end: usize) -> Option<SignedMark> {
         let body = std::mem::take(&mut self.osc);
         let rest = body.strip_prefix(b"133;")?;
-        let (kind, rest) = match rest.split_first()? {
-            (b'A', rest) => (MarkKind::PromptStart, rest),
-            (b'B', rest) => (MarkKind::InputStart, rest),
-            (b'C', rest) => (MarkKind::OutputStart, rest),
-            (b'D', rest) => (MarkKind::CommandEnd, rest),
-            _ => return None,
-        };
+        let (&step, rest) = rest.split_first()?;
+        if !matches!(step, b'A'..=b'D') {
+            return None;
+        }
         let mut options = rest.strip_prefix(b";")?.split(|&b| b == b';');
-        let exit_code = match kind {
-            MarkKind::CommandEnd => {
-                let code = options.next()?;
-                // Digits only, as the shell's `$?` prints: no sign, no spaces, nothing `parse` would forgive.
-                if code.is_empty() || !code.iter().all(u8::is_ascii_digit) {
-                    return None;
-                }
-                Some(std::str::from_utf8(code).ok()?.parse::<i32>().ok()?)
-            }
-            _ => None,
-        };
+        // A `133;D` gives its exit code first, before any option.
+        let code = if step == b'D' { Some(options.next()?) } else { None };
         let mut command = None;
         let mut secret = None;
         for option in options {
@@ -151,7 +146,7 @@ impl SignedMarks {
             };
             // Either option twice is never Raven's: something wrote into the middle of its mark.
             let slot = match key {
-                b"cmdline_url" if kind == MarkKind::OutputStart => &mut command,
+                b"cmdline_url" if step == b'C' => &mut command,
                 k if k == SECRET_KEY => &mut secret,
                 _ => continue,
             };
@@ -162,12 +157,23 @@ impl SignedMarks {
         if secret? != self.secret.as_str().as_bytes() {
             return None;
         }
-        let command = match kind {
-            MarkKind::OutputStart => url_decode(command?)?,
-            _ => Vec::new(),
+        let kind = match step {
+            b'A' => SignedMarkKind::PromptStart,
+            b'B' => SignedMarkKind::InputStart,
+            b'C' => SignedMarkKind::OutputStart { command: url_decode(command?)? },
+            _ => SignedMarkKind::CommandEnd { exit_code: exit_code(code?)? },
         };
-        Some(SignedMark { kind, command, exit_code, end })
+        Some(SignedMark { kind, end })
     }
+}
+
+/// A `133;D`'s exit code: digits only, as the shell's `$?` prints, so no sign, spaces or anything else `parse` would
+/// forgive.
+fn exit_code(code: &[u8]) -> Option<i32> {
+    if code.is_empty() || !code.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    std::str::from_utf8(code).ok()?.parse().ok()
 }
 
 /// Decode `%XX` escapes; `None` if one is malformed. `+` stays `+`: the integration encodes a space as `%20`.
@@ -190,6 +196,7 @@ fn url_decode(value: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::MarkKind;
 
     const SECRET: &str = "0123456789abcdef0123456789abcdef";
 
@@ -203,13 +210,27 @@ mod tests {
     }
 
     fn commands(marks: Vec<SignedMark>) -> Vec<Vec<u8>> {
-        marks.into_iter().filter(|m| m.kind == MarkKind::OutputStart).map(|m| m.command).collect()
+        marks
+            .into_iter()
+            .filter_map(|m| match m.kind {
+                SignedMarkKind::OutputStart { command } => Some(command),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Every signed mark in `bytes`, as (kind, exit code).
     fn kinds(bytes: &[u8]) -> Vec<(MarkKind, Option<i32>)> {
         let marks = SignedMarks::new(SessionSecret(SECRET.into())).feed(bytes);
-        marks.into_iter().map(|m| (m.kind, m.exit_code)).collect()
+        marks
+            .into_iter()
+            .map(|m| match m.kind {
+                SignedMarkKind::PromptStart => (MarkKind::PromptStart, None),
+                SignedMarkKind::InputStart => (MarkKind::InputStart, None),
+                SignedMarkKind::OutputStart { .. } => (MarkKind::OutputStart, None),
+                SignedMarkKind::CommandEnd { exit_code } => (MarkKind::CommandEnd, Some(exit_code)),
+            })
+            .collect()
     }
 
     #[test]

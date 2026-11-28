@@ -20,8 +20,8 @@ use portable_pty::MasterPty;
 use serde::{Deserialize, Serialize};
 
 use super::shell::{self, SessionEnv, ShellKind};
-use super::signed_marks::{SessionSecret, SignedMark, SignedMarks};
-use super::{Cursor, MarkKind, Screen, Size, TerminalError, TerminalResult, pty};
+use super::signed_marks::{SessionSecret, SignedMark, SignedMarkKind, SignedMarks};
+use super::{Cursor, Screen, Size, TerminalError, TerminalResult, pty};
 
 /// Output is held this long after its first byte, then sent as one message (spec: every 5–16 ms).
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(8);
@@ -472,26 +472,24 @@ impl SessionThread {
             return;
         };
         match mark.kind {
-            MarkKind::PromptStart => {
+            SignedMarkKind::PromptStart => {
                 // A new prompt: a command still open never got its signed end, and stays unfiled.
                 self.open = OpenCommand { prompt_start: Some(at), ..OpenCommand::default() };
             }
-            MarkKind::InputStart => {
+            SignedMarkKind::InputStart => {
                 if let Some(start) = self.open.prompt_start.take() {
                     self.open.prompt = self.screen.text_between(start, at).unwrap_or_default();
                 }
             }
-            MarkKind::OutputStart => {
-                let command = String::from_utf8_lossy(&mark.command).into_owned();
+            SignedMarkKind::OutputStart { command } => {
+                let command = String::from_utf8_lossy(&command).into_owned();
                 if !command.is_empty() {
                     self.history.record(&self.info.engagement_id, &command);
                 }
                 self.open.output = Some((command, at));
             }
-            MarkKind::CommandEnd => {
-                let (Some((command, start)), Some(exit_code)) = (self.open.output.take(), mark.exit_code) else {
-                    return;
-                };
+            SignedMarkKind::CommandEnd { exit_code } => {
+                let Some((command, start)) = self.open.output.take() else { return };
                 let finished = FinishedCommand {
                     prompt: std::mem::take(&mut self.open.prompt),
                     command,
