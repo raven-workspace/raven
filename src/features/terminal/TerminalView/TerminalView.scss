@@ -14,8 +14,41 @@
   }
 
   .terminal-view__screen {
+    grid-area: 1 / 1;
     min-width: 0;
     min-height: 0;
+    // xterm.js stacks its own layers; they stay inside the screen, under the copied notice.
+    isolation: isolate;
+  }
+
+  // "Copied <url>" after a link click (RAV-125), built like the terminal's capture notice (design spec §2.3). It sits
+  // over the output's bottom-left corner and lets clicks through. Positioned, so it paints above the isolated screen.
+  .terminal-view__copied {
+    position: relative;
+    grid-area: 1 / 1;
+    align-self: end;
+    justify-self: start;
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-sm);
+    max-width: calc(100% - 2 * var(--space-sm));
+    margin: var(--space-sm);
+    padding: var(--space-xs) var(--space-md);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    pointer-events: none;
+    @include type(meta);
+    color: var(--muted-2);
+  }
+
+  .terminal-view__copied-icon {
+    color: var(--accent);
+  }
+
+  .terminal-view__copied-text {
+    @include truncate;
   }
 
   .terminal-view .xterm {
