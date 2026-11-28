@@ -1,4 +1,5 @@
-import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { Check } from "@phosphor-icons/react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
 import { SerializeAddon } from "@xterm/addon-serialize";
@@ -7,9 +8,12 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { binaryBytes, concatBytes, sendInOrder, textBytes } from "../../../engines/terminal/sendInOrder";
+import { copyPlain } from "../../../lib/clipboard";
 import { cx } from "../../../lib/cx";
 import { api } from "../../../lib/api";
+import { reportError } from "../../../lib/lockSignal";
 import { RavenError } from "../../../types/errors";
+import { useFlash } from "../../../ui";
 import { TERMINAL_OPTIONS } from "../terminalOptions";
 import "./TerminalView.scss";
 
@@ -49,6 +53,14 @@ export type SessionCall = "attach" | "write" | "resize";
 
 type Size = { cols: number; rows: number };
 
+/** How long "Copied" shows after a link is copied: the same tick as a copy button's. */
+const COPIED_MS = 1200;
+
+/** A link a click may copy: an `http://` or `https://` URL. Anything else in the output stays inert. */
+export function isWebUrl(uri: string): boolean {
+  return /^https?:\/\//i.test(uri);
+}
+
 /**
  * One session, drawn with xterm.js (docs/adr/0003, design spec §2.4). Display only: Rust owns the shell and its screen,
  * and this view sends what is typed (`write`) and the size it fits to (`resize`), and draws what arrives over the
@@ -63,6 +75,12 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   const screenRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<{ term: Terminal; search: SearchAddon; serialize: SerializeAddon } | null>(null);
   const onSessionErrorRef = useRef(onSessionError);
+  const [copied, flashCopied] = useFlash(COPIED_MS);
+  const [copiedUrl, setCopiedUrl] = useState("");
+  const onLinkCopiedRef = useRef((url: string) => {
+    setCopiedUrl(url);
+    flashCopied();
+  });
   useEffect(() => {
     onSessionErrorRef.current = onSessionError;
   });
@@ -91,10 +109,17 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     term.loadAddon(fit);
     term.loadAddon(search);
     term.loadAddon(serialize);
-    // Links in target output are untrusted (SR-2), and the app may open no web URL, so a link is marked and nothing
-    // more: activating one does nothing (RAV-125 asks what it should do). Without a handler the addon would
-    // `window.open` it.
-    term.loadAddon(new WebLinksAddon(() => {}));
+    // Links in target output are untrusted (SR-2), so clicking one copies it and never opens it (RAV-125): the app
+    // may open no web URL. Only http(s) URLs are copied, exactly as the output shows them. Without a handler the
+    // addon would `window.open` it.
+    term.loadAddon(
+      new WebLinksAddon((_event, uri) => {
+        if (!isWebUrl(uri)) return;
+        copyPlain(uri).then(() => {
+          if (!disposed) onLinkCopiedRef.current(uri);
+        }, reportError);
+      }),
+    );
     term.open(screen);
     try {
       const webgl = new WebglAddon();
@@ -173,6 +198,12 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   return (
     <div ref={rootRef} data-terminal="" data-hint-surface="" className={cx("terminal-view", className)}>
       <div ref={screenRef} className="terminal-view__screen" />
+      {copied && (
+        <p role="status" className="terminal-view__copied">
+          <Check size={16} className="terminal-view__copied-icon" aria-hidden />
+          <span className="terminal-view__copied-text">Copied {copiedUrl}</span>
+        </p>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -126,6 +126,8 @@ vi.mock("@xterm/addon-webgl", () => ({
   },
 }));
 vi.mock("../../../lib/api", () => ({ api: h.api }));
+const clipboard = vi.hoisted(() => ({ copyPlain: vi.fn<(text: string) => Promise<void>>(async () => {}), copySecret: vi.fn() }));
+vi.mock("../../../lib/clipboard", () => clipboard);
 
 const { terms, findNext, linkHandlers, webglLoaded, outputs, calls, api } = h;
 
@@ -322,12 +324,55 @@ describe("TerminalView", () => {
     expect(onSessionError.mock.calls[0][1]).toBe("resize");
   });
 
-  it("leaves a link in the output inert", async () => {
+  /** Clicks a link the web-links addon found in the output. */
+  const clickLink = (uri: string) =>
+    act(async () => (linkHandlers[0] as (e: MouseEvent, uri: string) => void)(new MouseEvent("click"), uri));
+
+  it("copies a clicked link exactly as the output shows it, confirms it, and opens nothing", async () => {
     await mount();
     expect(linkHandlers).toHaveLength(1);
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    (linkHandlers[0] as (e: MouseEvent, uri: string) => void)(new MouseEvent("click"), "http://10.0.0.1/");
+    const url = "http://10.0.0.1:8080/a%20b/?q=1&x=%2e#frag";
+    await clickLink(url);
+    expect(clipboard.copyPlain).toHaveBeenCalledWith(url);
+    expect(clipboard.copySecret).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent(`Copied ${url}`);
+  });
+
+  it("copies https links too", async () => {
+    await mount();
+    await clickLink("https://forge.example.test/login");
+    expect(clipboard.copyPlain).toHaveBeenCalledWith("https://forge.example.test/login");
+  });
+
+  it("copies nothing but http(s) links", async () => {
+    await mount();
+    for (const uri of ["file:///etc/passwd", "javascript:alert(1)", "obsidian://open?vault=x", "ftp://10.0.0.1/"]) {
+      await clickLink(uri);
+    }
+    expect(clipboard.copyPlain).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("clears the confirmation after the copy tick", async () => {
+    await mount();
+    vi.useFakeTimers();
+    try {
+      await clickLink("http://10.0.0.1/");
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(1200));
+      expect(screen.queryByRole("status")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows no confirmation when the copy fails", async () => {
+    await mount();
+    clipboard.copyPlain.mockRejectedValueOnce(new Error("denied"));
+    await clickLink("http://10.0.0.1/");
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("passes every key to the shell until key routing lands", async () => {
