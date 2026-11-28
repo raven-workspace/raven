@@ -28,6 +28,7 @@ pub mod tun0;
 pub mod settings;
 #[cfg(feature = "terminal")]
 pub mod terminal;
+pub mod terminal_history;
 pub mod vault;
 
 use std::sync::Mutex;
@@ -41,7 +42,14 @@ pub fn run() {
         .plugin(platform::init())
         .setup(|app| {
             let paths = paths::DataPaths::resolve(app.handle())?;
+            #[cfg(feature = "terminal")]
+            let integration_dir = paths.root.join("shell-integration");
             app.manage(Mutex::new(vault::Vault::new(paths)));
+            #[cfg(feature = "terminal")]
+            {
+                let sessions = terminal::ipc::manager(app.handle(), integration_dir);
+                app.manage(sessions);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -176,6 +184,18 @@ pub fn run() {
             commands::interface_dismiss,
             commands::cleanup_delete,
             commands::cleanup_counts,
+            #[cfg(feature = "terminal")]
+            terminal::ipc::terminal_spawn,
+            #[cfg(feature = "terminal")]
+            terminal::ipc::terminal_list,
+            #[cfg(feature = "terminal")]
+            terminal::ipc::terminal_attach,
+            #[cfg(feature = "terminal")]
+            terminal::ipc::terminal_write,
+            #[cfg(feature = "terminal")]
+            terminal::ipc::terminal_resize,
+            #[cfg(feature = "terminal")]
+            terminal::ipc::terminal_close,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -194,5 +214,39 @@ mod tests {
             }
         }
         assert!(security["csp"].is_string());
+    }
+
+    include!("../build/registered_commands.rs");
+
+    /// The quoted names between `start` and the next `end` in `text`.
+    fn quoted(text: &str, start: &str, end: &str) -> Vec<String> {
+        let from = text.find(start).unwrap_or_else(|| panic!("no {start}")) + start.len();
+        let block = &text[from..from + text[from..].find(end).unwrap()];
+        block.split('"').skip(1).step_by(2).map(str::to_owned).collect()
+    }
+
+    /// SR-1: with the app's ACL manifest (build.rs), a command the capability doesn't allow by name can't be called.
+    /// build.rs writes `permissions/app.toml` from `generate_handler!`; this checks that every command landed in the
+    /// right set and that the capability grants both.
+    #[test]
+    fn every_command_is_in_the_acl_manifest_and_allowed_by_the_capability() {
+        let (app, terminal) = registered_commands(include_str!("lib.rs"));
+        assert!(app.len() > 100, "parsed {} commands", app.len());
+        assert_eq!(
+            terminal,
+            ["terminal_spawn", "terminal_list", "terminal_attach", "terminal_write", "terminal_resize", "terminal_close"]
+        );
+
+        let sets = include_str!("../permissions/app.toml");
+        let allow = |names: &[String]| -> Vec<String> {
+            names.iter().map(|name| format!("allow-{}", name.replace('_', "-"))).collect()
+        };
+        // After each set's identifier: its description, then its permissions.
+        assert_eq!(quoted(sets, "identifier = \"app-commands\"", "]")[1..], allow(&app));
+        assert_eq!(quoted(sets, "identifier = \"terminal-commands\"", "]")[1..], allow(&terminal));
+
+        let capability: serde_json::Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let granted: Vec<&str> = capability["permissions"].as_array().unwrap().iter().filter_map(|p| p.as_str()).collect();
+        assert!(granted.contains(&"app-commands") && granted.contains(&"terminal-commands"), "{granted:?}");
     }
 }

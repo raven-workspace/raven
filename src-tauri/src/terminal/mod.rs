@@ -1,8 +1,8 @@
 //! The terminal core's first piece (RAV-69, docs/adr/0003): a PTY from `portable-pty` whose bytes
 //! feed a headless libghostty-vt terminal, which Raven reads back as plain text and OSC 133 marks.
 //!
-//! Only built with the `terminal` Cargo feature. The session manager and IPC (RAV-71) build on
-//! this; nothing in the app calls it yet.
+//! Only built with the `terminal` Cargo feature. `session` runs one shell per session on top of it,
+//! and `ipc` is the webview's only way in (RAV-71).
 //!
 //! A libghostty-vt `Terminal` is `!Send`: every call on one terminal must come from the thread
 //! that made it. A session therefore owns its `Screen` on one thread and moves bytes to it.
@@ -16,7 +16,13 @@ use libghostty_vt::effect::SemanticPromptKind;
 use libghostty_vt::fmt::{Format, Formatter};
 use libghostty_vt::point::{Coordinate, Point};
 use libghostty_vt::screen::CellSemanticContent;
+use libghostty_vt::fmt::Extras;
 use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
+
+pub mod ipc;
+pub mod pty;
+pub mod session;
+pub mod shell;
 
 /// Scrollback kept per terminal. libghostty-vt's own default is 10,000 bytes, about one page.
 pub const SCROLLBACK_MAX_BYTES: usize = 10 * 1024 * 1024;
@@ -27,6 +33,17 @@ pub enum TerminalError {
     Vt(libghostty_vt::Error),
     #[error("pty: {0}")]
     Pty(String),
+    #[error("no such session")]
+    NoSession,
+    #[error("a terminal needs at least one column and one row")]
+    ZeroSize,
+}
+
+impl TerminalError {
+    /// A failure from the PTY, a thread or the shell's process, kept as its message.
+    pub fn pty(error: impl std::fmt::Display) -> Self {
+        Self::Pty(error.to_string())
+    }
 }
 
 impl From<libghostty_vt::Error> for TerminalError {
@@ -36,6 +53,35 @@ impl From<libghostty_vt::Error> for TerminalError {
 }
 
 pub type TerminalResult<T> = Result<T, TerminalError>;
+
+/// A terminal's size in cells, never zero either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    cols: u16,
+    rows: u16,
+}
+
+impl Size {
+    pub fn new(cols: u16, rows: u16) -> TerminalResult<Size> {
+        if cols == 0 || rows == 0 {
+            return Err(TerminalError::ZeroSize);
+        }
+        Ok(Size { cols, rows })
+    }
+
+    pub fn cols(self) -> u16 {
+        self.cols
+    }
+
+    pub fn rows(self) -> u16 {
+        self.rows
+    }
+
+    /// The PTY's size: the same cells, and no pixel size (nothing Raven runs asks for one).
+    pub fn pty(self) -> PtySize {
+        PtySize { rows: self.rows, cols: self.cols, pixel_width: 0, pixel_height: 0 }
+    }
+}
 
 /// One OSC 133 step, as the shell reported it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +160,29 @@ impl Screen {
         self.marks.borrow().clone()
     }
 
+    /// The OSC 133 marks since the last call, oldest first, removed from the screen.
+    pub fn take_marks(&mut self) -> Vec<Mark> {
+        std::mem::take(&mut *self.marks.borrow_mut())
+    }
+
+    /// Change the screen's size, as the PTY's was changed.
+    pub fn resize(&mut self, cols: u16, rows: u16) -> TerminalResult<()> {
+        // The cell size only matters for pixel reports and images, which Raven doesn't answer.
+        Ok(self.terminal.resize(cols, rows, 8, 16)?)
+    }
+
+    /// The whole terminal as VT bytes that redraw it from a reset: scrollback, screen, styles, modes and the
+    /// cursor. What a renderer that reattaches is sent first (docs/adr/0003).
+    pub fn vt_snapshot(&self) -> TerminalResult<Vec<u8>> {
+        let mut formatter = Formatter::new(&self.terminal)?;
+        formatter.set_format(Format::Vt)?.set_unwrap(false)?.set_trim(false)?.set_extras(Extras::ALL)?;
+        let bytes = formatter.format_alloc(None)?;
+        // RIS first, so the renderer starts from nothing.
+        let mut out = b"\x1bc".to_vec();
+        out.extend_from_slice(&bytes);
+        Ok(out)
+    }
+
     /// Rows in scrollback, above the active screen.
     pub fn scrollback_rows(&self) -> TerminalResult<usize> {
         Ok(self.terminal.scrollback_rows()?)
@@ -185,19 +254,17 @@ pub fn run_to_exit(
     cols: u16,
     rows: u16,
 ) -> TerminalResult<(Screen, portable_pty::ExitStatus)> {
-    let pty = native_pty_system()
-        .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
-        .map_err(|error| TerminalError::Pty(error.to_string()))?;
+    let pty = native_pty_system().openpty(Size::new(cols, rows)?.pty()).map_err(TerminalError::pty)?;
     let mut child: Box<dyn Child + Send + Sync> = pty
         .slave
         .spawn_command(command)
-        .map_err(|error| TerminalError::Pty(error.to_string()))?;
+        .map_err(TerminalError::pty)?;
     // Close our copy of the slave, so the reader sees end of file once the child exits.
     drop(pty.slave);
     let mut reader = pty
         .master
         .try_clone_reader()
-        .map_err(|error| TerminalError::Pty(error.to_string()))?;
+        .map_err(TerminalError::pty)?;
 
     let mut screen = Screen::new(cols, rows)?;
     let mut buf = [0u8; 8192];
@@ -210,6 +277,6 @@ pub fn run_to_exit(
             Err(_) => break,
         }
     }
-    let status = child.wait().map_err(|error| TerminalError::Pty(error.to_string()))?;
+    let status = child.wait().map_err(TerminalError::pty)?;
     Ok((screen, status))
 }
