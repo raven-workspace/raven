@@ -136,6 +136,19 @@ fn text_between_two_cursor_positions_is_what_was_printed_there() {
     // Nothing printed, or the wrong way round: nothing.
     assert_eq!(screen.text_between(mid, mid).unwrap(), "");
     assert_eq!(screen.text_between(mid, start).unwrap(), "");
+    // Output that ends in the last column leaves its wrap pending: the cursor is one past the last column, and the
+    // last character still counts. The next text starts on the next row.
+    let mut edge = Screen::new(10, 5).unwrap();
+    edge.feed(b"$ x\r\n");
+    let from = edge.cursor().unwrap();
+    edge.feed(b"0123456789");
+    let full = edge.cursor().unwrap();
+    assert_eq!(full, Cursor { row: 1, col: 10 });
+    assert_eq!(edge.text_between(from, full).unwrap(), "0123456789");
+    edge.feed(b"ab");
+    let after = edge.cursor().unwrap();
+    assert_eq!(edge.text_between(full, after).unwrap(), "ab");
+    assert_eq!(edge.text_between(full, full).unwrap(), "");
     // Rows that scrolled into scrollback still read back.
     for line in 0..10 {
         screen.feed(format!("\r\nline {line}").as_bytes());
