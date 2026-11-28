@@ -20,7 +20,8 @@ use portable_pty::MasterPty;
 use serde::{Deserialize, Serialize};
 
 use super::shell::{self, SessionEnv, ShellKind};
-use super::{MarkKind, Screen, Size, TerminalError, TerminalResult, pty};
+use super::signed_marks::{SessionSecret, SignedMarks};
+use super::{Screen, Size, TerminalError, TerminalResult, pty};
 
 /// Output is held this long after its first byte, then sent as one message (spec: every 5–16 ms).
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(8);
@@ -34,7 +35,8 @@ pub trait OutputSink: Send + 'static {
     fn send(&mut self, bytes: Vec<u8>) -> bool;
 }
 
-/// Where typed command lines go: the vault (SR-4). Called on the session thread, so it must not block for long.
+/// Where typed command lines go: the vault (SR-4). Called on the session thread, so it must not block for long. Only
+/// command lines from marks signed with the session's secret arrive here (`signed_marks`, RAV-107).
 pub trait HistorySink: Send + Sync + 'static {
     fn record(&self, engagement_id: &str, command: &str);
 }
@@ -183,10 +185,12 @@ impl SessionManager {
             }
         }
         let kind = ShellKind::of(&self.config.shell);
+        let secret = SessionSecret::generate();
         let env = SessionEnv {
             engagement: request.engagement_name.clone(),
             rhost: request.host.as_ref().and_then(|host| host.ip.clone()),
             lhost: request.lhost.clone(),
+            secret: Some(secret.clone()),
         };
         let preload = kind.preloads_history().then(|| shell::history_bytes(&request.history));
         let cmd = shell::command(
@@ -227,7 +231,17 @@ impl SessionManager {
                         }
                     };
                     let _ = ready_tx.send(Ok(()));
-                    run(SessionThread { info, screen, sink: Some(sink), rx: from_outside, sessions, history, events });
+                    let marks = SignedMarks::new(secret);
+                    run(SessionThread {
+                        info,
+                        screen,
+                        marks,
+                        sink: Some(sink),
+                        rx: from_outside,
+                        sessions,
+                        history,
+                        events,
+                    });
                 })
                 .map_err(TerminalError::pty)?;
         }
@@ -381,6 +395,8 @@ fn hang_up(pid: u32) {
 struct SessionThread {
     info: SessionInfo,
     screen: Screen,
+    /// Reads the command lines Raven's own integration printed from the same bytes the screen is fed.
+    marks: SignedMarks,
     sink: Option<Box<dyn OutputSink>>,
     rx: Receiver<Message>,
     sessions: Sessions,
@@ -404,9 +420,12 @@ fn run(mut session: SessionThread) {
         match message {
             Ok(Message::Output(bytes)) => {
                 session.screen.feed(&bytes);
-                for mark in session.screen.take_marks() {
-                    if mark.kind == MarkKind::OutputStart && !mark.command.is_empty() {
-                        session.history.record(&session.info.engagement_id, &String::from_utf8_lossy(&mark.command));
+                // libghostty-vt's marks carry any command line the stream gives them, target output's included, so
+                // history takes only the ones signed with the session's secret. Its marks are dropped, unused.
+                session.screen.take_marks();
+                for command in session.marks.feed(&bytes) {
+                    if !command.is_empty() {
+                        session.history.record(&session.info.engagement_id, &String::from_utf8_lossy(&command));
                     }
                 }
                 pending.extend_from_slice(&bytes);

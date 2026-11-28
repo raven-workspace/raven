@@ -76,6 +76,8 @@ A **session** is one shell and its terminal state, owned by Rust and belonging t
 
 Raven injects OSC 133 itself, without editing dotfiles. zsh gets a Raven-owned `ZDOTDIR` that sources the user's real `.zshrc` and then adds the hooks; bash gets `--rcfile` doing the same. The user's prompt, plugins, autosuggestions and syntax highlighting all still load. This is how VS Code and Ghostty do it. PowerShell waits for the Windows phase.
 
+Target output travels on the same stream, so it can print OSC 133 marks too. Each session gets a random secret when it spawns, handed to the integration through the environment and unset before any user file runs; the integration adds it to every `133;C` mark it prints, and Rust stores a command line only from a mark that carries it (RAV-107). Forged marks still reach libghostty-vt, but never the history.
+
 ### 5.3 History
 
 Sessions never write a history file, so typed credentials never reach `~/.zsh_history` (SR-4). Turning history off alone would break ↑ across sessions and leave Kali's zsh autosuggestions empty, which fails the §1 bar. Instead:

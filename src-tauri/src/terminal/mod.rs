@@ -23,6 +23,7 @@ pub mod ipc;
 pub mod pty;
 pub mod session;
 pub mod shell;
+pub mod signed_marks;
 
 /// Scrollback kept per terminal. libghostty-vt's own default is 10,000 bytes, about one page.
 pub const SCROLLBACK_MAX_BYTES: usize = 10 * 1024 * 1024;
@@ -105,7 +106,8 @@ pub struct Mark {
     pub row: u32,
     /// The exit code a `133;D` carried, if any.
     pub exit_code: Option<i32>,
-    /// The command line a `133;C` carried (`cmdline_url=`), decoded; empty if the shell sent none.
+    /// The command line a `133;C` carried (`cmdline_url=`), decoded; empty if the shell sent none. Untrusted: target
+    /// output can print this mark too. A command line Raven files comes from `signed_marks` (RAV-107).
     pub command: Vec<u8>,
 }
 
