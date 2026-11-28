@@ -1,8 +1,8 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveCapture } from "../../../features/capture/resolve";
+import { resolveLogEntry } from "../../../features/capture/resolve";
 import { saveCapture } from "../../../features/capture/saveCapture";
-import { EMPTY_DRAFT } from "../../../features/capture/useCaptureStore";
+import { EMPTY_DRAFT } from "../../../features/capture/useLogEntryStore";
 import { api } from "../../../lib/api";
 import type { Credential } from "../../../types/credentials";
 import type { Engagement } from "../../../types/engagement";
@@ -63,7 +63,7 @@ const pasted = () => m.extractionFile.mock.calls.flatMap(([, , proofs]) => proof
 
 /** Pastes `text` into capture opened from web01's view, then saves it as the panel would. */
 function save(text: string, asNote = false) {
-  const r = resolveCapture({ ...EMPTY_DRAFT, text, asNote }, {
+  const r = resolveLogEntry({ ...EMPTY_DRAFT, text, asNote }, {
     hosts: [WEB], scope: [], domain: "", machines: [], lastRanOn: null, library: TEST_LIBRARY, presetHostId: "h1",
   });
   return saveCapture(new QueryClient(), { engagementId: "e1", draft: r.draft, draftInput: r.draftInput, edits: r.edits, image: null, hosts: [WEB] });

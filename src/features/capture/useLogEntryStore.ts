@@ -4,10 +4,10 @@ import type { FlagKind, LogKind } from "../../types/log";
 import { releaseImage, type PastedImage } from "./imagePaste";
 
 /**
- * What the user has put into the capture panel. `null` on an override means "use the
+ * What the owner has put into the log entry form (the log entry tab, or the sheet in the engagement shell). `null` on an override means "use the
  * suggestion": the kind, hosts, ran-on and flag kind follow the paste until the user picks one.
  */
-export interface PanelDraft {
+export interface LogEntryDraft {
   text: string;
   caption: string;
   image: PastedImage | null;
@@ -26,7 +26,7 @@ export interface PanelDraft {
   asNote: boolean;
 }
 
-export const EMPTY_DRAFT: PanelDraft = {
+export const EMPTY_DRAFT: LogEntryDraft = {
   text: "",
   caption: "",
   image: null,
@@ -43,39 +43,60 @@ export const EMPTY_DRAFT: PanelDraft = {
   asNote: false,
 };
 
-interface CaptureState {
+interface LogEntryState {
+  /** The engagement shell's sheet is showing. Never set while `openTab` is, as the workspace shell has no sheet. */
   open: boolean;
+  /**
+   * Opens the log entry tab in place of the sheet: the workspace shell sets it while it is mounted (useDrawerTabs), so
+   * L and the Explorer's Plus open the tab there.
+   */
+  openTab: ((engagementId: string) => void) | null;
   engagementId: string | null;
-  /** Host preselected when capture was opened from its host view. */
+  /** Host linked to start: the host view's in the engagement shell, Target in the workspace shell. */
   hostId: string | null;
+  /** The route in view when the log entry tab opened: Save goes back to its tab (workspace shell). */
+  returnRoute: string | null;
   /** Element focused when `L` was pressed; it gets focus back on close. */
   returnFocus: HTMLElement | null;
   /** Unsaved drafts, per engagement. */
-  drafts: Record<string, PanelDraft>;
-  /** Shown in the panel after a partial save. */
+  drafts: Record<string, LogEntryDraft>;
+  /** Shown in the form after a partial save. */
   notice: string | null;
-  openCapture: (o: { engagementId: string; hostId?: string | null }) => void;
+  /** L or the Explorer's Plus: the log entry tab where the workspace shell set `openTab`, else the sheet. */
+  openLogEntry: (o: { engagementId: string; hostId?: string | null }) => void;
+  setOpenTab: (openTab: ((engagementId: string) => void) | null) => void;
+  /**
+   * The log entry tab is opening or already in view: `hostId` (Target) is linked to start, and `returnRoute`, when
+   * given, is where Save goes back to.
+   */
+  startTab: (o: { hostId: string | null; returnRoute?: string }) => void;
   close: () => void;
-  update: (engagementId: string, patch: Partial<PanelDraft>) => void;
+  update: (engagementId: string, patch: Partial<LogEntryDraft>) => void;
   discard: (engagementId: string) => void;
   setNotice: (notice: string | null) => void;
   reset: () => void;
 }
 
-const initial = { open: false, engagementId: null, hostId: null, returnFocus: null, drafts: {}, notice: null };
+// `openTab` belongs to the mounted shell, not the vault session, so `reset` leaves it.
+const initial = { open: false, engagementId: null, hostId: null, returnRoute: null, returnFocus: null, drafts: {}, notice: null };
 
-export const useCaptureStore = create<CaptureState>()((set, get) => ({
+export const useLogEntryStore = create<LogEntryState>()((set, get) => ({
   ...initial,
-  openCapture: ({ engagementId, hostId = null }) => {
+  openTab: null,
+  openLogEntry: ({ engagementId, hostId = null }) => {
     const active = document.activeElement;
+    const { openTab } = get();
     set({
-      open: true,
+      open: openTab === null,
       engagementId,
       hostId,
       notice: null,
       returnFocus: active instanceof HTMLElement && active !== document.body ? active : null,
     });
+    openTab?.(engagementId);
   },
+  setOpenTab: (openTab) => set({ openTab }),
+  startTab: ({ hostId, returnRoute }) => set(returnRoute === undefined ? { hostId } : { hostId, returnRoute }),
   close: () => set({ open: false, notice: null }),
   update: (engagementId, patch) =>
     set((s) => {

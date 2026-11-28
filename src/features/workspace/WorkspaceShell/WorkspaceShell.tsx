@@ -13,6 +13,7 @@ import { StatusBar } from "../StatusBar/StatusBar";
 import { useDrawerTabs } from "../useDrawerTabs";
 import { useEditorTabsStore } from "../useEditorTabsStore";
 import { useExplorerStore } from "../useExplorerStore";
+import { useRoute } from "../useRoute";
 import { useTargetStore } from "../useTargetStore";
 import "./WorkspaceShell.scss";
 
@@ -22,9 +23,8 @@ import "./WorkspaceShell.scss";
  * Engagement picker do) shows the tab that was in view when it was left. A deep link keeps its own page.
  */
 function useTabRouting(engagementId: string | undefined) {
-  const location = useLocation();
   const navigate = useNavigate();
-  const route = `${location.pathname}${location.search}${location.hash}`;
+  const route = useRoute();
   const entered = useRef<string | null>(null);
   // Before paint, so a restored tab replaces the board without the board showing first.
   useLayoutEffect(() => {

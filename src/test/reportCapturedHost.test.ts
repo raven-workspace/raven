@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, resetAuditState } from "../audit/fakeApi";
 import { capturedHost, editsOf, XFER, XFER_CAPTURES, XFER_DOMAIN, XFER_MACHINES, XFER_SCOPE } from "../audit/capturedHost";
 import { BUILTIN_LIBRARY } from "../engines/library/data";
-import { resolveCapture } from "../features/capture/resolve";
-import { EMPTY_DRAFT } from "../features/capture/useCaptureStore";
+import { resolveLogEntry } from "../features/capture/resolve";
+import { EMPTY_DRAFT } from "../features/capture/useLogEntryStore";
 import { FIXTURES } from "../audit/fixtures";
 import { AUDIT_PNGS } from "../audit/images";
 import {
@@ -71,7 +71,7 @@ describe("xfer03, captured through the real pipeline", () => {
       // The capture form as the owner fills it: the paste (a screenshot's text is its caption), the kind and flag
       // kind picked, the host preset when capture was opened from the host's view.
       const image = c.image ? { mime: "image/png", dataBase64: AUDIT_PNGS[c.image as keyof typeof AUDIT_PNGS].base64, objectUrl: "" } : null;
-      const r = resolveCapture(
+      const r = resolveLogEntry(
         { ...EMPTY_DRAFT, text: c.image ? "" : c.text, caption: c.image ? c.text : "", image, kind: c.kind ?? null, flagKind: c.flagKind ?? null, observations: c.observations ?? "" },
         { hosts, scope: XFER_SCOPE, domain: XFER_DOMAIN, machines: XFER_MACHINES, lastRanOn: "Kali (VM)", library: BUILTIN_LIBRARY, presetHostId: c.preset ? host.id : null },
       );

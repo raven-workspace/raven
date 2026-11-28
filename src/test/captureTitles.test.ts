@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildDraft, flagTitle } from "../engines/capture";
-import { resolveCapture } from "../features/capture/resolve";
-import { EMPTY_DRAFT } from "../features/capture/useCaptureStore";
+import { resolveLogEntry } from "../features/capture/resolve";
+import { EMPTY_DRAFT } from "../features/capture/useLogEntryStore";
 import type { Host } from "../types/host";
 import { TEST_LIBRARY } from "./support/library";
 
@@ -15,10 +15,10 @@ const JOINER = / · | — | → /;
 
 describe("generated titles", () => {
   it("auto titles contain no joiners or host name", () => {
-    const shot = resolveCapture({ ...EMPTY_DRAFT, kind: "screenshot", image: { mime: "image/png", dataBase64: "", objectUrl: "" } }, ctx);
+    const shot = resolveLogEntry({ ...EMPTY_DRAFT, kind: "screenshot", image: { mime: "image/png", dataBase64: "", objectUrl: "" } }, ctx);
     expect(shot.selectedHost?.name).toBe("web07");
     expect(shot.autoTitle).toBe("Screenshot");
-    const flag = resolveCapture({ ...EMPTY_DRAFT, kind: "flag", text: "0123456789abcdef0123456789abcdef" }, ctx);
+    const flag = resolveLogEntry({ ...EMPTY_DRAFT, kind: "flag", text: "0123456789abcdef0123456789abcdef" }, ctx);
     expect(flag.autoTitle).toBe("proof.txt".replace("proof", flag.flagKind));
     const cmd = buildDraft({
       text: "nmap -p- -Pn 192.0.2.7", image: null, kind: "command", hosts: [{ id: "h1", name: "web07", ip: "192.0.2.7", column: "information-gathering" }],
@@ -33,7 +33,7 @@ describe("generated titles", () => {
 
   it("a captioned screenshot takes its caption as the title; an uncaptioned one stays Screenshot", () => {
     const image = { mime: "image/png", dataBase64: "", objectUrl: "" };
-    const shot = resolveCapture({ ...EMPTY_DRAFT, kind: "screenshot", image, caption: "Admin panel login page\nsecond line" }, ctx);
+    const shot = resolveLogEntry({ ...EMPTY_DRAFT, kind: "screenshot", image, caption: "Admin panel login page\nsecond line" }, ctx);
     expect(shot.autoTitle).toBe("Admin panel login page");
     const bare = buildDraft({
       text: "", image: { mime: "image/png" }, kind: "screenshot", hosts: [{ id: "h1", name: "web07", ip: "192.0.2.7", column: "information-gathering" }],

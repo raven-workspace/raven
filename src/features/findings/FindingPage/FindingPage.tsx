@@ -1,7 +1,7 @@
-import { useLocation, useNavigate, useParams } from "react-router";
-import { boardRoute } from "../../../engines/tabs";
+import { useNavigate, useParams } from "react-router";
 import { EmptyState, queryState } from "../../../ui/index";
 import { useEditorTabsStore } from "../../workspace/useEditorTabsStore";
+import { useRoute } from "../../workspace/useRoute";
 import { FindingSplit } from "../FindingSplit/FindingSplit";
 import { useFindings } from "../queries";
 import "./FindingPage.scss";
@@ -13,14 +13,12 @@ import "./FindingPage.scss";
 export function FindingPage() {
   const { id = "", findingId = "" } = useParams();
   const navigate = useNavigate();
-  const location = useLocation();
+  const route = useRoute();
   const findingsQ = useFindings(id);
   const finding = findingsQ.data?.find((f) => f.id === findingId);
 
   const closeTab = () => {
-    const route = `${location.pathname}${location.search}${location.hash}`;
-    const next = useEditorTabsStore.getState().close(id, `f:${findingId}`, route);
-    void navigate(next ?? boardRoute(id));
+    void navigate(useEditorTabsStore.getState().closeAndReturn(id, `f:${findingId}`, route, null));
   };
 
   if (!findingsQ.data) return queryState([findingsQ], "this finding");
