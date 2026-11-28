@@ -7,6 +7,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { isWebUrl } from "../../../engines/terminal/webUrl";
 import { binaryBytes, concatBytes, sendInOrder, textBytes } from "../../../engines/terminal/sendInOrder";
 import { copyPlain } from "../../../lib/clipboard";
 import { cx } from "../../../lib/cx";
@@ -55,11 +56,6 @@ type Size = { cols: number; rows: number };
 
 /** How long "Copied" shows after a link is copied: the same tick as a copy button's. */
 const COPIED_MS = 1200;
-
-/** A link a click may copy: an `http://` or `https://` URL. Anything else in the output stays inert. */
-export function isWebUrl(uri: string): boolean {
-  return /^https?:\/\//i.test(uri);
-}
 
 /**
  * One session, drawn with xterm.js (docs/adr/0003, design spec §2.4). Display only: Rust owns the shell and its screen,
