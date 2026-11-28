@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { FieldManualSnapshot } from "../engines/fieldManual/merge";
@@ -53,12 +53,13 @@ import type { Host, HostInput, BoardColumn } from "../types/host";
 import type { Engagement, EngagementInput, EngagementStatus } from "../types/engagement";
 import { RavenError } from "../types/errors";
 import type { Settings, SettingsPatch } from "../types/settings";
+import type { SessionInfo, TerminalOutput } from "../types/terminal";
 import type { UnlockResult, VaultStatus } from "../types/vault";
 
 /** Calls a Tauri command; any rejection becomes a `RavenError`. */
-async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+async function call<T>(cmd: string, args?: InvokeArgs, options?: InvokeOptions): Promise<T> {
   try {
-    return await invoke<T>(cmd, args);
+    return await (options ? invoke<T>(cmd, args, options) : invoke<T>(cmd, args));
   } catch (raw) {
     throw RavenError.from(raw);
   }
@@ -68,6 +69,14 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 export function obsidianUrl(vaultPath: string, file: string): string {
   const vault = vaultPath.split(/[\\/]/).filter(Boolean).pop() ?? "";
   return `obsidian://open?vault=${encodeURIComponent(vault)}&file=${encodeURIComponent(file.replace(/\.md$/, ""))}`;
+}
+
+/** The `raven-session` header that names the session a `terminal_write` body is for (src-tauri/src/terminal/ipc.rs). */
+export const SESSION_HEADER = "raven-session";
+
+/** A binary Tauri Channel that hands each batch of a session's output to `onOutput` as bytes. */
+function outputChannel(onOutput: TerminalOutput): Channel<ArrayBuffer> {
+  return new Channel<ArrayBuffer>((message) => onOutput(new Uint8Array(message)));
 }
 
 /** One function per Tauri command. Args are camelCase, as Tauri expects. */
@@ -313,6 +322,23 @@ export const api = {
   cleanupDelete: (id: string) => call<null>("cleanup_delete", { id }),
   cleanupCounts: () => call<Record<string, number>>("cleanup_counts"),
   engagementsProgress: () => call<Record<string, Progress>>("engagements_progress"),
+
+  // The terminal (docs/specs/terminal.md §5): sessions live in Rust; the webview only draws them and types into them.
+  /** Open a session in the engagement, pinned to `hostId` (the Target) or to the engagement alone. */
+  terminalSpawn: (engagementId: string, hostId: string | null, cols: number, rows: number, onOutput: TerminalOutput) =>
+    call<SessionInfo>("terminal_spawn", { engagementId, hostId, cols, rows, onOutput: outputChannel(onOutput) }),
+  /** The engagement's open sessions, oldest first. */
+  terminalList: (engagementId: string) => call<SessionInfo[]>("terminal_list", { engagementId }),
+  /** Send a session's output to `onOutput` from now on, starting with a redraw of everything Rust holds. */
+  terminalAttach: (sessionId: string, onOutput: TerminalOutput) =>
+    call<SessionInfo>("terminal_attach", { sessionId, onOutput: outputChannel(onOutput) }),
+  /** Type bytes into a session: the body is the raw bytes, the header names the session. */
+  terminalWrite: (sessionId: string, bytes: Uint8Array) =>
+    call<null>("terminal_write", bytes, { headers: { [SESSION_HEADER]: sessionId } }),
+  terminalResize: (sessionId: string, cols: number, rows: number) =>
+    call<null>("terminal_resize", { sessionId, cols, rows }),
+  /** End a session: its shell is hung up and its state dropped. */
+  terminalClose: (sessionId: string) => call<null>("terminal_close", { sessionId }),
 };
 
 export type Api = typeof api;
