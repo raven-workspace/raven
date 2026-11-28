@@ -91,7 +91,7 @@ function normalise(text) {
 }
 
 /** What one run collects, checked against the `accepted` allow-list. */
-function createRun(accepted) {
+export function createRun(accepted) {
   const problems = []
   const texts = new Map() // normalised text -> { licence, text }, shared by every entry with that text
   return {

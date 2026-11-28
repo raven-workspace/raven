@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { chooseLicences, parseSpdx } from "../../scripts/third-party-notices.mjs";
+import { chooseLicences, createRun, parseSpdx } from "../../scripts/third-party-notices.mjs";
 
 // The licence allow-list (RAV-73): scripts/third-party-notices.mjs reads src-tauri/about.toml's `accepted` for the
 // npm packages and built-in components, as cargo-about does for the crates.
@@ -34,6 +34,26 @@ describe("third-party notices: the licence allow-list", () => {
     expect(() => parseSpdx("MIT OR")).toThrow(/can't read/);
     expect(() => parseSpdx("(MIT")).toThrow(/can't read/);
     expect(() => parseSpdx("MIT Apache-2.0")).toThrow(/can't read/);
+  });
+
+  it("records a problem, and fails the run, when a dependency names no licence", () => {
+    // main() exits 1 whenever run.problems isn't empty.
+    for (const expr of [undefined, null, "", "   ", { type: "MIT" }]) {
+      const run = createRun(LIST);
+      expect(run.acceptedLicences("npm left-pad@1.0.0", expr)).toBeNull();
+      expect(run.problems).toEqual(["npm left-pad@1.0.0: no licence"]);
+    }
+  });
+
+  it("records a problem for an unlisted or unreadable licence, and none for a listed one", () => {
+    const run = createRun(LIST);
+    expect(run.acceptedLicences("npm a@1.0.0", "GPL-3.0-only")).toBeNull();
+    expect(run.acceptedLicences("npm b@1.0.0", "MIT OR")).toBeNull();
+    expect(run.acceptedLicences("npm c@1.0.0", "Apache-2.0 OR MIT")).toEqual(["MIT"]);
+    expect(run.problems).toEqual([
+      'npm a@1.0.0: "GPL-3.0-only" is not on the allow-list in src-tauri/about.toml',
+      'npm b@1.0.0: can\'t read the licence expression "MIT OR"',
+    ]);
   });
 
   it("ships the notices file in every app bundle", () => {
