@@ -23,7 +23,6 @@ const CARGO_ABOUT_VERSION = '0.9.3'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const outFile = join(root, 'THIRD_PARTY_NOTICES')
 const check = process.argv.includes('--check')
-const problems = []
 
 // ---- The allow-list ----
 
@@ -34,7 +33,6 @@ function readAccepted() {
   if (!body) throw new Error('src-tauri/about.toml: no `accepted = [...]` list')
   return [...body[1].replace(/#.*$/gm, '').matchAll(/"([^"]+)"/g)].map((m) => m[1])
 }
-const accepted = readAccepted()
 
 /** Parses an SPDX expression into a tree of { and | or: [...] } and { id } leaves. */
 export function parseSpdx(expr) {
@@ -86,39 +84,62 @@ export function chooseLicences(tree, list) {
   return options.reduce((best, c) => (rank(c) < rank(best) ? c : best))
 }
 
-/** The licences `expr` is used under, or a problem recorded against `who`. */
-function allowed(who, expr) {
-  if (typeof expr !== 'string' || expr.trim() === '') {
-    problems.push(`${who}: no licence`)
-    return null
-  }
-  let chosen
-  try {
-    chosen = chooseLicences(parseSpdx(expr), accepted)
-  } catch (e) {
-    problems.push(`${who}: ${e.message}`)
-    return null
-  }
-  if (!chosen) problems.push(`${who}: "${expr}" is not on the allow-list in src-tauri/about.toml`)
-  return chosen
-}
+// ---- One run: the licence problems it finds, and each licence text once ----
 
-// ---- Licence texts, shared by every entry that has the same text ----
-
-const texts = new Map() // normalised text -> { id, text }
 function normalise(text) {
   return text.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').replace(/^\n+|\s+$/g, '')
 }
-/** Registers a licence text and returns its key. */
-function addText(licence, text) {
-  const t = normalise(text)
-  if (!texts.has(t)) texts.set(t, { licence, text: t })
-  return t
+
+/** What one run collects, checked against the `accepted` allow-list. */
+function createRun(accepted) {
+  const problems = []
+  const texts = new Map() // normalised text -> { licence, text }, shared by every entry with that text
+  return {
+    problems,
+    texts,
+    /** The licences `expr` is used under, or null with a problem recorded against `who`. */
+    acceptedLicences(who, expr) {
+      if (typeof expr !== 'string' || expr.trim() === '') {
+        problems.push(`${who}: no licence`)
+        return null
+      }
+      let chosen
+      try {
+        chosen = chooseLicences(parseSpdx(expr), accepted)
+      } catch (e) {
+        problems.push(`${who}: ${e.message}`)
+        return null
+      }
+      if (!chosen) problems.push(`${who}: "${expr}" is not on the allow-list in src-tauri/about.toml`)
+      return chosen
+    },
+    /** Registers a licence text. Returns the normalised text, which is its key in `texts` and in an entry's `texts`. */
+    registerText(licence, text) {
+      const t = normalise(text)
+      if (!texts.has(t)) texts.set(t, { licence, text: t })
+      return t
+    },
+  }
+}
+
+// ---- Entries ----
+
+/** One dependency as the file lists it: `licences` are those it is used under, `texts` the keys of its licence texts. */
+function makeEntry({ name, version, expr, url = '', licences = [], texts = [] }) {
+  return { name, version, expr, url, licences: new Set(licences), texts: new Set(texts) }
+}
+const entryId = (e) => `${e.name}@${e.version}`
+const usedUnder = (licences) => [...licences].join(' AND ')
+
+/** A comparator that sorts by each key in turn. */
+const byKeys = (...keys) => (a, b) => {
+  for (const k of keys) if (a[k] !== b[k]) return a[k] < b[k] ? -1 : 1
+  return 0
 }
 
 // ---- Rust crates ----
 
-function rustCrates() {
+function rustCrates(run) {
   let version = ''
   try {
     version = execFileSync('cargo', ['about', '--version'], { encoding: 'utf8' }).trim()
@@ -143,24 +164,22 @@ function rustCrates() {
     )
   } catch {
     // cargo-about has printed which crates failed and why.
-    problems.push('Rust crates: cargo-about rejected the licences above (see src-tauri/about.toml)')
+    run.problems.push('Rust crates: cargo-about rejected the licences above (see src-tauri/about.toml)')
     return []
   }
   const about = JSON.parse(json)
   const crates = new Map()
   for (const l of about.licenses) {
-    const key = addText(l.id, l.text)
+    const key = run.registerText(l.id, l.text)
     for (const { crate } of l.used_by) {
-      const id = `${crate.name}@${crate.version}`
+      const id = entryId(crate)
       if (!crates.has(id)) {
-        crates.set(id, {
+        crates.set(id, makeEntry({
           name: crate.name,
           version: crate.version,
           expr: crate.license ?? '',
           url: crate.repository ?? crate.homepage ?? sourceUrl(crate.source),
-          licences: new Set(),
-          texts: new Set(),
-        })
+        }))
       }
       crates.get(id).licences.add(l.id)
       crates.get(id).texts.add(key)
@@ -179,7 +198,7 @@ function sourceUrl(source) {
 
 const LICENCE_FILE = /^(licen[cs]e|copying|notice)([.-].*)?$/i
 
-function npmPackages() {
+function npmPackages(run) {
   const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'))
   const out = []
   for (const [path, p] of Object.entries(lock.packages)) {
@@ -191,7 +210,7 @@ function npmPackages() {
     if (!existsSync(dir)) throw new Error(`${path} is not installed: run npm ci first`)
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     const expr = typeof pkg.license === 'string' ? pkg.license : p.license
-    const licences = allowed(who, expr)
+    const licences = run.acceptedLicences(who, expr)
     if (!licences) continue
     const files = readdirSync(dir)
       .filter((f) => LICENCE_FILE.test(f) && statSync(join(dir, f)).isFile())
@@ -200,25 +219,25 @@ function npmPackages() {
     if (files.length === 0) {
       // No file in the package: the standard text, naming the author from package.json.
       if (licences.length !== 1 || !existsSync(join(root, `third-party/templates/${licences[0]}.txt`))) {
-        problems.push(`${who}: no licence file in the package, and no third-party/templates/${licences.join('+')}.txt to use instead`)
+        run.problems.push(`${who}: no licence file in the package, and no third-party/templates/${licences.join('+')}.txt to use instead`)
         continue
       }
       const holder = authorName(pkg.author) || `the authors of ${name}`
       text = readFileSync(join(root, `third-party/templates/${licences[0]}.txt`), 'utf8').replace('{{holder}}', holder)
     }
-    out.push({
+    out.push(makeEntry({
       name,
       version: p.version,
       expr,
       url: repoUrl(pkg.repository) || pkg.homepage || '',
-      licences: new Set(licences),
-      texts: new Set([addText(licences.join(' AND '), text)]),
-    })
+      licences,
+      texts: [run.registerText(usedUnder(licences), text)],
+    }))
   }
   // One entry per name and version, even when npm installed it in two places.
   const seen = new Set()
   return out.filter((p) => {
-    const id = `${p.name}@${p.version}`
+    const id = entryId(p)
     return seen.has(id) ? false : seen.add(id)
   })
 }
@@ -237,14 +256,15 @@ function repoUrl(repo) {
 
 // ---- Built-in components ----
 
-function builtIn() {
+function builtIn(run) {
   const { components } = JSON.parse(readFileSync(join(root, 'third-party/built-in.json'), 'utf8'))
   const out = []
   for (const c of components) {
-    const licences = allowed(`built-in ${c.name}`, c.license)
+    const licences = run.acceptedLicences(`built-in ${c.name}`, c.license)
     if (!licences) continue
     const text = c.files.map((f) => readFileSync(join(root, f), 'utf8')).join('\n\n')
-    out.push({ ...c, expr: c.license, licences: new Set(licences), texts: new Set([addText(licences.join(' AND '), text)]) })
+    const texts = [run.registerText(usedUnder(licences), text)]
+    out.push({ ...makeEntry({ name: c.name, version: c.version, expr: c.license, url: c.url, licences, texts }), use: c.use })
   }
   return out
 }
@@ -257,19 +277,17 @@ function heading(title) {
   return `${title}\n${'='.repeat(title.length)}\n`
 }
 
-function render(built, crates, npm) {
+function render(texts, built, crates, npm) {
   // Texts are numbered in licence order, then text order, so the numbering only moves when the texts do.
-  const ordered = [...texts.values()].sort((a, b) =>
-    a.licence === b.licence ? (a.text < b.text ? -1 : 1) : a.licence < b.licence ? -1 : 1,
-  )
+  const ordered = [...texts.values()].sort(byKeys('licence', 'text'))
   const number = new Map(ordered.map((t, i) => [t.text, i + 1]))
   const refs = (entry) => [...entry.texts].map((t) => number.get(t)).sort((a, b) => a - b).map((n) => `[${n}]`).join(' ')
-  const byName = (a, b) => (a.name === b.name ? (a.version < b.version ? -1 : 1) : a.name < b.name ? -1 : 1)
+  const byName = byKeys('name', 'version')
 
   const entry = (e, extra = []) =>
     [
       `${e.name} ${e.version}`,
-      `    Licence: ${e.expr}${[...e.licences].join(' AND ') === e.expr ? '' : ` (used under ${[...e.licences].join(' AND ')})`}. Text ${refs(e)}`,
+      `    Licence: ${e.expr}${usedUnder(e.licences) === e.expr ? '' : ` (used under ${usedUnder(e.licences)})`}. Text ${refs(e)}`,
       ...(e.url ? [`    ${e.url}`] : []),
       ...extra,
     ].join('\n')
@@ -304,14 +322,15 @@ function render(built, crates, npm) {
 }
 
 function main() {
-  const built = builtIn()
-  const crates = rustCrates()
-  const npm = npmPackages()
-  if (problems.length > 0) {
-    console.error(`THIRD_PARTY_NOTICES: ${problems.length} dependency licence problem(s):\n  ${problems.join('\n  ')}`)
+  const run = createRun(readAccepted())
+  const built = builtIn(run)
+  const crates = rustCrates(run)
+  const npm = npmPackages(run)
+  if (run.problems.length > 0) {
+    console.error(`THIRD_PARTY_NOTICES: ${run.problems.length} dependency licence problem(s):\n  ${run.problems.join('\n  ')}`)
     process.exit(1)
   }
-  const text = render(built, crates, npm)
+  const text = render(run.texts, built, crates, npm)
   const name = relative(root, outFile)
   if (check) {
     const current = existsSync(outFile) ? readFileSync(outFile, 'utf8') : ''
@@ -323,7 +342,7 @@ function main() {
     return
   }
   writeFileSync(outFile, text)
-  console.log(`Wrote ${name}: ${built.length} built in, ${crates.length} crates, ${npm.length} npm packages, ${texts.size} licence texts.`)
+  console.log(`Wrote ${name}: ${built.length} built in, ${crates.length} crates, ${npm.length} npm packages, ${run.texts.size} licence texts.`)
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main()
