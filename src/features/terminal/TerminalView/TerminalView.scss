@@ -1,0 +1,24 @@
+@use "@/styles/abstracts" as *;
+
+// One session, drawn by xterm.js (design spec §2.4). It fills the box its owner gives it; the owner sets any padding
+// (the terminal panel's main pane has 12). xterm.js sizes its own grid inside, so the screen only needs a definite box.
+@layer features {
+  .terminal-view {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  .terminal-view__screen {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .terminal-view .xterm {
+    height: 100%;
+  }
+}

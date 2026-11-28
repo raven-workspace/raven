@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
-vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+const { FakeChannel } = vi.hoisted(() => ({
+  FakeChannel: class {
+    constructor(public onmessage: (message: ArrayBuffer) => void) {}
+  },
+}));
+type FakeChannel = InstanceType<typeof FakeChannel>;
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args), Channel: FakeChannel }));
 
 const openUrl = vi.fn();
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: (...args: unknown[]) => openUrl(...args) }));
@@ -80,5 +86,44 @@ describe("api", () => {
     expect(invoke).toHaveBeenCalledWith("host_move", { id: "h1", column: "privilege-escalation" });
     await api.hostDelete("h1");
     expect(invoke).toHaveBeenCalledWith("host_delete", { id: "h1" });
+  });
+});
+
+describe("terminal api", () => {
+  beforeEach(() => invoke.mockReset());
+
+  it("writes raw bytes with the session named in a header", async () => {
+    invoke.mockResolvedValueOnce(null);
+    const bytes = new Uint8Array([0x6c, 0x73, 0x0d]);
+    await api.terminalWrite("s1", bytes);
+    expect(invoke).toHaveBeenCalledWith("terminal_write", bytes, { headers: { "raven-session": "s1" } });
+  });
+
+  it("resizes and closes by session id", async () => {
+    invoke.mockResolvedValue(null);
+    await api.terminalResize("s1", 120, 30);
+    await api.terminalClose("s1");
+    expect(invoke).toHaveBeenCalledWith("terminal_resize", { sessionId: "s1", cols: 120, rows: 30 });
+    expect(invoke).toHaveBeenCalledWith("terminal_close", { sessionId: "s1" });
+  });
+
+  it("attaches with a channel that hands each batch over as bytes", async () => {
+    invoke.mockResolvedValueOnce({ id: "s1" });
+    const got: number[][] = [];
+    await api.terminalAttach("s1", (bytes) => got.push([...bytes]));
+    const [cmd, args] = invoke.mock.calls[0] as [string, { sessionId: string; onOutput: FakeChannel }];
+    expect(cmd).toBe("terminal_attach");
+    expect(args.sessionId).toBe("s1");
+    args.onOutput.onmessage(new Uint8Array([104, 105]).buffer);
+    expect(got).toEqual([[104, 105]]);
+  });
+
+  it("spawns with ids, a size and an output channel, and nothing else", async () => {
+    invoke.mockResolvedValueOnce({ id: "s1" });
+    await api.terminalSpawn("e1", null, 80, 24, () => {});
+    const [cmd, args] = invoke.mock.calls[0] as [string, Record<string, unknown>];
+    expect(cmd).toBe("terminal_spawn");
+    expect(Object.keys(args).sort()).toEqual(["cols", "engagementId", "hostId", "onOutput", "rows"]);
+    expect(args).toMatchObject({ engagementId: "e1", hostId: null, cols: 80, rows: 24 });
   });
 });

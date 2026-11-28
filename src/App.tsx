@@ -20,6 +20,8 @@ import { WORKSPACE_SHELL } from "./lib/shell";
 // Dev-only component gallery. `import.meta.env.DEV` is false in builds, so the
 // route and its chunk are dropped from release bundles.
 const UiGallery = import.meta.env.DEV ? lazy(() => import("./dev/UiGallery")) : null;
+// Dev-only too: one session drawn by the terminal renderer, before the terminal panel exists (RAV-86).
+const TerminalHarness = import.meta.env.DEV ? lazy(() => import("./dev/TerminalHarness")) : null;
 // Audit mode only (`npm run dev:audit`): the sample report's §4.1 beside Raven's plain draft of the garnet fixture.
 const ReportCompare = import.meta.env.MODE === "audit" ? lazy(() => import("./dev/ReportCompare")) : null;
 
@@ -60,6 +62,16 @@ export default function App() {
           element={
             <Suspense fallback={null}>
               <ReportCompare />
+            </Suspense>
+          }
+        />
+      )}
+      {TerminalHarness && (
+        <Route
+          path="__terminal"
+          element={
+            <Suspense fallback={null}>
+              <TerminalHarness />
             </Suspense>
           }
         />

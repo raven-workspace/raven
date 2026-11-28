@@ -1,0 +1,34 @@
+@use "@/styles/abstracts" as *;
+
+// The dev-only terminal harness (/__terminal): a bar of controls over one session filling the rest.
+@layer features {
+  .terminal-harness {
+    display: grid;
+    grid-template-rows: max-content minmax(0, 1fr);
+    gap: var(--space-md);
+    height: 100%;
+    padding: var(--space-md);
+  }
+
+  .terminal-harness__bar {
+    display: grid;
+    grid-template-columns: 16rem 12rem repeat(3, max-content) minmax(0, 1fr);
+    gap: var(--space-sm);
+    align-items: center;
+  }
+
+  .terminal-harness__error {
+    @include type(meta);
+    color: var(--warn);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .terminal-harness__pane {
+    min-height: 0;
+    padding: var(--space-md);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+}

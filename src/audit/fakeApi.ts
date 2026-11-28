@@ -21,6 +21,7 @@ import type { ServiceVerdict } from "../types/hostFacts";
 import type { Extraction, ExtractionProofs, ExtractionRecord, Filed, PlannedAttemptProof, Progress } from "../types/log";
 import type { Service } from "../types/service";
 import { AUDIT_NOTE_SOURCES, AUDIT_NOW, FIXTURES, type AuditFixtures } from "./fixtures";
+import { fakeTerminal } from "./fakeTerminal";
 
 export type { Api };
 
@@ -34,6 +35,7 @@ let seq = 0;
 export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   db = structuredClone(seed);
   seq = 0;
+  fakeTerminal.reset();
 }
 resetAuditState();
 
@@ -1440,7 +1442,33 @@ const base = {
     return counts;
   },
   engagementsProgress: async () => progressAll(),
+
+  // A synthetic session per spawn (fakeTerminal.ts): no shell runs in a browser.
+  terminalSpawn: async (engagementId: string, hostId: string | null, cols: number, rows: number, onOutput) => {
+    engagementMustExist(engagementId);
+    if (cols < 1 || rows < 1) throw invalid("cols", "a terminal needs at least one column and one row");
+    const host = hostId ? find(db.hosts, hostId) : null;
+    if (host && host.engagementId !== engagementId) throw invalid("hostId", "that host belongs to another engagement");
+    return fakeTerminal.spawn(engagementId, hostId, host?.name ?? null, onOutput);
+  },
+  terminalList: async (engagementId: string) => fakeTerminal.list(engagementId),
+  terminalAttach: async (sessionId: string, onOutput) => sessionCall(() => fakeTerminal.attach(sessionId, onOutput)),
+  terminalWrite: async (sessionId: string, bytes: Uint8Array) => sessionCall(() => (fakeTerminal.write(sessionId, bytes), null)),
+  terminalResize: async (sessionId: string, cols: number, rows: number) => {
+    if (cols < 1 || rows < 1) throw invalid("cols", "a terminal needs at least one column and one row");
+    return sessionCall(() => (fakeTerminal.resize(sessionId), null));
+  },
+  terminalClose: async (sessionId: string) => sessionCall(() => (fakeTerminal.close(sessionId), null)),
 } satisfies Api;
+
+/** A call on one fake session; a session that isn't open is `not_found`, as the session manager's `NoSession`. */
+function sessionCall<T>(run: () => T): T {
+  try {
+    return run();
+  } catch {
+    throw notFound();
+  }
+}
 
 export type AuditScenario = "full" | "empty" | "loading" | "error";
 
