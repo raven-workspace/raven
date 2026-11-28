@@ -122,7 +122,7 @@ The Ink palette is unchanged: true black, hairlines, and one accent.
 
   It is never decoration. It is the rest colour of an action only for a primary action (a section header's main add, a dialog's Save); every other action rests neutral.
 - **Warn (`#e0a030`)** means state that needs you: dead, locked, over time, an unfilled placeholder, a failed save. It is also the colour of a destructive action *while hovered or focused, and in its confirm step*.
-- **No red, anywhere.**
+- **No red in Raven's own UI.** Raven's own UI has no red; the terminal shows tool output in its own colours (design spec §2.4), red included, and keeps its green apart from the accent so tool output never reads as something Raven confirmed.
 
 ### Named Rules
 
