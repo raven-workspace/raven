@@ -162,7 +162,7 @@ Raven filing each finished terminal command and its output as a Log entry on the
 _Avoid_: recording, session log, auto-log
 
 **Signed mark**:
-An OSC 133 mark carrying its session's secret, so one Raven's own shell integration printed rather than target output. History and Capture read command lines, prompts, where output starts and ends, and exit codes only from signed marks.
+An OSC 133 mark carrying its session's secret: one Raven's own shell integration printed, not target output.
 _Avoid_: trusted mark, real mark, nonce
 
 **Log entry tab**:
