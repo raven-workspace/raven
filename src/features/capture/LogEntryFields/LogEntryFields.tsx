@@ -1,8 +1,9 @@
 import { KeyIcon } from "@phosphor-icons/react";
 import { SHORTCUTS } from "../../../lib/shortcuts";
-import { Field, fieldLabelClass, Input, Select, Textarea, Toggle } from "../../../ui/index";
+import { Button, Field, fieldLabelClass, Input, Kbd, Select, Textarea, Toggle } from "../../../ui/index";
 import { HostChips } from "../HostChips/HostChips";
 import { KindFields } from "../KindFields/KindFields";
+import { PasteArea } from "../PasteArea/PasteArea";
 import type { LogEntryFormState } from "../useLogEntryForm";
 import "./LogEntryFields.scss";
 
@@ -12,10 +13,10 @@ import "./LogEntryFields.scss";
  * right column space them with their own gaps. The tab labels the hosts ("Hosts"), as its column does every field.
  */
 export function LogEntryFields({ form, labelHosts = false }: { form: LogEntryFormState; labelHosts?: boolean }) {
-  const { pd, r, hosts, hostsQ, set, enterSaves, captionRef, ranOnOptions } = form;
+  const { input, resolved, hosts, hostsQ, set, enterSaves, captionRef, ranOnOptions } = form;
   const chips = (
     <HostChips
-      hosts={hosts} linked={r.edits.hostIds} onLinked={(hostIds) => set({ hostIds })}
+      hosts={hosts} linked={resolved.edits.hostIds} onLinked={(hostIds) => set({ hostIds })}
       loadError={hostsQ.isError ? { retry: () => void hostsQ.refetch() } : null}
     />
   );
@@ -23,18 +24,18 @@ export function LogEntryFields({ form, labelHosts = false }: { form: LogEntryFor
     <>
       <Field label="Title">
         <Input
-          value={r.titleInput}
-          placeholder={r.autoTitle}
+          value={resolved.titleInput}
+          placeholder={resolved.autoTitle}
           onChange={(e) => set({ title: e.target.value, titleEdited: true })}
           onKeyDown={enterSaves}
         />
       </Field>
 
       <KindFields
-        content={r.edits.content}
-        caption={pd.caption}
+        content={resolved.edits.content}
+        caption={input.caption}
         onCaption={(caption) => set({ caption })}
-        flagKind={r.flagKind}
+        flagKind={resolved.flagKind}
         onFlagKind={(flagKind) => set({ flagKind })}
         onKeyDown={enterSaves}
         captionRef={captionRef}
@@ -51,17 +52,17 @@ export function LogEntryFields({ form, labelHosts = false }: { form: LogEntryFor
       ) : (
         chips
       )}
-      {r.servicesLine && <p className="log-entry-fields__services">{r.servicesLine}</p>}
-      {r.credentialsLine && (
+      {resolved.servicesLine && <p className="log-entry-fields__services">{resolved.servicesLine}</p>}
+      {resolved.credentialsLine && (
         // The only cue that saving writes credential rows: foreground text with a key, unlike the services line.
         <p className="log-entry-fields__credentials">
           <KeyIcon size={16} weight="regular" aria-hidden className="log-entry-fields__key" />
-          <span className="log-entry-fields__credentials-text">{r.credentialsLine}</span>
+          <span className="log-entry-fields__credentials-text">{resolved.credentialsLine}</span>
         </p>
       )}
       <Field label="Ran on">
         <Select
-          value={r.edits.ranOn}
+          value={resolved.edits.ranOn}
           onValueChange={(ranOn) => set({ ranOn })}
           placeholder="Machine"
           options={ranOnOptions.map((v) => ({ value: v, label: v }))}
@@ -72,7 +73,7 @@ export function LogEntryFields({ form, labelHosts = false }: { form: LogEntryFor
       <Field label="Observations">
         <Textarea
           rows={2}
-          value={pd.observations}
+          value={input.observations}
           placeholder="Tentative notes, not proven facts"
           onChange={(e) => set({ observations: e.target.value })}
           onKeyDown={enterSaves}
@@ -84,22 +85,63 @@ export function LogEntryFields({ form, labelHosts = false }: { form: LogEntryFor
 
 /** The toggles that apply: "Returned nothing" for a command, "Add as credentials" when a note holds them, "Private". */
 export function LogEntryToggles({ form }: { form: LogEntryFormState }) {
-  const { pd, r, kind, set } = form;
+  const { input, resolved, kind, set } = form;
   return (
     <>
       {kind === "command" && (
-        <Toggle on={pd.returnedNothing} keys={SHORTCUTS.captureReturnedNothing} onChange={() => set({ returnedNothing: !pd.returnedNothing })}>
+        <Toggle on={input.returnedNothing} keys={SHORTCUTS.logEntryReturnedNothing} onChange={() => set({ returnedNothing: !input.returnedNothing })}>
           Returned nothing
         </Toggle>
       )}
-      {r.credentials.length > 0 && (
-        <Toggle on={!pd.asNote} keys={SHORTCUTS.captureAsNote} onChange={() => set({ asNote: !pd.asNote })}>
-          Add as {r.credentials.length === 1 ? "credential" : "credentials"}
+      {resolved.credentials.length > 0 && (
+        <Toggle on={!input.asNote} keys={SHORTCUTS.logEntryAsNote} onChange={() => set({ asNote: !input.asNote })}>
+          Add as {resolved.credentials.length === 1 ? "credential" : "credentials"}
         </Toggle>
       )}
-      <Toggle on={pd.private} keys={SHORTCUTS.capturePrivate} onChange={() => set({ private: !pd.private })}>
+      <Toggle on={input.private} keys={SHORTCUTS.logEntryPrivate} onChange={() => set({ private: !input.private })}>
         Private
       </Toggle>
     </>
+  );
+}
+
+/**
+ * The paste area wired to the form. The tab fills its column with it (`fill`) and takes a dropped image (`takesDrop`);
+ * the sheet does neither.
+ */
+export function LogEntryPaste({ form, fill = false, takesDrop = false }: { form: LogEntryFormState; fill?: boolean; takesDrop?: boolean }) {
+  const { input, kind, set } = form;
+  return (
+    <PasteArea
+      fill={fill}
+      kind={kind}
+      text={input.text}
+      image={input.image}
+      bindRef={form.bindPaste}
+      onText={(text) => set({ text })}
+      onPaste={form.onPaste}
+      onDragOver={takesDrop ? form.onDragOver : undefined}
+      onDrop={takesDrop ? form.onDrop : undefined}
+      onKeyDown={kind === "note" ? form.noteEnter : form.enterSaves}
+      onRemoveImage={form.removeImage}
+    />
+  );
+}
+
+/** The save error line, empty until a save fails; it truncates in the flexible track both layouts give it. */
+export function LogEntryError({ form }: { form: LogEntryFormState }) {
+  return (
+    <p role="alert" className="log-entry-fields__error">
+      {form.error}
+    </p>
+  );
+}
+
+/** Save (⌘↵), off until the entry can be saved and while it saves. */
+export function LogEntrySave({ form, size }: { form: LogEntryFormState; size?: "sm" }) {
+  return (
+    <Button size={size} variant="primary" onClick={() => void form.save()} disabled={!form.resolved.canSave || form.saving}>
+      Save <Kbd variant="inline" aria-hidden>↵</Kbd>
+    </Button>
   );
 }

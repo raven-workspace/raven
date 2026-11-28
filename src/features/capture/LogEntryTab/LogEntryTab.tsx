@@ -1,14 +1,14 @@
 import { useEffect, useRef } from "react";
-import { useLocation, useNavigate, useParams } from "react-router";
-import { boardRoute, LOG_ENTRY_KEY, routeKey } from "../../../engines/tabs";
+import { useNavigate, useParams } from "react-router";
+import { LOG_ENTRY_KEY, routeKey } from "../../../engines/tabs";
 import type { Engagement } from "../../../types/engagement";
-import { Button, fieldLabelClass, Kbd } from "../../../ui/index";
+import { Button, fieldLabelClass } from "../../../ui/index";
 import { useEngagement } from "../../engagements/queries";
 import { tabId } from "../../workspace/EditorTabs/EditorTabs";
 import { useEditorTabsStore } from "../../workspace/useEditorTabsStore";
-import { LogEntryFields, LogEntryToggles } from "../LogEntryFields/LogEntryFields";
+import { useRoute } from "../../workspace/useRoute";
+import { LogEntryError, LogEntryFields, LogEntryPaste, LogEntrySave, LogEntryToggles } from "../LogEntryFields/LogEntryFields";
 import { KindChips } from "../KindChips/KindChips";
-import { PasteArea } from "../PasteArea/PasteArea";
 import { useLogEntryForm } from "../useLogEntryForm";
 import { useLogEntryStore } from "../useLogEntryStore";
 import { LOG_ENTRY_TAB_ID } from "./logEntryTabId";
@@ -20,15 +20,10 @@ import "./LogEntryTab.scss";
  */
 function useLeaveTab(engagementId: string) {
   const navigate = useNavigate();
-  const location = useLocation();
-  const route = `${location.pathname}${location.search}${location.hash}`;
+  const route = useRoute();
   return () => {
-    const tabs = useEditorTabsStore.getState();
-    const next = tabs.close(engagementId, LOG_ENTRY_KEY, route);
-    const from = useLogEntryStore.getState().returnRoute;
-    const fromKey = from ? routeKey(engagementId, from) : null;
-    const back = useEditorTabsStore.getState().byEngagement[engagementId]?.find((t) => t.key === fromKey);
-    const to = back?.route ?? next ?? boardRoute(engagementId);
+    const back = useLogEntryStore.getState().returnRoute;
+    const to = useEditorTabsStore.getState().closeAndReturn(engagementId, LOG_ENTRY_KEY, route, back);
     void navigate(to);
     const key = routeKey(engagementId, to);
     if (key) requestAnimationFrame(() => document.getElementById(tabId(key))?.focus());
@@ -39,7 +34,7 @@ function LogEntryTabForm({ engagement }: { engagement: Engagement }) {
   const pasteRef = useRef<HTMLElement | null>(null);
   const leave = useLeaveTab(engagement.id);
   const form = useLogEntryForm({ engagement, pasteRef, onSaved: leave, onDiscarded: leave });
-  const { pd, r, kind, notice, error, saving, msfWarning, set } = form;
+  const { kind, notice, msfWarning, set } = form;
 
   // The paste area has focus when the tab opens, so ⌘V lands there and only there.
   useEffect(() => {
@@ -51,19 +46,15 @@ function LogEntryTabForm({ engagement }: { engagement: Engagement }) {
       <div className="log-entry-tab__head">
         <div className="log-entry-tab__top">
           <KindChips kind={kind} onChange={(k) => set({ kind: k })} />
-          <p role="alert" className="log-entry-tab__error">
-            {error}
-          </p>
+          <LogEntryError form={form} />
           <LogEntryToggles form={form} />
           <Button size="sm" onClick={form.discard}>
             Discard
           </Button>
-          <Button size="sm" variant="primary" onClick={() => void form.save()} disabled={!r.canSave || saving}>
-            Save <Kbd variant="inline" aria-hidden>↵</Kbd>
-          </Button>
+          <LogEntrySave form={form} size="sm" />
         </div>
         {msfWarning && <p className="log-entry-tab__warning">{msfWarning}</p>}
-        {notice && <p className="log-entry-tab__warning">{notice}</p>}
+        {notice && <p className="log-entry-tab__notice">{notice}</p>}
       </div>
 
       <div className="log-entry-tab__body">
@@ -71,19 +62,7 @@ function LogEntryTabForm({ engagement }: { engagement: Engagement }) {
           <span className={fieldLabelClass} aria-hidden>
             Paste
           </span>
-          <PasteArea
-            fill
-            kind={kind}
-            text={pd.text}
-            image={pd.image}
-            bindRef={form.bindPaste}
-            onText={(text) => set({ text })}
-            onPaste={form.onPaste}
-            onDragOver={form.onDragOver}
-            onDrop={form.onDrop}
-            onKeyDown={kind === "note" ? form.noteEnter : form.enterSaves}
-            onRemoveImage={form.removeImage}
-          />
+          <LogEntryPaste form={form} fill takesDrop />
         </div>
         <div className="log-entry-tab__fields">
           <LogEntryFields form={form} labelHosts />

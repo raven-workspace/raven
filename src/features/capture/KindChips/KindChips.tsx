@@ -16,10 +16,10 @@ export function KindChips({ kind, onChange }: { kind: LogKind; onChange: (k: Log
       onValueChange={(v) => v && onChange(v as LogKind)}
     >
       {KINDS.map((k, i) => (
-        <ToggleGroupItem key={k.kind} value={k.kind} aria-keyshortcuts={ariaKeys(SHORTCUTS.captureKinds[i]!)} className="kind-chips__item">
+        <ToggleGroupItem key={k.kind} value={k.kind} aria-keyshortcuts={ariaKeys(SHORTCUTS.logEntryKinds[i]!)} className="kind-chips__item">
           {k.label}
           <Kbd variant="inline" aria-hidden>
-            {keyLabel(SHORTCUTS.captureKinds[i]!)}
+            {keyLabel(SHORTCUTS.logEntryKinds[i]!)}
           </Kbd>
         </ToggleGroupItem>
       ))}

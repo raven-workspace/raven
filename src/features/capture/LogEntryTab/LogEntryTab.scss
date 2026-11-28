@@ -46,14 +46,10 @@
     }
   }
 
-  .log-entry-tab__error {
-    min-width: 0;
-    @include truncate;
-    @include type(meta);
-    color: var(--warn);
-  }
-
-  .log-entry-tab__warning {
+  // The Metasploit warning (design §2.5) and, on the same line under the top row, a partial save's notice. They look
+  // alike for now; the notice has its own class so the two can part.
+  .log-entry-tab__warning,
+  .log-entry-tab__notice {
     @include type(meta);
     color: var(--warn);
   }

@@ -37,14 +37,14 @@
   }
 
   // Filling the log entry tab's paste column.
-  .paste-area--fill {
+  .paste-area__frame {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
     gap: var(--space-sm);
     min-height: 0;
   }
 
-  .paste-area--fill-thumb {
+  .paste-area__frame--thumb {
     grid-template-rows: max-content minmax(0, 1fr);
   }
 

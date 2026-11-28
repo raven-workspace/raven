@@ -2,10 +2,9 @@ import * as RD from "@radix-ui/react-dialog";
 import type { RefObject } from "react";
 import type { Engagement } from "../../../types/engagement";
 import { XIcon } from "@phosphor-icons/react";
-import { Button, Chip, IconButton, Kbd, Toolbar } from "../../../ui/index";
+import { Button, Chip, IconButton, Toolbar } from "../../../ui/index";
 import { KindChips } from "../KindChips/KindChips";
-import { LogEntryFields, LogEntryToggles } from "../LogEntryFields/LogEntryFields";
-import { PasteArea } from "../PasteArea/PasteArea";
+import { LogEntryError, LogEntryFields, LogEntryPaste, LogEntrySave, LogEntryToggles } from "../LogEntryFields/LogEntryFields";
 import { useLogEntryForm } from "../useLogEntryForm";
 import { useLogEntryStore } from "../useLogEntryStore";
 import "./LogEntryForm.scss";
@@ -22,14 +21,14 @@ export function LogEntryForm({ engagement, pasteRef }: { engagement: Engagement;
     onSaved: () => useLogEntryStore.getState().close(),
     onDiscarded: () => pasteRef.current?.focus(),
   });
-  const { pd, r, kind, notice, error, saving, msfWarning, set } = form;
+  const { input, kind, notice, msfWarning, set } = form;
 
   return (
     <div className="log-entry-form" onKeyDown={form.onKeyDown}>
       <header className="log-entry-form__header">
         <div className="log-entry-form__heading">
           <RD.Title className="log-entry-form__title">Add to log</RD.Title>
-          {pd.private && <Chip>Private, not in reports</Chip>}
+          {input.private && <Chip>Private, not in reports</Chip>}
         </div>
         <RD.Close asChild>
           <IconButton icon={XIcon} label="Close" shortcut="Esc" />
@@ -40,16 +39,7 @@ export function LogEntryForm({ engagement, pasteRef }: { engagement: Engagement;
         {notice && <p className="log-entry-form__notice">{notice}</p>}
         <KindChips kind={kind} onChange={(k) => set({ kind: k })} />
 
-        <PasteArea
-          kind={kind}
-          text={pd.text}
-          image={pd.image}
-          bindRef={form.bindPaste}
-          onText={(text) => set({ text })}
-          onPaste={form.onPaste}
-          onKeyDown={kind === "note" ? form.noteEnter : form.enterSaves}
-          onRemoveImage={form.removeImage}
-        />
+        <LogEntryPaste form={form} />
 
         <LogEntryFields form={form} />
 
@@ -61,12 +51,8 @@ export function LogEntryForm({ engagement, pasteRef }: { engagement: Engagement;
       {msfWarning && <p className="log-entry-form__warning">{msfWarning}</p>}
       <footer className="log-entry-form__footer">
         <Button onClick={form.discard}>Discard</Button>
-        <p role="alert" className="log-entry-form__error">
-          {error}
-        </p>
-        <Button variant="primary" onClick={() => void form.save()} disabled={!r.canSave || saving}>
-          Save <Kbd variant="inline" aria-hidden>↵</Kbd>
-        </Button>
+        <LogEntryError form={form} />
+        <LogEntrySave form={form} />
       </footer>
     </div>
   );

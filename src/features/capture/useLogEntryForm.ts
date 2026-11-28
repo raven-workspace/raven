@@ -12,7 +12,7 @@ import { EntryChangeError } from "../log/entryChange";
 import { useLog } from "../log/queries";
 import { useSettings } from "../settings/queries";
 import { clipboardImage, readImage, releaseImage } from "./imagePaste";
-import { KINDS, resolveCapture } from "./resolve";
+import { KINDS, resolveLogEntry } from "./resolve";
 import { saveCapture } from "./saveCapture";
 import { EMPTY_DRAFT, useLogEntryStore, type LogEntryDraft } from "./useLogEntryStore";
 
@@ -40,11 +40,11 @@ export function useLogEntryForm({ engagement, pasteRef, onSaved, onDiscarded }: 
   const listed = hostsQ.data ?? NO_HOSTS;
   const machines = useSettings().data?.machines ?? NO_MACHINES;
   const library = useLibrary();
-  const pd = useLogEntryStore((s) => s.drafts[id]) ?? EMPTY_DRAFT;
+  const input = useLogEntryStore((s) => s.drafts[id]) ?? EMPTY_DRAFT;
   // Hosts a failed save already created count as known, even before the list refetches.
   const hosts = useMemo(
-    () => (pd.created.length ? [...listed, ...pd.created.filter((c) => !listed.some((h) => h.id === c.id))] : listed),
-    [listed, pd.created],
+    () => (input.created.length ? [...listed, ...input.created.filter((c) => !listed.some((h) => h.id === c.id))] : listed),
+    [listed, input.created],
   );
   const presetHostId = useLogEntryStore((s) => s.hostId);
   const log = useLog(id).data;
@@ -54,9 +54,9 @@ export function useLogEntryForm({ engagement, pasteRef, onSaved, onDiscarded }: 
   const captionRef = useRef<HTMLInputElement>(null);
   const focusCaption = useRef(false);
 
-  const r = useMemo(
+  const resolved = useMemo(
     () =>
-      resolveCapture(pd, {
+      resolveLogEntry(input, {
         hosts,
         scope: engagement.scopeCidrs,
         domain: engagement.domain ?? "",
@@ -66,19 +66,19 @@ export function useLogEntryForm({ engagement, pasteRef, onSaved, onDiscarded }: 
         presetHostId,
         log,
       }),
-    [pd, hosts, machines, engagement, presetHostId, log, library],
+    [input, hosts, machines, engagement, presetHostId, log, library],
   );
-  const kind = r.edits.kind;
+  const kind = resolved.edits.kind;
   // Exam sims: warn (without blocking) when this entry uses Metasploit off the locked host.
   const msfWarning = useMemo(() => {
     if (engagement.kind !== "exam-sim" || !engagement.msfHostId) return null;
     const draft: LogEntry = {
-      id: "", engagementId: id, kind: r.edits.kind, title: "", titleEdited: false, ranOn: r.edits.ranOn || null,
-      hostIds: r.edits.hostIds, observations: null, returnedNothing: false, private: false, content: r.edits.content,
+      id: "", engagementId: id, kind: resolved.edits.kind, title: "", titleEdited: false, ranOn: resolved.edits.ranOn || null,
+      hostIds: resolved.edits.hostIds, observations: null, returnedNothing: false, private: false, content: resolved.edits.content,
       at: 0, createdAt: 0, updatedAt: 0,
     };
     return metasploitWarning(draft, engagement, metasploitHostIds(draft, engagement, hosts));
-  }, [engagement, hosts, id, r.edits]);
+  }, [engagement, hosts, id, resolved.edits]);
   const set = (patch: Partial<LogEntryDraft>) => useLogEntryStore.getState().update(id, patch);
 
   // After an image paste the caption is the next thing to type.
@@ -87,21 +87,21 @@ export function useLogEntryForm({ engagement, pasteRef, onSaved, onDiscarded }: 
       focusCaption.current = false;
       captionRef.current.focus();
     }
-  }, [pd.image]);
+  }, [input.image]);
 
   async function save() {
-    if (saving || !r.canSave) return;
+    if (saving || !resolved.canSave) return;
     setSaving(true);
     setError(null);
     const store = useLogEntryStore.getState();
-    const image = pd.image && (kind === "screenshot" || kind === "flag") ? { mime: pd.image.mime, dataBase64: pd.image.dataBase64 } : null;
+    const image = input.image && (kind === "screenshot" || kind === "flag") ? { mime: input.image.mime, dataBase64: input.image.dataBase64 } : null;
     // The save reports its own store change, summary and errors (the entry change); this form shows what's left.
     try {
       await saveCapture(qc, {
         engagementId: id,
-        draft: r.draft,
-        draftInput: r.draftInput,
-        edits: r.edits,
+        draft: resolved.draft,
+        draftInput: resolved.draftInput,
+        edits: resolved.edits,
         image,
         hosts,
         onHostCreated: (h) => {
@@ -134,17 +134,17 @@ export function useLogEntryForm({ engagement, pasteRef, onSaved, onDiscarded }: 
 
   /** In a note, Enter saves only while the text is one line (R9). */
   function noteEnter(e: KeyboardEvent<HTMLElement>) {
-    if (!pd.text.trim().includes("\n")) enterSaves(e);
+    if (!input.text.trim().includes("\n")) enterSaves(e);
   }
 
   /** The form's chords (⌘ on macOS, Ctrl on Linux); other modifiers with them do nothing. */
   function onKeyDown(e: KeyboardEvent<HTMLElement>) {
-    const n = SHORTCUTS.captureKinds.findIndex((sc) => matches(sc, e));
+    const n = SHORTCUTS.logEntryKinds.findIndex((sc) => matches(sc, e));
     if (n >= 0 && n < KINDS.length) set({ kind: KINDS[n]!.kind });
-    else if (matches(SHORTCUTS.capturePrivate, e)) set({ private: !pd.private });
-    else if (matches(SHORTCUTS.captureReturnedNothing, e) && kind === "command") set({ returnedNothing: !pd.returnedNothing });
-    else if (matches(SHORTCUTS.captureAsNote, e) && r.credentials.length) set({ asNote: !pd.asNote });
-    else if (matches(SHORTCUTS.captureSave, e)) void save();
+    else if (matches(SHORTCUTS.logEntryPrivate, e)) set({ private: !input.private });
+    else if (matches(SHORTCUTS.logEntryReturnedNothing, e) && kind === "command") set({ returnedNothing: !input.returnedNothing });
+    else if (matches(SHORTCUTS.logEntryAsNote, e) && resolved.credentials.length) set({ asNote: !input.asNote });
+    else if (matches(SHORTCUTS.logEntrySave, e)) void save();
     else return;
     e.preventDefault();
   }
@@ -183,7 +183,7 @@ export function useLogEntryForm({ engagement, pasteRef, onSaved, onDiscarded }: 
   }
 
   function removeImage() {
-    releaseImage(pd.image);
+    releaseImage(input.image);
     set({ image: null });
     pasteRef.current?.focus();
   }
@@ -195,13 +195,13 @@ export function useLogEntryForm({ engagement, pasteRef, onSaved, onDiscarded }: 
     onDiscarded();
   }
 
-  const ranOnOptions = Array.from(new Set([...machines, ...hosts.map((h) => h.name), r.edits.ranOn].filter(Boolean)));
+  const ranOnOptions = Array.from(new Set([...machines, ...hosts.map((h) => h.name), resolved.edits.ranOn].filter(Boolean)));
   const bindPaste = (el: HTMLElement | null) => {
     pasteRef.current = el;
   };
 
   return {
-    pd, r, kind, hosts, hostsQ, notice, error, saving, msfWarning, ranOnOptions, captionRef,
+    input, resolved, kind, hosts, hostsQ, notice, error, saving, msfWarning, ranOnOptions, captionRef,
     set, save, discard, enterSaves, noteEnter, onKeyDown, onPaste, onDragOver, onDrop, removeImage, bindPaste,
   };
 }

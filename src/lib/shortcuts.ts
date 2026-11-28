@@ -236,12 +236,12 @@ export const SHORTCUTS = {
   /** Copies LHOST from the status bar. ⇧ already: Ctrl+Alt+L on Linux. */
   copyLhost: shortcut("⌘⇧L"),
 
-  /* Quick capture */
-  captureKinds: [1, 2, 3, 4, 5].map((n) => shortcut(`⌘${n}`)),
-  capturePrivate: shortcut("⌘P"),
-  captureReturnedNothing: shortcut("⌘."),
-  captureAsNote: shortcut("⌘J"),
-  captureSave: shortcut("⌘↵"),
+  /* Log entry tab and sheet */
+  logEntryKinds: [1, 2, 3, 4, 5].map((n) => shortcut(`⌘${n}`)),
+  logEntryPrivate: shortcut("⌘P"),
+  logEntryReturnedNothing: shortcut("⌘."),
+  logEntryAsNote: shortcut("⌘J"),
+  logEntrySave: shortcut("⌘↵"),
 
   /* Notes */
   notesScope: shortcut("⌘E"),

@@ -5,7 +5,7 @@
 // (src/features/capture/resolve.ts: the host preset when capture is opened from the host's view, the flag kind from the
 // host's board column, a credential note's title) are mirrored here, because this file is also built for the Node-side
 // audit tooling, which can't load the form's code. src/test/reportCapturedHost.test.ts runs the same pastes through
-// `resolveCapture` and `saveCapture` and checks every row matches. Each flag is pasted as just its value, with capture
+// `resolveLogEntry` and `saveCapture` and checks every row matches. Each flag is pasted as just its value, with capture
 // opened from the host; its proof is a screenshot taken next to it (one captioned, one not) and, for proof.txt, a
 // separate command paste. The credential that opens the box was found on another host's share and pasted with no
 // host, so only the nxc result ties it here; no access grant is recorded. Synthetic throughout (10.10.30.x, RFC 5737

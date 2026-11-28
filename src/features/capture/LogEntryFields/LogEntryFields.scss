@@ -1,6 +1,7 @@
 @use "@/styles/abstracts/index" as *;
 
-// The log entry's fields: the hosts with their label (tab only), the services and credentials lines, Ran on.
+// The log entry's fields: the hosts with their label (tab only), the services and credentials lines, Ran on; and the
+// save error line both layouts show.
 @layer features {
   .log-entry-fields__hosts {
     display: grid;
@@ -32,5 +33,12 @@
 
   .log-entry-fields__ran-on {
     width: 14rem;
+  }
+
+  .log-entry-fields__error {
+    min-width: 0;
+    @include truncate;
+    @include type(meta);
+    color: var(--warn);
   }
 }

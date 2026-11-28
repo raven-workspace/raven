@@ -49,11 +49,6 @@
     color: var(--warn);
   }
 
-
-
-
-
-
   .log-entry-form__warning {
     padding: var(--space-md) var(--space-lg) 0;
     border-top: 1px solid var(--line);
@@ -68,12 +63,5 @@
     gap: var(--space-sm);
     padding: var(--space-md) var(--space-lg);
     border-top: 1px solid var(--line);
-  }
-
-  .log-entry-form__error {
-    min-width: 0;
-    @include truncate;
-    @include type(meta);
-    color: var(--warn);
   }
 }

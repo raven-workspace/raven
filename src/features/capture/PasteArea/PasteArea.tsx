@@ -78,5 +78,5 @@ export function PasteArea({ kind, text, image, bindRef, onText, onPaste, onDragO
     </>
   );
   // Filling, the thumbnail (when there is one) sits over the text area, which takes the rest of the height.
-  return fill ? <div className={cx("paste-area--fill", thumb && "paste-area--fill-thumb")}>{area}</div> : area;
+  return fill ? <div className={cx("paste-area__frame", thumb && "paste-area__frame--thumb")}>{area}</div> : area;
 }

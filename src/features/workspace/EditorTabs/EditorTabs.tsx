@@ -1,6 +1,6 @@
 import { X } from "@phosphor-icons/react";
 import { useEffect, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { boardRoute, pageOf, routeKey, type EditorTab, type TabPage } from "../../../engines/tabs";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
@@ -11,6 +11,7 @@ import { SECTIONS } from "../../engagements/sections/sections";
 import { useFindings } from "../../findings/queries";
 import { useHosts } from "../../hosts/queries";
 import { useEditorTabsStore } from "../useEditorTabsStore";
+import { useRoute } from "../useRoute";
 import "./EditorTabs.scss";
 
 const NO_TABS: readonly EditorTab[] = [];
@@ -62,8 +63,7 @@ function useLabels(engagementId: string) {
  */
 export function EditorTabs({ engagementId }: { engagementId: string }) {
   const navigate = useNavigate();
-  const location = useLocation();
-  const route = `${location.pathname}${location.search}${location.hash}`;
+  const route = useRoute();
   const activeKey = routeKey(engagementId, route);
   const tabs = useEditorTabsStore((s) => s.byEngagement[engagementId]) ?? NO_TABS;
   const { label, hosts, findings } = useLabels(engagementId);

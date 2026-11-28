@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { closeTab, dropTabs, parseStored, routeKey, storedForm, tabsStorageKey, visit, type EditorTab } from "../../engines/tabs";
+import { boardRoute, closeTab, dropTabs, parseStored, routeKey, storedForm, tabsStorageKey, visit, type EditorTab } from "../../engines/tabs";
 
 interface EditorTabsState {
   /** Each engagement's open tabs, in memory: routes with their search and hash. Cleared on lock. */
@@ -13,6 +13,13 @@ interface EditorTabsState {
   visit: (engagementId: string, route: string) => void;
   /** Closes the tab with `key`; when it was active (`route` is the route in view), returns the route to show next. */
   close: (engagementId: string, key: string, route: string) => string | null;
+  /** The engagement's open tab for the page `key`, if there is one. */
+  find: (engagementId: string, key: string) => EditorTab | undefined;
+  /**
+   * Closes the active tab with `key` and says where to go: back to `back`'s tab if it is still open, else the tab
+   * beside the closed one, as ⌘W picks, else the board.
+   */
+  closeAndReturn: (engagementId: string, key: string, route: string, back: string | null) => string;
   /** Takes out the tabs of pages that are gone (a deleted host or finding). */
   drop: (engagementId: string, keys: ReadonlySet<string>) => void;
   /** A deleted engagement's tabs go, from memory and from disk. */
@@ -68,6 +75,13 @@ export const useEditorTabsStore = create<EditorTabsState>()((set, get) => ({
     set((s) => ({ byEngagement: { ...s.byEngagement, [engagementId]: tabs } }));
     save(engagementId, tabs);
     return next;
+  },
+  find: (engagementId, key) => get().byEngagement[engagementId]?.find((t) => t.key === key),
+  closeAndReturn: (engagementId, key, route, back) => {
+    const next = get().close(engagementId, key, route);
+    const backKey = back ? routeKey(engagementId, back) : null;
+    const backTab = backKey ? get().find(engagementId, backKey) : undefined;
+    return backTab?.route ?? next ?? boardRoute(engagementId);
   },
   drop: (engagementId, keys) => {
     const before = get().byEngagement[engagementId] ?? [];

@@ -11,6 +11,7 @@ import { useNotesStore } from "../notes/useNotesStore";
 import { usePayloadsStore } from "../payloads/usePayloadsStore";
 import { GENERATOR_LIST_ID } from "../payloads/usePayloadSession/usePayloadSession";
 import { useEditorTabsStore } from "./useEditorTabsStore";
+import { useRoute } from "./useRoute";
 import { useTargetStore } from "./useTargetStore";
 
 /** What each reference page's key focuses when it is already in view. */
@@ -24,6 +25,7 @@ const KEYS: Record<string, ReferencePage> = { a: "arsenal", m: "manual", p: "pay
 export function useOpenView() {
   const navigate = useNavigate();
   const location = useLocation();
+  const route = useRoute();
   const engagementId = useMatch("/e/:id/*")?.params.id ?? null;
   const routeHost = useMatch("/e/:id/h/:hostId")?.params.hostId ?? null;
   const matched = {
@@ -36,7 +38,7 @@ export function useOpenView() {
   /** Shows a reference page: its tab where it was left (or `fresh`, a route of its own), else its full page. */
   const showReference = (page: ReferencePage, fresh?: string) => {
     if (!engagementId) return void navigate(fresh ?? `/${page}`);
-    const tab = useEditorTabsStore.getState().byEngagement[engagementId]?.find((t) => t.key === page);
+    const tab = useEditorTabsStore.getState().find(engagementId, page);
     void navigate(fresh ? `/e/${engagementId}${fresh}` : (tab?.route ?? `/e/${engagementId}/${page}`));
   };
   /** The page, or on it, its first control. */
@@ -47,8 +49,8 @@ export function useOpenView() {
   /** The note's tab, or on it, its text. */
   const showNotes = (hostId: string | null) => {
     if (!engagementId) return;
-    const route = hostId ? `/e/${engagementId}/notes/${encodeURIComponent(hostId)}` : `/e/${engagementId}/notes`;
-    if (route !== location.pathname) void navigate(route);
+    const notes = hostId ? `/e/${engagementId}/notes/${encodeURIComponent(hostId)}` : `/e/${engagementId}/notes`;
+    if (notes !== location.pathname) void navigate(notes);
     else document.querySelector<HTMLTextAreaElement>(`#${NOTES_PAGE_ID} textarea`)?.focus();
   };
   /** As N: on a host page its notes, else the engagement's (the notes store's subscription opens the tab). */
@@ -59,14 +61,13 @@ export function useOpenView() {
    */
   const showLogEntry = () => {
     if (!engagementId) return;
-    const route = `${location.pathname}${location.search}${location.hash}`;
     const hostId = useTargetStore.getState().byEngagement[engagementId] ?? null;
     if (routeKey(engagementId, route) === LOG_ENTRY_KEY) {
-      useLogEntryStore.setState({ hostId });
+      useLogEntryStore.getState().startTab({ hostId });
       document.querySelector<HTMLElement>(`#${LOG_ENTRY_TAB_ID} [aria-label="Paste"]`)?.focus();
       return;
     }
-    useLogEntryStore.setState({ hostId, returnRoute: route });
+    useLogEntryStore.getState().startTab({ hostId, returnRoute: route });
     void navigate(logEntryRoute(engagementId));
   };
   return { engagementId, routeHost, showReference, openReference, showNotes, openNotes, showLogEntry };
@@ -77,7 +78,7 @@ export function useOpenView() {
  * open as editor tabs inside an engagement, and Arsenal, Manual and Payloads as full pages from the Dashboard. Every
  * way in that used to open a drawer (A, P, N, ⌘K, a card link, More in Arsenal) still asks the drawer's store to open;
  * this turns that request into the page, and the drawer itself is never mounted. The log entry sheet went the same
- * way: L and the Explorer's Plus open the log entry tab (design §2.5).
+ * way: this hands the log entry store an opener, so L and the Explorer's Plus open the log entry tab (design §2.5).
  */
 export function useDrawerTabs() {
   const { showReference, openReference, showNotes, showLogEntry, engagementId, routeHost } = useOpenView();
@@ -113,16 +114,15 @@ export function useDrawerTabs() {
       const target = eid ? (useTargetStore.getState().byEngagement[eid] ?? null) : null;
       latest.current.showNotes(s.scope === "host" ? (host ?? target) : null);
     });
-    const offLogEntry = useLogEntryStore.subscribe((s) => {
-      if (!s.open) return;
-      useLogEntryStore.setState({ open: false });
-      if (s.engagementId === latest.current.engagementId) latest.current.showLogEntry();
+    // L and the Explorer's Plus open the log entry tab here, never the sheet.
+    useLogEntryStore.getState().setOpenTab((eid) => {
+      if (eid === latest.current.engagementId) latest.current.showLogEntry();
     });
     return () => {
       offArsenal();
       offPayloads();
       offNotes();
-      offLogEntry();
+      useLogEntryStore.getState().setOpenTab(null);
     };
   }, []);
 

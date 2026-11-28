@@ -44,11 +44,13 @@ export const EMPTY_DRAFT: LogEntryDraft = {
 };
 
 interface LogEntryState {
-  /**
-   * A request to open the form (L, the Explorer's Plus). The engagement shell shows its sheet while it holds; the
-   * workspace shell turns it into the log entry tab at once and sets it back (useDrawerTabs).
-   */
+  /** The engagement shell's sheet is showing. Never set while `openTab` is, as the workspace shell has no sheet. */
   open: boolean;
+  /**
+   * Opens the log entry tab in place of the sheet: the workspace shell sets it while it is mounted (useDrawerTabs), so
+   * L and the Explorer's Plus open the tab there.
+   */
+  openTab: ((engagementId: string) => void) | null;
   engagementId: string | null;
   /** Host linked to start: the host view's in the engagement shell, Target in the workspace shell. */
   hostId: string | null;
@@ -60,7 +62,14 @@ interface LogEntryState {
   drafts: Record<string, LogEntryDraft>;
   /** Shown in the form after a partial save. */
   notice: string | null;
+  /** L or the Explorer's Plus: the log entry tab where the workspace shell set `openTab`, else the sheet. */
   openLogEntry: (o: { engagementId: string; hostId?: string | null }) => void;
+  setOpenTab: (openTab: ((engagementId: string) => void) | null) => void;
+  /**
+   * The log entry tab is opening or already in view: `hostId` (Target) is linked to start, and `returnRoute`, when
+   * given, is where Save goes back to.
+   */
+  startTab: (o: { hostId: string | null; returnRoute?: string }) => void;
   close: () => void;
   update: (engagementId: string, patch: Partial<LogEntryDraft>) => void;
   discard: (engagementId: string) => void;
@@ -68,20 +77,26 @@ interface LogEntryState {
   reset: () => void;
 }
 
+// `openTab` belongs to the mounted shell, not the vault session, so `reset` leaves it.
 const initial = { open: false, engagementId: null, hostId: null, returnRoute: null, returnFocus: null, drafts: {}, notice: null };
 
 export const useLogEntryStore = create<LogEntryState>()((set, get) => ({
   ...initial,
+  openTab: null,
   openLogEntry: ({ engagementId, hostId = null }) => {
     const active = document.activeElement;
+    const { openTab } = get();
     set({
-      open: true,
+      open: openTab === null,
       engagementId,
       hostId,
       notice: null,
       returnFocus: active instanceof HTMLElement && active !== document.body ? active : null,
     });
+    openTab?.(engagementId);
   },
+  setOpenTab: (openTab) => set({ openTab }),
+  startTab: ({ hostId, returnRoute }) => set(returnRoute === undefined ? { hostId } : { hostId, returnRoute }),
   close: () => set({ open: false, notice: null }),
   update: (engagementId, patch) =>
     set((s) => {

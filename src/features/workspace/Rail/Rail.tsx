@@ -15,7 +15,7 @@ import {
   TerminalWindow,
   type Icon,
 } from "@phosphor-icons/react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { RAIL_SECTIONS, railViewOf, type RailSection, type RailView } from "../../../engines/rail";
 import { pageOf } from "../../../engines/tabs";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
@@ -26,6 +26,7 @@ import { SECTIONS, sectionPath } from "../../engagements/sections/sections";
 import { useVaultLock } from "../../vault/VaultGate/VaultGate";
 import { useOpenView } from "../useDrawerTabs";
 import { useExplorerStore } from "../useExplorerStore";
+import { useRoute } from "../useRoute";
 import "./Rail.scss";
 
 const SECTION_ICONS: Record<RailSection, Icon> = {
@@ -93,8 +94,7 @@ function Slot({ view, current, icon, label, keys, onClick, expanded }: {
  */
 export function Rail({ engagementId }: { engagementId: string }) {
   const navigate = useNavigate();
-  const location = useLocation();
-  const route = `${location.pathname}${location.search}${location.hash}`;
+  const route = useRoute();
   const current = railViewOf(pageOf(engagementId, route));
   const explorerOpen = useExplorerStore((s) => s.open);
   const { openReference, openNotes } = useOpenView();
