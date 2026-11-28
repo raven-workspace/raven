@@ -53,14 +53,14 @@ pub struct SessionEnv {
 }
 
 /// Build the command for `shell` starting in `cwd`. `integration_dir` holds the files `write_integration` wrote;
-/// `overrides` are set last (tests use them to give the shell its own `HOME`).
+/// `env_overrides` are set last (tests use them to give the shell its own `HOME`).
 pub fn command(
     shell: &Path,
     integration_dir: &Path,
     cwd: &Path,
     env: &SessionEnv,
     preload: bool,
-    overrides: &[(OsString, OsString)],
+    env_overrides: &[(OsString, OsString)],
 ) -> Command {
     let kind = ShellKind::of(shell);
     let mut cmd = Command::new(shell);
@@ -86,7 +86,7 @@ pub fn command(
         Some(lhost) => cmd.env("LHOST", lhost),
         None => cmd.env_remove("LHOST"),
     };
-    for (key, value) in overrides {
+    for (key, value) in env_overrides {
         cmd.env(key, value);
     }
     if preload && kind.preloads_history() {
@@ -96,7 +96,7 @@ pub fn command(
     match kind {
         ShellKind::Zsh => {
             let lookup = |key: &str| {
-                overrides
+                env_overrides
                     .iter()
                     .find(|(k, _)| k == key)
                     .map(|(_, value)| value.clone())

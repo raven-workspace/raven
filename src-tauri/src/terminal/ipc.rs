@@ -15,9 +15,10 @@ use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::session::{
-    HistorySink, OutputSink, PinnedHost, SessionEvents, SessionInfo, SessionManager, ShellConfig, SpawnRequest,
+    HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo, SessionManager, ShellConfig,
+    SpawnRequest,
 };
-use super::TerminalError;
+use super::{Size, TerminalError};
 use crate::commands::{VaultState, off_main, with_vault};
 use crate::error::{AppError, AppResult};
 use crate::vault::Vault;
@@ -32,6 +33,7 @@ impl From<TerminalError> for AppError {
     fn from(error: TerminalError) -> Self {
         match error {
             TerminalError::NoSession => AppError::NotFound,
+            TerminalError::ZeroSize => AppError::validation("cols", TerminalError::ZeroSize.to_string()),
             other => AppError::Io(other.to_string()),
         }
     }
@@ -57,7 +59,7 @@ impl OutputSink for ChannelSink {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ExitEvent {
-    session_id: String,
+    session_id: SessionId,
     engagement_id: String,
     exit_code: Option<i32>,
 }
@@ -73,8 +75,14 @@ impl SessionEvents for AppEvents {
     }
 }
 
+/// A typed command line on its way to the vault.
+struct QueuedCommand {
+    engagement_id: String,
+    command: String,
+}
+
 /// Command lines waiting to be written to the vault, oldest first.
-type Pending = Arc<Mutex<Vec<(String, String)>>>;
+type Pending = Arc<Mutex<Vec<QueuedCommand>>>;
 
 /// Records typed command lines in the vault from a thread of its own, so a session never waits on the vault
 /// lock. While the vault is locked they wait in memory and are written once it is open again.
@@ -102,7 +110,10 @@ impl VaultHistory {
 
 impl HistorySink for VaultHistory {
     fn record(&self, engagement_id: &str, command: &str) {
-        self.pending.lock().unwrap_or_else(|e| e.into_inner()).push((engagement_id.into(), command.into()));
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).push(QueuedCommand {
+            engagement_id: engagement_id.into(),
+            command: command.into(),
+        });
         let _ = self.wake.lock().unwrap_or_else(|e| e.into_inner()).send(());
     }
 }
@@ -115,7 +126,7 @@ struct PendingHistory(Pending);
 fn write_pending(vault: &Vault, pending: &Pending) {
     let Ok(conn) = vault.conn() else { return };
     let lines = std::mem::take(&mut *pending.lock().unwrap_or_else(|e| e.into_inner()));
-    for (engagement_id, command) in lines {
+    for QueuedCommand { engagement_id, command } in lines {
         // An engagement deleted since is the only way this fails: its history goes with it.
         let _ = terminal_history::record(conn, &engagement_id, &command);
     }
@@ -135,10 +146,8 @@ pub async fn terminal_spawn(
     rows: u16,
     on_output: Channel,
 ) -> AppResult<SessionInfo> {
-    if cols == 0 || rows == 0 {
-        return Err(AppError::validation("cols", "a terminal needs at least one column and one row"));
-    }
-    let root = terminal_history::default_folder_root()?;
+    let size = Size::new(cols, rows)?;
+    let root = engagements::folder_root()?;
     let lookup = app.clone();
     let request = with_vault(app.clone(), move |v| {
         if let Some(pending) = lookup.try_state::<PendingHistory>() {
@@ -157,7 +166,7 @@ pub async fn terminal_spawn(
             None => None,
         };
         let lhost = Some(settings::get(conn)?.attacker_ip).filter(|ip| !ip.trim().is_empty());
-        let folder = terminal_history::engagement_folder(conn, &root, &engagement.id)?;
+        let folder = engagements::folder(conn, &root, &engagement.id)?;
         let history = terminal_history::recent(conn, &engagement.id, terminal_history::PRELOAD_LIMIT)?;
         Ok(SpawnRequest {
             engagement_id: engagement.id,
@@ -166,8 +175,7 @@ pub async fn terminal_spawn(
             lhost,
             folder,
             history,
-            cols,
-            rows,
+            size,
         })
     })
     .await?;
@@ -182,19 +190,20 @@ pub async fn terminal_list(app: AppHandle, engagement_id: String) -> AppResult<V
 
 /// Send a session's output to `on_output` from now on, starting with a redraw of its screen and scrollback.
 #[tauri::command]
-pub async fn terminal_attach(app: AppHandle, session_id: String, on_output: Channel) -> AppResult<SessionInfo> {
+pub async fn terminal_attach(app: AppHandle, session_id: SessionId, on_output: Channel) -> AppResult<SessionInfo> {
     Ok(sessions(&app).attach(&session_id, Box::new(ChannelSink(on_output)))?)
 }
 
 /// Type bytes into a session. The body is the raw bytes; the `raven-session` header names the session.
 #[tauri::command]
 pub async fn terminal_write(app: AppHandle, request: Request<'_>) -> AppResult<()> {
-    let session_id = request
+    let session_id: SessionId = request
         .headers()
         .get(SESSION_HEADER)
         .and_then(|value| value.to_str().ok())
         .ok_or_else(|| AppError::validation("session", "no session named"))?
-        .to_owned();
+        .to_owned()
+        .into();
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err(AppError::validation("body", "write takes raw bytes"));
     };
@@ -203,12 +212,12 @@ pub async fn terminal_write(app: AppHandle, request: Request<'_>) -> AppResult<(
 }
 
 #[tauri::command]
-pub async fn terminal_resize(app: AppHandle, session_id: String, cols: u16, rows: u16) -> AppResult<()> {
-    Ok(sessions(&app).resize(&session_id, cols, rows)?)
+pub async fn terminal_resize(app: AppHandle, session_id: SessionId, cols: u16, rows: u16) -> AppResult<()> {
+    Ok(sessions(&app).resize(&session_id, Size::new(cols, rows)?)?)
 }
 
 /// End a session: its shell is hung up and its state dropped.
 #[tauri::command]
-pub async fn terminal_close(app: AppHandle, session_id: String) -> AppResult<()> {
+pub async fn terminal_close(app: AppHandle, session_id: SessionId) -> AppResult<()> {
     Ok(sessions(&app).close(&session_id)?)
 }

@@ -216,6 +216,8 @@ mod tests {
         assert!(security["csp"].is_string());
     }
 
+    include!("../build/registered_commands.rs");
+
     /// The quoted names between `start` and the next `end` in `text`.
     fn quoted(text: &str, start: &str, end: &str) -> Vec<String> {
         let from = text.find(start).unwrap_or_else(|| panic!("no {start}")) + start.len();
@@ -223,26 +225,13 @@ mod tests {
         block.split('"').skip(1).step_by(2).map(str::to_owned).collect()
     }
 
-    /// SR-1: with the app's ACL manifest (build.rs), a command the capability doesn't allow by name can't be called,
-    /// and one the manifest doesn't list has no permission at all. Every registered command must be in both.
+    /// SR-1: with the app's ACL manifest (build.rs), a command the capability doesn't allow by name can't be called.
+    /// build.rs writes `permissions/app.toml` from `generate_handler!`; this checks that every command landed in the
+    /// right set and that the capability grants both.
     #[test]
     fn every_command_is_in_the_acl_manifest_and_allowed_by_the_capability() {
-        let lib = include_str!("lib.rs");
-        let handlers = &lib[lib.find("generate_handler![").unwrap()..];
-        let handlers = &handlers[..handlers.find("])").unwrap()];
-        let registered: Vec<String> = handlers
-            .lines()
-            .map(str::trim)
-            .filter(|line| !line.starts_with('#') && line.ends_with(','))
-            .map(|line| line.trim_end_matches(',').rsplit("::").next().unwrap().to_owned())
-            .collect();
-        assert!(registered.len() > 100, "parsed {} commands", registered.len());
-
-        let build = include_str!("../build.rs");
-        let app = quoted(build, "const APP_COMMANDS: &[&str] = &[", "];");
-        let terminal = quoted(build, "const TERMINAL_COMMANDS: &[&str] = &[", "];");
-        let manifest: Vec<String> = app.iter().chain(&terminal).cloned().collect();
-        assert_eq!(manifest, registered, "build.rs must list generate_handler!'s commands, in order");
+        let (app, terminal) = registered_commands(include_str!("lib.rs"));
+        assert!(app.len() > 100, "parsed {} commands", app.len());
         assert_eq!(
             terminal,
             ["terminal_spawn", "terminal_list", "terminal_attach", "terminal_write", "terminal_resize", "terminal_close"]

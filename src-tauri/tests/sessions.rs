@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use raven_lib::terminal::Screen;
+use raven_lib::terminal::{Screen, Size};
 use raven_lib::terminal::session::{
-    HistorySink, OutputSink, PinnedHost, SessionEvents, SessionInfo, SessionManager, ShellConfig, SpawnRequest,
+    HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo, SessionManager, ShellConfig,
+    SpawnRequest,
 };
 
 #[derive(Clone, Default)]
@@ -46,7 +47,7 @@ impl HistorySink for History {
 }
 
 #[derive(Default)]
-struct Exits(Mutex<Vec<(String, Option<i32>)>>);
+struct Exits(Mutex<Vec<(SessionId, Option<i32>)>>);
 
 impl SessionEvents for Exits {
     fn exited(&self, info: &SessionInfo, exit_code: Option<i32>) {
@@ -90,7 +91,7 @@ fn rig(shell: &str, files: &[(&str, &str)]) -> Rig {
     let config = ShellConfig {
         shell: shell_path(shell),
         integration_dir: root.join("integration"),
-        env: vec![
+        env_overrides: vec![
             (OsString::from("HOME"), home.clone().into_os_string()),
             (OsString::from("ZDOTDIR"), home.clone().into_os_string()),
         ],
@@ -109,8 +110,7 @@ impl Rig {
             lhost: Some("192.0.2.200".into()),
             folder: self.folder.clone(),
             history: self.history.of("e1"),
-            cols: 100,
-            rows: 30,
+            size: Size::new(100, 30).unwrap(),
         };
         let info = self.manager.spawn(request, Box::new(out.clone())).expect("spawn a session");
         (info, out)
@@ -289,7 +289,7 @@ fn resize_reaches_the_shell() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
     let (session, _) = r.spawn(None);
     r.wait_prompt(&session);
-    r.manager.resize(&session.id, 132, 40).unwrap();
+    r.manager.resize(&session.id, Size::new(132, 40).unwrap()).unwrap();
     r.run(&session, "echo size=$COLUMNS:$LINES");
     r.wait_for(&session, "the new size", |text| text.contains("\nsize=132:40\n"));
     r.manager.close(&session.id).unwrap();

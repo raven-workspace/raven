@@ -16,11 +16,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use portable_pty::{MasterPty, PtySize};
-use serde::Serialize;
+use portable_pty::MasterPty;
+use serde::{Deserialize, Serialize};
 
 use super::shell::{self, SessionEnv, ShellKind};
-use super::{MarkKind, Screen, TerminalError, TerminalResult, pty};
+use super::{MarkKind, Screen, Size, TerminalError, TerminalResult, pty};
 
 /// Output is held this long after its first byte, then sent as one message (spec: every 5–16 ms).
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(8);
@@ -44,11 +44,28 @@ pub trait SessionEvents: Send + Sync + 'static {
     fn exited(&self, info: &SessionInfo, exit_code: Option<i32>);
 }
 
+/// A session's id: a UUID Rust gives it when it opens. The webview only ever hands one back.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SessionId(String);
+
+impl SessionId {
+    fn new() -> Self {
+        SessionId(uuid::Uuid::new_v4().to_string())
+    }
+}
+
+impl From<String> for SessionId {
+    fn from(id: String) -> Self {
+        SessionId(id)
+    }
+}
+
 /// What the webview knows about a session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
-    pub id: String,
+    pub id: SessionId,
     pub engagement_id: String,
     /// The host that was Target when it opened; `None` for the engagement alone.
     pub host_id: Option<String>,
@@ -81,8 +98,7 @@ pub struct SpawnRequest {
     pub folder: PathBuf,
     /// This engagement's command lines, oldest first.
     pub history: Vec<String>,
-    pub cols: u16,
-    pub rows: u16,
+    pub size: Size,
 }
 
 /// Which shell sessions run and where Raven's integration files live.
@@ -91,13 +107,13 @@ pub struct ShellConfig {
     pub shell: PathBuf,
     pub integration_dir: PathBuf,
     /// Set last in every session's environment. Tests give the shell its own `HOME` with them.
-    pub env: Vec<(OsString, OsString)>,
+    pub env_overrides: Vec<(OsString, OsString)>,
 }
 
 impl ShellConfig {
     /// The user's login shell, with integration files under `integration_dir`.
     pub fn login(integration_dir: PathBuf) -> ShellConfig {
-        ShellConfig { shell: shell::login_shell_path(), integration_dir, env: Vec::new() }
+        ShellConfig { shell: shell::login_shell_path(), integration_dir, env_overrides: Vec::new() }
     }
 }
 
@@ -106,7 +122,7 @@ enum Message {
     Eof,
     Exited(Option<i32>),
     Attach(Box<dyn OutputSink>),
-    Resize(u16, u16),
+    Resize(Size),
     PlainText(Sender<String>),
     Close,
 }
@@ -121,7 +137,15 @@ struct Session {
     seq: u64,
 }
 
-type Sessions = Arc<Mutex<HashMap<String, Session>>>;
+impl Session {
+    /// Hang up the shell and stop the session thread. The session must already be out of the map.
+    fn end(self) {
+        hang_up(self.pid);
+        let _ = self.to_thread.send(Message::Close);
+    }
+}
+
+type Sessions = Arc<Mutex<HashMap<SessionId, Session>>>;
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -154,7 +178,7 @@ impl SessionManager {
             let mut written = locked(&self.integration_written);
             if !*written {
                 shell::write_integration(&self.config.integration_dir)
-                    .map_err(|e| TerminalError::Pty(format!("could not write the shell integration: {e}")))?;
+                    .map_err(|e| TerminalError::pty(format!("could not write the shell integration: {e}")))?;
                 *written = true;
             }
         }
@@ -171,11 +195,11 @@ impl SessionManager {
             &request.folder,
             &env,
             preload.is_some(),
-            &self.config.env,
+            &self.config.env_overrides,
         );
 
         let info = SessionInfo {
-            id: uuid::Uuid::new_v4().to_string(),
+            id: SessionId::new(),
             engagement_id: request.engagement_id.clone(),
             host_id: request.host.as_ref().map(|host| host.id.clone()),
             host_name: request.host.as_ref().map(|host| host.name.clone()),
@@ -191,11 +215,11 @@ impl SessionManager {
             let sessions = Arc::clone(&self.sessions);
             let history = Arc::clone(&self.history);
             let events = Arc::clone(&self.events);
-            let (cols, rows) = (request.cols, request.rows);
+            let size = request.size;
             std::thread::Builder::new()
                 .name("raven-session".into())
                 .spawn(move || {
-                    let screen = match Screen::new(cols, rows) {
+                    let screen = match Screen::new(size.cols(), size.rows()) {
                         Ok(screen) => screen,
                         Err(error) => {
                             let _ = ready_tx.send(Err(error));
@@ -205,11 +229,11 @@ impl SessionManager {
                     let _ = ready_tx.send(Ok(()));
                     run(SessionThread { info, screen, sink: Some(sink), rx: from_outside, sessions, history, events });
                 })
-                .map_err(|e| TerminalError::Pty(e.to_string()))?;
+                .map_err(TerminalError::pty)?;
         }
-        ready_rx.recv().map_err(|_| TerminalError::Pty("the session thread stopped".into()))??;
+        ready_rx.recv().map_err(|_| TerminalError::pty("the session thread stopped"))??;
 
-        let spawned = match pty::spawn(cmd, request.cols, request.rows, preload) {
+        let spawned = match pty::spawn(cmd, request.size, preload) {
             Ok(spawned) => spawned,
             Err(error) => {
                 let _ = to_thread.send(Message::Close);
@@ -218,8 +242,8 @@ impl SessionManager {
         };
         let pty::Spawned { master, mut child } = spawned;
         let pid = child.id();
-        let reader = master.try_clone_reader().map_err(|e| TerminalError::Pty(e.to_string()));
-        let writer = master.take_writer().map_err(|e| TerminalError::Pty(e.to_string()));
+        let reader = master.try_clone_reader().map_err(TerminalError::pty);
+        let writer = master.take_writer().map_err(TerminalError::pty);
         let (mut reader, writer) = match (reader, writer) {
             (Ok(reader), Ok(writer)) => (reader, writer),
             (Err(error), _) | (_, Err(error)) => {
@@ -250,7 +274,7 @@ impl SessionManager {
                 }
                 let _ = output.send(Message::Eof);
             })
-            .map_err(|e| TerminalError::Pty(e.to_string()))?;
+            .map_err(TerminalError::pty)?;
         let exited = to_thread.clone();
         std::thread::Builder::new()
             .name("raven-session-reaper".into())
@@ -258,7 +282,7 @@ impl SessionManager {
                 let code = child.wait().ok().and_then(|status| status.code());
                 let _ = exited.send(Message::Exited(code));
             })
-            .map_err(|e| TerminalError::Pty(e.to_string()))?;
+            .map_err(TerminalError::pty)?;
 
         locked(&self.sessions).insert(
             info.id.clone(),
@@ -289,7 +313,7 @@ impl SessionManager {
 
     /// Send the session's output to `sink` from now on, starting with a redraw of everything Rust holds. The
     /// previous sink, from a webview that reloaded, gets nothing more.
-    pub fn attach(&self, session_id: &str, sink: Box<dyn OutputSink>) -> TerminalResult<SessionInfo> {
+    pub fn attach(&self, session_id: &SessionId, sink: Box<dyn OutputSink>) -> TerminalResult<SessionInfo> {
         let sessions = locked(&self.sessions);
         let session = sessions.get(session_id).ok_or(TerminalError::NoSession)?;
         session.to_thread.send(Message::Attach(sink)).map_err(|_| TerminalError::NoSession)?;
@@ -297,42 +321,35 @@ impl SessionManager {
     }
 
     /// Type `bytes` into the session's shell.
-    pub fn write(&self, session_id: &str, bytes: &[u8]) -> TerminalResult<()> {
+    pub fn write(&self, session_id: &SessionId, bytes: &[u8]) -> TerminalResult<()> {
         let writer = {
             let sessions = locked(&self.sessions);
             Arc::clone(&sessions.get(session_id).ok_or(TerminalError::NoSession)?.writer)
         };
         let mut writer = locked(&writer);
-        writer.write_all(bytes).and_then(|()| writer.flush()).map_err(|e| TerminalError::Pty(e.to_string()))
+        writer.write_all(bytes).and_then(|()| writer.flush()).map_err(TerminalError::pty)
     }
 
     /// Resize the session's PTY and screen.
-    pub fn resize(&self, session_id: &str, cols: u16, rows: u16) -> TerminalResult<()> {
-        if cols == 0 || rows == 0 {
-            return Err(TerminalError::Pty("a terminal needs at least one column and one row".into()));
-        }
+    pub fn resize(&self, session_id: &SessionId, size: Size) -> TerminalResult<()> {
         let (master, to_thread) = {
             let sessions = locked(&self.sessions);
             let session = sessions.get(session_id).ok_or(TerminalError::NoSession)?;
             (Arc::clone(&session.master), session.to_thread.clone())
         };
-        locked(&master)
-            .resize(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
-            .map_err(|e| TerminalError::Pty(e.to_string()))?;
-        let _ = to_thread.send(Message::Resize(cols, rows));
+        locked(&master).resize(size.pty()).map_err(TerminalError::pty)?;
+        let _ = to_thread.send(Message::Resize(size));
         Ok(())
     }
 
     /// End the session: hang up its shell and drop its state.
-    pub fn close(&self, session_id: &str) -> TerminalResult<()> {
-        let session = locked(&self.sessions).remove(session_id).ok_or(TerminalError::NoSession)?;
-        hang_up(session.pid);
-        let _ = session.to_thread.send(Message::Close);
+    pub fn close(&self, session_id: &SessionId) -> TerminalResult<()> {
+        locked(&self.sessions).remove(session_id).ok_or(TerminalError::NoSession)?.end();
         Ok(())
     }
 
     /// The session's screen and scrollback as plain text, read from libghostty-vt.
-    pub fn plain_text(&self, session_id: &str) -> TerminalResult<String> {
+    pub fn plain_text(&self, session_id: &SessionId) -> TerminalResult<String> {
         let (tx, rx) = mpsc::channel();
         {
             let sessions = locked(&self.sessions);
@@ -346,8 +363,7 @@ impl SessionManager {
 impl Drop for SessionManager {
     fn drop(&mut self) {
         for (_, session) in locked(&self.sessions).drain() {
-            hang_up(session.pid);
-            let _ = session.to_thread.send(Message::Close);
+            session.end();
         }
     }
 }
@@ -372,7 +388,7 @@ struct SessionThread {
     events: Arc<dyn SessionEvents>,
 }
 
-fn run(mut s: SessionThread) {
+fn run(mut session: SessionThread) {
     let mut pending: Vec<u8> = Vec::new();
     let mut batch_started: Option<Instant> = None;
     let mut eof = false;
@@ -382,15 +398,15 @@ fn run(mut s: SessionThread) {
         let deadlines = [batch_started.map(|t| t + BATCH_INTERVAL), exit.map(|(_, t)| t + EXIT_DRAIN)];
         let wait = deadlines.into_iter().flatten().min().map(|t| t.saturating_duration_since(now));
         let message = match wait {
-            Some(wait) => s.rx.recv_timeout(wait),
-            None => s.rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(wait) => session.rx.recv_timeout(wait),
+            None => session.rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match message {
             Ok(Message::Output(bytes)) => {
-                s.screen.feed(&bytes);
-                for mark in s.screen.take_marks() {
+                session.screen.feed(&bytes);
+                for mark in session.screen.take_marks() {
                     if mark.kind == MarkKind::OutputStart && !mark.command.is_empty() {
-                        s.history.record(&s.info.engagement_id, &String::from_utf8_lossy(&mark.command));
+                        session.history.record(&session.info.engagement_id, &String::from_utf8_lossy(&mark.command));
                     }
                 }
                 pending.extend_from_slice(&bytes);
@@ -402,16 +418,16 @@ fn run(mut s: SessionThread) {
                 // The redraw already holds whatever was waiting to go out.
                 pending.clear();
                 batch_started = None;
-                let snapshot = s.screen.vt_snapshot().unwrap_or_default();
+                let snapshot = session.screen.vt_snapshot().unwrap_or_default();
                 if sink.send(snapshot) {
-                    s.sink = Some(sink);
+                    session.sink = Some(sink);
                 }
             }
-            Ok(Message::Resize(cols, rows)) => {
-                let _ = s.screen.resize(cols, rows);
+            Ok(Message::Resize(size)) => {
+                let _ = session.screen.resize(size.cols(), size.rows());
             }
             Ok(Message::PlainText(reply)) => {
-                let _ = reply.send(s.screen.plain_text().unwrap_or_default());
+                let _ = reply.send(session.screen.plain_text().unwrap_or_default());
             }
             Ok(Message::Close) | Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
@@ -419,17 +435,17 @@ fn run(mut s: SessionThread) {
 
         let due = batch_started.is_some_and(|t| t.elapsed() >= BATCH_INTERVAL) || pending.len() >= BATCH_MAX_BYTES;
         if due || (exit.is_some() && eof) {
-            flush(&mut s.sink, &mut pending);
+            flush(&mut session.sink, &mut pending);
             batch_started = None;
         }
         if let Some((code, at)) = exit
             && (eof || at.elapsed() >= EXIT_DRAIN)
         {
-            flush(&mut s.sink, &mut pending);
+            flush(&mut session.sink, &mut pending);
             // Gone already if the session was closed: then nobody needs telling.
-            let removed = locked(&s.sessions).remove(&s.info.id).is_some();
+            let removed = locked(&session.sessions).remove(&session.info.id).is_some();
             if removed {
-                s.events.exited(&s.info, code);
+                session.events.exited(&session.info, code);
             }
             return;
         }

@@ -12,14 +12,10 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
 
-use portable_pty::{MasterPty, PtySize, native_pty_system};
+use portable_pty::{MasterPty, native_pty_system};
 
 use super::shell::HISTORY_FD;
-use super::{TerminalError, TerminalResult};
-
-fn pty_error(error: impl std::fmt::Display) -> TerminalError {
-    TerminalError::Pty(error.to_string())
-}
+use super::{Size, TerminalError, TerminalResult};
 
 /// A running shell: the PTY's master side and the child process.
 pub struct Spawned {
@@ -27,22 +23,20 @@ pub struct Spawned {
     pub child: Child,
 }
 
-/// Start `cmd` in a new PTY of `cols` × `rows`. With `history`, the child can read those bytes from `HISTORY_FD`
+/// Start `cmd` in a new PTY of `size`. With `history`, the child can read those bytes from `HISTORY_FD`
 /// until end of file; a thread writes them and closes the pipe.
-pub fn spawn(mut cmd: Command, cols: u16, rows: u16, history: Option<Vec<u8>>) -> TerminalResult<Spawned> {
-    let pair = native_pty_system()
-        .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
-        .map_err(pty_error)?;
-    let tty = pair.master.tty_name().ok_or_else(|| pty_error("the PTY has no device name"))?;
+pub fn spawn(mut cmd: Command, size: Size, history: Option<Vec<u8>>) -> TerminalResult<Spawned> {
+    let pair = native_pty_system().openpty(size.pty()).map_err(TerminalError::pty)?;
+    let tty = pair.master.tty_name().ok_or_else(|| TerminalError::pty("the PTY has no device name"))?;
     // std opens with close-on-exec; the child gets it only as its stdio.
     let slave = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .custom_flags(libc::O_NOCTTY)
         .open(&tty)
-        .map_err(pty_error)?;
-    cmd.stdin(slave.try_clone().map_err(pty_error)?);
-    cmd.stdout(slave.try_clone().map_err(pty_error)?);
+        .map_err(TerminalError::pty)?;
+    cmd.stdin(slave.try_clone().map_err(TerminalError::pty)?);
+    cmd.stdout(slave.try_clone().map_err(TerminalError::pty)?);
     cmd.stderr(slave);
 
     let pipe = history.as_ref().map(|_| pipe()).transpose()?;
@@ -81,7 +75,7 @@ pub fn spawn(mut cmd: Command, cols: u16, rows: u16, history: Option<Vec<u8>>) -
         });
     }
 
-    let child = cmd.spawn().map_err(pty_error)?;
+    let child = cmd.spawn().map_err(TerminalError::pty)?;
     drop(pair.slave);
 
     if let (Some((read, write)), Some(bytes)) = (pipe, history) {
@@ -94,7 +88,7 @@ pub fn spawn(mut cmd: Command, cols: u16, rows: u16, history: Option<Vec<u8>>) -
                 // A shell that exits before reading it all closes the pipe, and the write fails: nothing to do.
                 let _ = write.write_all(&bytes);
             })
-            .map_err(pty_error)?;
+            .map_err(TerminalError::pty)?;
     }
     Ok(Spawned { master: pair.master, child })
 }
@@ -104,7 +98,7 @@ fn pipe() -> TerminalResult<(OwnedFd, OwnedFd)> {
     let mut fds = [0 as RawFd; 2];
     // SAFETY: `fds` has room for the two descriptors pipe() writes.
     if unsafe { libc::pipe(fds.as_mut_ptr()) } == -1 {
-        return Err(pty_error(std::io::Error::last_os_error()));
+        return Err(TerminalError::pty(std::io::Error::last_os_error()));
     }
     // SAFETY: pipe() just returned these descriptors, and nothing else owns them.
     let (read, write) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };

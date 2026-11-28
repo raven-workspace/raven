@@ -35,6 +35,15 @@ pub enum TerminalError {
     Pty(String),
     #[error("no such session")]
     NoSession,
+    #[error("a terminal needs at least one column and one row")]
+    ZeroSize,
+}
+
+impl TerminalError {
+    /// A failure from the PTY, a thread or the shell's process, kept as its message.
+    pub fn pty(error: impl std::fmt::Display) -> Self {
+        Self::Pty(error.to_string())
+    }
 }
 
 impl From<libghostty_vt::Error> for TerminalError {
@@ -44,6 +53,35 @@ impl From<libghostty_vt::Error> for TerminalError {
 }
 
 pub type TerminalResult<T> = Result<T, TerminalError>;
+
+/// A terminal's size in cells, never zero either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    cols: u16,
+    rows: u16,
+}
+
+impl Size {
+    pub fn new(cols: u16, rows: u16) -> TerminalResult<Size> {
+        if cols == 0 || rows == 0 {
+            return Err(TerminalError::ZeroSize);
+        }
+        Ok(Size { cols, rows })
+    }
+
+    pub fn cols(self) -> u16 {
+        self.cols
+    }
+
+    pub fn rows(self) -> u16 {
+        self.rows
+    }
+
+    /// The PTY's size: the same cells, and no pixel size (nothing Raven runs asks for one).
+    pub fn pty(self) -> PtySize {
+        PtySize { rows: self.rows, cols: self.cols, pixel_width: 0, pixel_height: 0 }
+    }
+}
 
 /// One OSC 133 step, as the shell reported it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,19 +254,17 @@ pub fn run_to_exit(
     cols: u16,
     rows: u16,
 ) -> TerminalResult<(Screen, portable_pty::ExitStatus)> {
-    let pty = native_pty_system()
-        .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
-        .map_err(|error| TerminalError::Pty(error.to_string()))?;
+    let pty = native_pty_system().openpty(Size::new(cols, rows)?.pty()).map_err(TerminalError::pty)?;
     let mut child: Box<dyn Child + Send + Sync> = pty
         .slave
         .spawn_command(command)
-        .map_err(|error| TerminalError::Pty(error.to_string()))?;
+        .map_err(TerminalError::pty)?;
     // Close our copy of the slave, so the reader sees end of file once the child exits.
     drop(pty.slave);
     let mut reader = pty
         .master
         .try_clone_reader()
-        .map_err(|error| TerminalError::Pty(error.to_string()))?;
+        .map_err(TerminalError::pty)?;
 
     let mut screen = Screen::new(cols, rows)?;
     let mut buf = [0u8; 8192];
@@ -241,6 +277,6 @@ pub fn run_to_exit(
             Err(_) => break,
         }
     }
-    let status = child.wait().map_err(|error| TerminalError::Pty(error.to_string()))?;
+    let status = child.wait().map_err(TerminalError::pty)?;
     Ok((screen, status))
 }

@@ -4,6 +4,7 @@ use crate::db::{blank_to_none, check_scope, delete_by_id, now_ms};
 use crate::error::{AppError, AppResult};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 
 const COLS: &str = "id, name, kind, client, sub_label, scope_cidrs, domain, starts_at, ends_at, \
                     timebox_start, timebox_minutes, status, created_at, updated_at, last_activity_at, last_ran_on, msf_host_id, \
@@ -323,6 +324,91 @@ pub fn set_status(conn: &Connection, id: &str, status: &str) -> AppResult<Engage
 pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
     delete_by_id(conn, "engagements", id)
 }
+
+/// Where engagement folders go: `~/Raven`.
+pub fn folder_root() -> AppResult<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(|home| PathBuf::from(home).join("Raven"))
+        .ok_or_else(|| AppError::Io("HOME is not set, so there is nowhere for the engagement folder".into()))
+}
+
+/// The engagement folder: an ordinary, unencrypted directory where the engagement's sessions start (GLOSSARY).
+///
+/// The first call picks `<root>/<slug of the engagement's name>`, adding `-2`, `-3`, … while that name is another
+/// engagement's in this vault or already on disk (another vault's, or a deleted engagement's left behind), and
+/// stores it on the engagement, so a later rename never moves it. Every call creates
+/// the directory if it is missing, readable only by its owner.
+pub fn folder(conn: &Connection, root: &Path, engagement_id: &str) -> AppResult<PathBuf> {
+    let row: Option<(String, Option<String>)> = conn
+        .query_row("SELECT name, folder FROM engagements WHERE id = ?1", [engagement_id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()?;
+    let Some((name, folder)) = row else { return Err(AppError::NotFound) };
+    let folder = match folder {
+        Some(folder) => PathBuf::from(folder),
+        None => {
+            let base = slug(&name);
+            let mut n = 1;
+            let picked = loop {
+                let candidate = root.join(if n == 1 { base.clone() } else { format!("{base}-{n}") });
+                let taken: bool = conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM engagements WHERE folder = ?1 AND id <> ?2)",
+                    params![candidate.to_string_lossy(), engagement_id],
+                    |r| r.get(0),
+                )?;
+                // `~/Raven` is shared by every vault (dev, overhaul, release), and a deleted engagement's folder stays:
+                // a folder on disk may hold another engagement's files.
+                if !taken && !candidate.exists() {
+                    break candidate;
+                }
+                n += 1;
+            };
+            conn.execute(
+                "UPDATE engagements SET folder = ?1 WHERE id = ?2",
+                params![picked.to_string_lossy(), engagement_id],
+            )?;
+            picked
+        }
+    };
+    create_private_dir(&folder)?;
+    Ok(folder)
+}
+
+fn create_private_dir(dir: &Path) -> AppResult<()> {
+    // An existing folder keeps whatever permissions its owner gave it.
+    if dir.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| AppError::Io(format!("could not create {}: {e}", dir.display())))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| AppError::Io(format!("could not restrict {}: {e}", dir.display())))?;
+    }
+    Ok(())
+}
+
+/// A folder name from an engagement name: lowercase ASCII letters and digits, anything else one `-`, at most 48
+/// characters. A name with none of those is `engagement`.
+pub fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+        if out.len() >= 48 {
+            break;
+        }
+    }
+    let out = out.trim_end_matches('-');
+    if out.is_empty() { "engagement".into() } else { out.into() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -725,5 +811,66 @@ mod tests {
         .unwrap();
         let p = &progress_all(c).unwrap()[&empty.id];
         assert_eq!((p.hosts_total, p.hosts_rooted, p.flags_found, p.flags_total), (0, 0, 0, 0));
+    }
+
+    /// A migrated in-memory database, for the engagement-folder tests.
+    fn conn() -> Connection {
+        let mut c = Connection::open_in_memory().unwrap();
+        c.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        crate::migrations::migrate(&mut c, &mut |_, _| Ok(())).unwrap();
+        c
+    }
+
+    fn eng(c: &Connection, name: &str) -> String {
+        create(c, input(name, "lab")).unwrap().id
+    }
+
+    #[test]
+    fn slugs_are_plain_folder_names() {
+        assert_eq!(slug("OSCP Exam Sim #2"), "oscp-exam-sim-2");
+        assert_eq!(slug("  Forge / HTB  "), "forge-htb");
+        assert_eq!(slug("ÆØÅ"), "engagement");
+        assert_eq!(slug(&"x".repeat(80)).len(), 48);
+    }
+
+    #[test]
+    fn the_folder_is_picked_once_kept_through_renames_and_never_shared() {
+        let c = conn();
+        let root = tempfile::tempdir().unwrap();
+        let a = eng(&c, "Forge");
+        let b = eng(&c, "forge");
+        let fa = folder(&c, root.path(), &a).unwrap();
+        let fb = folder(&c, root.path(), &b).unwrap();
+        assert_eq!(fa, root.path().join("forge"));
+        assert_eq!(fb, root.path().join("forge-2"));
+        assert!(fa.is_dir() && fb.is_dir());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&fa).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+
+        c.execute("UPDATE engagements SET name = 'Renamed' WHERE id = ?1", [&a]).unwrap();
+        std::fs::remove_dir(&fa).unwrap();
+        assert_eq!(folder(&c, root.path(), &a).unwrap(), fa, "kept after a rename");
+        assert!(fa.is_dir(), "created again when missing");
+    }
+
+    #[test]
+    fn a_folder_already_on_disk_is_never_reused() {
+        let c = conn();
+        let root = tempfile::tempdir().unwrap();
+        // Left by another vault, or by an engagement deleted since.
+        std::fs::create_dir_all(root.path().join("forge")).unwrap();
+        std::fs::write(root.path().join("forge").join("loot.txt"), "not this engagement's").unwrap();
+        let a = eng(&c, "Forge");
+        assert_eq!(folder(&c, root.path(), &a).unwrap(), root.path().join("forge-2"));
+    }
+
+    #[test]
+    fn no_folder_for_an_unknown_engagement() {
+        let c = conn();
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(folder(&c, root.path(), "nope"), Err(AppError::NotFound));
     }
 }

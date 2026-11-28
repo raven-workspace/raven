@@ -179,6 +179,26 @@ fn single_ip_0002(s: &str) -> Option<String> {
     bare.parse::<std::net::Ipv4Addr>().ok().map(|_| bare.to_string())
 }
 
+/// Make a migrated database look like one from before the first migration, for tests: every table dropped and
+/// `user_version` back to 0, with a stray table left so it is not empty. Reads the tables from `sqlite_master`, so
+/// a new migration's tables need no listing here.
+#[cfg(test)]
+pub fn unmigrate_for_test(conn: &Connection) {
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    // Off while dropping, so the tables can go in any order.
+    conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    for table in tables {
+        conn.execute_batch(&format!("DROP TABLE \"{table}\"")).unwrap();
+    }
+    conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA user_version = 0; CREATE TABLE old (x INTEGER);").unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
