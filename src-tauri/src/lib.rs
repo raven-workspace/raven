@@ -206,7 +206,7 @@ pub fn run() {
 mod tests {
     /// SR-1 covers dev builds too: until the cutover the terminal runs only under `tauri dev`, so both policies
     /// must exist and neither may let scripts run inline or through eval. `script-src*` directives fall back to
-    /// `default-src`, so all of them are checked. The dev server sends `devCsp` (see `src/devServer/csp.ts`).
+    /// `default-src`, so all of them are checked. The dev server sends `devCsp` (see `src/engines/devServerCsp.ts`).
     #[test]
     fn csp_is_locked_down() {
         let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();

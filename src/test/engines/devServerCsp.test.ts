@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { devServerCsp } from "../devServer/csp";
-import { ROOT } from "./conventionsRules";
+import { devServerCsp } from "../../engines/devServerCsp";
+import { ROOT } from "../conventionsRules";
 
 const conf = JSON.parse(readFileSync(join(ROOT, "src-tauri/tauri.conf.json"), "utf8"));
 const devCsp: string = conf.app.security.devCsp;

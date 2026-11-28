@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { auditApiPlugin } from "./src/audit/vitePlugin.ts";
-import { devServerCsp } from "./src/devServer/csp.ts";
+import { devServerCsp } from "./src/engines/devServerCsp.ts";
 const host = process.env.TAURI_DEV_HOST;
 // `npm run tauri:overhaul` serves on its own port (matching its devUrl), so it can run beside a plain `tauri dev`.
 const port = Number(process.env.RAVEN_DEV_PORT ?? 1420);
