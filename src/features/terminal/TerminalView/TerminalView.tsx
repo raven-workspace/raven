@@ -13,12 +13,18 @@ import { RavenError } from "../../../types/errors";
 import { TERMINAL_OPTIONS } from "../terminalOptions";
 import "./TerminalView.scss";
 
+/**
+ * Search options without match decorations: those go through xterm.js's proposed API, which stays off until find (its
+ * own issue) decides how matches are highlighted.
+ */
+export type FindOptions = Omit<ISearchOptions, "decorations">;
+
 /** What a terminal's owner (the panel, find, key routing) can ask of it. */
 export interface TerminalHandle {
   focus: () => void;
-  /** Find `term` after or before the current match, highlighting it; false when there is none. */
-  findNext: (term: string, options?: ISearchOptions) => boolean;
-  findPrevious: (term: string, options?: ISearchOptions) => boolean;
+  /** Find `term` after or before the current match and select it; false when there is none. */
+  findNext: (term: string, options?: FindOptions) => boolean;
+  findPrevious: (term: string, options?: FindOptions) => boolean;
   /**
    * The screen as xterm.js drew it, as VT text. Only for redrawing a renderer: it is never evidence, which is read
    * from Rust's own terminal state (docs/adr/0003).
@@ -30,10 +36,16 @@ export interface TerminalViewProps {
   /** The session to draw. It must already be open in Rust; this view never opens or closes one. */
   sessionId: string;
   className?: string;
-  /** Attaching failed: the session is gone (`not_found`) or Rust could not reach it. */
-  onAttachError?: (error: RavenError) => void;
+  /**
+   * A call on the session failed: attaching, typing into it or resizing it. `not_found` means the session is gone.
+   * The view keeps going (later keys are still sent); how the panel shows it is RAV-126.
+   */
+  onSessionError?: (error: RavenError, call: SessionCall) => void;
   ref?: Ref<TerminalHandle>;
 }
+
+/** Which of the view's calls on a session failed. */
+export type SessionCall = "attach" | "write" | "resize";
 
 type Size = { cols: number; rows: number };
 
@@ -46,13 +58,13 @@ type Size = { cols: number; rows: number };
  * The root carries `data-terminal` (Esc and the letter keys leave it alone) and `data-hint-surface` (so `?` is a
  * question mark).
  */
-export function TerminalView({ sessionId, className, onAttachError, ref }: TerminalViewProps) {
+export function TerminalView({ sessionId, className, onSessionError, ref }: TerminalViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<{ term: Terminal; search: SearchAddon; serialize: SerializeAddon } | null>(null);
-  const onAttachErrorRef = useRef(onAttachError);
+  const onSessionErrorRef = useRef(onSessionError);
   useEffect(() => {
-    onAttachErrorRef.current = onAttachError;
+    onSessionErrorRef.current = onSessionError;
   });
 
   useImperativeHandle(
@@ -97,24 +109,33 @@ export function TerminalView({ sessionId, className, onAttachError, ref }: Termi
     // Which keys reach Raven rather than the shell is key routing's (RAV-88). Until then every key goes to the shell.
     term.attachCustomKeyEventHandler(() => true);
 
-    const writes = sendInOrder<Uint8Array>((bytes) => api.terminalWrite(sessionId, bytes), concatBytes);
+    const report = (call: SessionCall) => (raw: unknown) => {
+      if (!disposed) onSessionErrorRef.current?.(RavenError.from(raw), call);
+    };
+    const writes = sendInOrder<Uint8Array>((bytes) => api.terminalWrite(sessionId, bytes), concatBytes, report("write"));
     // A size the session already has is not sent again (the first fit and the first size below can both be one).
     let sentSize: Size | null = null;
     const resizes = sendInOrder<Size>(async (size) => {
       if (sentSize && sentSize.cols === size.cols && sentSize.rows === size.rows) return;
       await api.terminalResize(sessionId, size.cols, size.rows);
       sentSize = size;
-    }, (_, next) => next);
+    }, (_, next) => next, report("resize"));
     term.onData((data) => writes.push(textBytes(data)));
     term.onBinary((data) => writes.push(binaryBytes(data)));
     term.onResize((size) => resizes.push(size));
 
-    /** Fit the grid to the pane; a hidden or collapsed pane (no size) keeps the grid it has. */
+    /**
+     * Fit the grid to the pane and send its size to the session. A hidden or collapsed pane (no size) keeps the grid
+     * it has and sends nothing, so the session keeps its size: xterm.js's own 80x24 never reaches a live shell.
+     * `fit` only reports a change, and the session may have been drawn at another size before, so the fitted size is
+     * always pushed; one it already has is dropped.
+     */
     const fitToPane = () => {
       if (root.clientWidth === 0 || root.clientHeight === 0) return;
       const size = fit.proposeDimensions();
       if (!size || !(size.cols > 0 && size.rows > 0)) return;
       fit.fit();
+      resizes.push({ cols: term.cols, rows: term.rows });
     };
 
     let frame = 0;
@@ -124,10 +145,8 @@ export function TerminalView({ sessionId, className, onAttachError, ref }: Termi
     });
 
     void (async () => {
+      // Rust learns this view's size before it redraws, so the redraw is laid out for it.
       fitToPane();
-      // Rust learns this view's size before it redraws, so the redraw is laid out for it. `fit` only reports a
-      // change, and the session may have been drawn at another size before, so the first size is always sent.
-      resizes.push({ cols: term.cols, rows: term.rows });
       await resizes.idle();
       if (disposed) return;
       try {
@@ -135,7 +154,7 @@ export function TerminalView({ sessionId, className, onAttachError, ref }: Termi
           if (!disposed) term.write(bytes);
         });
       } catch (raw) {
-        if (!disposed) onAttachErrorRef.current?.(RavenError.from(raw));
+        report("attach")(raw);
         return;
       }
       if (disposed) return;

@@ -244,6 +244,27 @@ describe("TerminalView", () => {
     expect(calls.filter((c) => c.startsWith("resize"))).toEqual(["resize s1 120x30"]);
   });
 
+  it("mounted into a pane with no size, leaves the session's size alone until the pane has one", async () => {
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 0 });
+    await mount();
+    // No 80x24 from xterm.js's default reaches the live shell.
+    expect(calls).toEqual(["attach s1"]);
+    await waitFor(() => expect(observed).toHaveLength(1));
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+    act(() => observed[0]());
+    await waitFor(() => expect(calls).toEqual(["attach s1", "resize s1 120x30"]));
+  });
+
+  it("sends the size once the pane has one, even when it matches xterm's default grid", async () => {
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 0 });
+    h.proposed = { cols: 80, rows: 24 };
+    await mount();
+    await waitFor(() => expect(observed).toHaveLength(1));
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+    act(() => observed[0]());
+    await waitFor(() => expect(calls).toEqual(["attach s1", "resize s1 80x24"]));
+  });
+
   it("stops drawing on unmount and never closes the session", async () => {
     const view = await mount();
     view.unmount();
@@ -271,13 +292,34 @@ describe("TerminalView", () => {
     expect(terms[0].disposed).toBe(true);
   });
 
-  it("reports a session that is gone", async () => {
-    const onAttachError = vi.fn();
+  it("reports a session that is gone when it attaches", async () => {
+    const onSessionError = vi.fn();
     api.terminalAttach.mockRejectedValueOnce({ code: "not_found", message: "not found" });
-    render(<TerminalView sessionId="gone" onAttachError={onAttachError} />);
-    await waitFor(() => expect(onAttachError).toHaveBeenCalled());
-    expect(onAttachError.mock.calls[0][0]).toBeInstanceOf(RavenError);
-    expect((onAttachError.mock.calls[0][0] as RavenError).code).toBe("not_found");
+    render(<TerminalView sessionId="gone" onSessionError={onSessionError} />);
+    await waitFor(() => expect(onSessionError).toHaveBeenCalled());
+    const [error, call] = onSessionError.mock.calls[0] as [RavenError, string];
+    expect(error).toBeInstanceOf(RavenError);
+    expect(error.code).toBe("not_found");
+    expect(call).toBe("attach");
+  });
+
+  it("reports a failed write and still sends the next keys", async () => {
+    const onSessionError = vi.fn();
+    await mount("s1", { onSessionError });
+    api.terminalWrite.mockRejectedValueOnce({ code: "not_found", message: "not found" });
+    act(() => terms[0].data[0]("a"));
+    await waitFor(() => expect(onSessionError).toHaveBeenCalled());
+    const [error, call] = onSessionError.mock.calls[0] as [RavenError, string];
+    expect([error.code, call]).toEqual(["not_found", "write"]);
+    act(() => terms[0].data[0]("b"));
+    await waitFor(() => expect(sent()).toEqual([["s1", "a"], ["s1", "b"]]));
+  });
+
+  it("reports a failed resize", async () => {
+    const onSessionError = vi.fn();
+    api.terminalResize.mockRejectedValueOnce({ code: "io", message: "pty" });
+    await mount("s1", { onSessionError });
+    expect(onSessionError.mock.calls[0][1]).toBe("resize");
   });
 
   it("leaves a link in the output inert", async () => {
@@ -300,6 +342,9 @@ describe("TerminalView", () => {
     expect(terms[0].focus).toHaveBeenCalled();
     expect(ref.current!.findNext("root")).toBe(true);
     expect(findNext).toHaveBeenCalledWith("root", undefined);
+    // Match decorations need xterm.js's proposed API, which is off: the handle doesn't take them.
+    // @ts-expect-error decorations are not a find option
+    ref.current!.findNext("root", { decorations: { matchOverviewRuler: "#c6ff00" } });
     expect(ref.current!.serialize()).toBe("SCREEN");
   });
 });

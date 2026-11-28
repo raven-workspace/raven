@@ -93,7 +93,7 @@ export default function TerminalHarness() {
       </div>
       <div className="terminal-harness__pane">
         {sessionId && mounted && (
-          <TerminalView key={sessionId} sessionId={sessionId} onAttachError={(e) => setError(e.message)} />
+          <TerminalView key={sessionId} sessionId={sessionId} onSessionError={(e, call) => setError(`${call}: ${e.message}`)} />
         )}
       </div>
     </div>
