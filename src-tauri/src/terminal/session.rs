@@ -20,8 +20,8 @@ use portable_pty::MasterPty;
 use serde::{Deserialize, Serialize};
 
 use super::shell::{self, SessionEnv, ShellKind};
-use super::signed_marks::{SessionSecret, SignedMarks};
-use super::{Screen, Size, TerminalError, TerminalResult, pty};
+use super::signed_marks::{SessionSecret, SignedMark, SignedMarkKind, SignedMarks};
+use super::{Cursor, Screen, Size, TerminalError, TerminalResult, pty};
 
 /// Output is held this long after its first byte, then sent as one message (spec: every 5–16 ms).
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(8);
@@ -39,6 +39,26 @@ pub trait OutputSink: Send + 'static {
 /// command lines from marks signed with the session's secret arrive here (`signed_marks`, terminal spec §5.2).
 pub trait HistorySink: Send + Sync + 'static {
     fn record(&self, engagement_id: &str, command: &str);
+}
+
+/// A finished command: one the session's shell ran, read from its own signed marks. `133;A` to `133;B` is the
+/// prompt, `133;C` starts the output and `133;D` ends it with the exit code (terminal spec §5.2, §7). Marks target
+/// output prints, which lack the session's secret, never start, split or end one, nor change its exit code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FinishedCommand {
+    /// The prompt the command was typed at, as plain text; empty if no signed prompt came before it.
+    pub prompt: String,
+    /// The command line, from the integration's `133;C`; empty if the shell sent none.
+    pub command: String,
+    /// Everything printed from its `133;C` to its `133;D`, as plain text.
+    pub output: String,
+    pub exit_code: i32,
+}
+
+/// Where finished commands go: Capture (terminal spec §7). Called on the session thread, so it must not block for
+/// long.
+pub trait CaptureSink: Send + Sync + 'static {
+    fn finished(&self, info: &SessionInfo, command: &FinishedCommand);
 }
 
 /// Told when a session's shell exits by itself.
@@ -157,17 +177,24 @@ pub struct SessionManager {
     config: ShellConfig,
     sessions: Sessions,
     history: Arc<dyn HistorySink>,
+    capture: Arc<dyn CaptureSink>,
     events: Arc<dyn SessionEvents>,
     integration_written: Mutex<bool>,
     next_seq: AtomicU64,
 }
 
 impl SessionManager {
-    pub fn new(config: ShellConfig, history: Arc<dyn HistorySink>, events: Arc<dyn SessionEvents>) -> Self {
+    pub fn new(
+        config: ShellConfig,
+        history: Arc<dyn HistorySink>,
+        capture: Arc<dyn CaptureSink>,
+        events: Arc<dyn SessionEvents>,
+    ) -> Self {
         SessionManager {
             config,
             sessions: Arc::default(),
             history,
+            capture,
             events,
             integration_written: Mutex::new(false),
             next_seq: AtomicU64::new(0),
@@ -218,6 +245,7 @@ impl SessionManager {
             let info = info.clone();
             let sessions = Arc::clone(&self.sessions);
             let history = Arc::clone(&self.history);
+            let capture = Arc::clone(&self.capture);
             let events = Arc::clone(&self.events);
             let size = request.size;
             std::thread::Builder::new()
@@ -236,10 +264,12 @@ impl SessionManager {
                         info,
                         screen,
                         marks,
+                        open: OpenCommand::default(),
                         sink: Some(sink),
                         rx: from_outside,
                         sessions,
                         history,
+                        capture,
                         events,
                     });
                 })
@@ -395,13 +425,81 @@ fn hang_up(pid: u32) {
 struct SessionThread {
     info: SessionInfo,
     screen: Screen,
-    /// Reads the command lines Raven's own integration printed from the same bytes the screen is fed.
+    /// Reads the marks Raven's own integration printed from the same bytes the screen is fed.
     marks: SignedMarks,
+    /// The command its signed marks have started and not yet ended.
+    open: OpenCommand,
     sink: Option<Box<dyn OutputSink>>,
     rx: Receiver<Message>,
     sessions: Sessions,
     history: Arc<dyn HistorySink>,
+    capture: Arc<dyn CaptureSink>,
     events: Arc<dyn SessionEvents>,
+}
+
+/// The command signed marks have started and not yet ended, in screen positions.
+#[derive(Default)]
+struct OpenCommand {
+    /// Where the last signed `133;A` left the cursor.
+    prompt_start: Option<Cursor>,
+    /// The prompt's text, read at its `133;B`.
+    prompt: String,
+    /// The command line and where its output starts, from its `133;C`.
+    output: Option<(String, Cursor)>,
+}
+
+impl SessionThread {
+    /// Feed output to the screen, stopping at each signed mark to note where the cursor is: target output can't move
+    /// where a command starts or ends, because only signed marks are read.
+    fn feed(&mut self, bytes: &[u8]) {
+        let marks = self.marks.feed(bytes);
+        let mut fed = 0;
+        for mark in marks {
+            self.screen.feed(&bytes[fed..mark.end]);
+            fed = mark.end;
+            self.on_mark(mark);
+        }
+        self.screen.feed(&bytes[fed..]);
+        // libghostty-vt's marks carry whatever the stream gives them, target output's included, so history and
+        // Capture take only signed ones. Its marks are dropped, unused.
+        self.screen.take_marks();
+    }
+
+    fn on_mark(&mut self, mark: SignedMark) {
+        // Positions only fail on a screen too broken to read; then the command is lost, never misread.
+        let Ok(at) = self.screen.cursor() else {
+            self.open = OpenCommand::default();
+            return;
+        };
+        match mark.kind {
+            SignedMarkKind::PromptStart => {
+                // A new prompt: a command still open never got its signed end, and stays unfiled.
+                self.open = OpenCommand { prompt_start: Some(at), ..OpenCommand::default() };
+            }
+            SignedMarkKind::InputStart => {
+                if let Some(start) = self.open.prompt_start.take() {
+                    self.open.prompt = self.screen.text_between(start, at).unwrap_or_default();
+                }
+            }
+            SignedMarkKind::OutputStart { command } => {
+                let command = String::from_utf8_lossy(&command).into_owned();
+                if !command.is_empty() {
+                    self.history.record(&self.info.engagement_id, &command);
+                }
+                self.open.output = Some((command, at));
+            }
+            SignedMarkKind::CommandEnd { exit_code } => {
+                let Some((command, start)) = self.open.output.take() else { return };
+                let finished = FinishedCommand {
+                    prompt: std::mem::take(&mut self.open.prompt),
+                    command,
+                    output: self.screen.text_between(start, at).unwrap_or_default(),
+                    exit_code,
+                };
+                self.capture.finished(&self.info, &finished);
+            }
+        }
+    }
 }
 
 fn run(mut session: SessionThread) {
@@ -419,15 +517,7 @@ fn run(mut session: SessionThread) {
         };
         match message {
             Ok(Message::Output(bytes)) => {
-                session.screen.feed(&bytes);
-                // libghostty-vt's marks carry any command line the stream gives them, target output's included, so
-                // history takes only the ones signed with the session's secret. Its marks are dropped, unused.
-                session.screen.take_marks();
-                for command in session.marks.feed(&bytes) {
-                    if !command.is_empty() {
-                        session.history.record(&session.info.engagement_id, &String::from_utf8_lossy(&command));
-                    }
-                }
+                session.feed(&bytes);
                 pending.extend_from_slice(&bytes);
                 batch_started.get_or_insert_with(Instant::now);
             }

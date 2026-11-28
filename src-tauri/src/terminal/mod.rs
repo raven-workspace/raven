@@ -16,6 +16,7 @@ use libghostty_vt::effect::SemanticPromptKind;
 use libghostty_vt::fmt::{Format, Formatter};
 use libghostty_vt::point::{Coordinate, Point};
 use libghostty_vt::screen::CellSemanticContent;
+use libghostty_vt::selection::Selection;
 use libghostty_vt::fmt::Extras;
 use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
@@ -111,6 +112,15 @@ pub struct Mark {
     pub command: Vec<u8>,
 }
 
+/// A cursor position, in screen coordinates: `row` counts scrollback too, 0 at the top of history. `col` is one past
+/// the last column (the terminal's width) while a wrap is pending: the last column is printed and the next character
+/// goes on the next row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Cursor {
+    pub row: u32,
+    pub col: u16,
+}
+
 /// A row of the screen split by OSC 133 semantic content.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SemanticRow {
@@ -183,6 +193,47 @@ impl Screen {
         let mut out = b"\x1bc".to_vec();
         out.extend_from_slice(&bytes);
         Ok(out)
+    }
+
+    /// Where the cursor is now, in screen coordinates.
+    pub fn cursor(&self) -> TerminalResult<Cursor> {
+        let history = self.terminal.scrollback_rows()?;
+        let y = usize::from(self.terminal.cursor_y()?);
+        let x = self.terminal.cursor_x()?;
+        // A cursor whose wrap is pending sits on the last column it already printed.
+        let col = if self.terminal.is_cursor_pending_wrap()? { x + 1 } else { x };
+        Ok(Cursor { row: u32::try_from(history + y).unwrap_or(u32::MAX), col })
+    }
+
+    /// The plain text from `start` up to, not including, `end`: what was printed between two cursor positions.
+    /// Empty if `end` isn't after `start`. Trailing spaces are trimmed and soft-wrapped lines joined, as in
+    /// `plain_text`.
+    pub fn text_between(&self, start: Cursor, end: Cursor) -> TerminalResult<String> {
+        if end <= start {
+            return Ok(String::new());
+        }
+        let cols = self.terminal.cols()?;
+        // A start past the last column, from a pending wrap, is where the next row begins.
+        let start = if start.col >= cols { Cursor { row: start.row + 1, col: 0 } } else { start };
+        // Selections are inclusive: the last cell is the one before `end`, at the end of the row above when `end`
+        // starts a row.
+        let last = match end.col {
+            0 => Cursor { row: end.row - 1, col: cols.saturating_sub(1) },
+            col => Cursor { row: end.row, col: col.min(cols) - 1 },
+        };
+        if last < start {
+            return Ok(String::new());
+        }
+        let at = |c: Cursor| self.terminal.grid_ref(Point::Screen(Coordinate { x: c.col, y: c.row }));
+        let selection = Selection::new(&self.terminal, at(start)?, at(last)?, false);
+        let mut formatter = Formatter::new(&self.terminal)?;
+        formatter
+            .set_format(Format::Plain)?
+            .set_trim(true)?
+            .set_unwrap(true)?
+            .set_selection(Some(selection))?;
+        let bytes = formatter.format_alloc(None)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     /// Rows in scrollback, above the active screen.

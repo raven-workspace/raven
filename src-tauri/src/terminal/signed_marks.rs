@@ -1,9 +1,9 @@
-//! Which OSC 133 command lines Raven trusts (terminal spec §5.2, RAV-107). Target output reaches the terminal on the
-//! same stream as the shell's own marks, so `cat`-ing a hostile file can print `133;C;cmdline_url=…` too. Each
-//! session therefore gets a random secret when it spawns: Raven's shell integration reads it from the environment,
-//! takes it out of the environment before any user file runs, and adds it to every `133;C` mark it prints
-//! (`raven_secret=…`). A command line counts only when its mark carries that secret, as VS Code's shell integration
-//! does with its nonce.
+//! Which OSC 133 marks Raven trusts (terminal spec §5.2, RAV-107, RAV-123). Target output reaches the terminal on
+//! the same stream as the shell's own marks, so `cat`-ing a hostile file can print `133;C;cmdline_url=…` or
+//! `133;D;0` too. Each session therefore gets a random secret when it spawns: Raven's shell integration reads it from
+//! the environment, takes it out of the environment before any user file runs, and adds it to every mark it prints,
+//! `133;A`, `133;B`, `133;C` and `133;D` alike (`raven_secret=…`). A command line, a block boundary or an exit code
+//! counts only when its mark carries that secret, as VS Code's shell integration does with its nonce.
 //!
 //! libghostty-vt doesn't report a mark's other options, so this reads Raven's marks from the raw byte stream itself.
 //! It only reads: the bytes still go to libghostty-vt and the webview unchanged, forged marks included.
@@ -13,7 +13,7 @@ use rand::RngCore;
 /// The environment variable that hands a session's shell its secret. The integration unsets it on reading it.
 pub const SECRET_ENV: &str = "RAVEN_SESSION_SECRET";
 
-/// The `133;C` option that carries the secret.
+/// The option that carries the secret, on every mark.
 const SECRET_KEY: &[u8] = b"raven_secret";
 
 /// An OSC longer than this is never one of Raven's marks: it is skipped, not buffered. A command line this long
@@ -53,8 +53,29 @@ enum State {
     OscTooLong,
 }
 
-/// Reads a session's output for the command lines of the `133;C` marks its own integration printed. It keeps its
-/// place between calls, so a mark split across reads still counts.
+/// One OSC 133 mark the session's own integration printed: it carried the session's secret.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedMark {
+    pub kind: SignedMarkKind,
+    /// Where the mark ends in the bytes `feed` was given: the offset just past its terminator.
+    pub end: usize,
+}
+
+/// Which OSC 133 step a signed mark reports, with what it carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignedMarkKind {
+    /// `133;A`: a prompt starts.
+    PromptStart,
+    /// `133;B`: the user can type.
+    InputStart,
+    /// `133;C`: the command runs, with its decoded command line.
+    OutputStart { command: Vec<u8> },
+    /// `133;D`: the command finished, with its exit code.
+    CommandEnd { exit_code: i32 },
+}
+
+/// Reads a session's output for the marks its own integration printed. It keeps its place between calls, so a mark
+/// split across reads still counts.
 pub struct SignedMarks {
     secret: SessionSecret,
     state: State,
@@ -66,22 +87,23 @@ impl SignedMarks {
         SignedMarks { secret, state: State::Ground, osc: Vec::new() }
     }
 
-    /// Read the next bytes of output. Returns the command line of each signed `133;C` mark they finished, decoded,
-    /// oldest first. Marks without the secret, with a wrong one or malformed are left out.
-    pub fn feed(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
-        let mut commands = Vec::new();
-        for &byte in bytes {
+    /// Read the next bytes of output. Returns each signed mark they finished, oldest first. Marks without the
+    /// secret, with a wrong one or malformed are left out.
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<SignedMark> {
+        let mut marks = Vec::new();
+        for (at, &byte) in bytes.iter().enumerate() {
             match (self.state, byte) {
                 // CAN and SUB cancel any sequence, as in a VT parser.
                 (_, 0x18 | 0x1a) => self.state = State::Ground,
                 // ESC ends an OSC (ESC \ is its string terminator) and starts the next sequence, so an OSC a target
                 // leaves open can't swallow the shell's next mark.
                 (State::Osc, 0x1b) => {
-                    commands.extend(self.finish());
+                    // Ended by the ESC: the mark's own bytes stop before it, whatever follows.
+                    marks.extend(self.finish(at));
                     self.state = State::Escape;
                 }
                 (State::Osc, 0x07) => {
-                    commands.extend(self.finish());
+                    marks.extend(self.finish(at + 1));
                     self.state = State::Ground;
                 }
                 (State::Osc, _) if self.osc.len() >= MAX_OSC_BYTES => {
@@ -100,23 +122,31 @@ impl SignedMarks {
                 (State::Escape | State::Ground, _) => self.state = State::Ground,
             }
         }
-        commands
+        marks
     }
 
-    /// The command line of the OSC just ended, if it is a signed `133;C` mark.
-    fn finish(&mut self) -> Option<Vec<u8>> {
+    /// The OSC just ended, if it is a signed OSC 133 mark of the form the integration prints: `133;A`, `133;B` and
+    /// `133;C` with options only, `133;D` with its exit code first. `end` is where it ends in the current bytes.
+    fn finish(&mut self, end: usize) -> Option<SignedMark> {
         let body = std::mem::take(&mut self.osc);
-        let options = body.strip_prefix(b"133;C;")?;
+        let rest = body.strip_prefix(b"133;")?;
+        let (&step, rest) = rest.split_first()?;
+        if !matches!(step, b'A'..=b'D') {
+            return None;
+        }
+        let mut options = rest.strip_prefix(b";")?.split(|&b| b == b';');
+        // A `133;D` gives its exit code first, before any option.
+        let code = if step == b'D' { Some(options.next()?) } else { None };
         let mut command = None;
         let mut secret = None;
-        for option in options.split(|&b| b == b';') {
+        for option in options {
             let (key, value) = match option.iter().position(|&b| b == b'=') {
                 Some(at) => (&option[..at], &option[at + 1..]),
                 None => (option, &[][..]),
             };
             // Either option twice is never Raven's: something wrote into the middle of its mark.
             let slot = match key {
-                b"cmdline_url" => &mut command,
+                b"cmdline_url" if step == b'C' => &mut command,
                 k if k == SECRET_KEY => &mut secret,
                 _ => continue,
             };
@@ -127,8 +157,23 @@ impl SignedMarks {
         if secret? != self.secret.as_str().as_bytes() {
             return None;
         }
-        url_decode(command?)
+        let kind = match step {
+            b'A' => SignedMarkKind::PromptStart,
+            b'B' => SignedMarkKind::InputStart,
+            b'C' => SignedMarkKind::OutputStart { command: url_decode(command?)? },
+            _ => SignedMarkKind::CommandEnd { exit_code: exit_code(code?)? },
+        };
+        Some(SignedMark { kind, end })
     }
+}
+
+/// A `133;D`'s exit code: digits only, as the shell's `$?` prints, so no sign, spaces or anything else `parse` would
+/// forgive.
+fn exit_code(code: &[u8]) -> Option<i32> {
+    if code.is_empty() || !code.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    std::str::from_utf8(code).ok()?.parse().ok()
 }
 
 /// Decode `%XX` escapes; `None` if one is malformed. `+` stays `+`: the integration encodes a space as `%20`.
@@ -151,6 +196,7 @@ fn url_decode(value: &[u8]) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::MarkKind;
 
     const SECRET: &str = "0123456789abcdef0123456789abcdef";
 
@@ -158,8 +204,33 @@ mod tests {
         format!("\x1b]133;C;cmdline_url={cmdline_url};raven_secret={SECRET}\x07").into_bytes()
     }
 
+    /// The command lines of the signed `133;C` marks in `bytes`.
     fn read(bytes: &[u8]) -> Vec<Vec<u8>> {
-        SignedMarks::new(SessionSecret(SECRET.into())).feed(bytes)
+        commands(SignedMarks::new(SessionSecret(SECRET.into())).feed(bytes))
+    }
+
+    fn commands(marks: Vec<SignedMark>) -> Vec<Vec<u8>> {
+        marks
+            .into_iter()
+            .filter_map(|m| match m.kind {
+                SignedMarkKind::OutputStart { command } => Some(command),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Every signed mark in `bytes`, as (kind, exit code).
+    fn kinds(bytes: &[u8]) -> Vec<(MarkKind, Option<i32>)> {
+        let marks = SignedMarks::new(SessionSecret(SECRET.into())).feed(bytes);
+        marks
+            .into_iter()
+            .map(|m| match m.kind {
+                SignedMarkKind::PromptStart => (MarkKind::PromptStart, None),
+                SignedMarkKind::InputStart => (MarkKind::InputStart, None),
+                SignedMarkKind::OutputStart { .. } => (MarkKind::OutputStart, None),
+                SignedMarkKind::CommandEnd { exit_code } => (MarkKind::CommandEnd, Some(exit_code)),
+            })
+            .collect()
     }
 
     #[test]
@@ -188,6 +259,71 @@ mod tests {
     }
 
     #[test]
+    fn signed_prompt_input_and_finished_marks_count() {
+        let s = format!("raven_secret={SECRET}");
+        let bytes = format!(
+            "\x1b]133;A;{s}\x07test$ \x1b]133;B;{s}\x07\x1b]133;C;cmdline_url=false;{s}\x07\x1b]133;D;1;{s}\x1b\\"
+        );
+        assert_eq!(
+            kinds(bytes.as_bytes()),
+            [
+                (MarkKind::PromptStart, None),
+                (MarkKind::InputStart, None),
+                (MarkKind::OutputStart, None),
+                (MarkKind::CommandEnd, Some(1)),
+            ]
+        );
+        assert_eq!(kinds(format!("\x1b]133;D;130;{s}\x07").as_bytes()), [(MarkKind::CommandEnd, Some(130))]);
+    }
+
+    #[test]
+    fn unsigned_or_malformed_prompt_input_and_finished_marks_give_nothing() {
+        let s = format!("raven_secret={SECRET}");
+        let wrong = "raven_secret=00000000000000000000000000000000";
+        for forged in [
+            "\x1b]133;A\x07".to_string(),
+            "\x1b]133;B\x07".into(),
+            "\x1b]133;D;0\x07".into(),
+            "\x1b]133;D\x07".into(),
+            format!("\x1b]133;A;{wrong}\x07"),
+            format!("\x1b]133;B;{wrong}\x07"),
+            format!("\x1b]133;D;0;{wrong}\x07"),
+            // The exit code comes first, as plain digits.
+            format!("\x1b]133;D;{s}\x07"),
+            format!("\x1b]133;D;{s};0\x07"),
+            format!("\x1b]133;D;-1;{s}\x07"),
+            format!("\x1b]133;D;+0;{s}\x07"),
+            format!("\x1b]133;D;0x1;{s}\x07"),
+            format!("\x1b]133;D;99999999999;{s}\x07"),
+            // Twice the secret, or a mark Raven never prints.
+            format!("\x1b]133;A;{s};{s}\x07"),
+            format!("\x1b]133;D;0;{wrong};{s}\x07"),
+            format!("\x1b]133;AA;{s}\x07"),
+            format!("\x1b]133;A{s}\x07"),
+            format!("\x1b]133;E;{s}\x07"),
+            format!("\x1b]1133;A;{s}\x07"),
+        ] {
+            assert!(kinds(forged.as_bytes()).is_empty(), "{forged:?} counted");
+        }
+    }
+
+    #[test]
+    fn each_mark_says_where_it_ends_in_the_bytes() {
+        let s = format!("raven_secret={SECRET}");
+        let bel = format!("out\x1b]133;D;0;{s}\x07");
+        let st = format!("out\x1b]133;D;0;{s}\x1b\\more");
+        let marks = SignedMarks::new(SessionSecret(SECRET.into())).feed(bel.as_bytes());
+        assert_eq!(marks[0].end, bel.len());
+        // ESC \ ends it: the mark is over at the ESC.
+        let marks = SignedMarks::new(SessionSecret(SECRET.into())).feed(st.as_bytes());
+        assert_eq!(marks[0].end, st.len() - "\x1b\\more".len());
+        // A mark finished in the second read ends inside it.
+        let mut split = SignedMarks::new(SessionSecret(SECRET.into()));
+        assert!(split.feed(&bel.as_bytes()[..10]).is_empty());
+        assert_eq!(split.feed(&bel.as_bytes()[10..])[0].end, bel.len() - 10);
+    }
+
+    #[test]
     fn a_mark_raven_never_prints_gives_nothing_even_signed() {
         let s = format!("raven_secret={SECRET}");
         // `cmdline=` is another terminal's form, not the integration's.
@@ -209,8 +345,8 @@ mod tests {
         let bytes = [b"output\r\n".as_slice(), &signed("echo%20hi"), b"hi\r\n"].concat();
         for cut in 0..=bytes.len() {
             let mut marks = SignedMarks::new(SessionSecret(SECRET.into()));
-            let mut got = marks.feed(&bytes[..cut]);
-            got.extend(marks.feed(&bytes[cut..]));
+            let mut got = commands(marks.feed(&bytes[..cut]));
+            got.extend(commands(marks.feed(&bytes[cut..])));
             assert_eq!(got, [b"echo hi".to_vec()], "cut at {cut}");
         }
     }
@@ -233,7 +369,7 @@ mod tests {
         assert!(marks.feed(&flood).is_empty());
         assert!(marks.osc.len() <= MAX_OSC_BYTES);
         assert!(marks.feed(b"\x07").is_empty());
-        assert_eq!(marks.feed(&signed("id")), [b"id".to_vec()]);
+        assert_eq!(commands(marks.feed(&signed("id"))), [b"id".to_vec()]);
     }
 
     #[test]

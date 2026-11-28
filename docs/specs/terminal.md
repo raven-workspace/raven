@@ -76,7 +76,7 @@ A **session** is one shell and its terminal state, owned by Rust and belonging t
 
 Raven injects OSC 133 itself, without editing dotfiles. zsh gets a Raven-owned `ZDOTDIR` that sources the user's real `.zshrc` and then adds the hooks; bash gets `--rcfile` doing the same. The user's prompt, plugins, autosuggestions and syntax highlighting all still load. This is how VS Code and Ghostty do it. PowerShell waits for the Windows phase.
 
-Target output travels on the same stream, so it can print OSC 133 marks too. Each session gets a random secret when it spawns, handed to the integration through the environment and unset before any user file runs; the integration adds it to every `133;C` mark it prints, and Rust stores a command line only from a mark that carries it (RAV-107). Forged marks still reach libghostty-vt, but never the history.
+Target output travels on the same stream, so it can print OSC 133 marks too. Each session gets a random secret when it spawns, handed to the integration through the environment and unset before any user file runs; the integration adds it to every mark it prints (`133;A`, `133;B`, `133;C` and `133;D`), and Rust reads command lines, where a prompt or a command's output starts and ends, and exit codes only from **signed marks**, the ones that carry it (RAV-107, RAV-123). A forged `133;D;0` can't end a command early or log a failure as a success, and a forged `133;A` can't start a fake prompt. Forged marks still reach libghostty-vt, but never the history or Capture. The prompt marks put the secret in `PS1`, so the integration unexports `PS1` if a user file exported it.
 
 ### 5.3 History
 

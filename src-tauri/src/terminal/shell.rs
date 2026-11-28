@@ -52,7 +52,7 @@ pub struct SessionEnv {
     pub rhost: Option<String>,
     /// `LHOST`: Settings → Your IP. Unset while that is blank.
     pub lhost: Option<String>,
-    /// `RAVEN_SESSION_SECRET`: what the integration signs its `133;C` marks with (`signed_marks`). Only zsh and bash
+    /// `RAVEN_SESSION_SECRET`: what the integration signs its OSC 133 marks with (`signed_marks`). Only zsh and bash
     /// get it: no other shell runs Raven's integration.
     pub secret: SessionSecret,
 }
@@ -167,7 +167,7 @@ const ZSH_FILES: [(&str, &str); 5] = [
         r#"# Raven's shell integration (docs/specs/terminal.md §5.2). Raven points ZDOTDIR here and each file sources the
 # user's own file of the same name. Nothing here writes a file.
 #
-# The session's secret, which raven-integration.zsh adds to every command mark so Raven can tell its marks from
+# The session's secret, which raven-integration.zsh adds to every OSC 133 mark so Raven can tell its marks from
 # ones target output prints (terminal spec §5.2, RAV-107). Out of the environment before any user file runs, so
 # nothing the session starts inherits it.
 typeset -g __raven_secret=$RAVEN_SESSION_SECRET
@@ -243,8 +243,8 @@ for __raven_line in "${__raven_preload[@]}"; do
 done
 unset __raven_histfile __raven_line __raven_preload
 
-# OSC 133 marks: A prompt, B input, C output with the command line and the session's secret, D finished with its
-# exit code.
+# OSC 133 marks: A prompt, B input, C output with the command line, D finished with its exit code. Each carries the
+# session's secret, so Raven reads block boundaries and exit codes only from these (terminal spec §5.2, RAV-123).
 __raven_ran=0
 __raven_urlencode() {
   emulate -L zsh
@@ -262,12 +262,15 @@ __raven_urlencode() {
 }
 __raven_precmd() {
   local ret=$?
-  (( __raven_ran )) && builtin print -n "\e]133;D;$ret\a"
+  (( __raven_ran )) && builtin print -n "\e]133;D;$ret;raven_secret=$__raven_secret\a"
   __raven_ran=0
 }
 __raven_prompt() {
   # A theme may rebuild PS1 before each prompt; put the marks back around it.
-  [[ $PS1 == *$'\e]133;B'* ]] || PS1=$'%{\e]133;A\a%}'$PS1$'%{\e]133;B\a%}'
+  [[ $PS1 == *$'\e]133;B'* ]] ||
+    PS1=$'%{\e]133;A;raven_secret='$__raven_secret$'\a%}'$PS1$'%{\e]133;B;raven_secret='$__raven_secret$'\a%}'
+  # PS1 now holds the secret: never in the environment of what the session runs, even if a user file exported it.
+  [[ ${(t)PS1} == *export* ]] && typeset -g +x PS1
 }
 __raven_preexec() {
   builtin print -n "\e]133;C;cmdline_url=$(__raven_urlencode "$1");raven_secret=$__raven_secret\a"
@@ -284,7 +287,7 @@ preexec_functions+=(__raven_preexec)
 /// and OSC 133 marks.
 const BASH_RC: &str = r#"# Raven's shell integration (docs/specs/terminal.md §5.2). Nothing here writes a file.
 
-# The session's secret, which __raven_preexec adds to every command mark so Raven can tell its marks from ones
+# The session's secret, which the integration adds to every OSC 133 mark so Raven can tell its marks from ones
 # target output prints (terminal spec §5.2, RAV-107). Out of the environment before any user file runs, so nothing
 # the session starts inherits it.
 __raven_secret=$RAVEN_SESSION_SECRET
@@ -329,8 +332,8 @@ if (( ${#__raven_preload[@]} )); then
 fi
 unset __raven_histfile __raven_line __raven_preload
 
-# OSC 133 marks: A prompt, B input, C output with the command line and the session's secret, D finished with its
-# exit code.
+# OSC 133 marks: A prompt, B input, C output with the command line, D finished with its exit code. Each carries the
+# session's secret, so Raven reads block boundaries and exit codes only from these (terminal spec §5.2, RAV-123).
 __raven_ran=
 __raven_ready=
 __raven_urlencode() {
@@ -347,10 +350,13 @@ __raven_urlencode() {
 }
 __raven_precmd() {
   local ret=$?
-  [[ -n $__raven_ran ]] && printf '\033]133;D;%s\007' "$ret"
+  [[ -n $__raven_ran ]] && printf '\033]133;D;%s;raven_secret=%s\007' "$ret" "$__raven_secret"
   __raven_ran=
   __raven_last=$(HISTTIMEFORMAT= builtin history 1)
-  [[ $PS1 == *'133;B'* ]] || PS1='\[\033]133;A\007\]'"$PS1"'\[\033]133;B\007\]'
+  [[ $PS1 == *'133;B'* ]] ||
+    PS1='\[\033]133;A;raven_secret='$__raven_secret'\007\]'"$PS1"'\[\033]133;B;raven_secret='$__raven_secret'\007\]'
+  # PS1 now holds the secret: never in the environment of what the session runs, even if a user file exported it.
+  export -n PS1
 }
 __raven_prompt_ready() {
   __raven_ready=1

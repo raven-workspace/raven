@@ -15,8 +15,8 @@ use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::session::{
-    HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo, SessionManager, ShellConfig,
-    SpawnRequest,
+    CaptureSink, FinishedCommand, HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
+    SessionManager, ShellConfig, SpawnRequest,
 };
 use super::{Size, TerminalError};
 use crate::commands::{VaultState, off_main, with_vault};
@@ -44,8 +44,16 @@ pub fn manager(app: &AppHandle, integration_dir: std::path::PathBuf) -> SessionM
     SessionManager::new(
         ShellConfig::login(integration_dir),
         Arc::new(VaultHistory::start(app.clone())),
+        Arc::new(NoCapture),
         Arc::new(AppEvents(app.clone())),
     )
+}
+
+/// Capture (terminal spec §7, RAV-84) isn't built yet: finished commands go nowhere until it is.
+struct NoCapture;
+
+impl CaptureSink for NoCapture {
+    fn finished(&self, _info: &SessionInfo, _command: &FinishedCommand) {}
 }
 
 struct ChannelSink(Channel);
