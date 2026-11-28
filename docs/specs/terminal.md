@@ -89,6 +89,7 @@ This loosens FR-11's "the Log is the only record of terminal work": command line
 ## 6. Security
 
 - **SR-1:** XSS becomes RCE once the webview can write to a shell. Strict CSP, only the IPC calls in §5, locked down in Tauri capabilities.
+  - The strict CSP covers dev builds as well as release builds (RAV-112): until the cutover the terminal runs only under `tauri dev` and `tauri:overhaul`, so `devCsp` guards a live shell. Neither policy lets scripts run inline or through eval, which `csp_is_locked_down` checks. On desktop, Tauri never applies `devCsp` to a page loaded from `devUrl`, so Vite's dev server sends it, with a per-start nonce for the scripts Vite injects (`src/devServer/csp.ts`).
 - **SR-2:** target output is hostile. Rust filters it before the webview: OSC 52 clipboard writes are off or behind a prompt, and OSC 8 links and title changes are untrusted.
 - **SR-3:** captured text is plain text from libghostty-vt, never ANSI.
 - **SR-5 and SR-7, lock:** shells keep running behind the lock, because a lock must never kill a caught shell. The webview drops all terminal state. Rust keeps the last 1,000 lines per session in memory only, locked against swapping (`mlock`) and zeroised on close, on quit or on **Lock and clear**, and replays them on unlock. A per-engagement setting clears them on every lock, for engagements whose rules require it.
