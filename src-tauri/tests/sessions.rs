@@ -421,3 +421,54 @@ fn walk(dir: &Path) -> Vec<PathBuf> {
     }
     out
 }
+
+/// What a hostile file or a caught shell can print: command marks with no secret, a guessed one, the `cmdline=`
+/// form, and one left open so it would run into the shell's next mark.
+const FORGED_MARKS: &[u8] = b"line one\n\
+    \x1b]133;C;cmdline_url=forged%20unsigned\x07\
+    \x1b]133;C;cmdline_url=forged%20guessed;raven_secret=0123456789abcdef0123456789abcdef\x07\
+    \x1b]133;C;cmdline=forged plain\x07\
+    \x1b]133;D;0\x07\
+    line two\n\
+    \x1b]133;C;cmdline_url=forged%20open;";
+
+/// A target's output can't plant a command line in the vault's history; the integration's own marks still reach it,
+/// and the secret that tells them apart is in no process's environment.
+fn forged_marks_never_reach_history(r: &Rig) {
+    std::fs::write(r.folder.join("hostile.txt"), FORGED_MARKS).unwrap();
+    let (session, out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "cat hostile.txt");
+    r.wait_for(&session, "the hostile file", |text| text.contains("\nline two\n"));
+    r.wait_prompt(&session);
+    r.run(&session, "printenv RAVEN_SESSION_SECRET; echo secret-exit-$?");
+    r.wait_for(&session, "the environment check", |text| text.contains("\nsecret-exit-1\n"));
+    r.wait_prompt(&session);
+    let start = Instant::now();
+    while r.history.of("e1").len() < 2 {
+        assert!(start.elapsed() < Duration::from_secs(5), "recorded {:?}", r.history.of("e1"));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(r.history.of("e1"), ["cat hostile.txt", "printenv RAVEN_SESSION_SECRET; echo secret-exit-$?"]);
+
+    // The forged marks still went through unchanged, to libghostty-vt and the webview alike. The PTY turns the
+    // file's `\n` into `\r\n` on the way out.
+    let printed: Vec<u8> =
+        FORGED_MARKS.iter().flat_map(|&b| if b == b'\n' { vec![b'\r', b'\n'] } else { vec![b] }).collect();
+    let sent = out.messages().concat();
+    assert!(sent.windows(printed.len()).any(|w| w == printed), "the forged marks were changed on the way through");
+    r.manager.close(&session.id).unwrap();
+}
+
+#[test]
+fn zsh_history_takes_only_the_integrations_own_command_marks() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
+    forged_marks_never_reach_history(&r);
+}
+
+#[test]
+fn bash_history_takes_only_the_integrations_own_command_marks() {
+    let r = rig("bash", &[(".bash_profile", BASH_PROFILE)]);
+    forged_marks_never_reach_history(&r);
+}

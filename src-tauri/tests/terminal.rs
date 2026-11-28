@@ -81,3 +81,15 @@ fn scrollback_keeps_what_scrolled_off_the_screen() {
     assert!(text.starts_with("line 1\nline 2\n"), "plain text began {:?}", &text[..40]);
     assert!(text.ends_with("line 499\nline 500"));
 }
+
+#[test]
+fn libghostty_vt_reads_a_signed_command_mark_like_any_other() {
+    // The integration adds `raven_secret=` to its `133;C` marks (terminal spec §5.2); libghostty-vt ignores the
+    // option.
+    let mut screen = Screen::new(80, 24).unwrap();
+    screen.feed(b"\x1b]133;C;cmdline_url=id%20-a;raven_secret=0123456789abcdef0123456789abcdef\x07uid=0\r\n");
+    let marks = screen.marks();
+    assert_eq!(marks.len(), 1);
+    assert_eq!(marks[0].kind, MarkKind::OutputStart);
+    assert_eq!(marks[0].command, b"id -a");
+}

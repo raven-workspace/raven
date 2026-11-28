@@ -10,6 +10,8 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use super::signed_marks::{SECRET_ENV, SessionSecret};
+
 /// The file descriptor a session's shell reads its preloaded history from.
 pub const HISTORY_FD: i32 = 3;
 
@@ -42,7 +44,7 @@ pub fn login_shell_path() -> PathBuf {
 }
 
 /// Everything a session's environment carries beyond what Raven inherited (docs/specs/terminal.md §5.1).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SessionEnv {
     /// `RAVEN_ENGAGEMENT`: the engagement's name.
     pub engagement: String,
@@ -50,6 +52,9 @@ pub struct SessionEnv {
     pub rhost: Option<String>,
     /// `LHOST`: Settings → Your IP. Unset while that is blank.
     pub lhost: Option<String>,
+    /// `RAVEN_SESSION_SECRET`: what the integration signs its `133;C` marks with (`signed_marks`). Only zsh and bash
+    /// get it: no other shell runs Raven's integration.
+    pub secret: SessionSecret,
 }
 
 /// Build the command for `shell` starting in `cwd`. `integration_dir` holds the files `write_integration` wrote;
@@ -91,6 +96,9 @@ pub fn command(
     }
     if preload && kind.preloads_history() {
         cmd.env("RAVEN_HISTORY_FD", HISTORY_FD.to_string());
+    }
+    if kind != ShellKind::Other {
+        cmd.env(SECRET_ENV, env.secret.as_str());
     }
 
     match kind {
@@ -159,6 +167,14 @@ const ZSH_FILES: [(&str, &str); 5] = [
         r#"# Raven's shell integration (docs/specs/terminal.md §5.2). Raven points ZDOTDIR here and each file sources the
 # user's own file of the same name. Nothing here writes a file.
 #
+# The session's secret, which raven-integration.zsh adds to every command mark so Raven can tell its marks from
+# ones target output prints (terminal spec §5.2, RAV-107). Out of the environment before any user file runs, so
+# nothing the session starts inherits it.
+typeset -g __raven_secret=$RAVEN_SESSION_SECRET
+# Never exported, even if /etc/zshenv set allexport.
+typeset +x __raven_secret
+unset RAVEN_SESSION_SECRET
+
 # This engagement's command lines come first, before any user file runs: a user file could reuse the pipe's
 # descriptor (`exec 3<…`) or hand it to a daemon it starts. raven-integration.zsh adds them to history later.
 typeset -ga __raven_preload
@@ -227,7 +243,8 @@ for __raven_line in "${__raven_preload[@]}"; do
 done
 unset __raven_histfile __raven_line __raven_preload
 
-# OSC 133 marks: A prompt, B input, C output with the command line, D finished with its exit code.
+# OSC 133 marks: A prompt, B input, C output with the command line and the session's secret, D finished with its
+# exit code.
 __raven_ran=0
 __raven_urlencode() {
   emulate -L zsh
@@ -253,7 +270,7 @@ __raven_prompt() {
   [[ $PS1 == *$'\e]133;B'* ]] || PS1=$'%{\e]133;A\a%}'$PS1$'%{\e]133;B\a%}'
 }
 __raven_preexec() {
-  builtin print -n "\e]133;C;cmdline_url=$(__raven_urlencode "$1")\a"
+  builtin print -n "\e]133;C;cmdline_url=$(__raven_urlencode "$1");raven_secret=$__raven_secret\a"
   __raven_ran=1
 }
 # D first, before anything else prints; the prompt marks last, after any theme.
@@ -266,6 +283,14 @@ preexec_functions+=(__raven_preexec)
 /// bash's `--rcfile`: the preload, the login startup files as `bash -l` reads them and `~/.bashrc`, then history
 /// and OSC 133 marks.
 const BASH_RC: &str = r#"# Raven's shell integration (docs/specs/terminal.md §5.2). Nothing here writes a file.
+
+# The session's secret, which __raven_preexec adds to every command mark so Raven can tell its marks from ones
+# target output prints (terminal spec §5.2, RAV-107). Out of the environment before any user file runs, so nothing
+# the session starts inherits it.
+__raven_secret=$RAVEN_SESSION_SECRET
+# Never exported, even if an inherited SHELLOPTS set allexport.
+export -n __raven_secret
+unset RAVEN_SESSION_SECRET
 
 # This engagement's command lines come first, before any user file runs: a user file could reuse the pipe's
 # descriptor (`exec 3<…`) or hand it to a daemon it starts. They are added to history below.
@@ -304,7 +329,8 @@ if (( ${#__raven_preload[@]} )); then
 fi
 unset __raven_histfile __raven_line __raven_preload
 
-# OSC 133 marks: A prompt, B input, C output with the command line, D finished with its exit code.
+# OSC 133 marks: A prompt, B input, C output with the command line and the session's secret, D finished with its
+# exit code.
 __raven_ran=
 __raven_ready=
 __raven_urlencode() {
@@ -343,7 +369,7 @@ __raven_preexec() {
       cmd=${BASH_REMATCH[1]}
     fi
   fi
-  printf '\033]133;C;cmdline_url=%s\007' "$(__raven_urlencode "$cmd")"
+  printf '\033]133;C;cmdline_url=%s;raven_secret=%s\007' "$(__raven_urlencode "$cmd")" "$__raven_secret"
   __raven_ran=1
 }
 PROMPT_COMMAND="__raven_precmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}; __raven_prompt_ready"
@@ -369,7 +395,13 @@ mod tests {
 
     #[test]
     fn the_environment_carries_the_engagement_and_hosts_and_no_raven_internals() {
-        let env = SessionEnv { engagement: "Forge".into(), rhost: Some("192.0.2.5".into()), lhost: None };
+        let secret = SessionSecret::generate();
+        let env = SessionEnv {
+            engagement: "Forge".into(),
+            rhost: Some("192.0.2.5".into()),
+            lhost: None,
+            secret: secret.clone(),
+        };
         let cmd = command(Path::new("/bin/zsh"), Path::new("/i"), Path::new("/w"), &env, true, &[]);
         let vars: Vec<(String, Option<String>)> = cmd
             .get_envs()
@@ -380,9 +412,14 @@ mod tests {
         assert_eq!(get("LHOST"), Some(None), "removed, not inherited");
         assert_eq!(get("RAVEN_ENGAGEMENT"), Some(Some("Forge".into())));
         assert_eq!(get("RAVEN_HISTORY_FD"), Some(Some("3".into())));
+        assert_eq!(get(SECRET_ENV), Some(Some(secret.as_str().into())));
         assert_eq!(get("ZDOTDIR"), Some(Some("/i/zsh".into())));
         assert_eq!(get("TERM_PROGRAM"), Some(Some("Raven".into())));
         assert_eq!(cmd.get_current_dir(), Some(Path::new("/w")));
         assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["-l"]);
+
+        // A shell without Raven's integration would never use the secret: it doesn't get one.
+        let other = command(Path::new("/usr/bin/fish"), Path::new("/i"), Path::new("/w"), &env, true, &[]);
+        assert!(other.get_envs().all(|(k, _)| k != SECRET_ENV));
     }
 }
