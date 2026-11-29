@@ -120,9 +120,16 @@ describe("saveCapture", () => {
       attachment: null,
     });
     expect(saved.entry.id).toBe("l1");
-    // Nothing in the output was parsed: no summary, and nothing filed.
+    // Nothing in the output was parsed: no summary, and nothing filed. The interpreters finished all the same.
     expect(saved.summary).toBeNull();
     expect(m.extractionFile).not.toHaveBeenCalled();
+    expect(m.logSetInterpreted).toHaveBeenCalledWith("l1");
+  });
+
+  it("a failure to record that nothing was found doesn't fail the save", async () => {
+    m.logSetInterpreted.mockRejectedValue(new Error("db busy"));
+    const saved = await saveCapture(new QueryClient(), { engagementId: "e1", draft: draft(), edits: edits(), image: null, hosts: [DC] });
+    expect(saved).toMatchObject({ entry: { id: "l1" }, summary: null });
   });
 
   it("a scan's open ports and OS go to the store after the entry; an unlinked scan host gets nothing", async () => {
@@ -144,6 +151,8 @@ describe("saveCapture", () => {
     });
     expect(order).toEqual(["log", "file"]);
     expect(m.extractionFile).toHaveBeenCalledWith("e1", "l1", expect.anything());
+    // The store records with the extraction that the interpreters finished.
+    expect(m.logSetInterpreted).not.toHaveBeenCalled();
     // The store fills the OS only for a host that has none.
     expect(proofs().scans).toEqual([{ hostId: "h1", ports: PORTS, os: "linux" }]);
 
@@ -281,8 +290,9 @@ describe("saveCapture", () => {
     expect(err).toMatchObject({ message: EXTRACTION_FAILED, entryId: "l1" });
     expect(m.logCreate).toHaveBeenCalledTimes(1);
     expect(m.logCreate.mock.calls[0]![1].attachment).toEqual({ mime: "image/png", dataBase64: "AAAA" });
-    // Nothing was filed, so there is nothing to finish.
+    // Nothing was filed, so there is nothing to finish, and the interpreters didn't finish either.
     expect(m.extractionFinish).not.toHaveBeenCalled();
+    expect(m.logSetInterpreted).not.toHaveBeenCalled();
   });
 
   it("filing and checklist both failing says both", async () => {

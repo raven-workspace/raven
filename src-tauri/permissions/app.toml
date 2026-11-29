@@ -57,6 +57,8 @@ permissions = [
   "allow-log-create",
   "allow-log-update",
   "allow-log-by-capture-key",
+  "allow-log-set-interpreted",
+  "allow-log-interpreted",
   "allow-log-delete",
   "allow-checklist-list",
   "allow-checklist-put",

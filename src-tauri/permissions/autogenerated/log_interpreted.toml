@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-log-interpreted"
+description = "Enables the log_interpreted command without any pre-configured scope."
+commands.allow = ["log_interpreted"]
+
+[[permission]]
+identifier = "deny-log-interpreted"
+description = "Denies the log_interpreted command without any pre-configured scope."
+commands.deny = ["log_interpreted"]

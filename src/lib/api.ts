@@ -182,6 +182,10 @@ export const api = {
   logUpdate: (id: string, input: LogEntryInput) => call<LogEntry>("log_update", { id, input }),
   /** The entry Capture filed from the finished command keyed `key` (`CapturedCommand.key`), or null. */
   logByCaptureKey: (key: string) => call<LogEntry | null>("log_by_capture_key", { key }),
+  /** Records that the entry's interpreters finished having found nothing to file (`extractionFile` records the rest). */
+  logSetInterpreted: (id: string) => call<null>("log_set_interpreted", { id }),
+  /** Whether the entry's interpreters finished: false only when a reload cut them off after the entry was saved. */
+  logInterpreted: (id: string) => call<boolean>("log_interpreted", { id }),
   logDelete: (id: string) => call<null>("log_delete", { id }),
   checklistList: (engagementId: string) => call<ChecklistItem[]>("checklist_list", { engagementId }),
   checklistPut: (engagementId: string, items: ChecklistItemInput[]) =>

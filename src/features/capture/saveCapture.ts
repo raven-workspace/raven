@@ -136,6 +136,33 @@ export async function saveCapture(qc: QueryClient, args: SaveCaptureArgs): Promi
     throw e;
   }
 
+  const linked = scans.filter((s) => hostIds.includes(s.hostId));
+  return interpretSaved(qc, {
+    engagementId, entry, hosts, createdHostIds, scans: linked, draftInput, credentials: edits.credentials, source,
+  });
+}
+
+/** What `interpretSaved` needs: the saved entry, and what its save knew. */
+interface InterpretArgs {
+  engagementId: string;
+  entry: LogEntry;
+  hosts: Host[];
+  /** Hosts this save made before the entry, so Undo removes them with what the output filed. */
+  createdHostIds: string[];
+  /** The scans the entry proves, one per linked host. */
+  scans: Scan[];
+  draftInput?: DraftInput;
+  credentials?: CapturedCredential[];
+  source: "log-entry-tab" | "terminal";
+}
+
+/**
+ * The steps after the entry exists: the identity, the interpreters and the filing of what they proved, then the entry
+ * change. When the interpreters find nothing to file, the store records that they finished all the same, so Capture
+ * never runs them on this entry again (`extraction_file` records it when they file something).
+ */
+async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<SaveCaptureResult> {
+  const { engagementId, entry, hosts, createdHostIds, scans, draftInput, credentials, source } = args;
   // Each step runs even when an earlier one failed; the first failure is reported first.
   const failures: StepFailure[] = [];
   let identity: IdentityProved | null = null;
@@ -148,12 +175,11 @@ export async function saveCapture(qc: QueryClient, args: SaveCaptureArgs): Promi
   let filing: Filing | null = null;
   try {
     const r = interpretEntry(entry, hosts, draftInput?.domain ?? "", draftInput?.scope ?? []);
-    if (edits.credentials?.length) {
+    if (credentials?.length) {
       r.parsers.push("paste");
-      r.credentials.push(...pastedCredentials(edits.credentials));
+      r.credentials.push(...pastedCredentials(credentials));
     }
-    const linked = scans.filter((s) => hostIds.includes(s.hostId));
-    const proved = await proveEntry(engagementId, entry, r, { hosts, createdHostIds, scans: linked, identity });
+    const proved = await proveEntry(engagementId, entry, r, { hosts, createdHostIds, scans, identity });
     if (proved) {
       const filed = await api.extractionFile(engagementId, entry.id, proved.proofs);
       // Filed and undoable: from here a failure costs only the summary's tick lines.
@@ -168,6 +194,14 @@ export async function saveCapture(qc: QueryClient, args: SaveCaptureArgs): Promi
       const hostName = (id: string | null | undefined) => names.get(id ?? "") ?? "";
       const summary = summarize({ r, plan: proved.plan, filed, identityHostId: identity?.hostId ?? null, hostName, ticked });
       filing = { summary, ticks: ticked.ticks };
+    } else if (failures.length === 0) {
+      // Nothing to file. Not recording it costs only a second run that finds nothing again, so a failure here is no
+      // failure of the save; a lock still reaches the vault gate.
+      try {
+        await api.logSetInterpreted(entry.id);
+      } catch (e) {
+        reportError(e);
+      }
     }
   } catch (e) {
     failures.push({ reason: e, message: EXTRACTION_FAILED, also: EXTRACTION_ALSO });
@@ -175,4 +209,27 @@ export async function saveCapture(qc: QueryClient, args: SaveCaptureArgs): Promi
 
   const { summary } = await entryChanged({ qc, engagementId, change: { change: "saved", entry, filing, failures, source } });
   return { entry, summary };
+}
+
+/**
+ * Finishes the save of a captured entry a reload cut off after the entry was saved but before its interpreters
+ * finished (RAV-142, docs/specs/terminal.md §7): runs them on the saved entry and files what its output proves, once,
+ * as the save would have. `draft` and `draftInput` are rebuilt from the command against today's hosts, so the hosts
+ * the save made for new IPs exist now: each linked host's scan is its own section of the output, as at the save.
+ * Undo of the entry leaves those hosts, because which of them the save made is no longer known.
+ */
+export function finishCapture(
+  qc: QueryClient,
+  args: { engagementId: string; entry: LogEntry; draft: CaptureDraft; draftInput: DraftInput; hosts: Host[] },
+): Promise<SaveCaptureResult> {
+  const { engagementId, entry, draft, draftInput, hosts } = args;
+  const linked = entry.hostIds;
+  const scans: Scan[] = draft.scan
+    ? [draft.scan].filter((s) => linked.includes(s.hostId))
+    : linked.flatMap((id) => {
+        const others = draftInput.hosts.filter((h) => h.id === id || !linked.includes(h.id));
+        const scan = buildDraft({ ...draftInput, kind: "command", hosts: others }).scan;
+        return scan?.hostId === id ? [scan] : [];
+      });
+  return interpretSaved(qc, { engagementId, entry, hosts, createdHostIds: [], scans, draftInput, source: "terminal" });
 }

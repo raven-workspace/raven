@@ -9,7 +9,7 @@ import type { ExtractionSummary } from "../../types/log";
 import type { CapturedCommand } from "../../types/terminal";
 import { entryChanged, EntryChangeError } from "../log/entryChange";
 import { undoExtraction } from "../log/extractions";
-import { saveCapture, type CaptureEdits } from "./saveCapture";
+import { finishCapture, saveCapture, type CaptureEdits } from "./saveCapture";
 import { useCaptureStore } from "./useCaptureStore";
 
 // Capture (GLOSSARY, docs/specs/terminal.md §7): each finished terminal command becomes a Log entry, on the host it
@@ -35,20 +35,24 @@ export type CaptureOutcome =
  * Files one finished command, unless Capture is off for its engagement or the skip list catches it. Its host comes
  * from the log entry tab's attribution, where `$RHOST` names the session's pinned host; the pin is never a fallback.
  * A command is filed once: the entry keeps the command's key, and a command already in the Log (its save outlived a
- * reload before the ack) is reported as filed again, without a second entry or a second run of its interpreters.
+ * reload before the ack) is reported as filed again, without a second entry. Its interpreters run again only when
+ * the reload cut them off before they finished, so what its output proves is filed once (RAV-142).
  */
 export async function fileCaptured(qc: QueryClient, command: CapturedCommand): Promise<CaptureOutcome> {
   try {
     const already = await api.logByCaptureKey(command.key);
-    if (already) {
+    if (already && (await api.logInterpreted(already.id))) {
       const extraction = await api.extractionGet(already.id);
       const summary = extraction && !extraction.undoneAt ? extraction.summary : null;
       return { outcome: "filed", entryId: already.id, hostIds: already.hostIds, summary, error: null };
     }
     const engagement = await api.engagementGet(command.engagementId);
-    if (!engagement.captureOn) return { outcome: "skipped", reason: "off" };
-    const skip = captureSkip(command);
-    if (skip) return { outcome: "skipped", reason: skip };
+    // A saved entry is finished whatever the setting is now: Capture was on, and the skip list passed it, when it saved.
+    if (!already) {
+      if (!engagement.captureOn) return { outcome: "skipped", reason: "off" };
+      const skip = captureSkip(command);
+      if (skip) return { outcome: "skipped", reason: skip };
+    }
 
     const [hosts, settings] = await Promise.all([api.hostsList(engagement.id), api.settingsGet()]);
     const block = terminalBlock(command);
@@ -79,16 +83,18 @@ export async function fileCaptured(qc: QueryClient, command: CapturedCommand): P
       content: draft.content,
     };
     try {
-      const { entry, summary } = await saveCapture(qc, {
-        engagementId: engagement.id,
-        draft,
-        draftInput,
-        edits,
-        image: null,
-        hosts,
-        source: "terminal",
-        captureKey: command.key,
-      });
+      const { entry, summary } = already
+        ? await finishCapture(qc, { engagementId: engagement.id, entry: already, draft, draftInput, hosts })
+        : await saveCapture(qc, {
+            engagementId: engagement.id,
+            draft,
+            draftInput,
+            edits,
+            image: null,
+            hosts,
+            source: "terminal",
+            captureKey: command.key,
+          });
       return { outcome: "filed", entryId: entry.id, hostIds: entry.hostIds, summary, error: null };
     } catch (e) {
       // Saved, but a step after it failed: the entry stays, and so does what it filed.
@@ -118,7 +124,8 @@ let draining: Promise<void> = Promise.resolve();
  * Files every finished command Rust holds, in order, recording what became of each in the capture store. Rust keeps a
  * command until it is acknowledged here, once filed or deliberately skipped, so a lock, a reload or a failed save
  * mid-way leaves it, and the ones after it, waiting for the next drain: the next finished command, or the unlock.
- * One whose entry was saved before the interruption is found by its key then, and only acknowledged.
+ * One whose entry was saved before the interruption is found by its key then: its interpreters finish, if the
+ * interruption cut them off, and it is acknowledged.
  */
 export function drainCaptured(qc: QueryClient): Promise<void> {
   draining = draining.then(async () => {

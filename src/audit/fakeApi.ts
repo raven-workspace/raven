@@ -28,6 +28,8 @@ export type { Api };
 let db: AuditFixtures = structuredClone(FIXTURES);
 /** As the Rust `log_entries.capture_key`: the finished command each captured entry was filed from, by key. */
 const captureKeys = new Map<string, string>();
+/** As the Rust `log_entries.interpreted_at` set on its own: entries whose interpreters finished finding nothing. */
+const interpretedIds = new Set<string>();
 let seq = 0;
 
 /**
@@ -37,6 +39,7 @@ let seq = 0;
 export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   db = structuredClone(seed);
   captureKeys.clear();
+  interpretedIds.clear();
   seq = 0;
   fakeTerminal.reset();
 }
@@ -257,6 +260,7 @@ function dropLogEntries(ids: Set<string>): void {
   );
   db.log = db.log.filter((e) => !ids.has(e.id));
   for (const [key, entryId] of captureKeys) if (ids.has(entryId)) captureKeys.delete(key);
+  for (const id of ids) interpretedIds.delete(id);
   db.attachments = db.attachments.filter((a) => !attachments.has(a.id));
   db.extractions = db.extractions.filter((x) => !ids.has(x.logEntryId));
   for (const f of db.findings) f.stepEntryIds = f.stepEntryIds.filter((id) => !ids.has(id));
@@ -995,6 +999,16 @@ const base = {
     return clone(e);
   },
   logByCaptureKey: async (key: string) => clone(db.log.find((e) => e.id === captureKeys.get(key)) ?? null),
+  logSetInterpreted: async (id: string) => {
+    find(db.log, id);
+    interpretedIds.add(id);
+    return null;
+  },
+  // As the Rust: found nothing, or filed an extraction (which the store stamps in the same transaction).
+  logInterpreted: async (id: string) => {
+    find(db.log, id);
+    return interpretedIds.has(id) || db.extractions.some((x) => x.logEntryId === id);
+  },
   logUpdate: async (id: string, input) => {
     const { at, ...rest } = input;
     delete rest.attachment; // ignored on update

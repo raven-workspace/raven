@@ -105,6 +105,8 @@ pub fn run() {
             commands::log_create,
             commands::log_update,
             commands::log_by_capture_key,
+            commands::log_set_interpreted,
+            commands::log_interpreted,
             commands::log_delete,
             commands::checklist_list,
             commands::checklist_put,
