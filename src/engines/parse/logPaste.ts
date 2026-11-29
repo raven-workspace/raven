@@ -9,7 +9,9 @@ export interface DetectedPrompt {
 
 type PromptRule = (m: RegExpExecArray) => string
 
-// Ordered: first match wins. Each regex captures the command text as the last group.
+// Ordered: first match wins. Each regex captures the command text as the last group. Capture splits a caught shell's
+// output with a Rust port of these rules (src-tauri/src/terminal/prompts.rs); both run src/test/fixtures/prompt-rules.json,
+// so change them together.
 const PROMPT_RULES: Array<[RegExp, PromptRule]> = [
   [/^\*Evil-WinRM\* PS [^>]*>[ \t]?(.*)$/, () => 'evil-winrm'],
   [/^PS [^>]*>[ \t]?(.*)$/, () => 'powershell'],

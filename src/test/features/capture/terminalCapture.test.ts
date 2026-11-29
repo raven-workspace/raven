@@ -335,3 +335,55 @@ describe("Capture", () => {
     expect((await fake.logList(eng.id)).map((e) => e.hostIds)).toEqual([[]]);
   });
 });
+
+// A caught shell's commands, as Rust splits them from the outer command's output by prompt (RAV-85): no exit code,
+// each with the caught shell's prompt, and the outer command, filed last, with only what came before the first prompt.
+describe("Capture in a caught shell", () => {
+  const PROOF = "0123456789abcdef0123456789abcdef";
+  const caught = (command: string, output: string, prompt = "www-data@forge:/var/www$"): FakeFinished => ({ prompt, command, output, exitCode: null });
+
+  it("files id, sudo -l and cat proof.txt on the host the prompt names, the last as its flag, and skips exit", async () => {
+    const { eng, forge } = await seed();
+    // A session pinned to no host: the prompt alone says where they ran.
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    const events = await run(
+      loose.id,
+      caught("id", "uid=33(www-data) gid=33(www-data) groups=33(www-data)"),
+      caught("sudo -l", "User www-data may run the following commands on forge:\n    (root) NOPASSWD: /usr/bin/find"),
+      caught("cat /root/proof.txt", PROOF),
+      caught("exit", "exit"),
+      { command: "nc -lvnp 4444", output: "listening on [any] 4444 ...\nconnect to [192.0.2.200] from (UNKNOWN) [192.0.2.20] 50812", exitCode: 0 },
+    );
+    expect(events.map((e) => e.outcome === "skipped" ? e.reason : e.outcome)).toEqual(["filed", "filed", "filed", "housekeeping", "filed"]);
+    const log = await fake.logList(eng.id);
+    const byKind = (kind: string) => log.filter((e) => e.kind === kind);
+    const onForge = log.filter((e) => e.hostIds.includes(forge.id));
+    expect(onForge.map((e) => e.kind).sort()).toEqual(["command", "command", "flag"]);
+    expect(onForge.every((e) => e.hostIds.length === 1 && e.ranOn === "forge")).toBe(true);
+    expect(byKind("flag")[0]!.content).toEqual({
+      kind: "flag",
+      flagKind: "proof",
+      value: PROOF,
+      attachmentId: "",
+      proof: `cat /root/proof.txt\n${PROOF}`,
+    });
+    // The listener itself names no host, and keeps only its own output.
+    const nc = log.find((e) => e.content.kind === "command" && e.content.blocks[0]!.command === "nc -lvnp 4444")!;
+    expect(nc.hostIds).toEqual([]);
+    expect(nc.content.kind === "command" && nc.content.blocks[0]!.output).not.toContain("uid=");
+  });
+
+  it("files a PowerShell shell's commands by the command line, since its prompt names no host", async () => {
+    const { eng, web, session } = await seed();
+    await run(
+      session.id,
+      caught("whoami", "ms01\\carol", "PS C:\\Users\\carol>"),
+      caught("Test-NetConnection 192.0.2.21 -Port 445", "TcpTestSucceeded : True", "PS C:\\Users\\carol>"),
+    );
+    const log = await fake.logList(eng.id);
+    expect(log.map((e) => [e.content.kind === "command" && e.content.blocks[0]!.command, e.hostIds]).sort()).toEqual([
+      ["Test-NetConnection 192.0.2.21 -Port 445", [web.id]],
+      ["whoami", []],
+    ]);
+  });
+});

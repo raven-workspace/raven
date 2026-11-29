@@ -24,6 +24,7 @@ use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 pub mod capture;
 pub mod ipc;
 pub mod output_filter;
+pub mod prompts;
 pub mod pty;
 pub mod session;
 pub mod shell;
@@ -282,6 +283,36 @@ impl Screen {
             None => (Cursor { row: 0, col: 0 }, true),
         };
         Ok(PinnedText { text: self.text_between(start, end)?, cut_short })
+    }
+
+    /// Screen row `pin`'s place is on now; `None` once it was trimmed out of scrollback or reset away.
+    pub fn row_of(&self, pin: &Pin) -> TerminalResult<Option<u32>> {
+        Ok(pin.cell.point(Space::Screen)?.map(|at| at.y))
+    }
+
+    /// Whether a full-screen program has the alternate screen up: its rows are not the shell's output.
+    pub fn is_alternate(&self) -> TerminalResult<bool> {
+        Ok(self.terminal.active_screen()? == libghostty_vt::screen::Screen::Alternate)
+    }
+
+    /// The logical lines from screen row `from` through the cursor's row, soft-wrapped rows joined, each with the row
+    /// it starts on: what a caught shell's prompts are looked for in (`prompts`). `from` must start a line. The last
+    /// is the cursor's, which may still be printing.
+    pub fn lines_from(&self, from: u32) -> TerminalResult<Vec<prompts::Line>> {
+        let cursor = self.cursor()?;
+        if cursor.row < from {
+            return Ok(Vec::new());
+        }
+        let text = self.text_between(Cursor { row: from, col: 0 }, Cursor { row: cursor.row + 1, col: 0 })?;
+        let mut starts = vec![from];
+        for row in from..cursor.row {
+            let wrapped = self.terminal.grid_ref(Point::Screen(Coordinate { x: 0, y: row }))?.row()?.is_wrapped()?;
+            if !wrapped {
+                starts.push(row + 1);
+            }
+        }
+        // Blank lines at the end may be trimmed from the text: those rows have no line.
+        Ok(text.split('\n').zip(starts).map(|(text, row)| prompts::Line { row, text: text.to_owned() }).collect())
     }
 
     /// Rows in scrollback, above the active screen.

@@ -1,0 +1,298 @@
+//! The shell prompt rules, for splitting a caught shell's output into commands (terminal spec §7, RAV-85). A port of
+//! `detectPrompt`, `kaliPromptHeader` and the prompt counting in `splitPaste` (`src/engines/parse/logPaste.ts`), which
+//! the log entry tab splits pasted terminal text with. Both sides run the same fixture
+//! (`src/test/fixtures/prompt-rules.json`), so a change to the rules on one side and not the other fails a build.
+//!
+//! The regular expressions there are matched by hand here: the crate has no regex engine, and these are simple.
+
+/// A line that is a shell prompt, and what was typed at it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DetectedPrompt {
+    /// `user@host`, or the kind of shell when the prompt names no host: `powershell`, `evil-winrm`, `cmd`, `sh`.
+    pub shell: String,
+    /// What follows the prompt, trimmed; empty for a prompt waiting for input.
+    pub command: String,
+    /// A bare `#` prompt (or Kali's `└─#`): a root shell whose prompt names no user.
+    pub root: bool,
+}
+
+/// A logical line of terminal text, soft-wrapped rows joined, and the screen row it starts on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    pub row: u32,
+    pub text: String,
+}
+
+/// One command a caught shell ran, read from its prompt line to the next prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NestedCommand {
+    /// The prompt it was typed at, without the command: what Capture reads the host from (`www-data@forge`).
+    pub prompt: String,
+    pub command: String,
+    pub output: String,
+}
+
+/// JavaScript's `\w`, without the `u` flag.
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// What follows `[ \t]+` at the start of `rest`, or `""` for nothing at all: the tail of `[$#](?:[ \t]+(.*))?$`.
+fn spaced_tail(rest: &str) -> Option<&str> {
+    if rest.is_empty() {
+        Some("")
+    } else if rest.starts_with([' ', '\t']) {
+        Some(rest)
+    } else {
+        None
+    }
+}
+
+/// `[^>]*>(.*)$`: everything after the first `>`.
+fn after_first_gt(rest: &str) -> Option<&str> {
+    rest.find('>').map(|at| &rest[at + 1..])
+}
+
+/// `^([\w.-]+@[\w.-]+):[^$#]*[$#](?:[ \t]+(.*))?$`: the `user@host` and what follows the prompt.
+fn user_host_prompt(line: &str) -> Option<(&str, &str)> {
+    let name = |s: &str| s.find(|c: char| !(is_word(c) || c == '.' || c == '-')).unwrap_or(s.len());
+    let user = name(line);
+    if user == 0 || !line[user..].starts_with('@') {
+        return None;
+    }
+    let host_start = user + 1;
+    let host = host_start + name(&line[host_start..]);
+    if host == host_start || !line[host..].starts_with(':') {
+        return None;
+    }
+    let after_colon = &line[host + 1..];
+    let sigil = after_colon.find(['$', '#'])?;
+    Some((&line[..host], spaced_tail(&after_colon[sigil + 1..])?))
+}
+
+/// `^[$#](?:[ \t]+(.*))?$`: a bare prompt, root when it is `#`.
+fn bare_prompt(line: &str) -> Option<(&str, bool)> {
+    let root = line.starts_with('#');
+    if !root && !line.starts_with('$') {
+        return None;
+    }
+    Some((spaced_tail(&line[1..])?, root))
+}
+
+/// The second line of Kali's default zsh prompt: `└─$ cmd`, or `└─#` as root.
+fn kali_prompt(line: &str) -> Option<(&str, bool)> {
+    bare_prompt(line.strip_prefix("└─")?)
+}
+
+/// The prompt `line` is, as `detectPrompt` reads it; `None` for any other line. The first rule that matches wins.
+pub fn detect_prompt(line: &str) -> Option<DetectedPrompt> {
+    let found = |shell: &str, command: &str, root: bool| DetectedPrompt {
+        shell: shell.to_owned(),
+        command: command.trim().to_owned(),
+        root,
+    };
+    if let Some(command) = line.strip_prefix("*Evil-WinRM* PS ").and_then(after_first_gt) {
+        return Some(found("evil-winrm", command, false));
+    }
+    if let Some(command) = line.strip_prefix("PS ").and_then(after_first_gt) {
+        return Some(found("powershell", command, false));
+    }
+    let mut chars = line.chars();
+    if chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.next() == Some(':')
+        && chars.next() == Some('\\')
+        && let Some(command) = after_first_gt(&line[3..])
+    {
+        return Some(found("cmd", command, false));
+    }
+    if let Some((shell, command)) = user_host_prompt(line) {
+        return Some(found(shell, command, false));
+    }
+    if let Some((command, root)) = kali_prompt(line).or_else(|| bare_prompt(line)) {
+        return Some(found("sh", command, root));
+    }
+    None
+}
+
+/// `user@host` from the first line of Kali's default zsh prompt (`┌──(kali㉿kali)-[~]`), as `kaliPromptHeader` reads
+/// it: any number of `(…)─` groups first (a virtualenv), then `(user㉿host)-[path]`.
+pub fn kali_prompt_header(line: &str) -> Option<String> {
+    let mut rest = line.trim().strip_prefix("┌──")?;
+    let group = loop {
+        rest = rest.strip_prefix('(')?;
+        let close = rest.find(')')?;
+        let group = &rest[..close];
+        rest = &rest[close + 1..];
+        match rest.strip_prefix('─') {
+            Some(after) => rest = after,
+            None => break group,
+        }
+    };
+    let path = rest.strip_prefix("-[")?;
+    let close = path.find(']')?;
+    if !path[close + 1..].trim().is_empty() {
+        return None;
+    }
+    let at = group.find(['㉿', '@'])?;
+    let user = &group[..at];
+    let host = &group[at + group[at..].chars().next()?.len_utf8()..];
+    let plain = |s: &str| !s.is_empty() && !s.contains(char::is_whitespace);
+    (plain(user) && plain(host)).then(|| format!("{user}@{host}"))
+}
+
+/// The rows among `lines` where a prompt starts, counted as `splitPaste` counts them: a bare `$` or `#` only once a
+/// distinctive prompt (one naming a host or a shell) has been seen, here or in an earlier call, which `strong`
+/// carries. A Kali header with a prompt under it is one prompt, starting on the header's row.
+pub fn prompt_rows(lines: &[Line], strong: &mut bool) -> Vec<u32> {
+    // Each prompt line, the row it starts on and whether it is distinctive.
+    let mut prompts = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = &lines[i];
+        if kali_prompt_header(&line.text).is_some()
+            && let Some(next) = lines.get(i + 1)
+            && let Some(detected) = detect_prompt(&next.text)
+        {
+            // A Kali `└─$` names its host through the header above it.
+            let distinctive = kali_prompt(&next.text).is_some() || detected.shell != "sh";
+            prompts.push((line.row, distinctive));
+            i += 2;
+            continue;
+        }
+        if let Some(detected) = detect_prompt(&line.text) {
+            prompts.push((line.row, detected.shell != "sh"));
+        }
+        i += 1;
+    }
+    *strong |= prompts.iter().any(|(_, distinctive)| *distinctive);
+    prompts.into_iter().filter(|(_, distinctive)| *distinctive || *strong).map(|(row, _)| row).collect()
+}
+
+/// The prompt part of a prompt line: the line without the command typed at it.
+fn prompt_part<'a>(line: &'a str, command: &str) -> &'a str {
+    line.strip_suffix(command).unwrap_or(line).trim_end()
+}
+
+/// One nested command from its text: its prompt line (two for Kali's prompt), then its output. Text that doesn't start
+/// with a prompt, because its start was trimmed out of scrollback, is all output, with no command.
+pub fn split_command(text: &str) -> NestedCommand {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let first = lines.first().copied().unwrap_or_default();
+    let header = kali_prompt_header(first).is_some().then_some(first);
+    let at = usize::from(header.is_some());
+    let Some(detected) = lines.get(at).and_then(|line| detect_prompt(line)) else {
+        return NestedCommand { prompt: String::new(), command: String::new(), output: text.to_owned() };
+    };
+    let line = prompt_part(lines[at], &detected.command);
+    NestedCommand {
+        prompt: header.map_or_else(|| line.to_owned(), |header| format!("{header}\n{line}")),
+        command: detected.command,
+        output: lines[at + 1..].join("\n"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    const RULES: &str = include_str!("../../../src/test/fixtures/prompt-rules.json");
+
+    fn rules() -> Value {
+        serde_json::from_str(RULES).expect("the prompt rules fixture is JSON")
+    }
+
+    fn lines(text: &str) -> Vec<Line> {
+        text.split('\n').zip(0..).map(|(text, row)| Line { row, text: text.to_owned() }).collect()
+    }
+
+    #[test]
+    fn prompts_are_read_as_the_log_entry_tab_reads_them() {
+        for case in rules()["prompts"].as_array().unwrap() {
+            let line = case["line"].as_str().unwrap();
+            let want = case["prompt"].as_object().map(|p| DetectedPrompt {
+                shell: p["shell"].as_str().unwrap().into(),
+                command: p["command"].as_str().unwrap().into(),
+                root: p.get("root").is_some_and(|r| r == true),
+            });
+            assert_eq!(detect_prompt(line), want, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn kali_headers_are_read_as_the_log_entry_tab_reads_them() {
+        for case in rules()["headers"].as_array().unwrap() {
+            let line = case["line"].as_str().unwrap();
+            assert_eq!(kali_prompt_header(line).as_deref(), case["shell"].as_str(), "{line:?}");
+        }
+    }
+
+    /// What `terminalBlock` and `splitPaste` keep of an output: no blank lines first, nothing trailing.
+    fn finished_output(output: &str) -> String {
+        let lines: Vec<&str> = output.split('\n').collect();
+        let first = lines.iter().position(|l| !l.trim().is_empty()).unwrap_or(lines.len());
+        lines[first..].join("\n").trim_end().to_owned()
+    }
+
+    #[test]
+    fn transcripts_split_into_the_commands_split_paste_finds() {
+        for case in rules()["transcripts"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let lines = lines(case["text"].as_str().unwrap());
+            let rows = prompt_rows(&lines, &mut false);
+            let ends = rows.iter().skip(1).copied().chain([lines.len() as u32]);
+            let got: Vec<Value> = rows
+                .iter()
+                .zip(ends)
+                .map(|(&from, to)| {
+                    let text: Vec<&str> = lines[from as usize..to as usize].iter().map(|l| l.text.as_str()).collect();
+                    let command = split_command(&text.join("\n"));
+                    // The shell, as `promptShell` reads it from the prompt: a Kali header first.
+                    let prompt: Vec<&str> = command.prompt.split('\n').collect();
+                    let header = kali_prompt_header(prompt[0]);
+                    let detected = detect_prompt(prompt[prompt.len() - 1]).unwrap();
+                    let mut block = serde_json::json!({
+                        "command": command.command,
+                        "output": finished_output(&command.output),
+                        "shell": header.clone().unwrap_or(detected.shell),
+                    });
+                    if header.is_none() && detected.root {
+                        block["root"] = Value::Bool(true);
+                    }
+                    block
+                })
+                .collect();
+            assert_eq!(&Value::Array(got), &case["blocks"], "{name}");
+        }
+    }
+
+    #[test]
+    fn bare_prompts_count_once_a_distinctive_one_is_seen_in_this_call_or_an_earlier_one() {
+        let mut strong = false;
+        assert_eq!(prompt_rows(&lines("$ id\nuid=0\n# whoami"), &mut strong), Vec::<u32>::new());
+        assert!(!strong);
+        assert_eq!(prompt_rows(&lines("$ id\nbob@web:~$ id"), &mut strong), [0, 1], "a later distinctive one counts");
+        assert!(strong);
+        assert_eq!(prompt_rows(&lines("output\n$ pwd"), &mut strong), [1], "and stays counted");
+    }
+
+    #[test]
+    fn a_kali_header_waiting_for_its_prompt_line_is_no_prompt_yet() {
+        assert_eq!(prompt_rows(&lines("┌──(kali㉿kali)-[~]"), &mut false), Vec::<u32>::new());
+        assert_eq!(prompt_rows(&lines("┌──(kali㉿kali)-[~]\n└─$"), &mut false), [0]);
+    }
+
+    #[test]
+    fn a_command_whose_prompt_was_trimmed_away_is_all_output() {
+        assert_eq!(split_command("uid=0(root)\nwww-data@forge:~$"), NestedCommand {
+            prompt: String::new(),
+            command: String::new(),
+            output: "uid=0(root)\nwww-data@forge:~$".into(),
+        });
+        assert_eq!(split_command("PS C:\\> whoami\nms01\\carol"), NestedCommand {
+            prompt: "PS C:\\>".into(),
+            command: "whoami".into(),
+            output: "ms01\\carol".into(),
+        });
+    }
+}

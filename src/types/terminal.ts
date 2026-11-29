@@ -15,7 +15,10 @@ export interface SessionInfo {
 /** Where a session's output goes: each batch of bytes Rust sends over its Channel, in order. */
 export type TerminalOutput = (bytes: Uint8Array) => void;
 
-/** A finished command waiting for Capture (Rust `CapturedCommand`, src-tauri/src/terminal/capture.rs). */
+/**
+ * A finished command waiting for Capture (Rust `CapturedCommand`, src-tauri/src/terminal/capture.rs): one Raven's own
+ * shell ran, or one a caught shell ran inside it (`nc -lvnp`, `ssh`), split out by prompt.
+ */
 export interface CapturedCommand {
   /** Raven's number for the command, unique while the app runs. */
   id: number;
@@ -32,7 +35,8 @@ export interface CapturedCommand {
   output: string;
   /** The output's start scrolled out of the terminal before the command finished: `output` is what was left. */
   outputCutShort: boolean;
-  exitCode: number;
+  /** Null for a command a caught shell ran, split from its outer command's output by prompt (RAV-85). */
+  exitCode: number | null;
 }
 
 /** What attaching to a session returns (Rust `Attached`): the session, and the attach's number. */

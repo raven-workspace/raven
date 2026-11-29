@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { buildDraft, captureSkip, terminalBlock, type CaptureSkip, type DraftInput } from "../../engines/capture";
+import { captureSkip, terminalBlock, terminalDraft, type CaptureSkip, type DraftInput } from "../../engines/capture";
 import { currentLibrary } from "../../engines/library/store";
 import { api } from "../../lib/api";
 import { reportError } from "../../lib/lockSignal";
@@ -70,7 +70,7 @@ export async function fileCaptured(qc: QueryClient, command: CapturedCommand): P
       blocks: [block],
       sessionHost: pinned ? { id: pinned.id, name: pinned.name, ip: pinned.ip } : null,
     };
-    const draft = buildDraft(draftInput);
+    const draft = terminalDraft(draftInput);
     const edits: CaptureEdits = {
       kind: draft.kind,
       title: draft.title,
