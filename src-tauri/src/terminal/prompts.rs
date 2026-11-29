@@ -140,11 +140,10 @@ pub fn kali_prompt_header(line: &str) -> Option<String> {
     (plain(user) && plain(host)).then(|| format!("{user}@{host}"))
 }
 
-/// The rows among `lines` where a prompt starts, counted as `splitPaste` counts them: a bare `$` or `#` only once a
-/// distinctive prompt (one naming a host or a shell) has been seen, here or in an earlier call, which `strong`
-/// carries. A Kali header with a prompt under it is one prompt, starting on the header's row.
-pub fn prompt_rows(lines: &[Line], strong: &mut bool) -> Vec<u32> {
-    // Each prompt line, the row it starts on and whether it is distinctive.
+/// Each prompt among `lines`: the row it starts on, whether it is distinctive (it names a host or a shell, where a
+/// bare `$` or `#` names nothing), and the row of the line typed at. A Kali header with a prompt under it is one
+/// prompt, starting on the header's row.
+fn prompts_in(lines: &[Line]) -> Vec<(u32, bool, u32)> {
     let mut prompts = Vec::new();
     let mut i = 0;
     while i < lines.len() {
@@ -155,17 +154,31 @@ pub fn prompt_rows(lines: &[Line], strong: &mut bool) -> Vec<u32> {
         {
             // A Kali `└─$` names its host through the header above it.
             let distinctive = kali_prompt(&next.text).is_some() || detected.shell != "sh";
-            prompts.push((line.row, distinctive));
+            prompts.push((line.row, distinctive, next.row));
             i += 2;
             continue;
         }
         if let Some(detected) = detect_prompt(&line.text) {
-            prompts.push((line.row, detected.shell != "sh"));
+            prompts.push((line.row, detected.shell != "sh", line.row));
         }
         i += 1;
     }
-    *strong |= prompts.iter().any(|(_, distinctive)| *distinctive);
-    prompts.into_iter().filter(|(_, distinctive)| *distinctive || *strong).map(|(row, _)| row).collect()
+    prompts
+}
+
+/// The rows among `lines` where a prompt starts, counted as `splitPaste` counts them: a bare `$` or `#` only once a
+/// distinctive prompt has been seen, here or in an earlier call, which `strong` carries.
+pub fn prompt_rows(lines: &[Line], strong: &mut bool) -> Vec<u32> {
+    let prompts = prompts_in(lines);
+    *strong |= prompts.iter().any(|p| p.1);
+    prompts.into_iter().filter(|p| p.1 || *strong).map(|(row, ..)| row).collect()
+}
+
+/// The distinctive prompts among `lines`, which split a caught shell: the row each starts on, and the row of the line
+/// it was typed at (the next, for Kali's two-line prompt). A bare `$` or `#` never splits one, because output is full
+/// of lines like it (`# comment` in any config file `cat` prints).
+pub fn distinctive_prompts(lines: &[Line]) -> Vec<(u32, u32)> {
+    prompts_in(lines).into_iter().filter(|p| p.1).map(|(row, _, line_row)| (row, line_row)).collect()
 }
 
 /// The prompt part of a prompt line: the line without the command typed at it.
@@ -274,6 +287,12 @@ mod tests {
         assert_eq!(prompt_rows(&lines("$ id\nbob@web:~$ id"), &mut strong), [0, 1], "a later distinctive one counts");
         assert!(strong);
         assert_eq!(prompt_rows(&lines("output\n$ pwd"), &mut strong), [1], "and stays counted");
+    }
+
+    #[test]
+    fn only_distinctive_prompts_split_a_caught_shell() {
+        let crontab = lines("www-data@forge:/var/www$ cat /etc/crontab\n# /etc/crontab: system-wide crontab\n$ not a prompt\nPS C:\\> whoami\n┌──(kali㉿kali)-[~]\n└─$ id");
+        assert_eq!(distinctive_prompts(&crontab), [(0, 0), (3, 3), (4, 5)]);
     }
 
     #[test]

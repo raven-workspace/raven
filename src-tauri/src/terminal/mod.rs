@@ -295,19 +295,22 @@ impl Screen {
         Ok(self.terminal.active_screen()? == libghostty_vt::screen::Screen::Alternate)
     }
 
-    /// The logical lines from screen row `from` through the cursor's row, soft-wrapped rows joined, each with the row
-    /// it starts on: what a caught shell's prompts are looked for in (`prompts`). `from` must start a line. The last
-    /// is the cursor's, which may still be printing.
-    pub fn lines_from(&self, from: u32) -> TerminalResult<Vec<prompts::Line>> {
-        let cursor = self.cursor()?;
-        if cursor.row < from {
+    /// Whether screen row `row` is soft-wrapped onto the next.
+    pub fn is_wrapped(&self, row: u32) -> TerminalResult<bool> {
+        Ok(self.terminal.grid_ref(Point::Screen(Coordinate { x: 0, y: row }))?.row()?.is_wrapped()?)
+    }
+
+    /// The logical lines on screen rows `from` up to, not including, `to`, soft-wrapped rows joined, each with the row
+    /// it starts on: what a caught shell's prompts are looked for in (`prompts`). `from` must start a line; the last
+    /// line is only its head when it wraps past `to`.
+    pub fn lines(&self, from: u32, to: u32) -> TerminalResult<Vec<prompts::Line>> {
+        if to <= from {
             return Ok(Vec::new());
         }
-        let text = self.text_between(Cursor { row: from, col: 0 }, Cursor { row: cursor.row + 1, col: 0 })?;
+        let text = self.text_between(Cursor { row: from, col: 0 }, Cursor { row: to, col: 0 })?;
         let mut starts = vec![from];
-        for row in from..cursor.row {
-            let wrapped = self.terminal.grid_ref(Point::Screen(Coordinate { x: 0, y: row }))?.row()?.is_wrapped()?;
-            if !wrapped {
+        for row in from..to - 1 {
+            if !self.is_wrapped(row)? {
                 starts.push(row + 1);
             }
         }
