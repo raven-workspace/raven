@@ -159,7 +159,8 @@ interface InterpretArgs {
 /**
  * The steps after the entry exists: the identity, the interpreters and the filing of what they proved, then the entry
  * change. When the interpreters find nothing to file, the store records that they finished all the same, so Capture
- * never runs them on this entry again (`extraction_file` records it when they file something).
+ * never runs them on this entry again (`extraction_file` records it when they file something). A failure before the
+ * store records it marks the entry change `unfinished`, so Capture can keep the command and run them again (RAV-155).
  */
 async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<SaveCaptureResult> {
   const { engagementId, entry, hosts, createdHostIds, scans, draftInput, credentials, source } = args;
@@ -173,6 +174,7 @@ async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<Sav
   }
 
   let filing: Filing | null = null;
+  let interpreted = false;
   try {
     const r = interpretEntry(entry, hosts, draftInput?.domain ?? "", draftInput?.scope ?? []);
     if (credentials?.length) {
@@ -182,6 +184,7 @@ async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<Sav
     const proved = await proveEntry(engagementId, entry, r, { hosts, createdHostIds, scans, identity });
     if (proved) {
       const filed = await api.extractionFile(engagementId, entry.id, proved.proofs);
+      interpreted = true;
       // Filed and undoable: from here a failure costs only the summary's tick lines.
       const names = new Map(hosts.map((h) => [h.id, h.name || h.ip || ""]));
       for (const h of proved.proofs.newHosts) if (filed.hostIds[h.key]) names.set(filed.hostIds[h.key]!, h.ip);
@@ -199,6 +202,7 @@ async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<Sav
       // failure of the save; a lock still reaches the vault gate.
       try {
         await api.logSetInterpreted(entry.id);
+        interpreted = true;
       } catch (e) {
         reportError(e);
       }
@@ -207,7 +211,7 @@ async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<Sav
     failures.push({ reason: e, message: EXTRACTION_FAILED, also: EXTRACTION_ALSO });
   }
 
-  const { summary } = await entryChanged({ qc, engagementId, change: { change: "saved", entry, filing, failures, source } });
+  const { summary } = await entryChanged({ qc, engagementId, change: { change: "saved", entry, filing, failures, source, unfinished: !interpreted } });
   return { entry, summary };
 }
 

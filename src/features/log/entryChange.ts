@@ -37,8 +37,9 @@ export interface StepFailure {
 export type EntryChange =
   /** A capture save stored `entry`. `filing` is what the store filed from its output (null: nothing was), and
    *  `failures` the steps of the save itself that failed (reading the identity, filing). A save from the terminal
-   *  (`source: "terminal"`) shows no save summary: the terminal pane says what Capture filed instead (RAV-130). */
-  | { change: "saved"; entry: LogEntry; filing: Filing | null; failures: StepFailure[]; source?: "log-entry-tab" | "terminal" }
+   *  (`source: "terminal"`) shows no save summary: the terminal pane says what Capture filed instead (RAV-130).
+   *  `unfinished`: a failure stopped the interpreters before the store recorded that they finished (RAV-155). */
+  | { change: "saved"; entry: LogEntry; filing: Filing | null; failures: StepFailure[]; source?: "log-entry-tab" | "terminal"; unfinished?: boolean }
   /** An entry edited and stored. */
   | { change: "edited"; entry: LogEntry }
   /** An entry to delete: the checklist sync takes its ticks off, then deletes it (RAV-41). */
@@ -76,7 +77,9 @@ export class EntryChangeError extends RavenError {
   readonly reasons: unknown[];
   /** The summary of the extraction a capture save stored despite the failure (it can be undone); null when none was. */
   readonly summary: ExtractionSummary | null;
-  constructor(entryId: string, failures: StepFailure[], summary: ExtractionSummary | null) {
+  /** A capture save's interpreters didn't finish: what its output proves isn't filed, and running them again can. */
+  readonly unfinished: boolean;
+  constructor(entryId: string, failures: StepFailure[], summary: ExtractionSummary | null, unfinished = false) {
     const [first, ...rest] = failures;
     super(RavenError.from(first!.reason).code, rest.reduce((acc, f) => `${acc}${acc.endsWith(".") ? "" : "."} ${f.also}`, first!.message));
     this.name = "EntryChangeError";
@@ -84,6 +87,7 @@ export class EntryChangeError extends RavenError {
     this.reason = first!.reason;
     this.reasons = failures.map((f) => f.reason);
     this.summary = summary;
+    this.unfinished = unfinished;
   }
 }
 
@@ -111,7 +115,7 @@ export async function entryChanged({ qc, engagementId, change }: EntryChangeArgs
   if (failures.length === 0) return { summary };
   // A `locked` rejection must reach the vault gate, as query and mutation errors do.
   for (const f of failures) reportError(f.reason);
-  throw new EntryChangeError(entryId, failures, summary);
+  throw new EntryChangeError(entryId, failures, summary, change.change === "saved" && change.unfinished === true);
 }
 
 /** Runs one step, recording its failure. */
