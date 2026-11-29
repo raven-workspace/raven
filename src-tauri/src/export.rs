@@ -286,6 +286,7 @@ Some text and #raw("code -> as typed").
             content: LogContent::Screenshot { attachment_id: String::new(), caption: "proof.txt".into(), file_name: "p.png".into() },
             payload_id: None, payload_values: None, at: None,
             attachment: Some(NewAttachment { mime: "image/png".into(), data_base64: STANDARD.encode(PNG) }),
+            capture_key: None,
         }).unwrap();
         let LogContent::Screenshot { attachment_id, .. } = entry.content else { panic!("a screenshot") };
         let images = load_images(c, std::slice::from_ref(&attachment_id)).unwrap();

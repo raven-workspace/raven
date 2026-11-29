@@ -42,6 +42,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (19, include_str!("../../migrations/0019_username_scope.sql")),
     (20, include_str!("../../migrations/0020_terminal_history.sql")),
     (21, include_str!("../../migrations/0021_engagement_capture.sql")),
+    (22, include_str!("../../migrations/0022_log_capture_key.sql")),
 ];
 
 const FK_OFF_MARKER: &str = "-- raven:foreign-keys-off";
@@ -327,14 +328,14 @@ mod tests {
         .unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (1, 21));
+            assert_eq!((f, t), (1, 22));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
         assert_eq!(hook_calls, 1);
-        assert_eq!(out, MigrationOutcome { from: 1, to: 21 });
-        assert_eq!(version(&c), 21);
+        assert_eq!(out, MigrationOutcome { from: 1, to: 22 });
+        assert_eq!(version(&c), 22);
         for t in ["hosts", "services", "log_entries", "log_entry_hosts", "attachments"] {
             let n: i64 = c
                 .query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1", [t], |r| r.get(0))
@@ -688,13 +689,13 @@ mod tests {
         c.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", []).unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (8, 21));
+            assert_eq!((f, t), (8, 22));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
         assert_eq!(hook_calls, 1);
-        assert_eq!(out, MigrationOutcome { from: 8, to: 21 });
+        assert_eq!(out, MigrationOutcome { from: 8, to: 22 });
         let kept: i64 = c.query_row("SELECT count(*) FROM settings WHERE key='k'", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, 1);
         c.execute("INSERT INTO field_manual (id, imported_at, snapshot) VALUES (1, 1, '{}')", []).unwrap();
@@ -811,12 +812,12 @@ mod tests {
         .unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (19, 21));
+            assert_eq!((f, t), (19, 22));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
-        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 19, to: 21 }));
+        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 19, to: 22 }));
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'e' AND name = 'Forge' AND folder IS NULL"), 1);
 
         c.execute("INSERT INTO terminal_commands (engagement_id, command, created_at) VALUES ('e', 'id', 1)", []).unwrap();
@@ -840,14 +841,38 @@ mod tests {
         .unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (20, 21));
+            assert_eq!((f, t), (20, 22));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
-        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 20, to: 21 }));
+        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 20, to: 22 }));
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'e' AND name = 'Forge' AND capture_on = 1"), 1);
         assert!(c.execute("UPDATE engagements SET capture_on = 2 WHERE id = 'e'", []).is_err(), "capture is on or off");
         assert!(c.execute("UPDATE engagements SET capture_on = NULL WHERE id = 'e'", []).is_ok(), "a nullable column (overhaul rule)");
+    }
+
+    #[test]
+    fn migration_0022_from_v21_adds_a_capture_key_once_per_entry() {
+        let (_d, _p, mut c) = file_db();
+        migrate_with(&mut c, &MIGRATIONS[..21], &mut |_, _| panic!("hook on fresh db")).unwrap();
+        c.execute_batch(
+            "INSERT INTO engagements (id,name,kind,scope_cidrs,status,created_at,updated_at) VALUES ('e','Forge','lab','[]','active',1,1);
+             INSERT INTO log_entries (id,engagement_id,kind,title,content,at,created_at,updated_at) VALUES ('l1','e','note','t','c',1,1,1);",
+        )
+        .unwrap();
+        let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
+        assert_eq!(out, MigrationOutcome { from: 21, to: 22 });
+        assert_eq!(count(&c, "SELECT count(*) FROM log_entries WHERE id = 'l1' AND title = 't' AND capture_key IS NULL"), 1);
+        let insert = |id: &str, key: Option<&str>| {
+            c.execute(
+                "INSERT INTO log_entries (id,engagement_id,kind,title,content,at,created_at,updated_at,capture_key) VALUES (?1,'e','note','t','c',1,1,1,?2)",
+                rusqlite::params![id, key],
+            )
+        };
+        insert("l2", None).unwrap();
+        insert("l3", Some("run:1")).unwrap();
+        assert!(insert("l4", Some("run:1")).is_err(), "a key is on one entry at most");
+        insert("l5", Some("run:2")).unwrap();
     }
 }

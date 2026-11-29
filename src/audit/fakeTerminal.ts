@@ -44,12 +44,15 @@ export type FakeFinished = Partial<Pick<CapturedCommand, "prompt" | "output" | "
 let sessions: FakeSession[] = [];
 let seq = 0;
 let commandSeq = 0;
+/** Stands in for Rust's run id: a reset is a new app run, whose numbers start again. */
+let run = 1;
 let finished: CapturedCommand[] = [];
 const finishedListeners = new Set<(event: FinishedEvent) => void>();
 
 function finish(session: FakeSession, command: FakeFinished) {
   const captured: CapturedCommand = {
     id: ++commandSeq,
+    key: `run-${run}:${commandSeq}`,
     sessionId: session.info.id,
     engagementId: session.info.engagementId,
     hostId: session.info.hostId,
@@ -99,6 +102,7 @@ export const fakeTerminal = {
     sessions = [];
     seq = 0;
     commandSeq = 0;
+    run += 1;
     finished = [];
   },
   spawn(engagementId: string, hostId: string | null, hostName: string | null, out: TerminalOutput): SessionInfo {

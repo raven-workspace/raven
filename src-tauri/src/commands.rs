@@ -391,6 +391,11 @@ pub async fn log_update(app: AppHandle, id: String, input: LogEntryInput) -> App
 }
 
 #[tauri::command]
+pub async fn log_by_capture_key(app: AppHandle, key: String) -> AppResult<Option<LogEntry>> {
+    with_vault(app, move |v| log::by_capture_key(v.conn()?, &key)).await
+}
+
+#[tauri::command]
 pub async fn log_delete(app: AppHandle, id: String) -> AppResult<()> {
     with_vault(app, move |v| log::delete(v.conn()?, &id)).await
 }
