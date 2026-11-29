@@ -247,7 +247,8 @@ function htop() {
     procs.forEach(([pid, user, state, cpu, command], i) => {
       const selected = i === 4;
       const line = `${String(pid).padStart(7)} ${user.padEnd(9)}  20   0  ${String(160 + pid % 97).padStart(4)}M ${String(9 + i).padStart(4)}M ${String(7 + i).padStart(4)}M ${state} ${cpu.padStart(5)}  0.${i}  0:0${tick}.${i}0 ${command}`;
-      // A long command is cut at the screen's edge, never wrapped, and a row it fills needs no erase after it.
+      // A long command is cut at the screen's edge, never wrapped. A row it fills gets no erase after it: xterm.js and
+      // libghostty-vt disagree on Erase in Line with a wrap pending (RAV-146), and the corpus holds only what they agree on.
       const cut = line.slice(0, cols);
       const rest = cut.length < cols ? `${CSI}K` : "";
       out += at(7 + i, 1) + (selected ? sgr(30, 46) + cut.padEnd(cols) + RESET : cut + rest);

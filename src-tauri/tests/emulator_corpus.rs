@@ -105,13 +105,22 @@ fn xterm_js_and_libghostty_vt_agree_on_every_recording() {
     assert!(failures.is_empty(), "xterm.js and libghostty-vt disagree:\n\n{}", failures.join("\n\n"));
 }
 
-/// The check can fail. Erase in Line with a wrap pending (a row printed to its last column, then `CSI K`) erases that
-/// last cell in libghostty-vt, as a VT100 does, and nothing in xterm.js, whose cursor sits past the row's end. If
-/// this ever passes, the two have come to agree on it and the case needs replacing with one they still disagree on.
+/// The check can fail: given bytes that leave the two screens with a different row, it reports that row. Each
+/// emulator is played different bytes, so this holds whatever either of them gets right or wrong.
 #[test]
-fn the_check_finds_a_row_the_two_read_differently() {
+fn the_check_reports_a_row_the_two_hold_differently() {
+    let recording = Recording { file: "(inline)".into(), tool: "printf".into(), cols: 10, rows: 3 };
+    let found = differences(&libghostty_vt_rows(b"same\r\nleft", &recording), &xterm_rows(b"same\r\nright", &recording));
+    assert_eq!(found, ["  row 1:\n    libghostty-vt Some(\"left\")\n    xterm.js      Some(\"right\")"]);
+}
+
+/// RAV-146: Erase in Line with a wrap pending (a row printed to its last column, then `CSI K`) erases that last cell
+/// in libghostty-vt, as a VT100 does, and nothing in xterm.js, whose cursor sits past the row's end. The corpus avoids
+/// the case (synthetic.mjs, htop). When this fails, the two have come to agree: RAV-146 can close, and this test goes.
+#[test]
+fn rav_146_erase_in_line_with_a_wrap_pending_still_differs() {
     let recording = Recording { file: "(inline)".into(), tool: "printf".into(), cols: 10, rows: 3 };
     let bytes = b"0123456789\x1b[K";
     let found = differences(&libghostty_vt_rows(bytes, &recording), &xterm_rows(bytes, &recording));
-    assert!(!found.is_empty(), "the two agreed on Erase in Line with a wrap pending");
+    assert!(!found.is_empty(), "the two now agree on Erase in Line with a wrap pending: close RAV-146");
 }

@@ -25,4 +25,4 @@ Record with `script`, Python's `pty`, or `asciinema rec --raw`, at a fixed size,
 
 ## When the check fails
 
-Evidence follows libghostty-vt, so a difference is a bug in what the pane shows, not in what Raven files. File it in Linear with the recording and the rows the test printed. Don't change a recording to hide a difference real tools produce. One known difference is Erase in Line with a wrap pending, which `the_check_finds_a_row_the_two_read_differently` keeps as proof that the check can fail.
+Evidence follows libghostty-vt, so a difference is a bug in what the pane shows, not in what Raven files. File it in Linear with the recording and the rows the test printed. Don't change a recording to hide a difference real tools produce. One known difference is Erase in Line with a wrap pending (RAV-146): `htop.raw` avoids it, and `rav_146_erase_in_line_with_a_wrap_pending_still_differs` fails once the two agree, so RAV-146 can close.
