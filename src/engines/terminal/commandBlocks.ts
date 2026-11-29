@@ -1,9 +1,9 @@
 // Which rows of a pane a finished command printed (RAV-130). Target output is hostile (SR-2) and can print OSC 133
-// marks of its own, and the webview can't tell them from Raven's: only Rust, which holds the session's secret, can.
-// So Rust says where each finished command's signed marks are, as byte offsets into the output it sent the pane after
-// its redraw (`Shown`, src-tauri/src/terminal/session.rs). The pane notes where its cursor was at every OSC 133 it
-// draws, keyed by the same offsets, and marks only the rows between the two Rust named. A mark Rust didn't sign is
-// never named, so it can't place, move or end a command's marks.
+// marks of its own. So Rust says where each finished command's signed marks are, as byte offsets into the output it
+// sent the pane after its redraw (`Shown`, src-tauri/src/terminal/session.rs), and the pane marks only the rows between
+// the two Rust named. The pane notes where its cursor was only at marks carrying the session's secret, which attaching
+// gives it (`isSignedMark`): a forged mark is never kept, so no number of them can place, move, end or crowd out a
+// command's marks.
 
 /** Rust's `MAX_OSC_BYTES` (signed_marks.rs): a longer OSC is skipped to its end, there and here. */
 const MAX_OSC_BYTES = 256 * 1024;
@@ -63,6 +63,19 @@ export class Osc133Scanner {
   }
 }
 
+/**
+ * Whether an OSC 133's text (after `133;`) is a `133;C` or `133;D` signed with `secret`, read as Rust's
+ * `SignedMarks::finish` reads it: its `raven_secret` option given once and equal to the secret. A `133;D`'s first field
+ * is its exit code, never an option.
+ */
+export function isSignedMark(data: string, secret: string): boolean {
+  const [step, ...fields] = data.split(";");
+  if (step !== "C" && step !== "D") return false;
+  const options = step === "D" ? fields.slice(1) : fields;
+  const secrets = options.filter((o) => o.startsWith("raven_secret=")).map((o) => o.slice("raven_secret=".length));
+  return secrets.length === 1 && secrets[0] === secret && secret !== "";
+}
+
 /** A place in the pane's buffer, as its renderer keeps it: a row that moves as the buffer scrolls and reflows. */
 export interface Place {
   /** The row's index in the buffer now; below 0 once it has been trimmed away. */
@@ -98,7 +111,10 @@ export interface ShownFinish {
   outputEnd: number;
 }
 
-/** Places kept for marks Rust hasn't named yet; the oldest go past this. A command is named within milliseconds. */
+/**
+ * Places kept for signed marks Rust hasn't named yet; the oldest go past this. Only Raven's own marks get a place, two
+ * per command, and each command's are let go once Rust names it, so this is only a far-off safety limit.
+ */
 export const PLACES_KEPT = 256;
 /** Finishes kept waiting for the pane to draw their marks; the oldest go past this. */
 export const FINISHES_KEPT = 64;
@@ -144,6 +160,12 @@ export class ShownBlocks<P extends Place> {
       const start = f.outputStart === null ? null : (this.places.get(f.outputStart) ?? null);
       this.places.delete(f.outputEnd);
       if (f.outputStart !== null) this.places.delete(f.outputStart);
+      // Rust names a pane's commands in the order they finished: nothing before this one's end will be named.
+      for (const [at, place] of this.places) {
+        if (at >= f.outputEnd) continue;
+        this.places.delete(at);
+        this.dropped(place);
+      }
       this.paired(f.commandId, { start, end });
       return false;
     });

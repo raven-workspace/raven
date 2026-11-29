@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { blockRows, Osc133Scanner, PLACES_KEPT, ShownBlocks, type Block, type Place } from "../../../engines/terminal/commandBlocks";
+import { blockRows, isSignedMark, Osc133Scanner, PLACES_KEPT, ShownBlocks, type Block, type Place } from "../../../engines/terminal/commandBlocks";
 
 const bytes = (s: string) => new TextEncoder().encode(s);
 
@@ -29,6 +29,23 @@ describe("Osc133Scanner (as Rust's SignedMarks reads OSCs)", () => {
   it("drops an OSC that CAN or SUB cancels, and other OSCs", () => {
     const scan = new Osc133Scanner();
     expect(scan.feed(bytes("\x1b]133;D;0\x18\x07\x1b]0;title\x07\x1b]1337;x\x07"), 0)).toEqual([]);
+  });
+});
+
+describe("isSignedMark (as Rust's SignedMarks::finish reads the secret)", () => {
+  it("is a 133;C or 133;D carrying the secret once", () => {
+    expect(isSignedMark("C;cmdline_url=id;raven_secret=ab", "ab")).toBe(true);
+    expect(isSignedMark("D;0;raven_secret=ab", "ab")).toBe(true);
+  });
+
+  it("isn't a mark with no secret, another one, the option twice, or a prompt or input mark", () => {
+    expect(isSignedMark("D;0", "ab")).toBe(false);
+    expect(isSignedMark("C;raven_secret=abc", "ab")).toBe(false);
+    expect(isSignedMark("C;raven_secret=ab;raven_secret=ab", "ab")).toBe(false);
+    expect(isSignedMark("A;raven_secret=ab", "ab")).toBe(false);
+    // A 133;D's first field is its exit code, never the secret.
+    expect(isSignedMark("D;raven_secret=ab", "ab")).toBe(false);
+    expect(isSignedMark("C;raven_secret=", "")).toBe(false);
   });
 });
 
@@ -87,6 +104,18 @@ describe("ShownBlocks", () => {
     blocks.place(30, at(4));
     blocks.finished({ commandId: 7, outputStart: null, outputEnd: 30 });
     expect(paired).toEqual([[7, { start: null, end: at(4) }]]);
+  });
+
+  it("lets go of every place before a named command's end: Rust names them in order", () => {
+    const { blocks, dropped } = setup();
+    blocks.place(5, at(0));
+    blocks.place(10, at(1));
+    blocks.place(40, at(4));
+    blocks.place(60, at(5));
+    blocks.finished({ commandId: 1, outputStart: 10, outputEnd: 40 });
+    expect(dropped.mock.calls).toEqual([[at(0)]]);
+    blocks.dispose();
+    expect(dropped).toHaveBeenLastCalledWith(at(5));
   });
 
   it("lets go of the oldest places nothing named, and of the rest when disposed", () => {

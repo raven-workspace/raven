@@ -219,12 +219,23 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       await Promise.all([resizes.idle(), marks.ready]);
       if (disposed) return;
       try {
-        const attached = await api.terminalAttach(sessionId, (bytes) => {
-          if (disposed) return;
+        // Output waits for the attach's reply, which says which marks are Raven's own: then every mark is read
+        // knowing that, the redraw's included. The reply comes as soon as the redraw is asked for.
+        let held: Uint8Array[] | null = [];
+        const draw = (bytes: Uint8Array) => {
           marks.received(bytes);
           term.write(bytes);
+        };
+        const attached = await api.terminalAttach(sessionId, (bytes) => {
+          if (disposed) return;
+          if (held) held.push(bytes);
+          else draw(bytes);
         });
-        if (!disposed) marks.attached(attached.attach);
+        if (!disposed) {
+          marks.attached(attached.attach, attached.markSecret);
+          for (const bytes of held) draw(bytes);
+        }
+        held = null;
       } catch (raw) {
         report("attach")(raw);
         // A session found gone still shows its notice, which takes a row from the screen: the grid must refit to

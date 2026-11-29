@@ -17,7 +17,8 @@ const encoder = new TextEncoder();
 const PROMPT = `${ESC}37mkali@kali${ESC}0m ${ESC}38;2;168;168;168m~/engagements/lab${ESC}0m ${ESC}97m$${ESC}0m `;
 
 /** A session's stand-in secret, on every mark the integration prints (src-tauri/src/terminal/signed_marks.rs). */
-const SECRET = "raven_secret=0a0d17";
+const MARK_SECRET = "0a0d17";
+const SECRET = `raven_secret=${MARK_SECRET}`;
 const mark = (step: string) => `\x1b]133;${step};${SECRET}\x07`;
 /** The prompt between its signed marks: 133;A before, 133;B after. */
 const SIGNED_PROMPT = `${mark("A")}${PROMPT}${mark("B")}`;
@@ -166,7 +167,7 @@ export const fakeTerminal = {
     // As Rust's redraw: from a reset, then everything so far. Offsets count from after it.
     out(encoder.encode(`\x1bc${unmarked(session.screen)}`));
     session.stream = { attach: ++attachSeq, sent: 0 };
-    return { ...session.info, attach: session.stream.attach };
+    return { ...session.info, attach: session.stream.attach, markSecret: MARK_SECRET };
   },
   write: (id: string, bytes: Uint8Array) => echo(get(id), bytes),
   resize: (id: string) => void get(id),

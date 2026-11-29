@@ -37,6 +37,8 @@ export interface CapturedCommand {
 export interface AttachedSession extends SessionInfo {
   /** Which attach this is: the finished commands whose `attach` names it had their marks sent to this channel. */
   attach: number;
+  /** The secret the session's own OSC 133 marks carry, so the pane keeps only those (RAV-130). */
+  markSecret: string;
 }
 
 /** Sent when a command finishes and waits for Capture (Rust `FinishedEvent`). */

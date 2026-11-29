@@ -203,7 +203,7 @@ beforeEach(() => {
   m.terminalAttach.mockImplementation(async (sessionId) => {
     const info = rust.find((s) => s.id === sessionId);
     if (!info) throw new RavenError("not_found", "no such session");
-    return { ...info, attach: 1 };
+    return { ...info, attach: 1, markSecret: "0f3c" };
   });
   m.terminalResize.mockResolvedValue(null);
   m.terminalWrite.mockResolvedValue(null);

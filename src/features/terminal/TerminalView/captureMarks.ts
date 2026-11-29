@@ -1,5 +1,5 @@
 import type { IDisposable, IMarker, Terminal } from "@xterm/xterm";
-import { blockRows, Osc133Scanner, ShownBlocks, type Block, type OscMark, type Place } from "../../../engines/terminal/commandBlocks";
+import { blockRows, isSignedMark, Osc133Scanner, ShownBlocks, type Block, type OscMark, type Place } from "../../../engines/terminal/commandBlocks";
 import { api } from "../../../lib/api";
 import type { FinishedEvent } from "../../../types/terminal";
 import { useCaptureStore } from "../../capture/useCaptureStore";
@@ -8,9 +8,6 @@ import { useCaptureNoticeStore, wasUndone } from "../useCaptureNoticeStore";
 /** The class a captured-line mark's element gets (design spec §2.3); TerminalView.scss draws it. */
 export const MARK_CLASS = "terminal-view__mark";
 
-/** OSC 133s kept waiting for xterm.js to parse them. */
-const PENDING_KEPT = 1024;
-
 /** A place in the buffer, kept by an xterm.js marker so it follows scrolling, trimming and reflow. */
 type MarkerPlace = Place & { marker: IMarker };
 
@@ -18,10 +15,12 @@ type MarkerPlace = Place & { marker: IMarker };
 export interface CaptureMarks {
   /** Resolves once the pane hears Rust's finished commands, so none finished after the attach is missed. */
   ready: Promise<void>;
-  /** Output from the session's channel, before it is drawn. The first batch is the redraw. */
+  /** Output from the session's channel, before it is drawn, and only once `attached` has run. The first batch is the
+   *  redraw. */
   received: (bytes: Uint8Array) => void;
-  /** The attach's number, from `terminalAttach`: the finished commands that name it are this pane's. */
-  attached: (attach: number) => void;
+  /** What `terminalAttach` returned: the attach's number, which the finished commands that are this pane's name, and
+   *  the secret Raven's own marks carry. */
+  attached: (attach: number, markSecret: string) => void;
   dispose: () => void;
 }
 
@@ -104,9 +103,11 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
     sync();
   }, letGo);
 
-  // The OSC 133s in the output, oldest first, waiting for xterm.js to parse them; each is matched to its handler
-  // call by its text, so the two can't drift apart.
+  // The signed 133;C and 133;D marks in the output past the redraw, oldest first, waiting for xterm.js to parse
+  // them; each is matched to its handler call by its text, so the two can't drift apart. Forged marks, without the
+  // session's secret, are never kept, so however many target output prints, they take no room here or in `blocks`.
   const scanner = new Osc133Scanner();
+  let secret = "";
   let pending: OscMark[] = [];
   let sent = 0;
   let redrawn = false;
@@ -114,18 +115,15 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
     const base = redrawn ? sent : null;
     if (redrawn) sent += bytes.length;
     redrawn = true;
-    pending.push(...scanner.feed(bytes, base));
-    // Only if xterm.js skipped OSCs it never parsed would these pile up.
-    if (pending.length > PENDING_KEPT) pending = pending.slice(-PENDING_KEPT);
+    for (const m of scanner.feed(bytes, base)) if (m.end !== null && isSignedMark(m.data, secret)) pending.push(m);
   };
 
   const osc = term.parser.registerOscHandler(133, (data) => {
-    const at = pending.findIndex((m) => m.data === data);
+    const at = isSignedMark(data, secret) ? pending.findIndex((m) => m.data === data) : -1;
     if (at >= 0) {
       const { end } = pending[at]!;
       pending = pending.slice(at + 1);
-      // Rust names only where a 133;C or a 133;D ends.
-      if (end !== null && (data.startsWith("C") || data.startsWith("D"))) blocks.place(end, placeAtCursor());
+      blocks.place(end!, placeAtCursor());
     }
     // Not handled: anything else that reads OSC 133 still gets it.
     return false;
@@ -167,8 +165,9 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
   return {
     ready,
     received,
-    attached: (n) => {
+    attached: (n, markSecret) => {
       attach = n;
+      secret = markSecret;
       for (const event of early) finished(event);
       early = [];
     },

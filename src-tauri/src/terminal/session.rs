@@ -75,13 +75,24 @@ pub struct Shown {
     pub output_end: u64,
 }
 
-/// What `attach` tells the webview: the session, and the number its finished commands' `Shown` offsets name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// What `attach` tells the webview: the session, the number its finished commands' `Shown` offsets name, and the
+/// session's secret.
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Attached {
     #[serde(flatten)]
     pub info: SessionInfo,
     pub attach: u64,
+    /// The secret the integration signs its OSC 133 marks with. The pane already receives it inside every signed
+    /// mark; with it, the pane keeps only the marks Raven printed, so any number of forged ones can't crowd out a real
+    /// one (RAV-130). It goes to the webview only, never into the session's environment or onto the screen.
+    pub mark_secret: String,
+}
+
+impl std::fmt::Debug for Attached {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Attached").field("info", &self.info).field("attach", &self.attach).finish_non_exhaustive()
+    }
 }
 
 /// Where finished commands go: Capture (terminal spec §7). Called on the session thread, so it must not block for
@@ -193,6 +204,8 @@ struct Session {
     pid: u32,
     /// Opening order, for `list`.
     seq: u64,
+    /// What its integration signs marks with, for an attaching pane (`Attached::mark_secret`).
+    secret: SessionSecret,
 }
 
 impl Session {
@@ -280,6 +293,7 @@ impl SessionManager {
         // The session thread makes the Screen first: a libghostty-vt terminal stays on the thread that made it.
         let (to_thread, from_outside) = mpsc::channel();
         let (ready_tx, ready_rx) = mpsc::channel();
+        let kept_secret = secret.clone();
         {
             let info = info.clone();
             let sessions = Arc::clone(&self.sessions);
@@ -378,6 +392,7 @@ impl SessionManager {
                 master: Arc::new(Mutex::new(master)),
                 pid,
                 seq: self.next_seq.fetch_add(1, Ordering::Relaxed),
+                secret: kept_secret,
             },
         );
         Ok(info)
@@ -404,7 +419,7 @@ impl SessionManager {
         let session = sessions.get(session_id).ok_or(TerminalError::NoSession)?;
         let attach = self.next_attach.fetch_add(1, Ordering::Relaxed);
         session.to_thread.send(Message::Attach(sink, attach)).map_err(|_| TerminalError::NoSession)?;
-        Ok(Attached { info: session.info.clone(), attach })
+        Ok(Attached { info: session.info.clone(), attach, mark_secret: session.secret.as_str().to_owned() })
     }
 
     /// Type `bytes` into the session's shell.

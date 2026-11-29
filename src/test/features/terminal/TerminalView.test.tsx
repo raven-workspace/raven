@@ -131,7 +131,7 @@ const h = vi.hoisted(() => {
       terminalAttach: vi.fn(async (id: string, out: Output) => {
         state.calls.push(`attach ${id}`);
         state.outputs.push(out);
-        return { id, attach: 1 };
+        return { id, attach: 1, markSecret: "0f3c" };
       }),
       terminalWrite: vi.fn<(id: string, bytes: Uint8Array) => Promise<null>>(async () => null),
       terminalResize: vi.fn(async (id: string, cols: number, rows: number) => {
@@ -205,6 +205,7 @@ class FakeResizeObserver {
   }
 }
 
+import { PLACES_KEPT } from "../../../engines/terminal/commandBlocks";
 import { useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
 import { useCaptureNoticeStore } from "../../../features/terminal/useCaptureNoticeStore";
 import { TerminalView, type TerminalHandle } from "../../../features/terminal/TerminalView/TerminalView";
@@ -726,6 +727,35 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     finish(7, runs(5, 6));
     record(7);
     expect(marked()).toEqual([5, 6]);
+  });
+
+  it("no number of forged marks inside a command crowds out its real ones: past both limits, in one batch", async () => {
+    await live();
+    // A hostile file `cat` prints: well past PLACES_KEPT and past the old 1,024-mark queue, all in one batch, with no
+    // secret, a wrong one, and the right one's option given twice.
+    const kinds = ["C;raven_secret=x", "D;0;raven_secret=x", "C", "D;0", `C;${SECRET};${SECRET}`];
+    const forged = Array.from({ length: Math.max(PLACES_KEPT, 1024) * 2 }, (_, i) => kinds[i % kinds.length]!);
+    finish(7, runs(2, 6, forged));
+    record(7);
+    expect(marked()).toEqual([2, 3, 4, 5, 6]);
+    // Every forged mark was parsed, and none kept a place: the only markers are the block's start and end and its five
+    // rows'.
+    expect(terms[0].markers.filter((m) => !m.isDisposed)).toHaveLength(7);
+  });
+
+  it("holds output until the attach says which marks are Raven's, then draws it in order", async () => {
+    let release!: (v: { id: string; attach: number; markSecret: string }) => void;
+    api.terminalAttach.mockImplementationOnce(async (_id: string, out: Output) => {
+      outputs.push(out);
+      out(enc("\x1bcredraw"));
+      return new Promise((r) => (release = r));
+    });
+    sent = 0;
+    await mount();
+    act(() => outputs[0](enc("live")));
+    expect(terms[0].written).toHaveLength(0);
+    await act(async () => release({ id: "s1", attach: 1, markSecret: "0f3c" }));
+    expect(terms[0].written.map((b) => new TextDecoder().decode(b))).toEqual(["\x1bcredraw", "live"]);
   });
 
   it("a command that finished during the redraw doesn't take the next command's rows", async () => {

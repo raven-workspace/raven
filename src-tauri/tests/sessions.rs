@@ -574,6 +574,10 @@ fn finished_commands_say_where_their_signed_marks_are_in_the_attached_output(r: 
     assert_eq!(shown.attach, attached.attach);
     // Everything after the redraw, in the order the pane got it.
     let live: Vec<u8> = pane.messages()[1..].concat();
+    assert!(
+        String::from_utf8_lossy(&live).contains(&format!("raven_secret={}\x07", attached.mark_secret)),
+        "the secret attach returns is the one the marks carry"
+    );
     let start = shown.output_start.expect("its 133;C was sent to the pane") as usize;
     let end = shown.output_end as usize;
     let before_start = String::from_utf8_lossy(&live[..start]);
