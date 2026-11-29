@@ -17,7 +17,7 @@
 use crate::error::{AppError, AppResult};
 use serde::Serialize;
 use std::ffi::{OsStr, OsString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Whether the disk holding the home folder is encrypted. `Unknown` when the check can't tell: never a guess at `On`.
@@ -62,7 +62,7 @@ pub fn disk_encryption() -> DiskEncryption {
     {
         let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) else { return DiskEncryption::Unknown };
         let Ok(mountinfo) = std::fs::read_to_string("/proc/self/mountinfo") else { return DiskEncryption::Unknown };
-        from_sysfs(&mountinfo, Path::new(&home), Path::new("/sys"), Path::new("/"))
+        from_home(&mountinfo, Path::new(&home), Path::new("/sys"), Path::new("/"))
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     {
@@ -85,7 +85,7 @@ fn from_fdesetup(stdout: &str) -> DiskEncryption {
     }
 }
 
-/// Whether the filesystem holding `home` sits on a dm-crypt (LUKS) device, read from `/proc/self/mountinfo` and sysfs.
+/// Whether the filesystem holding `home` (a path with no symlinks in it) sits on a dm-crypt (LUKS) device, read from `/proc/self/mountinfo` and sysfs.
 /// `sys` is sysfs's mount point and `root` the filesystem root that device paths resolve against (both fixed outside
 /// tests).
 ///
@@ -93,6 +93,17 @@ fn from_fdesetup(stdout: &str) -> DiskEncryption {
 /// (`<sys>/dev/block/<major>:<minor>`) or, for a filesystem with an anonymous device number such as btrfs, by its
 /// source path (`/dev/mapper/…`). The device is encrypted if it, or any device under it (LVM on LUKS), is a dm-crypt
 /// target. A mount with no block device under it (tmpfs, ZFS, NFS, an overlay) is `Unknown`.
+/// [`from_sysfs`] for `home` with its symlinks resolved first: mount points are real paths, so a home reached through a
+/// link (`/home` → `/data/home`) would otherwise match the mount the link sits on, not the one its files are on. A home
+/// that can't be resolved is `Unknown`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn from_home(mountinfo: &str, home: &Path, sys: &Path, root: &Path) -> DiskEncryption {
+    match std::fs::canonicalize(home) {
+        Ok(home) => from_sysfs(mountinfo, &home, sys, root),
+        Err(_) => DiskEncryption::Unknown,
+    }
+}
+
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn from_sysfs(mountinfo: &str, home: &Path, sys: &Path, root: &Path) -> DiskEncryption {
     let Some((dev, source)) = mount_of(mountinfo, home) else { return DiskEncryption::Unknown };
@@ -156,24 +167,53 @@ pub fn protect(dir: &Path) -> AppResult<()> {
     exclude_from_backups(dir)
 }
 
+/// What [`protect_existing`] did: the folders it protected, and those that failed, with why.
+#[derive(Debug, Default)]
+pub struct Protected {
+    pub done: Vec<PathBuf>,
+    pub failed: Vec<(PathBuf, AppError)>,
+}
+
 /// At launch: protects every folder already in `root` (`~/Raven`) that isn't yet. That is every vault's engagement
-/// folders (dev, overhaul and release share the root) and those a deleted engagement left behind. Returns the
-/// folders that failed, with why; one failure doesn't stop the rest.
-pub fn protect_existing(root: &Path) -> Vec<(std::path::PathBuf, AppError)> {
-    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
-    let mut failed = Vec::new();
+/// folders (dev, overhaul and release share the root) and those a deleted engagement left behind. A folder that already
+/// has its exclusion is skipped, since `tmutil` can take seconds a folder. One failure doesn't stop the rest.
+pub fn protect_existing(root: &Path) -> Protected {
+    let mut out = Protected::default();
+    let Ok(entries) = std::fs::read_dir(root) else { return out };
     for entry in entries.flatten() {
         let path = entry.path();
         let hidden = entry.file_name().to_string_lossy().starts_with('.');
         // `file_type` doesn't follow symlinks: a link in the root may point anywhere, so it is left alone.
-        if hidden || !entry.file_type().is_ok_and(|t| t.is_dir()) {
+        if hidden || !entry.file_type().is_ok_and(|t| t.is_dir()) || is_protected(&path) {
             continue;
         }
-        if let Err(e) = protect(&path) {
-            failed.push((path, e));
+        match protect(&path) {
+            Ok(()) => out.done.push(path),
+            Err(e) => out.failed.push((path, e)),
         }
     }
-    failed
+    out
+}
+
+/// The attribute a sticky Time Machine exclusion sets on the folder.
+#[cfg(target_os = "macos")]
+const BACKUP_EXCLUDE_ATTR: &str = "com.apple.metadata:com_apple_backup_excludeItem";
+
+/// Whether `dir` already carries the sticky Time Machine exclusion. Read from the folder's attribute (`xattr -p`, fast),
+/// not `tmutil isexcluded`, which is slow and also says yes for a folder skipped only because a parent is.
+#[cfg(target_os = "macos")]
+fn is_protected(dir: &Path) -> bool {
+    std::process::Command::new("/usr/bin/xattr")
+        .args(["-p", BACKUP_EXCLUDE_ATTR])
+        .arg(dir)
+        .output()
+        .is_ok_and(|out| out.status.success())
+}
+
+/// Linux has nothing to protect a folder from, so nothing is ever left to do.
+#[cfg(not(target_os = "macos"))]
+fn is_protected(_dir: &Path) -> bool {
+    true
 }
 
 /// macOS: a sticky Time Machine exclusion (`tmutil addexclusion` without `-p`): an attribute on the folder itself, so it
@@ -344,6 +384,30 @@ mod tests {
         assert_eq!(from_sysfs(&mountinfo("254:1", "/dev/mapper/vg-home"), home, sys.path(), sys.path()), DiskEncryption::Unknown);
     }
 
+    /// `/home` a link to a plain partition, under a root on LUKS: the home's files are on the plain one.
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_home_is_checked_where_its_files_are() {
+        let sys = sysfs(&[
+            ("dm-0", Some("CRYPT-LUKS2-0123abcd-root"), &["sda1"], "254:0"),
+            ("sda1", None, &[], "8:1"),
+            ("sdb1", None, &[], "8:17"),
+        ]);
+        let disk = tempfile::tempdir().unwrap();
+        let disk = std::fs::canonicalize(disk.path()).unwrap();
+        std::fs::create_dir_all(disk.join("data/home/kali")).unwrap();
+        std::os::unix::fs::symlink(disk.join("data/home"), disk.join("home")).unwrap();
+        let mountinfo = format!(
+            "22 1 254:0 / / rw - ext4 /dev/mapper/root rw\n40 22 8:17 / {} rw - ext4 /dev/sdb1 rw\n",
+            disk.join("data").display()
+        );
+        let home = disk.join("home/kali");
+        assert_eq!(from_home(&mountinfo, &home, sys.path(), sys.path()), DiskEncryption::Off);
+        // Read as written, the same home matches the LUKS root: the guess this rules out.
+        assert_eq!(from_sysfs(&mountinfo, &home, sys.path(), sys.path()), DiskEncryption::On);
+        assert_eq!(from_home(&mountinfo, &disk.join("gone"), sys.path(), sys.path()), DiskEncryption::Unknown);
+    }
+
     /// CI's Linux runners: an unencrypted disk with sysfs mounted, so the real check must say Off, not Unknown. Run
     /// only where CI says so, since a developer's own machine may well be encrypted.
     #[cfg(target_os = "linux")]
@@ -359,13 +423,7 @@ mod tests {
     /// tests use are under `$TMPDIR`, which Time Machine already skips.
     #[cfg(target_os = "macos")]
     fn sticky_excluded(dir: &Path) -> bool {
-        std::process::Command::new("/usr/bin/xattr")
-            .args(["-p", "com.apple.metadata:com_apple_backup_excludeItem"])
-            .arg(dir)
-            .output()
-            .unwrap()
-            .status
-            .success()
+        is_protected(dir)
     }
 
     #[cfg(target_os = "macos")]
@@ -391,11 +449,23 @@ mod tests {
         std::fs::write(root.path().join("notes.txt"), "").unwrap();
         let elsewhere = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(elsewhere.path(), root.path().join("link")).unwrap();
-        assert!(protect_existing(root.path()).is_empty());
+        let first = protect_existing(root.path());
+        assert!(first.failed.is_empty(), "{:?}", first.failed);
+        let mut done = first.done;
+        done.sort();
+        assert_eq!(done, [root.path().join("forge"), root.path().join("lab-2")]);
         assert!(sticky_excluded(&root.path().join("forge")));
         assert!(sticky_excluded(&root.path().join("lab-2")));
         assert!(!sticky_excluded(&root.path().join(".cache")));
         assert!(!sticky_excluded(elsewhere.path()));
-        assert!(protect_existing(&root.path().join("missing")).is_empty());
+
+        // The next launch sends no folder to `tmutil` again; a folder made since is the only one it protects.
+        std::fs::create_dir(root.path().join("new")).unwrap();
+        let next = protect_existing(root.path());
+        assert!(next.failed.is_empty(), "{:?}", next.failed);
+        assert_eq!(next.done, [root.path().join("new")]);
+
+        let missing = protect_existing(&root.path().join("missing"));
+        assert!(missing.done.is_empty() && missing.failed.is_empty());
     }
 }
