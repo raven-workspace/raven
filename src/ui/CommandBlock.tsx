@@ -48,11 +48,6 @@ export interface CommandBlockProps {
   onSend?: () => void;
   /** Accessible name of the Send to terminal button when "Send to terminal" alone is ambiguous. */
   sendLabel?: string;
-  /**
-   * `false` leaves ⌘↵ to the surface around the block (Transfer's copy and log): Send is the button alone, and its
-   * tooltip names no key.
-   */
-  sendKey?: boolean;
 }
 
 
@@ -65,7 +60,7 @@ function marks(token: string, re: RegExp | null): { text: string; warn: boolean 
     .filter((m) => m.text !== "");
 }
 
-export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, copyText, copyLabel, onCopyAction, highlight, wrap = true, copyTabIndex, attached, onSend, sendLabel, sendKey = true }: CommandBlockProps) {
+export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, copyText, copyLabel, onCopyAction, highlight, wrap = true, copyTabIndex, attached, onSend, sendLabel }: CommandBlockProps) {
   const [copied, flashDone] = useFlash(1200);
   const warned = placeholders ? findPlaceholders(text).map((p) => text.slice(p.start, p.end)) : [];
   const pattern = [...new Set([...warned, ...(tokens ?? [])])].sort((a, b) => b.length - a.length).map(escapeRegExp);
@@ -85,12 +80,12 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
         {...(onSend
           ? { "data-audit-allow": "mid-token-wrap", "data-audit-reason": "Design spec §2.2: with Send to terminal's track, the command text wraps anywhere" }
           : {})}
-        onKeyDown={onSend && sendKey ? ((e) => {
+        onKeyDown={onSend && ((e) => {
           if (e.defaultPrevented || !matches(SHORTCUTS.sendToTerminal, e.nativeEvent)) return;
           e.preventDefault();
           e.stopPropagation();
           onSend();
-        }) : undefined}
+        })}
       >
         <pre
           className={cx("command-block__text", wrap ? "command-block__text--wrap" : "command-block__text--scroll")}
@@ -129,7 +124,7 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
           <IconButton
             icon={TerminalWindow}
             label={sendLabel ?? "Send to terminal"}
-            {...(sendKey ? { shortcut: SHORTCUTS.sendToTerminal } : {})}
+            shortcut={SHORTCUTS.sendToTerminal}
             {...(copyTabIndex !== undefined ? { tabIndex: copyTabIndex } : {})}
             onClick={onSend}
           />

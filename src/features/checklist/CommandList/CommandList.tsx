@@ -22,7 +22,7 @@ const noCred = () => {};
  * would copy into the focused pane, without Enter (design spec §2.2). Its ⌘↵ is listed under the Shortcuts button while
  * the list is on screen.
  */
-export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, guard: shared, guardAs, repeatKey, sendKey = true }: {
+export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, guard: shared, guardAs, repeatKey }: {
   commands: FilledCommand[];
   /** The short name of the host in view, for "Copied for <host>". */
   hostName?: string | null;
@@ -37,8 +37,6 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
   guardAs?: Pick<FilledCommand, "id" | "unresolved">;
   /** What the hint tells the user to press for the second try. */
   repeatKey?: string;
-  /** `false` keeps ⌘↵ for the surface's own use (Transfer's copy and log): Send to terminal is then its button alone. */
-  sendKey?: boolean;
 }) {
   // Always called (hooks rule), even when a shared guard replaces it.
   const own = useCommandCopy({ hostName, focusToken, focusCred, ...(repeatKey ? { repeatKey } : {}) });
@@ -49,7 +47,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
 
   const engagementId = useParams().id;
   const sendToTerminal = useSendToTerminal();
-  useSurfaceShortcuts("Command blocks", SEND_HINTS, sendToTerminal !== null && sendKey && commands.length > 0);
+  useSurfaceShortcuts("Command blocks", SEND_HINTS, sendToTerminal !== null && commands.length > 0);
 
   const copy = (c: FilledCommand, button: HTMLElement) => {
     setPressed(c.id);
@@ -80,7 +78,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
               name={c.title}
               copyLabel={`Copy command: ${c.title}`}
               onCopyAction={(button) => copy(c, button)}
-              {...(sendToTerminal ? { onSend: () => sendToTerminal(c.copied), sendLabel: `Send to terminal: ${c.title}`, sendKey } : {})}
+              {...(sendToTerminal ? { onSend: () => sendToTerminal(c.copied), sendLabel: `Send to terminal: ${c.title}` } : {})}
             />
           </div>
           {(c.msfMarker || c.viaTunnel || c.portClash || (c.dcByName && !hideDcNote)) && (

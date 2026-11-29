@@ -7,6 +7,7 @@ import { shortHostName } from "../../../lib/hostName";
 import { reportError } from "../../../lib/lockSignal";
 import { ChipSet, Input, Kbd, Select, labelClass } from "../../../ui/index";
 import { copyTo, useCommandCopy } from "../../commands/useCommandCopy";
+import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import { CommandList } from "../../checklist/CommandList/CommandList";
 import { fillLibraryCommand, joinCommands } from "../../commands/filledCommand";
 import { useFillBase } from "../../commands/fillData";
@@ -42,7 +43,8 @@ const saveDir = (os: Os, dir: string) => {
 /**
  * "Transfer a file": pick a Toolkit file, a host and folder, and a method; get the Kali command and the target command
  * as a copy-ready pair. The methods come from the transfer cards in the library (imported cards win), so editing a
- * card changes the generator. ⌘↵ copies and logs the target half against the host. Copy and ⌘↵ go through the copy
+ * card changes the generator. ⌘↵ copies and logs the target half against the host, except inside a command block where
+ * there is a terminal panel: there it sends that block's command to the terminal (RAV-163). Copy and ⌘↵ go through the copy
  * guard: an unfilled token (a blank LHOST) copies nothing on the first try and focuses its field.
  * It runs inside Payloads, which supplies the OS and LHOST it settled on and the field for a token this has none for.
  */
@@ -105,6 +107,8 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   // The target half as one command, a line each, so the cleanup list sees every line; it runs on the target.
   const targetCmd = method && target.length > 0 ? joinCommands(`transfer:${method.id}`, method.label, target) : null;
   const focusToken = useCallback((t: string) => (t === "FILE" || t === "SCRIPT" ? fileRef.current?.focus() : focusOuter(t)), [focusOuter]);
+  // With a terminal panel, ⌘↵ inside a command block is Send to terminal (the block takes it first); the note says so.
+  const terminal = useSendToTerminal() !== null;
   const guard = useCommandCopy({ to: copyTo({ d, host }), focusToken, repeatKey: `${keyLabel(SHORTCUTS.copyAndLog)} or Copy` });
   const logTarget = async () => {
     setStatus(undefined);
@@ -210,15 +214,16 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
           {kali.length > 0 && (
             <div className="transfer-generator__half">
               <h3 className="transfer-generator__half-title">1. On Kali</h3>
-              <CommandList commands={kali} hostName={shortName} focusToken={focusToken} sendKey={false} />
+              <CommandList commands={kali} hostName={shortName} focusToken={focusToken} />
             </div>
           )}
           {target.length > 0 && (
             <div className="transfer-generator__half">
               <h3 title={hostName} className="transfer-generator__half-title transfer-generator__half-title--truncate">{kali.length > 0 ? "2" : "1"}. On {hostName}</h3>
-              <CommandList commands={target} hostName={shortName} focusToken={focusToken} guard={guard} sendKey={false} {...(targetCmd ? { guardAs: targetCmd } : {})} />
+              <CommandList commands={target} hostName={shortName} focusToken={focusToken} guard={guard} {...(targetCmd ? { guardAs: targetCmd } : {})} />
               <p className="transfer-generator__note">
-                <Kbd>{keyLabel(SHORTCUTS.copyAndLog)}</Kbd> copies the {host ? hostName : "target"} half and logs it{host ? "" : " (pick a host)"}.
+                {terminal && "Outside a command block, "}<Kbd>{keyLabel(SHORTCUTS.copyAndLog)}</Kbd> copies the {host ? hostName : "target"} half and logs it{host ? "" : " (pick a host)"}.
+                {terminal && " In one, it sends that command to the terminal."}
               </p>
             </div>
           )}
