@@ -738,16 +738,26 @@ fn bash_a_caught_shell_files_each_command_by_prompt() {
 }
 
 /// Run `steps` in a caught shell started in a zsh session, one at a time, each at a fresh prompt, then leave it with
-/// `exit`. Returns the commands filed from the caught shell, oldest first, and the outer command's output.
+/// `exit`. A step ending in `?` asks for input: the next one is typed once the screen ends in what it asks, without
+/// waiting for a prompt. Returns the commands filed from the caught shell, oldest first, and the outer command's
+/// output.
 fn caught_session(r: &Rig, steps: &[&[u8]]) -> (Vec<(String, String)>, String) {
     caught_shell_folder(r);
     let (session, _out) = r.spawn(None);
     r.wait_prompt(&session);
     r.run(&session, CAUGHT_SHELL);
     wait_caught_prompt(r, &session, 1);
-    for (i, step) in steps.iter().enumerate() {
+    let mut prompts = 1;
+    for step in steps {
+        if let Some(asked) = step.strip_suffix(b"?") {
+            let (command, question) = std::str::from_utf8(asked).unwrap().split_once('|').unwrap();
+            r.manager.write(&session.id, command.as_bytes()).unwrap();
+            r.wait_for(&session, question, |text| text.trim_end().ends_with(question.trim_end()));
+            continue;
+        }
         r.manager.write(&session.id, step).unwrap();
-        wait_caught_prompt(r, &session, i + 2);
+        prompts += 1;
+        wait_caught_prompt(r, &session, prompts);
     }
     r.run(&session, "exit");
     r.wait_prompt(&session);
@@ -795,8 +805,9 @@ fn a_caught_shell_spends_a_passwords_enter_with_its_command() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
     let transcript = "saved session\nroot@forge:~# id\nuid=0(root)\nroot@forge:~# whoami\nroot";
     std::fs::write(r.folder.join("transcript.txt"), format!("{transcript}\n")).unwrap();
-    // `read` stands in for sudo's password prompt, and reads the password typed after the command.
-    let (nested, _) = caught_session(&r, &[b"read -r -p 'password: ' pw; echo ok\rsecret\r", b"cat transcript.txt\r", b"echo after\r"]);
+    // `read` stands in for sudo's password prompt; the password is typed once it asks.
+    let (nested, _) =
+        caught_session(&r, &[b"read -r -p 'password: ' pw; echo ok\r|password:?", b"secret\r", b"cat transcript.txt\r", b"echo after\r"]);
     let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
     assert_eq!(commands, ["read -r -p 'password: ' pw; echo ok", "cat transcript.txt", "echo after", "exit"]);
     assert_eq!(nested[1].1, "saved session");
