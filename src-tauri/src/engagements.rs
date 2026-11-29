@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 const COLS: &str = "id, name, kind, client, sub_label, scope_cidrs, domain, starts_at, ends_at, \
                     timebox_start, timebox_minutes, status, created_at, updated_at, last_activity_at, last_ran_on, msf_host_id, \
-                    timebox_paused_ms, timebox_paused_at, capture_on";
+                    timebox_paused_ms, timebox_paused_at, COALESCE(capture_on, 1)";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -489,6 +489,9 @@ mod tests {
         assert!(!update(c, &e.id, input("forge", "lab")).unwrap().capture_on, "an edit keeps the setting");
         assert!(set_capture(c, &e.id, true).unwrap().capture_on);
         assert!(matches!(set_capture(c, "nope", true), Err(AppError::NotFound)));
+        // The column is nullable (the overhaul rule): no value reads as on.
+        c.execute("UPDATE engagements SET capture_on = NULL WHERE id = ?1", [&e.id]).unwrap();
+        assert!(get(c, &e.id).unwrap().capture_on);
     }
 
     #[test]

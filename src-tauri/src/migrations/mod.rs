@@ -848,5 +848,6 @@ mod tests {
         assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 20, to: 21 }));
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'e' AND name = 'Forge' AND capture_on = 1"), 1);
         assert!(c.execute("UPDATE engagements SET capture_on = 2 WHERE id = 'e'", []).is_err(), "capture is on or off");
+        assert!(c.execute("UPDATE engagements SET capture_on = NULL WHERE id = 'e'", []).is_ok(), "a nullable column (overhaul rule)");
     }
 }
