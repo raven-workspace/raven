@@ -219,7 +219,7 @@ import { useCaptureStore, type CaptureEvent } from "../../../features/capture/us
 import { useCaptureNoticeStore } from "../../../features/terminal/useCaptureNoticeStore";
 import { TerminalView, type TerminalHandle } from "../../../features/terminal/TerminalView/TerminalView";
 import { makeQueryClient } from "../../../lib/queryClient";
-import { setOs } from "../../../lib/shortcuts";
+import { matches, setOs, SHORTCUTS } from "../../../lib/shortcuts";
 import { RavenError } from "../../../types/errors";
 
 const bytes = (s: string) => [...new TextEncoder().encode(s)];
@@ -853,6 +853,35 @@ describe("TerminalView: key routing (FR-18, design spec §3.2, RAV-88)", () => {
     setOs("linux");
     for (const init of [{ key: "K", ctrlKey: true, shiftKey: true }, { key: "L", ctrlKey: true, shiftKey: true }, { key: "l", ctrlKey: true, altKey: true }]) {
       expect(press(key(init)), JSON.stringify(init)).toEqual({ toXterm: false, bubbles: true, prevented: false });
+    }
+  });
+
+  it("a capture-phase handler and the shell never both get a key: Ctrl+Shift+\\ flips the split, Ctrl+\\ is SIGQUIT", async () => {
+    // FindingSplit's ⌘\ and NotesPanel's ⌘E are window capture listeners: they hear a pane's keys before xterm.js.
+    const view = await mount();
+    setOs("linux");
+    const acted: string[] = [];
+    const onKey = (e: KeyboardEvent) => {
+      if (matches(SHORTCUTS.flipSplit, e)) acted.push("flip");
+      if (matches(SHORTCUTS.notesScope, e)) acted.push("scope");
+    };
+    window.addEventListener("keydown", onKey, true);
+    const input = document.createElement("textarea");
+    view.container.querySelector(".terminal-view__screen")!.append(input);
+    /** The key as it arrives: through the window's capture listeners, then to xterm.js's handler. */
+    const typeInPane = (init: KeyboardEventInit) => {
+      acted.length = 0;
+      const e = key(init);
+      input.dispatchEvent(e);
+      return { acted: [...acted], toXterm: terms[0].keyHandler!(e) };
+    };
+    try {
+      expect(typeInPane({ key: "|", code: "Backslash", ctrlKey: true, shiftKey: true })).toEqual({ acted: ["flip"], toXterm: false });
+      expect(typeInPane({ key: "\\", code: "Backslash", ctrlKey: true })).toEqual({ acted: [], toXterm: true });
+      expect(typeInPane({ key: "E", code: "KeyE", ctrlKey: true, shiftKey: true })).toEqual({ acted: ["scope"], toXterm: false });
+      expect(typeInPane({ key: "e", code: "KeyE", ctrlKey: true })).toEqual({ acted: [], toXterm: true });
+    } finally {
+      window.removeEventListener("keydown", onKey, true);
     }
   });
 

@@ -193,20 +193,22 @@ export const scopeOf = (e: KeyEventLike): KeyScope => (isTerminalTarget(e.target
  * its character ignores Shift, since some layouts need Shift to type "/", "[" or "1". Matched by its physical key instead
  * (where ⌥ or the layout changed the character), Shift must agree, so Shift on the "/" key is not "/".
  */
-export function chordMatches(c: Chord, e: KeyEventLike): boolean {
+export function chordMatches(c: Chord, e: KeyEventLike, exactShift = false): boolean {
   if (e.metaKey !== c.meta || e.ctrlKey !== c.ctrl || e.altKey !== c.alt) return false;
   const eventKey = EVENT_KEYS[c.key] ?? c.key;
   const isLetter = /^[A-Z]$/.test(c.key);
   const byChar = isLetter ? e.key.toUpperCase() === c.key : e.key === eventKey;
-  if (byChar) return isLetter || eventKey.length > 1 ? e.shiftKey === c.shift : true;
+  if (byChar) return isLetter || eventKey.length > 1 || exactShift ? e.shiftKey === c.shift : true;
   const code = codeOf(c.key);
   return code !== undefined && e.code === code && e.shiftKey === c.shift;
 }
 
 /** Whether `e` is this shortcut on the current OS. The scope follows the event's target unless one is given, so on
- *  Linux ⌘K is Ctrl+K from the page and Ctrl+Shift+K from a terminal pane, and Ctrl+K stays the shell's there. */
+ *  Linux ⌘K is Ctrl+K from the page and Ctrl+Shift+K from a terminal pane, and Ctrl+K stays the shell's there. In a
+ *  pane on Linux, Shift is what tells Raven's chord from the shell's key, so it must agree even on a symbol: Ctrl+\
+ *  (SIGQUIT) and Ctrl+[ (Esc) stay the shell's while Ctrl+Shift+\ and Ctrl+Shift+[ are Raven's. */
 export function matches(sc: Shortcut, e: KeyEventLike, scope: KeyScope = scopeOf(e), os: Os = current): boolean {
-  return chordMatches(chordFor(sc, os, scope), e);
+  return chordMatches(chordFor(sc, os, scope), e, scope === "terminal" && os === "linux");
 }
 
 /**
@@ -311,28 +313,23 @@ export const SHORTCUTS = {
  */
 export type PaneKeyRoute = "raven" | "shell" | "copy" | "paste" | "native";
 
-/** The panel's keys: Ctrl chords, yet they reach Raven from a pane on both OSes (design spec §3.2; ^⇧M is RAV-134). */
-const PANE_PANEL_KEYS = [SHORTCUTS.toggleTerminal, SHORTCUTS.newTerminal, SHORTCUTS.maximizeTerminal];
+/** Every shortcut in the table, one entry each. */
+export const ALL_SHORTCUTS: readonly Shortcut[] = Object.values(SHORTCUTS).flatMap((v): readonly Shortcut[] =>
+  isShortcutList(v) ? v : [v],
+);
 
-/** On Linux, the chords that reach Raven from a pane (design spec §3.2), as Ctrl+Shift or Ctrl+Alt there. Every other
- *  Ctrl chord is the shell's, Ctrl+Shift+- (readline's undo) included. On macOS every ⌘ chord reaches Raven. */
-const PANE_RAVEN_KEYS = [
-  SHORTCUTS.search,
-  SHORTCUTS.lock,
-  SHORTCUTS.settings,
-  SHORTCUTS.toggleSidebar,
-  SHORTCUTS.newEngagement,
-  SHORTCUTS.closeTab,
-  SHORTCUTS.captureToEngagement,
-  SHORTCUTS.copyLhost,
-];
-
-/** Where `e`, pressed in a terminal pane, goes on `os`. */
+/**
+ * Where `e`, pressed in a terminal pane, goes on `os`. One rule on both OSes, read from the shortcut table, so a key
+ * goes to Raven or to the shell, never both: a key that is any shortcut's chord in the terminal's scope is Raven's,
+ * since `matches` gives Raven's handlers exactly those keys from a pane. That is every ⌘ chord drawn in the table on
+ * macOS, its Ctrl+Shift or Ctrl+Alt form on Linux, and the panel's ^`, ^⇧` and ^⇧M on both. ⌘C and ⌘V (Ctrl+Shift+C
+ * and V on Linux) copy and paste instead. On macOS a ⌘ chord no shortcut binds goes to Raven too, as ⌘ is never the
+ * shell's; every other key is the shell's (letters, Esc, ^C, ⌥ keys, readline's Ctrl+_).
+ */
 export function paneKeyRoute(e: KeyEventLike, os: Os = current): PaneKeyRoute {
   const is = (sc: Shortcut) => matches(sc, e, "terminal", os);
-  if (PANE_PANEL_KEYS.some(is)) return "raven";
   if (is(SHORTCUTS.copy)) return "copy";
   if (is(SHORTCUTS.paste)) return os === "mac" ? "native" : "paste";
-  if (os === "mac") return e.metaKey ? "raven" : "shell";
-  return PANE_RAVEN_KEYS.some(is) ? "raven" : "shell";
+  if (ALL_SHORTCUTS.some(is)) return "raven";
+  return os === "mac" && e.metaKey ? "raven" : "shell";
 }

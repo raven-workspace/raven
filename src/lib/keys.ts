@@ -23,6 +23,15 @@ export function isDialogOpen(): boolean {
   return document.querySelector('[role="dialog"]:not(prosekit-inline-popover-popup), [role="alertdialog"]') !== null;
 }
 
+/**
+ * True when `e` is an Esc Raven may act on: Esc, from anywhere but a terminal pane. In a pane Esc is the shell's (vim
+ * needs it), and a window capture listener hears it before xterm.js does, so every capture-phase Esc listener checks
+ * this rather than `e.key` (design spec §3.2). xterm.js stops the Esc it types, so bubble-phase listeners never hear it.
+ */
+export function isRavenEscape(e: KeyboardEvent): boolean {
+  return e.key === "Escape" && !isTerminalTarget(e.target);
+}
+
 /** True when a plain app shortcut (no ⌘/Ctrl/Alt) may handle this key. */
 export function isFreeKey(e: KeyboardEvent): boolean {
   return !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !isTypingTarget(e.target) && !isDialogOpen();
@@ -40,7 +49,7 @@ export function useEscapeWhile(active: boolean, onEscape: () => void) {
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (!isRavenEscape(e)) return;
       e.preventDefault();
       ref.current();
     };
@@ -64,13 +73,13 @@ export function useKeydown(handler: (e: KeyboardEvent) => void) {
 
 /**
  * Esc navigates to `path`, unless a dialog is open (Radix closes it first) or
- * focus is in a text field (Esc then just leaves the field). In a terminal pane Esc is the shell's (vim needs it), so
- * it neither navigates nor blurs (design spec §3.2).
+ * focus is in a text field (Esc then just leaves the field). In a terminal pane Esc is the shell's, so it neither
+ * navigates nor blurs (`isRavenEscape`).
  */
 export function useEscapeTo(path: string) {
   const navigate = useNavigate();
   useKeydown((e) => {
-    if (e.key !== "Escape" || e.defaultPrevented || isDialogOpen() || isTerminalTarget(e.target)) return;
+    if (!isRavenEscape(e) || e.defaultPrevented || isDialogOpen()) return;
     if (isTypingTarget(e.target)) {
       (e.target as HTMLElement).blur();
       return;
@@ -88,7 +97,7 @@ export function useEscapeBack() {
   const navigate = useNavigate();
   const location = useLocation();
   useKeydown((e) => {
-    if (e.key !== "Escape" || e.defaultPrevented || isDialogOpen() || isTerminalTarget(e.target)) return;
+    if (!isRavenEscape(e) || e.defaultPrevented || isDialogOpen()) return;
     if (isTypingTarget(e.target)) {
       (e.target as HTMLElement).blur();
       return;

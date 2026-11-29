@@ -1,6 +1,6 @@
 import { useEffect, useRef, type MouseEvent } from "react";
-import { isDialogOpen } from "../../../lib/keys";
-import { isTerminalTarget, keyLabel, matches, SHORTCUTS } from "../../../lib/shortcuts";
+import { isDialogOpen, isRavenEscape } from "../../../lib/keys";
+import { keyLabel, matches, SHORTCUTS } from "../../../lib/shortcuts";
 import type { Engagement } from "../../../types/engagement";
 import { BELOW_TITLE_BAR, Kbd, Toolbar, labelClass, useDrawerPresence } from "../../../ui/index";
 import { cx } from "../../../lib/cx";
@@ -47,9 +47,7 @@ export function NotesPanel({ engagement, hostId }: { engagement: Engagement; hos
     onKey.current = (e) => {
       const { open: isOpen, close, setScope } = useNotesStore.getState();
       if (!isOpen || e.defaultPrevented || isDialogOpen()) return;
-      // Esc in a terminal pane is the shell's (design spec §3.2).
-      if (e.key === "Escape") {
-        if (isTerminalTarget(e.target)) return;
+      if (isRavenEscape(e)) {
         e.preventDefault();
         close();
       } else if (matches(SHORTCUTS.notesScope, e) && hostId) {

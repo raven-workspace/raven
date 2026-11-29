@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
+  ALL_SHORTCUTS,
   ariaKeys,
   chordFor,
   editorKey,
@@ -199,9 +200,52 @@ describe("keys inside a terminal pane (FR-18, design spec §3.2, RAV-88)", () =>
     expect(route("linux", "V", { ctrlKey: true, shiftKey: true })).toBe("paste");
   });
 
+  it("on Linux Shift tells Raven's chord from the shell's key, on symbols too: Ctrl+\\ and Ctrl+[ stay the shell's", () => {
+    // ⌘\ (flip the finding split), ⌘[ (previous note), ⌘/ (thread), ⌘, and ⌘. are Ctrl+Shift in a pane.
+    for (const [key, shifted, code] of [["\\", "|", "Backslash"], ["[", "{", "BracketLeft"], ["/", "?", "Slash"], [",", "<", "Comma"], [".", ">", "Period"]] as const) {
+      expect(route("linux", key, { ctrlKey: true }, code), `Ctrl+${key}`).toBe("shell");
+      expect(route("linux", shifted, { ctrlKey: true, shiftKey: true }, code), `Ctrl+Shift+${key}`).toBe("raven");
+    }
+    // ⌘E (Notes scope) is Ctrl+Shift+E; ^E is the shell's.
+    expect(route("linux", "E", { ctrlKey: true, shiftKey: true })).toBe("raven");
+    expect(route("linux", "e", { ctrlKey: true })).toBe("shell");
+  });
+
   it("on Linux any other Ctrl+Shift key stays the shell's, as readline's undo (Ctrl+_) does", () => {
     expect(route("linux", "_", { ctrlKey: true, shiftKey: true }, "Minus")).toBe("shell");
     expect(route("linux", "R", { ctrlKey: true, shiftKey: true })).toBe("shell");
+  });
+
+  it("no key goes to both: whatever any of Raven's shortcuts matches from a pane never reaches the shell, on either OS", () => {
+    const root = document.createElement("div");
+    root.setAttribute("data-terminal", "");
+    const textarea = document.createElement("textarea");
+    root.append(textarea);
+    // A US layout: each key's character, with and without Shift, and its physical key.
+    const SHIFTED: Record<string, string> = { "1": "!", "2": "@", "3": "#", "4": "$", "5": "%", "6": "^", "7": "&", "8": "*", "9": "(", "0": ")", "/": "?", "\\": "|", "[": "{", "]": "}", ",": "<", ".": ">", "`": "~", ";": ":", "'": '"', "-": "_", "=": "+" };
+    const CODES: Record<string, string> = { "/": "Slash", "\\": "Backslash", "[": "BracketLeft", "]": "BracketRight", ",": "Comma", ".": "Period", "`": "Backquote", ";": "Semicolon", "'": "Quote", "-": "Minus", "=": "Equal", Enter: "Enter", Escape: "Escape" };
+    const keys = [..."abcdefghijklmnopqrstuvwxyz", ..."0123456789", ...Object.keys(CODES)];
+    const mods = ["", "c", "cs", "ca", "cas", "m", "ms", "ma", "mas", "a", "s"];
+    let checked = 0;
+    for (const os of ["mac", "linux"] as const) {
+      for (const k of keys) {
+        for (const m of mods) {
+          const shiftKey = m.includes("s");
+          const key = /^[a-z]$/.test(k) ? (shiftKey ? k.toUpperCase() : k) : shiftKey ? (SHIFTED[k] ?? k) : k;
+          const code = /^[a-z]$/.test(k) ? `Key${k.toUpperCase()}` : /^[0-9]$/.test(k) ? `Digit${k}` : CODES[k]!;
+          const e = { key, code, metaKey: m.includes("m"), ctrlKey: m.includes("c"), altKey: m.includes("a"), shiftKey, target: textarea };
+          const bound = ALL_SHORTCUTS.filter((sc) => matches(sc, e, undefined, os)).map((sc) => sc.mac);
+          const to = paneKeyRoute(e, os);
+          const label = `${os} ${m}+${k} → ${to}; bound to ${bound.join(" ") || "nothing"}`;
+          // A key a handler acts on is Raven's, or the copy or paste the pane does itself.
+          if (bound.length > 0) expect(to, label).not.toBe("shell");
+          // A key Raven is given is one a shortcut binds, or on macOS an unbound ⌘ chord (⌘ is never the shell's).
+          if (to === "raven") expect(bound.length > 0 || (os === "mac" && e.metaKey), label).toBe(true);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
   });
 
   it("a key from inside a terminal pane is matched in the terminal's scope", () => {

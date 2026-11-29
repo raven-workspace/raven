@@ -432,6 +432,15 @@ describe("terminal panel (design spec §2.3)", () => {
     await user.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
     expect(work).toHaveClass("workspace-shell__work--terminal-max");
     expect(h.terms.at(-1)!.typed).toEqual([]);
+    // A second ^⇧M from the pane restores it, and the pane keeps focus (RAV-134).
+    await user.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
+    expect(work).not.toHaveClass("workspace-shell__work--terminal-max");
+    expect(panel()).not.toHaveAttribute("data-maximized", "true");
+    expect(paneInput()).toHaveFocus();
+    expect(h.terms.at(-1)!.typed).toEqual([]);
+    // Maximized again, the button restores it too.
+    await user.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
+    expect(work).toHaveClass("workspace-shell__work--terminal-max");
     expect(panel()).toHaveAttribute("data-maximized", "true");
     // Maximized, there is no edge to drag.
     expect(within(panel()!).queryByRole("separator")).toBeNull();
@@ -556,12 +565,15 @@ describe("key routing while a pane has focus (FR-18, design spec §3.2, RAV-88)"
     expect(term.typed).toEqual(["k", "w", "l", "r"]);
   });
 
-  it("^` and ^⇧M reach Raven from the pane on Linux too", async () => {
+  it("^⇧M maximizes and restores, and ^` hides, from the pane on Linux too", async () => {
     setOs("linux");
     const user = userEvent.setup();
     const term = await focusPane(user);
     await user.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
     expect(panel()).toHaveAttribute("data-maximized", "true");
+    await user.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
+    expect(panel()).not.toHaveAttribute("data-maximized", "true");
+    expect(paneInput()).toHaveFocus();
     await user.keyboard(toggleKey);
     expect(panel()).toBeNull();
     expect(term.typed).toEqual([]);
