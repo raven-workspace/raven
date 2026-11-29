@@ -8,6 +8,7 @@ import {
   SPLIT_WIDTH,
   type Pane,
 } from "../../engines/terminal/panel";
+import { sendableText } from "../../engines/terminal/sendText";
 import { api } from "../../lib/api";
 import { RavenError } from "../../types/errors";
 import type { SessionInfo } from "../../types/terminal";
@@ -19,6 +20,12 @@ export const SPLIT_WIDTH_KEY = "raven.terminal.splitWidth";
 export const TERMINAL_PANEL_ID = "terminal-panel";
 /** The split pane: `closeSplit` reads from it whether focus was inside. */
 export const SPLIT_PANE_ID = "terminal-split-pane";
+
+/**
+ * How long after it opens a session's shell may still be starting: text sent to it in that time waits for the shell's
+ * prompt (`SendRequest.waitForShell`).
+ */
+const STARTING_MS = 10_000;
 
 /** The size a session is spawned at. The pane fits it to its own size as soon as it attaches. */
 const SPAWN_SIZE = { cols: 80, rows: 24 } as const;
@@ -58,6 +65,16 @@ export interface EngagementSessions {
   error: string | null;
 }
 
+/** Text Send to terminal is typing into a session (design spec §2.2), for the pane that shows it to paste. */
+export interface SendRequest {
+  engagementId: string;
+  sessionId: string;
+  /** The text, already made safe to paste (`sendableText`): no Enter, no control characters. */
+  text: string;
+  /** The session opened moments ago: the pane waits for its shell's prompt before pasting. */
+  waitForShell: boolean;
+}
+
 const EMPTY: EngagementSessions = { sessions: [], selected: null, split: null, focused: "main", loaded: false, error: null };
 
 interface TerminalPanelState {
@@ -71,6 +88,8 @@ interface TerminalPanelState {
   maximized: boolean;
   /** Each engagement's sessions, by engagement id: only ids and the session's own labels, in memory. */
   byEngagement: Record<string, EngagementSessions>;
+  /** Text waiting for its pane to paste it; the panel takes it and clears it. */
+  send: SendRequest | null;
   /** Bumped to ask the panel to focus its pane, once the pane is there. */
   focusRequest: number;
   /**
@@ -99,6 +118,14 @@ interface TerminalPanelState {
   split: (engagementId: string, sessionId: string | null, hostId?: string | null) => Promise<void>;
   /** Close the split pane. Its session runs on in its tab; focus inside the split pane moves to the main pane. */
   closeSplit: (engagementId: string) => void;
+  /**
+   * Send to terminal (design spec §2.2, FR-14): type `text` into the focused pane's session without Enter, then focus
+   * that pane. The panel shows first if it is hidden, and with no session open one opens, pinned to `hostId` (the
+   * Target). A listing or an open that fails types nothing, and the panel shows why.
+   */
+  sendToTerminal: (engagementId: string, hostId: string | null, text: string) => Promise<void>;
+  /** The pane has taken `request`: it is no longer waiting. */
+  sent: (request: SendRequest) => void;
   /** Note which pane focus moved into. */
   setFocused: (engagementId: string, pane: Pane) => void;
   /**
@@ -114,6 +141,8 @@ const loading = new Map<string, Promise<void>>();
 /** Bumped on reset, so a call still out when the vault locked doesn't put its answer back. */
 let generation = 0;
 const opening = new Map<string, Promise<void>>();
+/** When each session this run opened was opened, by session id. */
+const openedAt = new Map<string, number>();
 
 const message = (raw: unknown) => RavenError.from(raw).message;
 
@@ -144,6 +173,7 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
       try {
         // The pane attaches on mount and Rust redraws everything, so the spawn's own output can go nowhere.
         const info = await api.terminalSpawn(engagementId, hostId, SPAWN_SIZE.cols, SPAWN_SIZE.rows, () => {});
+        openedAt.set(info.id, Date.now());
         patch(engagementId, (was) => {
           const sessions = [...was.sessions.filter((s) => s.id !== info.id), info];
           // A split pane needs a main pane beside it: with no tab selected yet, the new session is the main pane's.
@@ -167,6 +197,7 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
     splitWidth: clampSplitWidth(Number(stored(SPLIT_WIDTH_KEY) ?? SPLIT_WIDTH.default)),
     maximized: false,
     byEngagement: {},
+    send: null,
     focusRequest: 0,
     returnFocus: false,
 
@@ -239,6 +270,27 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
       if (inside) get().requestFocus();
     },
 
+    sendToTerminal: async (engagementId, hostId, text) => {
+      const gen = generation;
+      await get().load(engagementId);
+      if (gen !== generation) return;
+      // The listing failed: opening another session could double one already running. The panel says why.
+      if (!get().byEngagement[engagementId]?.loaded) return get().show(false);
+      if (focusedSession(engagementId) === null) await spawn(engagementId, hostId, "main");
+      if (gen !== generation) return;
+      const sessionId = focusedSession(engagementId);
+      if (sessionId === null) return get().show(false);
+      const startedAt = openedAt.get(sessionId);
+      const waitForShell = startedAt !== undefined && Date.now() - startedAt < STARTING_MS;
+      set({ send: { engagementId, sessionId, text: sendableText(text), waitForShell } });
+      // Shows the panel if hidden, and focuses the focused pane: the one the text goes to.
+      get().show();
+    },
+
+    sent: (request) => {
+      if (get().send === request) set({ send: null });
+    },
+
     setFocused: (engagementId, pane) => {
       if ((get().byEngagement[engagementId] ?? EMPTY).focused !== pane) patch(engagementId, () => ({ focused: pane }));
     },
@@ -272,7 +324,7 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
       generation += 1;
       loading.clear();
       opening.clear();
-      set({ byEngagement: {}, maximized: false });
+      set({ byEngagement: {}, maximized: false, send: null });
     },
   };
 });

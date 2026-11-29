@@ -8,6 +8,9 @@ import { setImported } from "../engines/library/store";
 import type { CardMeta } from "../engines/library/types";
 import type { LibraryCommand } from "../engines/library/types";
 import { CardView } from "../features/arsenal/CardView/CardView";
+import { TerminalEngagementContext } from "../features/terminal/sendToTerminal";
+import { useTerminalPanelStore } from "../features/terminal/useTerminalPanelStore";
+import { setOs } from "../lib/shortcuts";
 import { api } from "../lib/api";
 import { makeQueryClient } from "../lib/queryClient";
 import type { Engagement } from "../types/engagement";
@@ -40,11 +43,12 @@ function Card({ focusBlockId }: { focusBlockId?: string }) {
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   return <CardView cardId="zz-card" engagementId="e1" hostId="h1" overrides={overrides} onOverrides={setOverrides} focusBlockId={focusBlockId} />;
 }
-function mount(focusBlockId?: string) {
+function mount(focusBlockId?: string, terminal = false) {
+  const card = <Card focusBlockId={focusBlockId} />;
   return render(
     <QueryClientProvider client={makeQueryClient()}>
       <MemoryRouter>
-        <Card focusBlockId={focusBlockId} />
+        {terminal ? <TerminalEngagementContext value="e1">{card}</TerminalEngagementContext> : card}
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -273,5 +277,60 @@ describe("CardView: the On this card strip follows the reading", () => {
     widen(109);
     fonts.done();
     expect(row().scrollLeft).toBe(150);
+  });
+});
+
+describe("CardView Send to terminal (design spec §2.2, RAV-89)", () => {
+  beforeEach(() => setOs("mac"));
+  afterEach(() => vi.restoreAllMocks());
+
+  it("⌘↵ on a block j/k focused sends that block's command", async () => {
+    const send = vi.spyOn(useTerminalPanelStore.getState(), "sendToTerminal").mockResolvedValue();
+    const user = userEvent.setup();
+    mount(undefined, true);
+    await pre("zza 10.10.10.5");
+    await user.keyboard("jj");
+    expect(blockEl("zz-b")).toHaveFocus();
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("e1", null, "zzb 10.10.10.5");
+  });
+
+  it("⌘↵ on the block opening a command focused sends it", async () => {
+    const send = vi.spyOn(useTerminalPanelStore.getState(), "sendToTerminal").mockResolvedValue();
+    const user = userEvent.setup();
+    mount("zz-c", true);
+    await pre("zzc 10.10.10.5");
+    await waitFor(() => expect(blockEl("zz-c")).toHaveFocus());
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(send).toHaveBeenCalledWith("e1", null, "zzc 10.10.10.5");
+  });
+
+  it("⌘↵ from the block's own buttons sends once, not twice", async () => {
+    const send = vi.spyOn(useTerminalPanelStore.getState(), "sendToTerminal").mockResolvedValue();
+    const user = userEvent.setup();
+    mount(undefined, true);
+    await pre("zza 10.10.10.5");
+    act(() => within(blockEl("zz-a")).getByRole("button", { name: /^Copy command/ }).focus());
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("without a terminal panel (the engagement shell), ⌘↵ on a block is left alone for the page", async () => {
+    const page = vi.fn((e: KeyboardEvent) => e.defaultPrevented);
+    window.addEventListener("keydown", page);
+    const user = userEvent.setup();
+    try {
+      mount();
+      await pre("zza 10.10.10.5");
+      await user.keyboard("j");
+      await user.keyboard("{Meta>}{Enter}{/Meta}");
+      // The page's own ⌘↵ (the drawer's copy and log) hears it unhandled.
+      const enter = page.mock.calls.findIndex(([e]) => e.key === "Enter" && e.metaKey);
+      expect(enter).toBeGreaterThanOrEqual(0);
+      expect(page.mock.results[enter]!.value).toBe(false);
+    } finally {
+      window.removeEventListener("keydown", page);
+    }
   });
 });

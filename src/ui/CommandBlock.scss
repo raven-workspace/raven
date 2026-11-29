@@ -1,7 +1,9 @@
 @use "@/styles/abstracts" as *;
 
-// A command with its Copy button. Wrapped (default), each space-separated token never breaks inside itself; unwrapped,
-// the line scrolls and fades out at the right edge.
+// A command with its Copy button. Wrapped (default), each space-separated token never breaks inside itself, unless
+// the block has Send to terminal too: its extra track leaves a narrow column too few characters, and design spec §2.2
+// has the text wrap anywhere, so a long token may break there. Unwrapped, the line scrolls and fades out at the right
+// edge.
 @layer components {
   .command-block {
     display: grid;
@@ -22,6 +24,11 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
     background-color: var(--surface);
+  }
+
+  // Send to terminal before Copy (design spec §2.2): Copy keeps the last track.
+  .command-block__box--send {
+    grid-template-columns: minmax(0, 1fr) 28px 28px;
   }
 
   // Joined to what follows (a filled preview's notes).

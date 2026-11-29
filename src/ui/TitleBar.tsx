@@ -1,6 +1,6 @@
 import * as Popover from "@radix-ui/react-popover";
 import { QuestionIcon, type Icon } from "@phosphor-icons/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { isTypingTarget } from "../lib/keys";
 import { ariaKeys, keyLabel, type Keys } from "../lib/shortcuts";
 import { HintUnit, type Hint } from "./HintLine";
@@ -127,8 +127,9 @@ export function TitleBarGroup({ children }: { children: ReactNode }) {
 }
 
 /**
- * The title bar's shortcut list: the page's own keys first (registered with `usePageShortcuts`), then the keys that
- * work everywhere. The `?` key opens it too, unless focus is inside a surface with its own list (a drawer, the Manual,
+ * The title bar's shortcut list: the page's own keys first (registered with `usePageShortcuts`), then those of the
+ * surfaces on it (`useSurfaceShortcuts`, such as command blocks with Send to terminal), then the keys that work
+ * everywhere. The `?` key opens it too, unless focus is inside a surface with its own list (a drawer, the Manual,
  * the palette) or a dialog. `place="rail"` is the workspace rail's foot (design §1.2): an IconButton-styled trigger
  * whose tooltip and list open to its right.
  */
@@ -136,6 +137,7 @@ export function TitleBarShortcuts({ everywhere, place = "title-bar" }: { everywh
   const rail = place === "rail";
   const [open, setOpen] = useState(false);
   const page = usePageShortcutsStore((s) => s.page);
+  const surfaces = usePageShortcutsStore((s) => s.surfaces);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "?" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
@@ -170,6 +172,7 @@ export function TitleBarShortcuts({ everywhere, place = "title-bar" }: { everywh
       <Popover.Portal>
         <Popover.Content side={rail ? "right" : "bottom"} align="end" sideOffset={6} className="popover-panel shortcuts-popover">
           {page && group(page.title, page.hints)}
+          {surfaces.map((g) => <Fragment key={g.title}>{group(g.title, g.hints)}</Fragment>)}
           {group("Everywhere", everywhere)}
         </Popover.Content>
       </Popover.Portal>

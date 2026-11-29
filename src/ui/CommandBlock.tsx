@@ -1,4 +1,4 @@
-import { Check, Copy } from "@phosphor-icons/react";
+import { Check, Copy, TerminalWindow } from "@phosphor-icons/react";
 import { Fragment } from "react";
 import { copyPlain, copySecret } from "../lib/clipboard";
 import { cx } from "../lib/cx";
@@ -9,6 +9,7 @@ import { highlight as highlightText, rangesOf } from "./highlight";
 import { IconButton } from "./IconButton";
 import { escapeRegExp } from "../engines/regex";
 import { findPlaceholders } from "../engines/checklist/template";
+import { matches, SHORTCUTS } from "../lib/shortcuts";
 
 export interface CommandBlockProps {
   text: string;
@@ -40,6 +41,13 @@ export interface CommandBlockProps {
   copyTabIndex?: number;
   /** Squares the bottom corners so the command's output can join the box from below (a logged step). */
   attached?: boolean;
+  /**
+   * Send to terminal (design spec §2.2): a button before Copy, and ⌘↵ while focus is in the block. The caller types the
+   * command into the terminal; without it the block has Copy alone.
+   */
+  onSend?: () => void;
+  /** Accessible name of the Send to terminal button when "Send to terminal" alone is ambiguous. */
+  sendLabel?: string;
 }
 
 
@@ -52,7 +60,7 @@ function marks(token: string, re: RegExp | null): { text: string; warn: boolean 
     .filter((m) => m.text !== "");
 }
 
-export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, copyText, copyLabel, onCopyAction, highlight, wrap = true, copyTabIndex, attached }: CommandBlockProps) {
+export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, copyText, copyLabel, onCopyAction, highlight, wrap = true, copyTabIndex, attached, onSend, sendLabel }: CommandBlockProps) {
   const [copied, flashDone] = useFlash(1200);
   const warned = placeholders ? findPlaceholders(text).map((p) => text.slice(p.start, p.end)) : [];
   const pattern = [...new Set([...warned, ...(tokens ?? [])])].sort((a, b) => b.length - a.length).map(escapeRegExp);
@@ -65,7 +73,20 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
   return (
     <div className="command-block">
       {label && <span className="command-block__label">{label}</span>}
-      <div className={cx("command-block__box", attached && "command-block__box--attached")}>
+      <div
+        className={cx("command-block__box", attached && "command-block__box--attached", onSend && "command-block__box--send")}
+        // Send's track leaves a narrow column (the host page at 1100px) about 36 code characters, and design spec §2.2
+        // has the command text wrap anywhere: a long token may break there rather than push the buttons out.
+        {...(onSend
+          ? { "data-audit-allow": "mid-token-wrap", "data-audit-reason": "Design spec §2.2: with Send to terminal's track, the command text wraps anywhere" }
+          : {})}
+        onKeyDown={onSend && ((e) => {
+          if (e.defaultPrevented || !matches(SHORTCUTS.sendToTerminal, e.nativeEvent)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onSend();
+        })}
+      >
         <pre
           className={cx("command-block__text", wrap ? "command-block__text--wrap" : "command-block__text--scroll")}
           {...(name ? { role: "group", "aria-label": `Command: ${name}` } : {})}
@@ -99,6 +120,15 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
             })}
           </code>
         </pre>
+        {onSend && (
+          <IconButton
+            icon={TerminalWindow}
+            label={sendLabel ?? "Send to terminal"}
+            shortcut={SHORTCUTS.sendToTerminal}
+            {...(copyTabIndex !== undefined ? { tabIndex: copyTabIndex } : {})}
+            onClick={onSend}
+          />
+        )}
         <IconButton
           icon={copied ? Check : Copy}
           label={copyLabel ?? "Copy"}

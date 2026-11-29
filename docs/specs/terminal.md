@@ -134,7 +134,7 @@ Rule (FR-18): while a terminal pane has focus, every key without ⌘ goes to the
 - Esc never blurs the terminal. `useEscapeTo` and `useEscapeBack` return early inside `[data-terminal]`. Esc only ever escapes; it never selects or acts.
 - ⌘ chords reach Raven. ⌘C copies the selection, ⌘V pastes as bracketed paste, and ^C goes to the shell. The shell's keys stop at the pane, so none of Raven's own listeners (a page's ⌥ keys, a drawer's Esc) acts on them.
 - The terminal root carries `data-hint-surface`, so `?` types a question mark.
-- Send to terminal (⌘↵) types a command block's filled command into the focused session **without Enter**, so the owner reads it before it runs.
+- Send to terminal (⌘↵) types a command block's filled command into the focused session **without Enter**, so the owner reads it before it runs. It types the same text Copy copies, as a paste: bracketed when the shell turned bracketed paste on, so a multi-line command waits at the prompt whole. Control characters are dropped first (ESC above all), so a value filled in from target output can't close the paste and type keys. A hidden panel shows first; with no session, one opens pinned to the Target, and the paste waits for its shell's prompt (RAV-89).
 - The Linux variants follow §3.
 
 ## 10. Order of work

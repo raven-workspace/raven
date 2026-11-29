@@ -40,6 +40,13 @@ export interface TerminalHandle {
    * from Rust's own terminal state (docs/adr/0003).
    */
   serialize: () => string;
+  /**
+   * Paste `text` into the session as the shell would take a paste: bracketed when the shell turned bracketed paste on,
+   * so a multi-line command waits at the prompt whole (Send to terminal, design spec §2.2). It waits for the session to
+   * attach, and with `waitForShell` (a session opened moments ago) for its shell's prompt, up to `SHELL_WAIT_MS`. A
+   * later paste before it goes replaces it; once the session is found gone, nothing is pasted.
+   */
+  paste: (text: string, options?: { waitForShell?: boolean }) => void;
 }
 
 export interface TerminalViewProps {
@@ -75,6 +82,28 @@ if (typeof window !== "undefined") {
 /** How long "Copied" shows after a link is copied: the same tick as a copy button's. */
 const COPIED_MS = 1200;
 
+/** The longest a paste into a new session waits for its shell's prompt, for a shell that never turns bracketed paste on. */
+export const SHELL_WAIT_MS = 2000;
+
+/**
+ * Resolves once the shell has turned bracketed paste on, which a line editor (zsh's, bash's readline) does as it shows
+ * its prompt, or after `ms` for a shell that never does.
+ */
+function shellPrompt(term: Terminal, ms: number): Promise<void> {
+  if (term.modes.bracketedPasteMode) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      parsed.dispose();
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    const parsed = term.onWriteParsed(() => {
+      if (term.modes.bracketedPasteMode) done();
+    });
+  });
+}
+
 /**
  * One session, drawn with xterm.js (docs/adr/0003, design spec §2.4). Display only: Rust owns the shell and its screen,
  * and this view sends what is typed (`write`) and the size it fits to (`resize`), and draws what arrives over the
@@ -99,6 +128,9 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   const screenRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<{ term: Terminal; search: SearchAddon; serialize: SerializeAddon } | null>(null);
   const onSessionErrorRef = useRef(onSessionError);
+  // A paste waiting for the session to attach (or its shell to start), and the attached terminal's way of taking it.
+  const queuedPaste = useRef<{ text: string; waitForShell: boolean } | null>(null);
+  const flushPaste = useRef<() => void>(() => {});
   // Whether the terminal had focus when its xterm.js was last disposed, so the next one takes it back (a remount of
   // the same view, as React's development mode does to every new effect).
   const hadFocus = useRef(false);
@@ -148,6 +180,10 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       findNext: (term, options) => termRef.current?.search.findNext(term, options) ?? false,
       findPrevious: (term, options) => termRef.current?.search.findPrevious(term, options) ?? false,
       serialize: () => termRef.current?.serialize.serialize() ?? "",
+      paste: (text, options) => {
+        queuedPaste.current = { text, waitForShell: options?.waitForShell ?? false };
+        flushPaste.current();
+      },
     }),
     [],
   );
@@ -311,10 +347,30 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       if (disposed) return;
       // The screen, not the root: the ended notice takes a row from the screen without changing the root's size.
       observer.observe(screen);
+      // Attached: a paste waiting for it goes now (after the shell's prompt, for a new session), and later ones at once.
+      let waiting = false;
+      const flush = async () => {
+        const first = queuedPaste.current;
+        if (!first || waiting || disposed || gone) return;
+        if (first.waitForShell) {
+          waiting = true;
+          await shellPrompt(term, SHELL_WAIT_MS);
+          waiting = false;
+        }
+        // Torn down while it waited: the paste stays queued for the view that replaces this one.
+        if (disposed || gone) return;
+        // A paste asked for while this one waited replaces it.
+        const paste = queuedPaste.current;
+        queuedPaste.current = null;
+        if (paste) term.paste(paste.text);
+      };
+      flushPaste.current = () => void flush();
+      flushPaste.current();
     })();
 
     return () => {
       disposed = true;
+      flushPaste.current = () => {};
       observer.disconnect();
       cancelAnimationFrame(frame);
       termRef.current = null;
