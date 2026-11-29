@@ -394,16 +394,17 @@ pub fn by_capture_key(conn: &Connection, key: &str) -> AppResult<Option<LogEntry
     id.map(|id| get(conn, &id)).transpose()
 }
 
-/// Records that the entry's interpreters finished having found nothing to file, so Capture never runs them again
-/// (docs/specs/terminal.md §7). When they file something, `extractions::file` records it with the extraction. The
-/// first time is kept.
+/// Records that the entry's interpreters finished, so Capture never runs them again (docs/specs/terminal.md §7): on
+/// its own when they found nothing to file, and inside `extractions::file`'s transaction when they filed something.
+/// The first time is kept.
 pub fn set_interpreted(conn: &Connection, id: &str) -> AppResult<()> {
     let n = conn.execute("UPDATE log_entries SET interpreted_at = coalesce(interpreted_at, ?2) WHERE id = ?1", params![id, now_ms()])?;
     if n == 0 { Err(AppError::NotFound) } else { Ok(()) }
 }
 
 /// Whether the entry's interpreters finished: they found nothing, or they filed an extraction (undone or not). False
-/// only when a reload cut them off after the entry was saved, so the drain runs them before the ack.
+/// only when a reload cut them off after the entry was saved, so the drain runs them before the ack. The `EXISTS` arm
+/// is for entries filed before migration 0023, whose extraction carries no `interpreted_at`.
 pub fn interpreted(conn: &Connection, id: &str) -> AppResult<bool> {
     conn.query_row(
         "SELECT interpreted_at IS NOT NULL OR EXISTS (SELECT 1 FROM extractions WHERE log_entry_id = ?1) \

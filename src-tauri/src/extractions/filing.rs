@@ -222,7 +222,7 @@ pub fn file(conn: &Connection, engagement_id: &str, log_entry_id: &str, proofs: 
     f.vectors(&proofs.vectors)?;
     let filed = f.finish()?;
     // The interpreters finished: Capture never runs them on this entry again (docs/specs/terminal.md §7).
-    tx.execute("UPDATE log_entries SET interpreted_at = coalesce(interpreted_at, ?2) WHERE id = ?1", params![log_entry_id, now_ms()])?;
+    crate::log::set_interpreted(&tx, log_entry_id)?;
     tx.commit()?;
     Ok(filed)
 }
