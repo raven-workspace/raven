@@ -1,17 +1,22 @@
 import { ArrowsIn, ArrowsOut, Camera, Plus, SquareSplitHorizontal, Terminal, X } from "@phosphor-icons/react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { PANEL_HEIGHT, PANEL_HEIGHT_STEP, sessionLabel } from "../../../engines/terminal/panel";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
+import { reportError } from "../../../lib/lockSignal";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { Collapse, IconButton, Toggle } from "../../../ui/index";
 import { TabMarker } from "../../../ui/TabMarker";
+import { setCaptureOn } from "../../capture/terminalCapture";
+import { useEngagement } from "../../engagements/queries";
 import { useTargetStore } from "../../workspace/useTargetStore";
 import { TerminalView, type TerminalHandle } from "../TerminalView/TerminalView";
 import { TERMINAL_PANEL_ID, useEngagementSessions, useTerminalPanelStore } from "../useTerminalPanelStore";
@@ -32,10 +37,11 @@ const openTerminal = (engagementId: string) =>
 /**
  * The panel's keys (design spec §3.1, §3.2), from anywhere in the engagement but a dialog. ^` from the page shows the
  * panel and focuses its pane; from the pane it hides the panel and gives focus back. ^⇧` opens a session pinned to the
- * Target, and ^⇧M maximizes the panel over the editor and restores it. ^` and ^⇧` reach Raven from inside the pane too
- * (TerminalView lets them through); ^⇧M, like every other key without ⌘, goes to the shell there.
+ * Target, and ^⇧M maximizes the panel over the editor and restores it. ⌘⇧C turns Capture to engagement on and off,
+ * shown or hidden. ^`, ^⇧` and ⌘⇧C reach Raven from inside the pane too (TerminalView lets them through); ^⇧M, like
+ * every other key without ⌘, goes to the shell there.
  */
-function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElement | null>) {
+function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElement | null>, toggleCapture: () => void) {
   useKeydown((e) => {
     if (e.defaultPrevented || isDialogOpen()) return;
     const panel = useTerminalPanelStore.getState();
@@ -52,8 +58,50 @@ function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElemen
       e.preventDefault();
       if (!panel.shown) panel.show();
       panel.toggleMaximized();
+    } else if (matches(SHORTCUTS.captureToEngagement, e)) {
+      e.preventDefault();
+      toggleCapture();
     }
   });
+}
+
+/**
+ * Capture to engagement (design spec §2.3, RAV-130): the engagement's own setting, turned over by a click or ⌘⇧C.
+ * Each press turns over what the toggle shows, which is what was last asked for until the vault has it, and the
+ * calls go one at a time in that order, so quick presses each count. A failed call shows the stored setting again.
+ * `on` is null until the engagement loads.
+ */
+function useCaptureToggle(engagementId: string) {
+  const qc = useQueryClient();
+  const stored = useEngagement(engagementId).data?.captureOn ?? null;
+  // What the last press asked for, while its call is out: state to draw it, a ref so a second press before the
+  // redraw turns over the first press's value.
+  const [asked, setAsked] = useState<{ engagementId: string; on: boolean } | null>(null);
+  const askedRef = useRef(asked);
+  const calls = useRef({ chain: Promise.resolve(), out: 0 });
+  const ask = (next: { engagementId: string; on: boolean } | null) => {
+    askedRef.current = next;
+    setAsked(next);
+  };
+  const toggle = () => {
+    const was = askedRef.current?.engagementId === engagementId ? askedRef.current.on : stored;
+    if (was === null) return;
+    const on = !was;
+    ask({ engagementId, on });
+    const c = calls.current;
+    c.out++;
+    c.chain = c.chain
+      .then(() => setCaptureOn(qc, engagementId, on))
+      .catch((e: unknown) => {
+        reportError(e);
+        ask(null);
+      })
+      .finally(() => {
+        // The last call is in, and the engagement refetched with it: the stored setting is what to show.
+        if (--c.out === 0) ask(null);
+      });
+  };
+  return { on: asked?.engagementId === engagementId ? asked.on : stored, toggle };
 }
 
 /**
@@ -109,8 +157,9 @@ function ResizeEdge({ height }: { height: number }) {
  * running in Rust, and the pane reattaches when it comes back.
  *
  * Shown with no session yet, it opens one pinned to the Target, as a terminal panel does. Showing focuses the pane;
- * hiding with focus inside gives focus back to what had it before the pane. Capture to engagement waits for RAV-84,
- * and Screenshot and Split for v2 and the split pane issue (RAV-87): each is in place, disabled.
+ * hiding with focus inside gives focus back to what had it before the pane. Capture to engagement shows and changes
+ * the engagement's own setting. Screenshot and Split wait for v2 and the split pane issue (RAV-87): each is in place,
+ * disabled.
  */
 export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const shown = useTerminalPanelStore((s) => s.shown);
@@ -118,13 +167,15 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const maximized = useTerminalPanelStore((s) => s.maximized);
   const focusRequest = useTerminalPanelStore((s) => s.focusRequest);
   const { sessions, selected, loaded, error } = useEngagementSessions(engagementId);
+  const capture = useCaptureToggle(engagementId);
+  const toggleCapture = capture.toggle;
   const panelRef = useRef<HTMLElement>(null);
   const viewRef = useRef<TerminalHandle>(null);
   // What had focus before it moved into the panel, to give it back when the panel hides.
   const returnTo = useRef<HTMLElement | null>(null);
 
   const returnFocus = useTerminalPanelStore((s) => s.returnFocus);
-  usePanelKeys(engagementId, panelRef);
+  usePanelKeys(engagementId, panelRef, toggleCapture);
 
   // Hidden with focus inside (^`, Hide, the rail, the last tab closing): focus goes back to what had it before the
   // pane, or else the editor tab in view. After the commit that hid the panel, so a maximized panel's editor is back in
@@ -231,8 +282,12 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
             />
           </div>
           <div className="terminal-panel__actions">
-            {/* Capture (RAV-84) isn't in the app yet: the toggle is in place, off and disabled. */}
-            <Toggle on={false} onChange={() => {}} disabled keys={SHORTCUTS.captureToEngagement}>
+            <Toggle
+              on={capture.on ?? false}
+              onChange={toggleCapture}
+              disabled={capture.on === null}
+              keys={SHORTCUTS.captureToEngagement}
+            >
               Capture to engagement
             </Toggle>
             <IconButton icon={Camera} label="Screenshot pane" shortcut={SHORTCUTS.screenshotPane} disabled />

@@ -553,6 +553,55 @@ fn bash_capture_takes_only_the_integrations_own_prompt_input_and_finished_marks(
     forged_boundaries_never_split_or_relabel_a_command(&r);
 }
 
+/// A finished command says where its signed `133;C` and `133;D` end in the output the attached renderer got after
+/// its redraw, so the pane can mark its rows from Rust's word alone (RAV-130). Forged marks in its output, and the
+/// spawn's own sink, which no renderer reads, name nothing.
+fn finished_commands_say_where_their_signed_marks_are_in_the_attached_output(r: &Rig) {
+    std::fs::write(r.folder.join("hostile.txt"), FORGED_BOUNDARIES).unwrap();
+    let (session, _spawned) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "echo before-attach");
+    let before = filed(r, 1);
+    assert_eq!(before[0].shown, None, "the spawn's sink has no renderer");
+
+    let pane = Buffer::default();
+    let attached = r.manager.attach(&session.id, Box::new(pane.clone())).unwrap();
+    assert_eq!(attached.info, session);
+    r.run(&session, "cat hostile.txt");
+    let finished = filed(r, 2);
+    std::thread::sleep(Duration::from_millis(200));
+    let shown = finished[1].shown.expect("an attached renderer");
+    assert_eq!(shown.attach, attached.attach);
+    // Everything after the redraw, in the order the pane got it.
+    let live: Vec<u8> = pane.messages()[1..].concat();
+    assert!(
+        String::from_utf8_lossy(&live).contains(&format!("raven_secret={}\x07", attached.mark_secret)),
+        "the secret attach returns is the one the marks carry"
+    );
+    let start = shown.output_start.expect("its 133;C was sent to the pane") as usize;
+    let end = shown.output_end as usize;
+    let before_start = String::from_utf8_lossy(&live[..start]);
+    let output_and_end = String::from_utf8_lossy(&live[start..end]);
+    assert!(before_start.ends_with('\x07') && before_start.contains("133;C;cmdline_url=cat%20hostile.txt"), "{before_start:?}");
+    assert!(output_and_end.contains("forged$"), "the forged marks are inside its output: {output_and_end:?}");
+    let d = output_and_end.rfind("\x1b]133;D;").expect("a 133;D");
+    assert!(!output_and_end[d..].contains("0123456789abcdef"), "the end named is the signed one: {output_and_end:?}");
+    assert!(output_and_end.ends_with('\x07'));
+    r.manager.close(&session.id).unwrap();
+}
+
+#[test]
+fn zsh_finished_commands_say_where_their_signed_marks_are_in_the_attached_output() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    finished_commands_say_where_their_signed_marks_are_in_the_attached_output(&r);
+}
+
+#[test]
+fn bash_finished_commands_say_where_their_signed_marks_are_in_the_attached_output() {
+    let r = rig("bash", &[(".bash_profile", "export PS1='test$ '\n")]);
+    finished_commands_say_where_their_signed_marks_are_in_the_attached_output(&r);
+}
+
 /// Wait until `n` commands are filed, and return them.
 fn filed(r: &Rig, n: usize) -> Vec<FinishedCommand> {
     let start = Instant::now();

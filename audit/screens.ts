@@ -656,6 +656,20 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.locator(".terminal-view .xterm").waitFor();
     },
   },
+  // Capture's feedback in the pane (design §2.3, RAV-130): `nmap` in the audit session prints a canned scan of the
+  // web host, which Capture files, so its output rows carry the 2px accent mark and the capture notice sits under them.
+  {
+    id: "workspace-terminal-captured", path: workspace(H), ready: ".terminal-view .capture-notice", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("Control+Backquote");
+      await page.locator(".terminal-view .xterm").waitFor();
+      await page.keyboard.type("nmap -sC -sV -p- 10.10.20.15");
+      await page.keyboard.press("Enter");
+      await page.locator(".terminal-view__mark").first().waitFor();
+    },
+  },
   {
     id: "workspace-terminal-maximized", path: workspace(H), ready: "section[aria-label='Terminal'][data-maximized='true']", widths: [1440],
     setup: async (page) => {

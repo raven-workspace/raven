@@ -35,9 +35,23 @@ export interface CapturedCommand {
   exitCode: number;
 }
 
+/** What attaching to a session returns (Rust `Attached`): the session, and the attach's number. */
+export interface AttachedSession extends SessionInfo {
+  /** Which attach this is: the finished commands whose `attach` names it had their marks sent to this channel. */
+  attach: number;
+  /** The secret the session's own OSC 133 marks carry, so the pane keeps only those (RAV-130). */
+  markSecret: string;
+}
+
 /** Sent when a command finishes and waits for Capture (Rust `FinishedEvent`). */
 export interface FinishedEvent {
   sessionId: string;
   engagementId: string;
   commandId: number;
+  /** The attached renderer its marks were sent to (what `terminalAttach` returned); null with none attached. */
+  attach: number | null;
+  /** Where its signed `133;C` ends in that renderer's output after the redraw; null when it was in the redraw. */
+  outputStart: number | null;
+  /** Where its signed `133;D` ends, likewise; null with no renderer attached. */
+  outputEnd: number | null;
 }

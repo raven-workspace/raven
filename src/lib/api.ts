@@ -54,7 +54,7 @@ import type { Host, HostInput, BoardColumn } from "../types/host";
 import type { Engagement, EngagementInput, EngagementStatus } from "../types/engagement";
 import { RavenError } from "../types/errors";
 import type { Settings, SettingsPatch } from "../types/settings";
-import type { CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
+import type { AttachedSession, CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
 import type { UnlockResult, VaultStatus } from "../types/vault";
 
 /** Calls a Tauri command; any rejection becomes a `RavenError`. */
@@ -336,7 +336,7 @@ export const api = {
   terminalList: (engagementId: string) => call<SessionInfo[]>("terminal_list", { engagementId }),
   /** Send a session's output to `onOutput` from now on, starting with a redraw of everything Rust holds. */
   terminalAttach: (sessionId: string, onOutput: TerminalOutput) =>
-    call<SessionInfo>("terminal_attach", { sessionId, onOutput: outputChannel(onOutput) }),
+    call<AttachedSession>("terminal_attach", { sessionId, onOutput: outputChannel(onOutput) }),
   /** Type bytes into a session: the body is the raw bytes, the header names the session. */
   terminalWrite: (sessionId: string, bytes: Uint8Array) =>
     call<null>("terminal_write", bytes, { headers: { [SESSION_HEADER]: sessionId } }),

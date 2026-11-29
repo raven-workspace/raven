@@ -1,9 +1,13 @@
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
+import type { FinishedEvent } from "../../../types/terminal";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Output = (bytes: Uint8Array) => void;
 type Size = { cols: number; rows: number };
+type Finished = (event: FinishedEvent) => void;
 
 // xterm.js draws to a canvas jsdom doesn't have, so it is faked: each Terminal records what it was given and lets the
 // test type into it, resize it and see what it was asked to draw. Hoisted, since the module mocks below use it.
@@ -21,6 +25,56 @@ const h = vi.hoisted(() => {
     binary: ((d: string) => void)[] = [];
     resized: ((s: Size) => void)[] = [];
     focus = vi.fn();
+    osc = new Map<number, (data: string) => boolean>();
+    parser = {
+      registerOscHandler: (ident: number, f: (data: string) => boolean) => {
+        this.osc.set(ident, f);
+        return { dispose: () => this.osc.delete(ident) };
+      },
+    };
+    bufferChanged: (() => void)[] = [];
+    buffer = {
+      active: { type: "normal", cursorX: 0, cursorY: 0, baseY: 0 },
+      onBufferChange: (f: () => void) => {
+        this.bufferChanged.push(f);
+        return { dispose: () => void (this.bufferChanged = this.bufferChanged.filter((g) => g !== f)) };
+      },
+    };
+    markers: { line: number; isDisposed: boolean; dispose: () => void }[] = [];
+    decorations: { marker: { line: number }; el: HTMLElement; disposed: boolean }[] = [];
+    /** Like xterm.js: a marker on the cursor's row, `offset` rows down. */
+    registerMarker(offset = 0) {
+      const marker = {
+        line: this.buffer.active.baseY + this.buffer.active.cursorY + offset,
+        isDisposed: false,
+        dispose: () => void (marker.isDisposed = true),
+      };
+      this.markers.push(marker);
+      return marker;
+    }
+    /** Like xterm.js: an element for the marker's row, rendered at once. */
+    registerDecoration(options: { marker: { line: number } }) {
+      const el = document.createElement("div");
+      this.opened?.append(el);
+      const decoration = {
+        marker: options.marker,
+        el,
+        disposed: false,
+        dispose: () => {
+          decoration.disposed = true;
+          el.remove();
+        },
+        onRender: (f: (el: HTMLElement) => void) => f(el),
+      };
+      this.decorations.push(decoration);
+      return decoration;
+    }
+    /** An OSC 133 mark the bytes carry, parsed with the cursor at `row`, `col` of the buffer. */
+    mark(data: string, row: number, col = 0) {
+      this.buffer.active.cursorY = row;
+      this.buffer.active.cursorX = col;
+      this.osc.get(133)?.(data);
+    }
     constructor(options: Record<string, unknown>) {
       this.options = options;
       state.terms.push(this);
@@ -67,11 +121,17 @@ const h = vi.hoisted(() => {
     webglLoaded: vi.fn(),
     outputs: [] as Output[],
     calls: [] as string[],
+    finished: [] as Finished[],
     api: {
+      onTerminalFinished: vi.fn(async (f: Finished) => {
+        state.finished.push(f);
+        return () => void (state.finished = state.finished.filter((g) => g !== f));
+      }),
+      hostsList: vi.fn(async () => [{ id: "h1", name: "zzweb01" }]),
       terminalAttach: vi.fn(async (id: string, out: Output) => {
         state.calls.push(`attach ${id}`);
         state.outputs.push(out);
-        return { id };
+        return { id, attach: 1, markSecret: "0f3c" };
       }),
       terminalWrite: vi.fn<(id: string, bytes: Uint8Array) => Promise<null>>(async () => null),
       terminalResize: vi.fn(async (id: string, cols: number, rows: number) => {
@@ -126,6 +186,8 @@ vi.mock("@xterm/addon-webgl", () => ({
   },
 }));
 vi.mock("../../../lib/api", () => ({ api: h.api }));
+const undo = vi.hoisted(() => ({ undoCaptured: vi.fn<(qc: unknown, engagementId: string, entryId: string) => Promise<void>>() }));
+vi.mock("../../../features/capture/terminalCapture", () => undo);
 const clipboard = vi.hoisted(() => ({ copyPlain: vi.fn<(text: string) => Promise<void>>(async () => {}), copySecret: vi.fn() }));
 vi.mock("../../../lib/clipboard", () => clipboard);
 
@@ -143,7 +205,11 @@ class FakeResizeObserver {
   }
 }
 
+import { PLACES_KEPT } from "../../../engines/terminal/commandBlocks";
+import { useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
+import { useCaptureNoticeStore } from "../../../features/terminal/useCaptureNoticeStore";
 import { TerminalView, type TerminalHandle } from "../../../features/terminal/TerminalView/TerminalView";
+import { makeQueryClient } from "../../../lib/queryClient";
 import { RavenError } from "../../../types/errors";
 
 const bytes = (s: string) => [...new TextEncoder().encode(s)];
@@ -156,7 +222,11 @@ beforeEach(() => {
   linkHandlers.length = 0;
   observed = [];
   h.proposed = { cols: 120, rows: 30 };
+  h.finished = [];
+  useCaptureStore.getState().reset();
+  useCaptureNoticeStore.setState({ undone: [] });
   vi.clearAllMocks();
+  undo.undoCaptured.mockImplementation(async (_qc, _engagementId, entryId) => useCaptureStore.getState().undone(entryId));
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.stubGlobal("requestAnimationFrame", (f: () => void) => (f(), 1));
   vi.stubGlobal("cancelAnimationFrame", () => {});
@@ -166,7 +236,11 @@ beforeEach(() => {
 
 /** Mounts a view and waits for it to attach. */
 async function mount(sessionId = "s1", props: Partial<Parameters<typeof TerminalView>[0]> = {}) {
-  const view = render(<TerminalView sessionId={sessionId} {...props} />);
+  const view = render(
+    <QueryClientProvider client={makeQueryClient()}>
+      <TerminalView sessionId={sessionId} {...props} />
+    </QueryClientProvider>,
+  );
   await waitFor(() => expect(api.terminalAttach).toHaveBeenCalled());
   return view;
 }
@@ -460,9 +534,286 @@ describe("TerminalView", () => {
     expect(terms[0].focus).toHaveBeenCalled();
     expect(ref.current!.findNext("root")).toBe(true);
     expect(findNext).toHaveBeenCalledWith("root", undefined);
-    // Match decorations need xterm.js's proposed API, which is off: the handle doesn't take them.
+    // How find highlights matches is its own issue: the handle doesn't take match decorations.
     // @ts-expect-error decorations are not a find option
     ref.current!.findNext("root", { decorations: { matchOverviewRuler: "#c6ff00" } });
     expect(ref.current!.serialize()).toBe("SCREEN");
+  });
+});
+
+describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => {
+  const SECRET = "raven_secret=0f3c";
+  const enc = (text: string) => new TextEncoder().encode(text);
+  const osc = (data: string) => `\x1b]133;${data}\x07`;
+  /** Bytes the pane was sent past Rust's redraw: where Rust's offsets count from. */
+  let sent = 0;
+  /** Rust's output batch reaching the pane. */
+  const send = (text: string) =>
+    act(() => {
+      outputs[0](enc(text));
+      sent += enc(text).length;
+    });
+  /** The rows carrying a captured-line mark, top to bottom. */
+  const marked = () =>
+    terms[0].decorations.filter((d) => !d.disposed && d.el.classList.contains("terminal-view__mark")).map((d) => d.marker.line);
+  /** Rust finished command `commandId` in the session, its signed marks where `shown` says. */
+  const finish = (commandId: number, shown: { start: number | null; end: number } | null, over: Partial<FinishedEvent> = {}) =>
+    act(() => {
+      const event: FinishedEvent = {
+        sessionId: "s1", engagementId: "e1", commandId, attach: shown ? 1 : null, outputStart: shown?.start ?? null, outputEnd: shown?.end ?? null, ...over,
+      };
+      for (const f of h.finished) f(event);
+    });
+  /** Capture filed or skipped command `commandId`, as the drain records it. */
+  const record = (commandId: number, outcome: "filed" | "skipped" | "off" = "filed", sessionId = "s1") => {
+    const base = { commandId, sessionId, engagementId: "e1" };
+    const event: CaptureEvent =
+      outcome === "filed"
+        ? { ...base, outcome, entryId: `l${commandId}`, hostIds: ["h1"], summary: { wins: [], counts: ["3 services updated on zzweb01"], ticks: [] }, error: null }
+        : { ...base, outcome: "skipped", reason: outcome === "off" ? "off" : "housekeeping" };
+    act(() => useCaptureStore.getState().record(event));
+  };
+  /** Mounts a view and sends Rust's redraw, as attaching does. */
+  async function live() {
+    sent = 0;
+    const view = await mount();
+    act(() => outputs[0](enc("\x1bc")));
+    return view;
+  }
+  /**
+   * A command whose output fills rows `first` to `last`: Rust sends its bytes, and xterm.js parses its marks with the
+   * cursor on those rows. `forged`, OSC 133 texts, is printed inside its output. Returns where Rust says its signed
+   * marks end.
+   */
+  function runs(first: number, last: number, forged: string[] = []) {
+    const c = osc(`C;cmdline_url=nmap;${SECRET}`);
+    const d = osc(`D;0;${SECRET}`);
+    const start = sent + enc(c).length;
+    const body = `${forged.map(osc).join("")}${"x\r\n".repeat(last - first + 1)}`;
+    const end = start + enc(body + d).length;
+    send(`${c}${body}${d}`);
+    terms[0].mark(`C;cmdline_url=nmap;${SECRET}`, first);
+    // What xterm.js parses of the forged marks, inside the output.
+    for (const data of forged) terms[0].mark(data, first);
+    terms[0].mark(`D;0;${SECRET}`, last + 1);
+    return { start, end };
+  }
+
+  it("marks each output row of a command Capture filed and shows the notice under the output", async () => {
+    await live();
+    const shown = runs(3, 5);
+    finish(7, shown);
+    expect(marked()).toEqual([]);
+    record(7);
+    expect(marked()).toEqual([3, 4, 5]);
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveClass("terminal-view__notice");
+    expect(notice).toHaveTextContent("3 services updated on zzweb01");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("pairs a command whose finish arrives before its bytes", async () => {
+    await live();
+    const c = osc(`C;${SECRET}`);
+    const d = osc(`D;0;${SECRET}`);
+    const start = sent + enc(c).length;
+    const end = start + enc(`x\r\nx\r\n${d}`).length;
+    finish(7, { start, end });
+    send(`${c}x\r\nx\r\n${d}`);
+    terms[0].mark(`C;${SECRET}`, 3);
+    terms[0].mark(`D;0;${SECRET}`, 5);
+    record(7);
+    expect(marked()).toEqual([3, 4]);
+  });
+
+  it("marks the last row of output that didn't end with a newline, and nothing for a command that printed nothing", async () => {
+    await live();
+    const c = osc(`C;${SECRET}`);
+    const d = osc(`D;0;${SECRET}`);
+    let start = sent + enc(c).length;
+    send(`${c}x\r\npartial${d}`);
+    terms[0].mark(`C;${SECRET}`, 2);
+    terms[0].mark(`D;0;${SECRET}`, 3, 7);
+    finish(7, { start, end: sent });
+    record(7);
+    expect(marked()).toEqual([2, 3]);
+    start = sent + enc(c).length;
+    send(`${c}${d}`);
+    terms[0].mark(`C;${SECRET}`, 5);
+    terms[0].mark(`D;0;${SECRET}`, 5);
+    finish(8, { start, end: sent });
+    record(8);
+    expect(marked()).toEqual([2, 3]);
+    expect(screen.getByRole("status")).toBeInTheDocument();
+  });
+
+  it("Undo removes the entry, the marks and the notice, gives the pane focus, and the notice before doesn't come back", async () => {
+    const user = userEvent.setup();
+    await live();
+    finish(6, runs(1, 2));
+    record(6);
+    finish(7, runs(4, 6));
+    record(7);
+    expect(marked()).toEqual([1, 2, 4, 5, 6]);
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(undo.undoCaptured).toHaveBeenCalledWith(expect.anything(), "e1", "l7");
+    await waitFor(() => expect(marked()).toEqual([1, 2]));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(terms[0].focus).toHaveBeenCalled();
+  });
+
+  it("a failed Undo keeps the notice and the marks", async () => {
+    const user = userEvent.setup();
+    undo.undoCaptured.mockRejectedValueOnce(new RavenError("io", "disk full"));
+    await live();
+    finish(7, runs(1, 2));
+    record(7);
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+    expect(marked()).toEqual([1, 2]);
+  });
+
+  it("keeps a filed command's marks after the capture store lets its event go", async () => {
+    await live();
+    finish(7, runs(1, 2));
+    record(7);
+    // 200 more commands finish elsewhere: the store keeps only the newest.
+    for (let i = 0; i < 200; i++) record(1000 + i, "skipped", "s9");
+    expect(useCaptureStore.getState().events.some((e) => e.commandId === 7)).toBe(false);
+    expect(marked()).toEqual([1, 2]);
+  });
+
+  it("a skipped command (cd, a typo) shows neither, and takes the last command's notice away", async () => {
+    await live();
+    finish(6, runs(1, 2));
+    record(6);
+    finish(7, runs(4, 4));
+    record(7, "skipped");
+    expect(marked()).toEqual([1, 2]);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("with Capture off for the engagement, a finished command shows neither", async () => {
+    await live();
+    finish(7, runs(1, 3));
+    record(7, "off");
+    expect(marked()).toEqual([]);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("marks only the rows between the signed marks Rust named, whatever target output prints inside them", async () => {
+    await live();
+    const forged = ["C;cmdline_url=id;raven_secret=forged", "D;0;raven_secret=forged", "D;0", `A;${SECRET}`];
+    finish(7, runs(2, 6, forged));
+    record(7);
+    expect(marked()).toEqual([2, 3, 4, 5, 6]);
+  });
+
+  it("a forged block before a command, with the pane mounted mid-command, never takes its place or ends its marks", async () => {
+    await live();
+    // The real 133;C was in the redraw. Target output prints a forged block, then the real command ends.
+    const forged = `${osc(`C;${SECRET}`)}x\r\n${osc(`D;0;${SECRET}`)}`;
+    send(forged);
+    terms[0].mark(`C;${SECRET}`, 1);
+    terms[0].mark(`D;0;${SECRET}`, 2);
+    const d = osc(`D;0;${SECRET}`);
+    send(`y\r\n${d}`);
+    terms[0].mark(`D;0;${SECRET}`, 3);
+    finish(6, { start: null, end: sent });
+    record(6);
+    expect(marked()).toEqual([]);
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    // The next command is marked on its own rows.
+    finish(7, runs(5, 6));
+    record(7);
+    expect(marked()).toEqual([5, 6]);
+  });
+
+  it("no number of forged marks inside a command crowds out its real ones: past both limits, in one batch", async () => {
+    await live();
+    // A hostile file `cat` prints: well past PLACES_KEPT and past the old 1,024-mark queue, all in one batch, with no
+    // secret, a wrong one, and the right one's option given twice.
+    const kinds = ["C;raven_secret=x", "D;0;raven_secret=x", "C", "D;0", `C;${SECRET};${SECRET}`];
+    const forged = Array.from({ length: Math.max(PLACES_KEPT, 1024) * 2 }, (_, i) => kinds[i % kinds.length]!);
+    finish(7, runs(2, 6, forged));
+    record(7);
+    expect(marked()).toEqual([2, 3, 4, 5, 6]);
+    // Every forged mark was parsed, and none kept a place: the only markers are the block's start and end and its five
+    // rows'.
+    expect(terms[0].markers.filter((m) => !m.isDisposed)).toHaveLength(7);
+  });
+
+  it("holds output until the attach says which marks are Raven's, then draws it in order", async () => {
+    let release!: (v: { id: string; attach: number; markSecret: string }) => void;
+    api.terminalAttach.mockImplementationOnce(async (_id: string, out: Output) => {
+      outputs.push(out);
+      out(enc("\x1bcredraw"));
+      return new Promise((r) => (release = r));
+    });
+    sent = 0;
+    await mount();
+    act(() => outputs[0](enc("live")));
+    expect(terms[0].written).toHaveLength(0);
+    await act(async () => release({ id: "s1", attach: 1, markSecret: "0f3c" }));
+    expect(terms[0].written.map((b) => new TextDecoder().decode(b))).toEqual(["\x1bcredraw", "live"]);
+  });
+
+  it("a command that finished during the redraw doesn't take the next command's rows", async () => {
+    await mount();
+    sent = 0;
+    // Finished as Rust took the redraw: it names no offsets in this pane.
+    finish(5, null);
+    act(() => outputs[0](enc("\x1bc")));
+    finish(7, runs(3, 4));
+    record(5);
+    record(7);
+    expect(marked()).toEqual([3, 4]);
+  });
+
+  it("marks only its own session's commands and its own attach's", async () => {
+    await live();
+    const shown = runs(3, 4);
+    finish(9, shown, { sessionId: "s2" });
+    finish(8, shown, { attach: 2 });
+    record(9, "filed", "s2");
+    record(8);
+    expect(marked()).toEqual([]);
+  });
+
+  it("waits for a full-screen program to leave before marking", async () => {
+    await live();
+    finish(7, runs(1, 2));
+    terms[0].buffer.active.type = "alternate";
+    record(7);
+    expect(marked()).toEqual([]);
+    terms[0].buffer.active.type = "normal";
+    act(() => terms[0].bufferChanged.forEach((f) => f()));
+    expect(marked()).toEqual([1, 2]);
+  });
+
+  it("the vault locking takes the marks and the notice away", async () => {
+    await live();
+    finish(7, runs(1, 2));
+    record(7);
+    act(() => useCaptureStore.getState().reset());
+    expect(marked()).toEqual([]);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("lets go of its marks and stops listening on unmount", async () => {
+    const view = await live();
+    finish(7, runs(1, 2));
+    record(7);
+    runs(4, 5);
+    view.unmount();
+    expect(terms[0].decorations.every((d) => d.disposed)).toBe(true);
+    expect(terms[0].markers.every((m) => m.isDisposed)).toBe(true);
+    expect(h.finished).toHaveLength(0);
+  });
+
+  it("lets ⌘⇧C through to Raven, so Capture toggles from inside the pane", async () => {
+    await mount();
+    const key = new KeyboardEvent("keydown", { key: "C", code: "KeyC", metaKey: true, shiftKey: true });
+    expect(terms[0].keyHandler?.(key)).toBe(false);
   });
 });
