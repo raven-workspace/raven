@@ -75,6 +75,11 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
       {label && <span className="command-block__label">{label}</span>}
       <div
         className={cx("command-block__box", attached && "command-block__box--attached", onSend && "command-block__box--send")}
+        // Send's track leaves a narrow column (the host page at 1100px) about 36 code characters, and design spec §2.2
+        // has the command text wrap anywhere: a long token may break there rather than push the buttons out.
+        {...(onSend
+          ? { "data-audit-allow": "mid-token-wrap", "data-audit-reason": "Design spec §2.2: with Send to terminal's track, the command text wraps anywhere" }
+          : {})}
         onKeyDown={onSend && ((e) => {
           if (e.defaultPrevented || !matches(SHORTCUTS.sendToTerminal, e.nativeEvent)) return;
           e.preventDefault();
