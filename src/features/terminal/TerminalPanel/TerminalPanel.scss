@@ -134,6 +134,20 @@
     gap: var(--space-sm);
   }
 
+  // The main pane, then the split pane while there is one (design spec §2.3, §1.7): the split pane asks for its width,
+  // and the main pane keeps at least 480 (or the whole body, in a body narrower than that). The split pane's track
+  // grows only into what is left, so when the window can't fit both, it gives way first.
+  .terminal-panel__body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+
+    &[data-split="true"] {
+      grid-template-columns: minmax(min(480px, 100%), 1fr) minmax(0, var(--split-w, 320px));
+    }
+  }
+
   // The main pane: 12px over and under the output, 16px either side of its lines. The left 16 is the view's own
   // padding, so the captured-line marks in it, 8px left of the lines, aren't clipped.
   .terminal-panel__pane {

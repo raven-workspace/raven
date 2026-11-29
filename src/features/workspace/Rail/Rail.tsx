@@ -45,6 +45,7 @@ const EVERYWHERE: Hint[] = [
   { keys: SHORTCUTS.toggleTerminal, label: "terminal", priority: 1 },
   { keys: SHORTCUTS.newTerminal, label: "new terminal", priority: 1 },
   { keys: SHORTCUTS.maximizeTerminal, label: "maximize terminal", priority: 1 },
+  { keys: SHORTCUTS.closeSplitPane, label: "close split pane", priority: 1 },
   { keys: "1–6", label: "sections", priority: 1 },
   { keys: "7", label: "Report", priority: 1 },
   { keys: "N", label: "Field notes", priority: 1 },

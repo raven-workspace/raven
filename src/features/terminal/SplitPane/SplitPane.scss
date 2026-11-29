@@ -1,0 +1,66 @@
+@use "@/styles/abstracts" as *;
+
+// The split pane (design spec §2.3): rows 32px and the session, a hairline on its left. Its header holds the session's
+// name and Close pane; its body pads the output by 12.
+@layer features {
+  .split-pane {
+    position: relative;
+    display: grid;
+    grid-template-rows: 32px minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid var(--line);
+    background-color: var(--bg);
+  }
+
+  // The draggable left edge: an 8px strip centred on the hairline.
+  .split-pane__edge {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    bottom: 0;
+    left: calc(-1 * var(--space-xs) - 1px);
+    width: var(--space-sm);
+    cursor: col-resize;
+    touch-action: none;
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -3px;
+    }
+  }
+
+  .split-pane__header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 28px;
+    align-items: center;
+    min-width: 0;
+    padding: 0 var(--space-xs) 0 var(--space-md);
+    border-bottom: 1px solid var(--line);
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  .split-pane__name {
+    @include truncate;
+  }
+
+  // 12 round the output. The left 12 is the view's own padding, so the captured-line marks in it aren't clipped.
+  .split-pane__body {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+    padding: var(--space-md) var(--space-md) var(--space-md) 0;
+  }
+
+  // The focus ring (design spec §3.2), as the main pane draws it.
+  .split-pane__body:has(> .terminal-view[data-keyboard-focus]) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .split-pane__view {
+    padding-left: var(--space-md);
+  }
+}

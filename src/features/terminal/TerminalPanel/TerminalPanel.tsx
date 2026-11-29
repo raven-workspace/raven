@@ -1,4 +1,4 @@
-import { ArrowsIn, ArrowsOut, Camera, Plus, SquareSplitHorizontal, Terminal, X } from "@phosphor-icons/react";
+import { ArrowsIn, ArrowsOut, Camera, Plus, Terminal, X } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useEffect,
@@ -18,6 +18,8 @@ import { TabMarker } from "../../../ui/TabMarker";
 import { setCaptureOn } from "../../capture/terminalCapture";
 import { useEngagement } from "../../engagements/queries";
 import { useTargetStore } from "../../workspace/useTargetStore";
+import { SplitMenu } from "../SplitMenu/SplitMenu";
+import { SplitPane } from "../SplitPane/SplitPane";
 import { TerminalView, type TerminalHandle } from "../TerminalView/TerminalView";
 import { TERMINAL_PANEL_ID, useEngagementSessions, useTerminalPanelStore } from "../useTerminalPanelStore";
 import "./TerminalPanel.scss";
@@ -31,15 +33,16 @@ const FOLLOW = { selected: '.terminal-panel__tab[data-selected="true"]', items: 
 /** Where focus goes when the panel hides with focus inside it and what had focus before is gone: the editor tab. */
 const EDITOR_TAB = '[role="tablist"][aria-label="Open editors"] [role="tab"][aria-selected="true"]';
 
-const openTerminal = (engagementId: string) =>
-  useTerminalPanelStore.getState().open(engagementId, useTargetStore.getState().byEngagement[engagementId] ?? null);
+const targetOf = (engagementId: string) => useTargetStore.getState().byEngagement[engagementId] ?? null;
+const openTerminal = (engagementId: string) => useTerminalPanelStore.getState().open(engagementId, targetOf(engagementId));
 
 /**
  * The panel's keys (design spec §3.1, §3.2), from anywhere in the engagement but a dialog. ^` from the page shows the
  * panel and focuses its pane; from the pane it hides the panel and gives focus back. ^⇧` opens a session pinned to the
  * Target, and ^⇧M maximizes the panel over the editor and restores it. ⌘⇧C turns Capture to engagement on and off,
- * shown or hidden. All four reach Raven from inside the pane too: TerminalView lets ^`, ^⇧` and ^⇧M through though
- * they have no ⌘ (design spec §3.2, RAV-134), and ⌘⇧C as one of Raven's chords.
+ * shown or hidden, and ⌘⇧W closes the split pane while there is one. All five reach Raven from inside a pane too:
+ * TerminalView lets ^`, ^⇧` and ^⇧M through though they have no ⌘ (design spec §3.2, RAV-134), and ⌘⇧C and ⌘⇧W as
+ * Raven's chords.
  */
 function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElement | null>, toggleCapture: () => void) {
   useKeydown((e) => {
@@ -61,6 +64,9 @@ function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElemen
     } else if (matches(SHORTCUTS.captureToEngagement, e)) {
       e.preventDefault();
       toggleCapture();
+    } else if (matches(SHORTCUTS.closeSplitPane, e) && panel.shown && panel.byEngagement[engagementId]?.split) {
+      e.preventDefault();
+      panel.closeSplit(engagementId);
     }
   });
 }
@@ -158,19 +164,23 @@ function ResizeEdge({ height }: { height: number }) {
  *
  * Shown with no session yet, it opens one pinned to the Target, as a terminal panel does. Showing focuses the pane;
  * hiding with focus inside gives focus back to what had it before the pane. Capture to engagement shows and changes
- * the engagement's own setting. Screenshot and Split wait for v2 and the split pane issue (RAV-87): each is in place,
- * disabled.
+ * the engagement's own setting. Split pane shows another session beside the main pane (`SplitPane`); the pane that
+ * last had focus is the store's `focused`, which ^` focuses and Screenshot and Send to terminal act on. Screenshot
+ * waits for v2: it is in place, disabled.
  */
 export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const shown = useTerminalPanelStore((s) => s.shown);
   const height = useTerminalPanelStore((s) => s.height);
   const maximized = useTerminalPanelStore((s) => s.maximized);
   const focusRequest = useTerminalPanelStore((s) => s.focusRequest);
-  const { sessions, selected, loaded, error } = useEngagementSessions(engagementId);
+  const splitWidth = useTerminalPanelStore((s) => s.splitWidth);
+  const { sessions, selected, split, focused, loaded, error } = useEngagementSessions(engagementId);
   const capture = useCaptureToggle(engagementId);
   const toggleCapture = capture.toggle;
   const panelRef = useRef<HTMLElement>(null);
   const viewRef = useRef<TerminalHandle>(null);
+  const splitViewRef = useRef<TerminalHandle>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   // What had focus before it moved into the panel, to give it back when the panel hides.
   const returnTo = useRef<HTMLElement | null>(null);
 
@@ -200,7 +210,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
     if (shown && empty) void openTerminal(engagementId);
   }, [shown, empty, engagementId]);
 
-  // Focus the pane when asked (showing the panel, ^` from the page, a new session), once it is there.
+  // Focus the focused pane when asked (showing the panel, ^` from the page, a new session, a split), once it is there.
   const focusedFor = useRef(0);
   useEffect(() => {
     if (!shown || focusRequest === focusedFor.current || !selected) return;
@@ -208,8 +218,8 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
     if (!panelRef.current?.contains(document.activeElement) && document.activeElement instanceof HTMLElement) {
       returnTo.current = document.activeElement;
     }
-    viewRef.current?.focus();
-  }, [shown, focusRequest, selected]);
+    (focused === "split" && split ? splitViewRef : viewRef).current?.focus();
+  }, [shown, focusRequest, selected, split, focused]);
 
   const onFocus = (e: React.FocusEvent<HTMLElement>) => {
     const from = e.relatedTarget;
@@ -233,6 +243,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const close = (sessionId: string) => void useTerminalPanelStore.getState().close(engagementId, sessionId);
 
   const current = sessions.find((s) => s.id === selected) ?? null;
+  const splitSession = sessions.find((s) => s.id === split) ?? null;
 
   return (
     <Collapse open={shown} fadeClose className="terminal-panel__collapse">
@@ -291,7 +302,12 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
               Capture to engagement
             </Toggle>
             <IconButton icon={Camera} label="Screenshot pane" shortcut={SHORTCUTS.screenshotPane} disabled />
-            <IconButton icon={SquareSplitHorizontal} label="Split pane" disabled />
+            <SplitMenu
+              sessions={sessions}
+              selected={selected}
+              split={split}
+              onPick={(id) => void useTerminalPanelStore.getState().split(engagementId, id, targetOf(engagementId))}
+            />
             <IconButton
               icon={maximized ? ArrowsIn : ArrowsOut}
               label={maximized ? "Restore terminal" : "Maximize terminal"}
@@ -302,17 +318,28 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
           </div>
         </div>
         <div
-          id={MAIN_PANE_ID}
-          role="tabpanel"
-          aria-labelledby={current ? terminalTabId(current.id) : undefined}
-          aria-label={current ? undefined : "Terminal"}
-          className="terminal-panel__pane"
+          ref={bodyRef}
+          data-split={splitSession ? "true" : "false"}
+          className="terminal-panel__body"
+          style={{ "--split-w": `${splitWidth}px` } as CSSProperties}
         >
-          {current && <TerminalView key={current.id} ref={viewRef} sessionId={current.id} className="terminal-panel__view" />}
-          {error && (
-            <p role="alert" className="terminal-panel__error">
-              {error}
-            </p>
+          <div
+            id={MAIN_PANE_ID}
+            role="tabpanel"
+            aria-labelledby={current ? terminalTabId(current.id) : undefined}
+            aria-label={current ? undefined : "Terminal"}
+            className="terminal-panel__pane"
+            onFocus={() => useTerminalPanelStore.getState().setFocused(engagementId, "main")}
+          >
+            {current && <TerminalView key={current.id} ref={viewRef} sessionId={current.id} className="terminal-panel__view" />}
+            {error && (
+              <p role="alert" className="terminal-panel__error">
+                {error}
+              </p>
+            )}
+          </div>
+          {splitSession && (
+            <SplitPane engagementId={engagementId} session={splitSession} width={splitWidth} room={bodyRef} viewRef={splitViewRef} />
           )}
         </div>
       </section>

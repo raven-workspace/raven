@@ -1,0 +1,53 @@
+@use "@/styles/abstracts" as *;
+
+// The Split pane button's menu: the sessions the split pane can show, then New terminal, built like the app's other
+// small popover menus.
+@layer features {
+  .split-menu {
+    z-index: var(--z-popover);
+    display: grid;
+    gap: var(--space-xs);
+    min-width: 10rem;
+    max-width: 20rem;
+    padding: var(--space-xs);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--surface);
+  }
+
+  .split-menu__item {
+    display: grid;
+    align-items: center;
+    height: 1.75rem;
+    padding-inline: var(--space-sm);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background-color: transparent;
+    min-width: 0;
+    @include type(body);
+    color: var(--fg-2);
+    text-align: left;
+    outline-style: none;
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: var(--surface-hi);
+        color: var(--fg);
+      }
+    }
+
+    &:focus-visible {
+      background-color: var(--surface-hi);
+      color: var(--fg);
+    }
+
+    // The session the split pane already shows.
+    &[aria-current="true"] {
+      color: var(--accent);
+    }
+  }
+
+  .split-menu__label {
+    @include truncate;
+  }
+}

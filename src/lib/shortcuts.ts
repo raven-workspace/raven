@@ -244,6 +244,8 @@ export const SHORTCUTS = {
   maximizeTerminal: shortcut("⌃⇧M"),
   /** Turns Capture to engagement on and off (design §3.1, RAV-84). ⇧ already: Ctrl+Alt+C on Linux. */
   captureToEngagement: shortcut("⌘⇧C"),
+  /** Closes the terminal panel's split pane (design §2.3, §3.1). ⇧ already: Ctrl+Alt+W on Linux. */
+  closeSplitPane: shortcut("⌘⇧W"),
   /** Screenshots the focused terminal pane (design §3.1; v2). ⇧ already: Ctrl+Alt+S on Linux. */
   screenshotPane: shortcut("⌘⇧S"),
   newEngagement: shortcut("⌘N"),

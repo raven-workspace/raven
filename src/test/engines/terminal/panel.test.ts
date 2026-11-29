@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { clampPanelHeight, PANEL_HEIGHT, selectedAfterClose, sessionLabel } from "../../../engines/terminal/panel";
+import {
+  clampPanelHeight,
+  clampSplitWidth,
+  PANEL_HEIGHT,
+  panesAfterClose,
+  panesAfterSelect,
+  selectedAfterClose,
+  sessionLabel,
+  SPLIT_WIDTH,
+} from "../../../engines/terminal/panel";
 
 describe("clampPanelHeight (design spec §2.3: 360 by default, 200 to 520)", () => {
   it("keeps a height inside the range, rounded to a pixel", () => {
@@ -43,5 +52,54 @@ describe("sessionLabel", () => {
   it("names the shell for a session pinned to the engagement alone", () => {
     expect(sessionLabel({ hostName: null, shell: "/usr/bin/zsh" })).toBe("zsh");
     expect(sessionLabel({ hostName: null, shell: "" })).toBe("shell");
+  });
+});
+
+describe("clampSplitWidth (design spec §2.3, §1.7: 320 by default, the main pane keeps 480)", () => {
+  it("keeps a width, rounded to a pixel, no narrower than the minimum", () => {
+    expect(clampSplitWidth(320)).toBe(320);
+    expect(clampSplitWidth(401.4)).toBe(401);
+    expect(clampSplitWidth(40)).toBe(SPLIT_WIDTH.min);
+  });
+
+  it("leaves the main pane 480 of the room", () => {
+    expect(clampSplitWidth(900, 1000)).toBe(520);
+    expect(clampSplitWidth(300, 1000)).toBe(300);
+    // Too little room for both: the minimum still holds, and the panel's grid gives the main pane its 480 first.
+    expect(clampSplitWidth(320, 600)).toBe(SPLIT_WIDTH.min);
+  });
+
+  it("reads anything unreadable as the default", () => {
+    expect(clampSplitWidth(Number("wide"))).toBe(320);
+  });
+});
+
+describe("panesAfterSelect (a pane never mirrors another)", () => {
+  it("moves the main pane to another tab and leaves the split pane", () => {
+    expect(panesAfterSelect({ selected: "a", split: "b" }, "c")).toEqual({ selected: "c", split: "b" });
+    expect(panesAfterSelect({ selected: "a", split: null }, "b")).toEqual({ selected: "b", split: null });
+  });
+
+  it("swaps the panes when the split pane's tab is selected", () => {
+    expect(panesAfterSelect({ selected: "a", split: "b" }, "b")).toEqual({ selected: "b", split: "a" });
+  });
+});
+
+describe("panesAfterClose", () => {
+  it("closes the split pane with its session", () => {
+    expect(panesAfterClose(["a", "b", "c"], { selected: "a", split: "b" }, "b")).toEqual({ selected: "a", split: null });
+  });
+
+  it("selects the main pane's neighbour, passing over the split pane's session", () => {
+    expect(panesAfterClose(["a", "b", "c"], { selected: "a", split: "b" }, "a")).toEqual({ selected: "c", split: "b" });
+    expect(panesAfterClose(["a", "b", "c"], { selected: "c", split: "b" }, "c")).toEqual({ selected: "a", split: "b" });
+  });
+
+  it("moves the split pane's session to the main pane when it is the only one left", () => {
+    expect(panesAfterClose(["a", "b"], { selected: "a", split: "b" }, "a")).toEqual({ selected: "b", split: null });
+  });
+
+  it("leaves both panes when another tab closes", () => {
+    expect(panesAfterClose(["a", "b", "c"], { selected: "a", split: "b" }, "c")).toEqual({ selected: "a", split: "b" });
   });
 });
