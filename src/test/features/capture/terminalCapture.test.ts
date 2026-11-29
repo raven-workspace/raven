@@ -134,11 +134,58 @@ describe("Capture", () => {
   it("leaves commands waiting while the vault is locked, and files them once it opens", async () => {
     const { eng, session } = await seed();
     fakeTerminal.finish(session.id, { command: "id", output: "uid=1000(kali)" });
-    vi.spyOn(fake, "terminalFinishedTake").mockRejectedValueOnce(new RavenError("locked", "The vault is locked"));
+    vi.spyOn(fake, "terminalFinishedPending").mockRejectedValueOnce(new RavenError("locked", "The vault is locked"));
     await drainCaptured(qc);
     expect(await fake.logList(eng.id)).toEqual([]);
+    expect(fakeTerminal.pending()).toHaveLength(1);
     await drainCaptured(qc);
     expect(await fake.logList(eng.id)).toHaveLength(1);
+    expect(fakeTerminal.pending()).toEqual([]);
+  });
+
+  it("a lock between reading the queue and the save loses nothing: that command and the ones after it wait", async () => {
+    const { eng, session } = await seed();
+    fakeTerminal.finish(session.id, { command: "whoami", output: "kali" });
+    fakeTerminal.finish(session.id, { command: "id", output: "uid=1000(kali)" });
+    fakeTerminal.finish(session.id, { command: "hostname", output: "kali" });
+    const create = fake.logCreate;
+    let saves = 0;
+    // The vault locks once the first command is filed: the second save is refused, as is the third.
+    vi.spyOn(fake, "logCreate").mockImplementation(async (...args) => {
+      if (++saves > 1) throw new RavenError("locked", "The vault is locked");
+      return create(...args);
+    });
+    await drainCaptured(qc);
+    expect((await fake.logList(eng.id)).map((e) => e.title)).toHaveLength(1);
+    expect(fakeTerminal.pending().map((c) => c.command)).toEqual(["id", "hostname"]);
+    expect(useCaptureStore.getState().events.map((e) => e.outcome)).toEqual(["filed"]);
+
+    vi.mocked(fake.logCreate).mockRestore();
+    await drainCaptured(qc);
+    const commands = (await fake.logList(eng.id)).map((e) => e.content.kind === "command" && e.content.blocks[0]!.command);
+    expect(commands.sort()).toEqual(["hostname", "id", "whoami"]);
+    expect(fakeTerminal.pending()).toEqual([]);
+  });
+
+  it("acknowledges a command whose engagement is gone, so it can't hold up the rest", async () => {
+    const { eng, session } = await seed();
+    const gone = await fake.engagementCreate({ name: "Deleted lab", kind: "lab" });
+    const goneSession = await fake.terminalSpawn(gone.id, null, 80, 24, () => {});
+    fakeTerminal.finish(goneSession.id, { command: "id", output: "uid=1000(kali)" });
+    fakeTerminal.finish(session.id, { command: "whoami", output: "kali" });
+    await fake.engagementDelete(gone.id);
+    await drainCaptured(qc);
+    expect(useCaptureStore.getState().events.map((e) => e.outcome)).toEqual(["failed", "filed"]);
+    expect(await fake.logList(eng.id)).toHaveLength(1);
+    expect(fakeTerminal.pending()).toEqual([]);
+  });
+
+  it("files nothing twice when two finished commands wake it at once", async () => {
+    const { eng, session } = await seed();
+    fakeTerminal.finish(session.id, { command: "whoami", output: "kali" });
+    fakeTerminal.finish(session.id, { command: "id", output: "uid=1000(kali)" });
+    await Promise.all([drainCaptured(qc), drainCaptured(qc)]);
+    expect(await fake.logList(eng.id)).toHaveLength(2);
   });
 
   it("a session pinned to no host files $RHOST at engagement level", async () => {

@@ -342,9 +342,11 @@ export const api = {
     call<null>("terminal_resize", { sessionId, cols, rows }),
   /** End a session: its shell is hung up and its state dropped. */
   terminalClose: (sessionId: string) => call<null>("terminal_close", { sessionId }),
-  /** The finished commands waiting for Capture (§7), oldest first, each handed out once. Fails while the vault is
+  /** The finished commands waiting for Capture (§7), oldest first. Listing removes nothing; fails while the vault is
    *  locked, and they keep waiting. */
-  terminalFinishedTake: () => call<CapturedCommand[]>("terminal_finished_take"),
+  terminalFinishedPending: () => call<CapturedCommand[]>("terminal_finished_pending"),
+  /** Takes finished commands out of Capture's queue, once each is filed or deliberately skipped. */
+  terminalFinishedAck: (ids: number[]) => call<null>("terminal_finished_ack", { ids }),
   /** Calls `onFinished` each time a command finishes and waits to be taken. Resolves to the unsubscribe. */
   onTerminalFinished: async (onFinished: (event: FinishedEvent) => void): Promise<() => void> =>
     listen<FinishedEvent>("terminal-finished", (e) => onFinished(e.payload)),

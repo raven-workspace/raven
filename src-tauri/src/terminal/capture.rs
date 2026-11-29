@@ -3,8 +3,9 @@
 //! in the webview, where the log entry tab's rules already live, so pasted and terminal commands follow one set.
 //!
 //! The queue is memory only, like the rest of a session's state, and outlives a vault lock: a command that finishes
-//! behind the lock waits, and is filed once the vault is open again. `take` empties it, so each command is handed out
-//! once.
+//! behind the lock waits, and is filed once the vault is open again. `pending` lists it without removing it; only
+//! `ack`, once the webview has filed or skipped it, takes it out, so a lock, a reload or a failed save mid-way leaves
+//! it waiting.
 
 use std::sync::Mutex;
 
@@ -55,9 +56,15 @@ impl CaptureQueue {
         id
     }
 
-    /// Every queued command, oldest first, leaving the queue empty.
-    pub fn take(&self) -> Vec<CapturedCommand> {
-        std::mem::take(&mut self.inner.lock().unwrap_or_else(|e| e.into_inner()).1)
+    /// Every queued command, oldest first. They stay queued until acknowledged.
+    pub fn pending(&self) -> Vec<CapturedCommand> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
+    }
+
+    /// Take the commands numbered `ids` out of the queue: they are filed or deliberately skipped. Unknown numbers are
+    /// ignored, so acknowledging twice is harmless.
+    pub fn ack(&self, ids: &[u64]) {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).1.retain(|c| !ids.contains(&c.id));
     }
 }
 
@@ -87,26 +94,30 @@ mod tests {
     }
 
     #[test]
-    fn take_hands_out_each_command_once_oldest_first() {
+    fn a_command_waits_oldest_first_until_it_is_acknowledged() {
         let q = CaptureQueue::default();
         assert_eq!(q.push(&info("forge", Some("h1")), &finished("nmap -p- $RHOST", 0)), 1);
         assert_eq!(q.push(&info("lab", None), &finished("nxc smb 10.10.11.0/24", 1)), 2);
-        let taken = q.take();
-        assert_eq!(taken.iter().map(|c| (c.id, c.command.as_str())).collect::<Vec<_>>(), [
+        let pending = q.pending();
+        assert_eq!(pending.iter().map(|c| (c.id, c.command.as_str())).collect::<Vec<_>>(), [
             (1, "nmap -p- $RHOST"),
             (2, "nxc smb 10.10.11.0/24")
         ]);
-        assert_eq!((taken[0].host_id.as_deref(), taken[1].host_id.as_deref()), (Some("h1"), None));
-        assert_eq!(taken[1].exit_code, 1);
-        assert!(q.take().is_empty(), "taken commands are gone");
-        assert_eq!(q.push(&info("forge", None), &finished("id", 0)), 3, "numbers keep counting after a take");
+        assert_eq!((pending[0].host_id.as_deref(), pending[1].host_id.as_deref()), (Some("h1"), None));
+        assert_eq!(pending[1].exit_code, 1);
+        assert_eq!(q.pending(), pending, "listing removes nothing");
+        q.ack(&[1, 99]);
+        assert_eq!(q.pending().iter().map(|c| c.id).collect::<Vec<_>>(), [2]);
+        q.ack(&[1, 2]);
+        assert!(q.pending().is_empty());
+        assert_eq!(q.push(&info("forge", None), &finished("id", 0)), 3, "numbers keep counting after an ack");
     }
 
     #[test]
     fn a_command_serializes_camel_case() {
         let q = CaptureQueue::default();
         q.push(&info("forge", Some("h1")), &FinishedCommand { output_cut_short: true, ..finished("id", 0) });
-        let j = serde_json::to_value(&q.take()[0]).unwrap();
+        let j = serde_json::to_value(&q.pending()[0]).unwrap();
         assert_eq!(j["sessionId"], "s-forge");
         assert_eq!(j["engagementId"], "forge");
         assert_eq!(j["hostId"], "h1");

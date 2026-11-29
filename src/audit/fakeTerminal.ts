@@ -120,11 +120,11 @@ export const fakeTerminal = {
   },
   /** Finish a command in a session, as its shell's signed `133;D` would; returns the command's number. */
   finish: (id: string, command: FakeFinished): number => finish(get(id), command),
-  /** Every queued finished command, oldest first, leaving the queue empty. */
-  take(): CapturedCommand[] {
-    const out = finished;
-    finished = [];
-    return out;
+  /** Every queued finished command, oldest first; they stay queued until acknowledged. */
+  pending: (): CapturedCommand[] => [...finished],
+  /** Takes the commands numbered `ids` out of the queue. */
+  ack(ids: number[]) {
+    finished = finished.filter((c) => !ids.includes(c.id));
   },
   onFinished(listener: (event: FinishedEvent) => void): () => void {
     finishedListeners.add(listener);

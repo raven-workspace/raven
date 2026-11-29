@@ -4,7 +4,7 @@ import { currentLibrary } from "../../engines/library/store";
 import { api } from "../../lib/api";
 import { reportError } from "../../lib/lockSignal";
 import { storeChanged } from "../../lib/storeChange";
-import { RavenError } from "../../types/errors";
+import { RavenError, type ErrorCode } from "../../types/errors";
 import type { ExtractionSummary } from "../../types/log";
 import type { CapturedCommand } from "../../types/terminal";
 import { entryChanged, EntryChangeError } from "../log/entryChange";
@@ -28,8 +28,8 @@ export type CaptureOutcome =
   | { outcome: "filed"; entryId: string; hostIds: string[]; summary: ExtractionSummary | null; error: string | null }
   /** Not filed: Capture is off for the engagement, or the skip list caught it. */
   | { outcome: "skipped"; reason: CaptureSkip | "off" }
-  /** Not filed: the save failed before the entry existed. */
-  | { outcome: "failed"; error: string };
+  /** Not filed: the save failed before the entry existed. `code` says whether a retry could work. */
+  | { outcome: "failed"; code: ErrorCode; error: string };
 
 /**
  * Files one finished command, unless Capture is off for its engagement or the skip list catches it. Its host comes
@@ -91,29 +91,46 @@ export async function fileCaptured(qc: QueryClient, command: CapturedCommand): P
     }
   } catch (e) {
     reportError(e);
-    return { outcome: "failed", error: RavenError.from(e).message };
+    const error = RavenError.from(e);
+    return { outcome: "failed", code: error.code, error: error.message };
   }
 }
 
-/** Takes are one at a time, so two wakes never file a command twice or out of order. */
+/**
+ * Failures no retry can mend: the engagement or a host is gone, or the store refused the entry. A command that fails
+ * so is acknowledged, and recorded as failed; any other failure (a lock, an I/O error) leaves it waiting.
+ */
+const FINAL_FAILURES: readonly ErrorCode[] = ["not_found", "validation", "conflict"];
+
+/** Drains are one at a time, so two wakes never file a command twice or out of order. */
 let draining: Promise<void> = Promise.resolve();
 
 /**
- * Takes every finished command Rust holds and files each in order, recording what became of it in the capture store.
- * While the vault is locked the take fails and the commands keep waiting in Rust.
+ * Files every finished command Rust holds, in order, recording what became of each in the capture store. Rust keeps a
+ * command until it is acknowledged here, once filed or deliberately skipped, so a lock, a reload or a failed save
+ * mid-way leaves it, and the ones after it, waiting for the next drain: the next finished command, or the unlock.
  */
 export function drainCaptured(qc: QueryClient): Promise<void> {
   draining = draining.then(async () => {
     let commands: CapturedCommand[];
     try {
-      commands = Array.from(await api.terminalFinishedTake());
+      commands = Array.from(await api.terminalFinishedPending());
     } catch (e) {
-      // Locked, or no terminal in this build: nothing was taken, so nothing is lost.
+      // Locked, or no terminal in this build: nothing was read, and everything keeps waiting.
       reportError(e);
       return;
     }
     for (const command of commands) {
       const outcome = await fileCaptured(qc, command);
+      // Kept, in order, for the next drain.
+      if (outcome.outcome === "failed" && !FINAL_FAILURES.includes(outcome.code)) return;
+      try {
+        await api.terminalFinishedAck([command.id]);
+      } catch (e) {
+        // Rust still holds it; a later drain would file it twice, so stop here rather than go on.
+        reportError(e);
+        return;
+      }
       useCaptureStore.getState().record({
         commandId: command.id,
         sessionId: command.sessionId,

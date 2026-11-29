@@ -1,8 +1,8 @@
 //! The terminal's IPC (docs/specs/terminal.md §5, SR-1): the webview's only way to reach a shell.
 //!
 //! `spawn`, `write`, `resize` and `close` are the four calls the spec names. `list` and `attach` let a reloaded
-//! webview find its engagement's sessions and reattach to them, and `finished_take` hands Capture the commands that
-//! finished (§7); none of them starts a process or reaches a shell's input. The shell, its arguments, folder and environment all come from Rust and the vault, never the webview:
+//! webview find its engagement's sessions and reattach to them, and `finished_pending` and `finished_ack` hand Capture
+//! the commands that finished (§7); none of them starts a process or reaches a shell's input. The shell, its arguments, folder and environment all come from Rust and the vault, never the webview:
 //! `spawn` takes only ids and a size. Output goes over a binary Tauri Channel, batched by the session thread.
 //!
 //! Each command is allowed by name in `capabilities/default.json`, through the app's ACL manifest in `build.rs`.
@@ -29,8 +29,8 @@ use crate::{engagements, hosts, settings, terminal_history};
 pub const SESSION_HEADER: &str = "raven-session";
 /// The event a session's own exit sends, with an `ExitEvent`.
 pub const EXIT_EVENT: &str = "terminal-exit";
-/// The event a finished command sends once it is queued for Capture, with a `FinishedEvent`: the webview then takes
-/// the queue with `terminal_finished_take`.
+/// The event a finished command sends once it is queued for Capture, with a `FinishedEvent`: the webview then reads
+/// the queue with `terminal_finished_pending`.
 pub const FINISHED_EVENT: &str = "terminal-finished";
 
 impl From<TerminalError> for AppError {
@@ -67,7 +67,7 @@ impl AppCapture {
     }
 }
 
-/// The same queue, for `terminal_finished_take`.
+/// The same queue, for `terminal_finished_pending` and `terminal_finished_ack`.
 struct PendingCaptures(Arc<CaptureQueue>);
 
 #[derive(Clone, Serialize)]
@@ -256,16 +256,24 @@ pub async fn terminal_resize(app: AppHandle, session_id: SessionId, cols: u16, r
     Ok(sessions(&app).resize(&session_id, Size::new(cols, rows)?)?)
 }
 
-/// The finished commands waiting for Capture, oldest first, each handed out once. Only while the vault is open: behind
-/// the lock they keep waiting, so nothing finished then is lost, and none of their output reaches a locked webview.
+/// The finished commands waiting for Capture, oldest first. Only while the vault is open, so none of their output
+/// reaches a locked webview; behind the lock they keep waiting. Listing removes nothing: see `terminal_finished_ack`.
 #[tauri::command]
-pub async fn terminal_finished_take(app: AppHandle) -> AppResult<Vec<CapturedCommand>> {
+pub async fn terminal_finished_pending(app: AppHandle) -> AppResult<Vec<CapturedCommand>> {
     let pending = app.state::<PendingCaptures>().0.clone();
     with_vault(app, move |v| {
         v.conn()?;
-        Ok(pending.take())
+        Ok(pending.pending())
     })
     .await
+}
+
+/// Take finished commands out of Capture's queue once each is filed or deliberately skipped. It reads nothing and
+/// needs no vault, so a lock between a save and its acknowledgement can't leave the command to be filed twice.
+#[tauri::command]
+pub async fn terminal_finished_ack(app: AppHandle, ids: Vec<u64>) -> AppResult<()> {
+    app.state::<PendingCaptures>().0.ack(&ids);
+    Ok(())
 }
 
 /// End a session: its shell is hung up and its state dropped.

@@ -1460,7 +1460,8 @@ const base = {
     return sessionCall(() => (fakeTerminal.resize(sessionId), null));
   },
   terminalClose: async (sessionId: string) => sessionCall(() => (fakeTerminal.close(sessionId), null)),
-  terminalFinishedTake: async () => clone(fakeTerminal.take()),
+  terminalFinishedPending: async () => clone(fakeTerminal.pending()),
+  terminalFinishedAck: async (ids: number[]) => (fakeTerminal.ack(ids), null),
   onTerminalFinished: async (onFinished) => fakeTerminal.onFinished(onFinished),
 } satisfies Api;
 
