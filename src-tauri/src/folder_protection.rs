@@ -85,14 +85,6 @@ fn from_fdesetup(stdout: &str) -> DiskEncryption {
     }
 }
 
-/// Whether the filesystem holding `home` (a path with no symlinks in it) sits on a dm-crypt (LUKS) device, read from `/proc/self/mountinfo` and sysfs.
-/// `sys` is sysfs's mount point and `root` the filesystem root that device paths resolve against (both fixed outside
-/// tests).
-///
-/// The mount is the one with the longest mount point above `home`. Its device is found by number
-/// (`<sys>/dev/block/<major>:<minor>`) or, for a filesystem with an anonymous device number such as btrfs, by its
-/// source path (`/dev/mapper/…`). The device is encrypted if it, or any device under it (LVM on LUKS), is a dm-crypt
-/// target. A mount with no block device under it (tmpfs, ZFS, NFS, an overlay) is `Unknown`.
 /// [`from_sysfs`] for `home` with its symlinks resolved first: mount points are real paths, so a home reached through a
 /// link (`/home` → `/data/home`) would otherwise match the mount the link sits on, not the one its files are on. A home
 /// that can't be resolved is `Unknown`.
@@ -104,6 +96,14 @@ fn from_home(mountinfo: &str, home: &Path, sys: &Path, root: &Path) -> DiskEncry
     }
 }
 
+/// Whether the filesystem holding `home` (a path with no symlinks in it) sits on a dm-crypt (LUKS) device, read from
+/// `/proc/self/mountinfo` and sysfs. `sys` is sysfs's mount point and `root` the filesystem root that device paths
+/// resolve against (both fixed outside tests).
+///
+/// The mount is the one with the longest mount point above `home`. Its device is found by number
+/// (`<sys>/dev/block/<major>:<minor>`) or, for a filesystem with an anonymous device number such as btrfs, by its
+/// source path (`/dev/mapper/…`). The device is encrypted if it, or any device under it (LVM on LUKS), is a dm-crypt
+/// target. A mount with no block device under it (tmpfs, ZFS, NFS, an overlay) is `Unknown`.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn from_sysfs(mountinfo: &str, home: &Path, sys: &Path, root: &Path) -> DiskEncryption {
     let Some((dev, source)) = mount_of(mountinfo, home) else { return DiskEncryption::Unknown };
