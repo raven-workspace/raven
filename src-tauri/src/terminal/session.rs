@@ -4,8 +4,9 @@
 //!
 //! Threads, per session (four, though only one ever touches the terminal): the session thread owns the
 //! libghostty-vt `Screen` (which can't leave the thread that made it), feeds it, records command lines and sends
-//! output to the webview in batches; a reader moves the PTY's bytes onto its channel; a reaper waits for the shell to
-//! exit; and a short-lived one writes the history preload into its pipe. Writes and resizes go straight to the PTY.
+//! output, filtered (SR-2), to the webview in batches; a reader moves the PTY's bytes onto its channel; a reaper
+//! waits for the shell to exit; and a short-lived one writes the history preload into its pipe. Writes and resizes
+//! go straight to the PTY.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -19,6 +20,7 @@ use std::time::{Duration, Instant};
 use portable_pty::MasterPty;
 use serde::{Deserialize, Serialize};
 
+use super::output_filter::OutputFilter;
 use super::shell::{self, SessionEnv, ShellKind};
 use super::signed_marks::{SessionSecret, SignedMark, SignedMarkKind, SignedMarks};
 use super::{Cursor, Pin, PinnedText, Screen, Size, TerminalError, TerminalResult, pty};
@@ -318,6 +320,7 @@ impl SessionManager {
                         info,
                         screen,
                         marks,
+                        filter: OutputFilter::new(),
                         open: OpenCommand::default(),
                         sink: Some(sink),
                         stream: None,
@@ -485,11 +488,13 @@ struct SessionThread {
     screen: Screen,
     /// Reads the marks Raven's own integration printed from the same bytes the screen is fed.
     marks: SignedMarks,
+    /// What of those bytes the renderer may see (SR-2).
+    filter: OutputFilter,
     /// The command its signed marks have started and not yet ended.
     open: OpenCommand,
     sink: Option<Box<dyn OutputSink>>,
-    /// The attached renderer's number and how many bytes of output it has been sent past its redraw (counting what
-    /// waits in the batch). `None` for the spawn's own sink, or once the renderer is gone.
+    /// The attached renderer's number and how many bytes of filtered output it has been sent past its redraw
+    /// (counting what waits in the batch). `None` for the spawn's own sink, or once the renderer is gone.
     stream: Option<(u64, u64)>,
     rx: Receiver<Message>,
     sessions: Sessions,
@@ -514,19 +519,25 @@ struct OpenCommand {
 
 impl SessionThread {
     /// Feed output to the screen, stopping at each signed mark to note where the cursor is: target output can't move
-    /// where a command starts or ends, because only signed marks are read.
-    fn feed(&mut self, bytes: &[u8]) {
+    /// where a command starts or ends, because only signed marks are read. What the renderer may see of it is added
+    /// to `out`: libghostty-vt reads the raw bytes, the webview only filtered ones (SR-2, `output_filter`), and a
+    /// mark's place is counted in those.
+    fn feed(&mut self, bytes: &[u8], out: &mut Vec<u8>) {
         let marks = self.marks.feed(bytes);
+        let base = out.len();
         let mut fed = 0;
         for mark in marks {
             self.screen.feed(&bytes[fed..mark.end]);
+            // The filter passes OSC 133 as it is, so the signed mark's bytes are all out by its end.
+            self.filter.filter_into(&bytes[fed..mark.end], out);
             fed = mark.end;
-            let shown = self.stream.map(|(attach, sent)| (attach, sent + mark.end as u64));
+            let shown = self.stream.map(|(attach, sent)| (attach, sent + (out.len() - base) as u64));
             self.on_mark(mark, shown);
         }
         self.screen.feed(&bytes[fed..]);
+        self.filter.filter_into(&bytes[fed..], out);
         if let Some((_, sent)) = &mut self.stream {
-            *sent += bytes.len() as u64;
+            *sent += (out.len() - base) as u64;
         }
         // libghostty-vt's marks carry whatever the stream gives them, target output's included, so history and
         // Capture take only signed ones. Its marks are dropped, unused.
@@ -600,8 +611,7 @@ fn run(mut session: SessionThread) {
         };
         match message {
             Ok(Message::Output(bytes)) => {
-                session.feed(&bytes);
-                pending.extend_from_slice(&bytes);
+                session.feed(&bytes, &mut pending);
                 batch_started.get_or_insert_with(Instant::now);
             }
             Ok(Message::Eof) => eof = true,
@@ -610,7 +620,8 @@ fn run(mut session: SessionThread) {
                 // The redraw already holds whatever was waiting to go out.
                 pending.clear();
                 batch_started = None;
-                let snapshot = session.screen.vt_snapshot().unwrap_or_default();
+                // libghostty-vt redraws what it was fed, links, titles and the rest: the redraw is filtered too.
+                let snapshot = OutputFilter::filter_all(&session.screen.vt_snapshot().unwrap_or_default());
                 if sink.send(snapshot) {
                     session.sink = Some(sink);
                     session.stream = Some((attach, 0));

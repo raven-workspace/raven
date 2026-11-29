@@ -23,6 +23,7 @@ use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
 pub mod capture;
 pub mod ipc;
+pub mod output_filter;
 pub mod pty;
 pub mod session;
 pub mod shell;
