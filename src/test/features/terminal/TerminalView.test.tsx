@@ -305,16 +305,82 @@ describe("TerminalView", () => {
     expect(call).toBe("attach");
   });
 
-  it("reports a failed write and still sends the next keys", async () => {
+  it("ends the pane when a write finds the session gone, and sends nothing more", async () => {
     const onSessionError = vi.fn();
     await mount("s1", { onSessionError });
+    await waitFor(() => expect(observed).toHaveLength(1));
+    act(() => outputs[0](new Uint8Array(bytes("earlier output"))));
     api.terminalWrite.mockRejectedValueOnce({ code: "not_found", message: "not found" });
+    act(() => terms[0].data[0]("a"));
+    await waitFor(() => expect(screen.getByText("This session has ended")).toBeInTheDocument());
+    const [error, call] = onSessionError.mock.calls[0] as [RavenError, string];
+    expect([error.code, call]).toEqual(["not_found", "write"]);
+    expect(screen.getByRole("status")).toHaveTextContent("This session has ended");
+    // Later keys and sizes are dropped.
+    act(() => {
+      terms[0].data[0]("b");
+      terms[0].binary[0]("c");
+    });
+    h.proposed = { cols: 100, rows: 40 };
+    act(() => observed[0]());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent()).toEqual([["s1", "a"]]);
+    expect(calls.filter((c) => c.startsWith("resize"))).toEqual(["resize s1 120x30"]);
+    // The grid still fits the pane, and the output stays drawn.
+    expect(terms[0].cols).toBe(100);
+    expect(terms[0].disposed).toBe(false);
+    expect(terms[0].written.map((b) => [...b])).toEqual([bytes("earlier output")]);
+  });
+
+  it("drops keys that were waiting when the session was found gone", async () => {
+    await mount();
+    let fail!: () => void;
+    api.terminalWrite.mockImplementationOnce(
+      () => new Promise((_, reject) => (fail = () => reject({ code: "not_found", message: "not found" }))),
+    );
+    act(() => {
+      terms[0].data[0]("a");
+      terms[0].data[0]("b");
+    });
+    fail();
+    await waitFor(() => expect(screen.getByText("This session has ended")).toBeInTheDocument());
+    expect(sent()).toEqual([["s1", "a"]]);
+  });
+
+  it("ends the pane when it attaches to a session that is gone", async () => {
+    api.terminalAttach.mockRejectedValueOnce({ code: "not_found", message: "not found" });
+    render(<TerminalView sessionId="gone" />);
+    expect(await screen.findByText("This session has ended")).toBeInTheDocument();
+  });
+
+  it("ends the pane when a resize finds the session gone", async () => {
+    api.terminalResize.mockRejectedValueOnce({ code: "not_found", message: "not found" });
+    await mount();
+    expect(await screen.findByText("This session has ended")).toBeInTheDocument();
+  });
+
+  it("reports any other failed write and still sends the next keys", async () => {
+    const onSessionError = vi.fn();
+    await mount("s1", { onSessionError });
+    api.terminalWrite.mockRejectedValueOnce({ code: "io", message: "pty" });
     act(() => terms[0].data[0]("a"));
     await waitFor(() => expect(onSessionError).toHaveBeenCalled());
     const [error, call] = onSessionError.mock.calls[0] as [RavenError, string];
-    expect([error.code, call]).toEqual(["not_found", "write"]);
+    expect([error.code, call]).toEqual(["io", "write"]);
     act(() => terms[0].data[0]("b"));
     await waitFor(() => expect(sent()).toEqual([["s1", "a"], ["s1", "b"]]));
+    expect(screen.queryByText("This session has ended")).toBeNull();
+  });
+
+  it("starts live again when moved to another session", async () => {
+    api.terminalAttach.mockRejectedValueOnce({ code: "not_found", message: "not found" });
+    const view = render(<TerminalView sessionId="gone" />);
+    await screen.findByText("This session has ended");
+    view.rerender(<TerminalView sessionId="s2" />);
+    await waitFor(() => expect(calls).toContain("attach s2"));
+    expect(screen.queryByText("This session has ended")).toBeNull();
+    act(() => terms[1].data[0]("a"));
+    await waitFor(() => expect(sent()).toEqual([["s2", "a"]]));
   });
 
   it("reports a failed resize", async () => {

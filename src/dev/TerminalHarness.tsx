@@ -9,7 +9,8 @@ import "./TerminalHarness.scss";
 /**
  * Dev-only (`/__terminal`): one session drawn by `TerminalView`, to try the renderer before the terminal panel
  * (RAV-86) exists. Open a session in an engagement, run vim or htop, resize the window, and unmount and remount the
- * view to see it reattach with the session intact. Under `npm run tauri:overhaul` the session is a real shell; in
+ * view to see it reattach with the session intact. "Close elsewhere" closes the session but leaves the view on it, so
+ * the next key shows the ended notice (RAV-126). Under `npm run tauri:overhaul` the session is a real shell; in
  * `npm run dev:audit` it is the fake API's echo session.
  */
 export default function TerminalHarness() {
@@ -63,6 +64,12 @@ export default function TerminalHarness() {
     await refresh(engagementId);
   };
 
+  // As if another pane or the backend closed it: the view stays on the session and finds it gone.
+  const closeElsewhere = () => {
+    if (!sessionId) return;
+    void api.terminalClose(sessionId).catch((e: unknown) => setError(String(e)));
+  };
+
   return (
     <div data-testid="terminal-harness" className="terminal-harness">
       <div className="terminal-harness__bar">
@@ -88,6 +95,9 @@ export default function TerminalHarness() {
         </Button>
         <Button size="sm" onClick={() => void close()} disabled={!sessionId}>
           Close session
+        </Button>
+        <Button size="sm" onClick={closeElsewhere} disabled={!sessionId}>
+          Close elsewhere
         </Button>
         <span className="terminal-harness__error">{error}</span>
       </div>
