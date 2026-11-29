@@ -2,7 +2,7 @@
 //! plain text and OSC 133 marks. Runs with `cargo test --features terminal`.
 #![cfg(feature = "terminal")]
 
-use raven_lib::terminal::{Cursor, MarkKind, Screen, SemanticRow, login_shell, run_to_exit};
+use raven_lib::terminal::{Cursor, MarkKind, PinnedText, Screen, SemanticRow, login_shell, run_to_exit};
 
 /// What a shell with Raven's OSC 133 integration (docs/specs/terminal.md §5.2) prints for one
 /// command, an nmap scan, then the next prompt. The test prints it with `printf` instead, so it
@@ -154,4 +154,86 @@ fn text_between_two_cursor_positions_is_what_was_printed_there() {
         screen.feed(format!("\r\nline {line}").as_bytes());
     }
     assert_eq!(screen.text_between(start, end).unwrap(), "uid=0(root)\ngid=0(root)");
+}
+
+#[test]
+fn a_pin_keeps_its_place_in_the_text_through_reflow() {
+    let mut screen = Screen::new(20, 5).unwrap();
+    // A prompt and a command line long enough to wrap once the screen narrows, so every row below them moves.
+    screen.feed(b"kali$ cat a-long-file.txt\r\n");
+    let start = screen.pin(screen.cursor().unwrap()).unwrap();
+    let noted = screen.cursor().unwrap();
+    screen.feed(b"0123456789abcdefghijklmnopqrstuvwxyz\r\n");
+    screen.resize(8, 5).unwrap();
+    screen.feed(b"done\r\n");
+    let end = screen.cursor().unwrap();
+    // The noted row now holds the end of the wrapped command line; the pin moved with the output.
+    assert_ne!(screen.text_between(noted, end).unwrap(), "0123456789abcdefghijklmnopqrstuvwxyz\ndone");
+    let read = screen.text_from(&start, end).unwrap();
+    assert_eq!(read, PinnedText { text: "0123456789abcdefghijklmnopqrstuvwxyz\ndone".into(), cut_short: false });
+    // Widening joins the rows again; the pin still starts the output.
+    screen.resize(80, 5).unwrap();
+    let end = screen.cursor().unwrap();
+    assert_eq!(screen.text_from(&start, end).unwrap().text, "0123456789abcdefghijklmnopqrstuvwxyz\ndone");
+}
+
+#[test]
+fn a_pin_taken_with_a_wrap_pending_starts_after_the_last_column() {
+    let mut screen = Screen::new(10, 5).unwrap();
+    screen.feed(b"0123456789");
+    let at = screen.cursor().unwrap();
+    assert_eq!(at, Cursor { row: 0, col: 10 });
+    let start = screen.pin(at).unwrap();
+    screen.feed(b"abc\r\n");
+    screen.resize(15, 5).unwrap();
+    let end = screen.cursor().unwrap();
+    assert_eq!(screen.text_from(&start, end).unwrap().text, "abc");
+}
+
+#[test]
+fn a_pin_keeps_its_place_as_trimming_shifts_every_row_and_says_when_its_start_is_trimmed_away() {
+    // A small scrollback, so a few thousand lines trim it.
+    let mut screen = Screen::with_scrollback(40, 5, 512 * 1024).unwrap();
+    let mut n = 0;
+    // Print the next 1,000 lines.
+    let mut lines = |screen: &mut Screen| {
+        let chunk: String = (n..n + 1000).map(|k| format!("line {k}\r\n")).collect();
+        screen.feed(chunk.as_bytes());
+        n += 1000;
+        n
+    };
+    // Fill scrollback past its cap, so every row printed from here on trims rows off the top.
+    let mut rows = 0;
+    loop {
+        lines(&mut screen);
+        let now = screen.scrollback_rows().unwrap();
+        if now < rows {
+            break;
+        }
+        rows = now;
+    }
+    screen.feed(b"$ cmd\r\n");
+    let at = screen.cursor().unwrap();
+    let start = screen.pin(at).unwrap();
+    let first = lines(&mut screen) - 1000;
+    // Print until a trim moves the rows: the noted row no longer holds the output's first line.
+    let mut printed = 1000;
+    while screen.cursor().unwrap().row >= at.row + printed {
+        lines(&mut screen);
+        printed += 1000;
+    }
+    let end = screen.cursor().unwrap();
+    assert_ne!(screen.text_between(at, end).unwrap().lines().next(), Some(format!("line {first}").as_str()));
+    let want: Vec<String> = (first..first + printed as usize).map(|k| format!("line {k}")).collect();
+    assert_eq!(screen.text_from(&start, end).unwrap(), PinnedText { text: want.join("\n"), cut_short: false });
+
+    // Print a full scrollback more: the start is trimmed away, and what's left is read and marked cut short.
+    for _ in 0..rows / 1000 + 2 {
+        lines(&mut screen);
+    }
+    let end = screen.cursor().unwrap();
+    let read = screen.text_from(&start, end).unwrap();
+    assert!(read.cut_short);
+    assert_eq!(read.text, screen.plain_text().unwrap());
+    assert!(read.text.ends_with(&format!("line {}", n - 1)));
 }
