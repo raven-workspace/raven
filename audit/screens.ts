@@ -670,6 +670,20 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.locator(".terminal-view__mark").first().waitFor();
     },
   },
+  // The split pane (design §2.3, RAV-87): Split pane's New terminal opens a second session pinned to the Target, shown
+  // on the right at its default 320px beside the main pane, focused. At 1100 the main pane keeps its 480 first.
+  {
+    id: "workspace-terminal-split", path: workspace(H), ready: "role=region[name^='Split pane']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("Control+Backquote");
+      await page.locator(".terminal-view .xterm").waitFor();
+      await page.getByRole("region", { name: "Terminal" }).getByRole("button", { name: "Split pane" }).click();
+      await page.getByRole("menuitem", { name: "New terminal" }).click();
+      await page.locator(".split-pane .terminal-view .xterm").waitFor();
+    },
+  },
   {
     id: "workspace-terminal-maximized", path: workspace(H), ready: "section[aria-label='Terminal'][data-maximized='true']", widths: [1440],
     setup: async (page) => {

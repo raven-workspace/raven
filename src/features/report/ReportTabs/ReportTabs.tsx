@@ -5,7 +5,7 @@ import { cx } from "../../../lib/cx";
 import { TAB_MARK } from "../../../ui/shadcn/tabs";
 import { IconButton } from "../../../ui/IconButton";
 import { TabMarker } from "../../../ui/TabMarker";
-import { MENU, MENU_ITEM, MENU_ITEM_DESTRUCTIVE, walkMenuItems } from "../menuItems/menuItems";
+import { MENU, MENU_ITEM, MENU_ITEM_DESTRUCTIVE, walkMenuItems } from "../../../ui/menu";
 import "./ReportTabs.scss";
 
 /** One tab of the report's tab row (§10.1): Front matter, a target, Closing, an appendix or an owner-written page. */

@@ -1,0 +1,9 @@
+@use "@/styles/abstracts" as *;
+
+// The Split pane button's menu is the app's popover menu (src/ui/menu.ts); only the session the split pane already
+// shows is its own.
+@layer features {
+  .split-menu__session[aria-current="true"] {
+    color: var(--accent);
+  }
+}

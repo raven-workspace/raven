@@ -1,13 +1,24 @@
 import { create } from "zustand";
-import { clampPanelHeight, PANEL_HEIGHT, selectedAfterClose } from "../../engines/terminal/panel";
+import {
+  clampPanelHeight,
+  clampSplitWidth,
+  PANEL_HEIGHT,
+  panesAfterClose,
+  panesAfterSelect,
+  SPLIT_WIDTH,
+  type Pane,
+} from "../../engines/terminal/panel";
 import { api } from "../../lib/api";
 import { RavenError } from "../../types/errors";
 import type { SessionInfo } from "../../types/terminal";
 
 export const PANEL_SHOWN_KEY = "raven.terminal.shown";
 export const PANEL_HEIGHT_KEY = "raven.terminal.height";
+export const SPLIT_WIDTH_KEY = "raven.terminal.splitWidth";
 /** The panel's section: `hide` reads from it whether focus was inside. */
 export const TERMINAL_PANEL_ID = "terminal-panel";
+/** The split pane: `closeSplit` reads from it whether focus was inside. */
+export const SPLIT_PANE_ID = "terminal-split-pane";
 
 /** The size a session is spawned at. The pane fits it to its own size as soon as it attaches. */
 const SPAWN_SIZE = { cols: 80, rows: 24 } as const;
@@ -32,20 +43,30 @@ function store(key: string, value: string) {
 export interface EngagementSessions {
   /** Its open sessions in tab order, oldest first. */
   sessions: SessionInfo[];
+  /** The session the main pane shows: the selected terminal tab's. */
   selected: string | null;
+  /** The session the split pane shows, never the main pane's; null while there is no split pane. */
+  split: string | null;
+  /**
+   * The pane that last had focus, which keeps it while focus is elsewhere in the window: ^` focuses it, and Screenshot
+   * and Send to terminal act on it (design spec §2.3). The main pane whenever there is no split pane.
+   */
+  focused: Pane;
   /** Whether Rust's list has been read for it since the app started or the vault last locked. */
   loaded: boolean;
   /** The last call that failed for it (listing, opening or closing a session), shown in the panel until the next. */
   error: string | null;
 }
 
-const EMPTY: EngagementSessions = { sessions: [], selected: null, loaded: false, error: null };
+const EMPTY: EngagementSessions = { sessions: [], selected: null, split: null, focused: "main", loaded: false, error: null };
 
 interface TerminalPanelState {
   /** Whether the panel shows. ^` or the rail's Terminals item toggles it; it remembers across runs. */
   shown: boolean;
   /** The panel's height in px, as its top edge was last dragged (it remembers across runs). */
   height: number;
+  /** The split pane's width in px, as its left edge was last dragged (it remembers across runs). */
+  splitWidth: number;
   /** Whether the panel fills the editor area, the editor's tabs and page hidden under it. */
   maximized: boolean;
   /** Each engagement's sessions, by engagement id: only ids and the session's own labels, in memory. */
@@ -60,14 +81,26 @@ interface TerminalPanelState {
   show: (focus?: boolean) => void;
   hide: () => void;
   setHeight: (height: number) => void;
+  /** Set the split pane's width; `room` is the panel's width, so the main pane keeps its 480. */
+  setSplitWidth: (width: number, room?: number) => void;
   toggleMaximized: () => void;
-  /** Ask the panel to focus the selected session's pane. */
+  /** Ask the panel to focus its focused pane (the main pane, or the split pane if it last had focus). */
   requestFocus: () => void;
   /** Read the engagement's open sessions from Rust, once; later calls wait on the first. */
   load: (engagementId: string) => Promise<void>;
   /** Open a session pinned to `hostId` (the Target) or to the engagement alone, select it and focus it. */
   open: (engagementId: string, hostId: string | null) => Promise<void>;
+  /** Select a terminal tab, for the main pane. Selecting the split pane's session swaps the two panes. */
   select: (engagementId: string, sessionId: string) => void;
+  /**
+   * Show a session in the split pane and focus it: `sessionId`, one of the open sessions other than the main pane's,
+   * or, for null, a new one pinned to `hostId` (the Target), which gets its own tab while the main pane keeps its own.
+   */
+  split: (engagementId: string, sessionId: string | null, hostId?: string | null) => Promise<void>;
+  /** Close the split pane. Its session runs on in its tab; focus inside the split pane moves to the main pane. */
+  closeSplit: (engagementId: string) => void;
+  /** Note which pane focus moved into. */
+  setFocused: (engagementId: string, pane: Pane) => void;
   /**
    * End a session and drop its tab; once the last one has gone, the panel hides. A close that fails keeps the tab and
    * shows why, in the panel.
@@ -86,8 +119,8 @@ const message = (raw: unknown) => RavenError.from(raw).message;
 
 /**
  * The terminal panel (design spec §2.3): whether it shows, its height, and each engagement's terminal tabs. Rust owns
- * the sessions themselves (docs/adr/0003); this holds which are open in which engagement, in tab order, and which one
- * the main pane shows. Hiding the panel, switching pages or switching engagements never ends a session: only `close`
+ * the sessions themselves (docs/adr/0003); this holds which are open in which engagement, in tab order, which one the
+ * main pane shows, which one the split pane shows (if any), and which pane has focus. Hiding the panel, switching pages or switching engagements never ends a session: only `close`
  * does.
  */
 export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => {
@@ -99,9 +132,39 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
     });
   };
 
+  /**
+   * Open a session pinned to `hostId` and show it in `pane`, focused. One at a time per engagement, so a key held down
+   * or a double click opens one session, not several.
+   */
+  const spawn = (engagementId: string, hostId: string | null, pane: Pane) => {
+    const running = opening.get(engagementId);
+    if (running) return running;
+    const gen = generation;
+    const run = (async () => {
+      try {
+        // The pane attaches on mount and Rust redraws everything, so the spawn's own output can go nowhere.
+        const info = await api.terminalSpawn(engagementId, hostId, SPAWN_SIZE.cols, SPAWN_SIZE.rows, () => {});
+        patch(engagementId, (was) => {
+          const sessions = [...was.sessions.filter((s) => s.id !== info.id), info];
+          // A split pane needs a main pane beside it: with no tab selected yet, the new session is the main pane's.
+          if (pane === "split" && was.selected !== null) return { sessions, split: info.id, focused: "split", error: null };
+          return { sessions, selected: info.id, focused: "main", error: null };
+        }, gen);
+        if (gen === generation) get().show();
+      } catch (raw) {
+        patch(engagementId, () => ({ error: `Couldn't open a terminal: ${message(raw)}` }), gen);
+      } finally {
+        opening.delete(engagementId);
+      }
+    })();
+    opening.set(engagementId, run);
+    return run;
+  };
+
   return {
     shown: stored(PANEL_SHOWN_KEY) === "1",
     height: clampPanelHeight(Number(stored(PANEL_HEIGHT_KEY) ?? PANEL_HEIGHT.default)),
+    splitWidth: clampSplitWidth(Number(stored(SPLIT_WIDTH_KEY) ?? SPLIT_WIDTH.default)),
     maximized: false,
     byEngagement: {},
     focusRequest: 0,
@@ -122,6 +185,11 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
       const next = clampPanelHeight(height);
       store(PANEL_HEIGHT_KEY, String(next));
       set({ height: next });
+    },
+    setSplitWidth: (width, room) => {
+      const next = clampSplitWidth(width, room);
+      store(SPLIT_WIDTH_KEY, String(next));
+      set({ splitWidth: next });
     },
     toggleMaximized: () => set((s) => ({ maximized: !s.maximized })),
     requestFocus: () => set((s) => ({ focusRequest: s.focusRequest + 1 })),
@@ -151,32 +219,29 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
       return run;
     },
 
-    open: (engagementId, hostId) => {
-      // One at a time per engagement, so a key held down or a double click opens one session, not several.
-      const running = opening.get(engagementId);
-      if (running) return running;
-      const gen = generation;
-      const run = (async () => {
-        try {
-          // The pane attaches on mount and Rust redraws everything, so the spawn's own output can go nowhere.
-          const info = await api.terminalSpawn(engagementId, hostId, SPAWN_SIZE.cols, SPAWN_SIZE.rows, () => {});
-          patch(engagementId, (was) => ({
-            sessions: [...was.sessions.filter((s) => s.id !== info.id), info],
-            selected: info.id,
-            error: null,
-          }), gen);
-          if (gen === generation) get().show();
-        } catch (raw) {
-          patch(engagementId, () => ({ error: `Couldn't open a terminal: ${message(raw)}` }), gen);
-        } finally {
-          opening.delete(engagementId);
-        }
-      })();
-      opening.set(engagementId, run);
-      return run;
+    open: (engagementId, hostId) => spawn(engagementId, hostId, "main"),
+
+    select: (engagementId, sessionId) => patch(engagementId, (was) => panesAfterSelect(was, sessionId)),
+
+    split: async (engagementId, sessionId, hostId = null) => {
+      if (sessionId === null) return spawn(engagementId, hostId, "split");
+      patch(engagementId, (was) =>
+        sessionId === was.selected || !was.sessions.some((s) => s.id === sessionId) ? {} : { split: sessionId, focused: "split" },
+      );
+      get().show();
     },
 
-    select: (engagementId, sessionId) => patch(engagementId, () => ({ selected: sessionId })),
+    closeSplit: (engagementId) => {
+      const was = get().byEngagement[engagementId];
+      if (!was?.split) return;
+      const inside = document.getElementById(SPLIT_PANE_ID)?.contains(document.activeElement) ?? false;
+      patch(engagementId, () => ({ split: null, focused: "main" }));
+      if (inside) get().requestFocus();
+    },
+
+    setFocused: (engagementId, pane) => {
+      if ((get().byEngagement[engagementId] ?? EMPTY).focused !== pane) patch(engagementId, () => ({ focused: pane }));
+    },
 
     close: async (engagementId, sessionId) => {
       const gen = generation;
@@ -189,11 +254,15 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
           return;
         }
       }
-      patch(engagementId, (was) => ({
-        sessions: was.sessions.filter((s) => s.id !== sessionId),
-        selected: selectedAfterClose(was.sessions.map((s) => s.id), was.selected, sessionId),
-        error: null,
-      }), gen);
+      patch(engagementId, (was) => {
+        const panes = panesAfterClose(was.sessions.map((s) => s.id), was, sessionId);
+        return {
+          sessions: was.sessions.filter((s) => s.id !== sessionId),
+          ...panes,
+          focused: panes.split === null ? "main" : was.focused,
+          error: null,
+        };
+      }, gen);
       // The vault locked while the close was out: the tabs were forgotten, not closed, so the panel stays as it was.
       if (gen !== generation) return;
       if ((get().byEngagement[engagementId]?.sessions.length ?? 0) === 0) get().hide();
@@ -211,3 +280,12 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
 /** One engagement's terminal tabs, empty until they load. */
 export const useEngagementSessions = (engagementId: string): EngagementSessions =>
   useTerminalPanelStore((s) => s.byEngagement[engagementId] ?? EMPTY);
+
+/**
+ * The session in the engagement's focused pane (design spec §2.3), or null with none open: what Screenshot and Send to
+ * terminal act on.
+ */
+export function focusedSession(engagementId: string): string | null {
+  const e = useTerminalPanelStore.getState().byEngagement[engagementId] ?? EMPTY;
+  return (e.focused === "split" ? e.split : null) ?? e.selected;
+}

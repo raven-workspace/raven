@@ -8,7 +8,13 @@ import App from "../../../App";
 import { setImported } from "../../../engines/library/store";
 import { useLogEntryStore } from "../../../features/capture/useLogEntryStore";
 import { resetNotesStore } from "../../../features/notes/useNotesStore";
-import { PANEL_HEIGHT_KEY, PANEL_SHOWN_KEY, useTerminalPanelStore } from "../../../features/terminal/useTerminalPanelStore";
+import {
+  focusedSession,
+  PANEL_HEIGHT_KEY,
+  PANEL_SHOWN_KEY,
+  SPLIT_WIDTH_KEY,
+  useTerminalPanelStore,
+} from "../../../features/terminal/useTerminalPanelStore";
 import { usePaletteStore } from "../../../features/palette/usePaletteStore";
 import { useEditorTabsStore } from "../../../features/workspace/useEditorTabsStore";
 import { useExplorerStore } from "../../../features/workspace/useExplorerStore";
@@ -156,7 +162,7 @@ beforeEach(() => {
   rust = [];
   seq = 0;
   useTerminalPanelStore.getState().reset();
-  useTerminalPanelStore.setState({ shown: false, height: 360, maximized: false });
+  useTerminalPanelStore.setState({ shown: false, height: 360, splitWidth: 320, maximized: false });
   useEditorTabsStore.getState().reset();
   useTargetStore.getState().reset();
   useExplorerStore.getState().reset();
@@ -468,14 +474,12 @@ describe("terminal panel (design spec §2.3)", () => {
     expect(localStorage.getItem(PANEL_HEIGHT_KEY)).toBe("200");
   });
 
-  it("Screenshot and Split wait for their issues: each is there, disabled", async () => {
+  it("Screenshot waits for v2: it is there, disabled", async () => {
     const user = userEvent.setup();
     await mount("/e/e1/h/h1");
     await user.keyboard(toggleKey);
     await terminals();
-    const p = within(panel()!);
-    expect(p.getByRole("button", { name: "Screenshot pane" })).toBeDisabled();
-    expect(p.getByRole("button", { name: "Split pane" })).toBeDisabled();
+    expect(within(panel()!).getByRole("button", { name: "Screenshot pane" })).toBeDisabled();
   });
 
   it("a session that can't open says so in the panel", async () => {
@@ -485,6 +489,210 @@ describe("terminal panel (design spec §2.3)", () => {
     await user.keyboard(toggleKey);
     expect(await within(panel()!).findByRole("alert")).toHaveTextContent("Couldn't open a terminal: no shell");
     expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
+  const split = () => screen.queryByRole("region", { name: /^Split pane/ });
+  const splitInput = () => split()?.querySelector<HTMLTextAreaElement>("textarea.xterm-helper-textarea") ?? null;
+  const closeKey = "{Meta>}{Shift>}w{/Shift}{/Meta}";
+  const menuItems = () => within(screen.getByRole("menu", { name: "Show in split pane" })).getAllByRole("menuitem").map((i) => i.textContent);
+
+  /** Shows the panel on zzweb01 with a second session on zzdb02, zzweb01's tab selected. */
+  async function twoSessions(user: ReturnType<typeof userEvent.setup>) {
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await go("/e/e1/h/h2");
+    await user.click(within(panel()!).getByRole("button", { name: "New terminal" }));
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]));
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzweb01" }));
+  }
+
+  beforeEach(() => setOs("mac"));
+
+  it("Split pane offers New terminal: a session pinned to the Target, its own tab, beside the main pane's, focused", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    expect(split()).toBeNull();
+
+    await user.click(within(panel()!).getByRole("button", { name: "Split pane" }));
+    // The main pane's own session isn't offered: a pane never mirrors another.
+    expect(menuItems()).toEqual(["New terminal"]);
+    await user.click(screen.getByRole("menuitem", { name: "New terminal" }));
+
+    await waitFor(() => expect(split()).not.toBeNull());
+    expect(m.terminalSpawn.mock.calls.at(-1)!.slice(0, 2)).toEqual(["e1", "h1"]);
+    // The main pane keeps its tab selected; the new session has a tab of its own.
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzweb01"]);
+    expect(screen.getByRole("tabpanel", { name: "zzweb01" })).toBeInTheDocument();
+    expect(within(split()!).getByText("zzweb01")).toBeInTheDocument();
+    await waitFor(() => expect(splitInput()).toHaveFocus());
+    expect(focusedSession("e1")).toBe("t2");
+    expect(m.terminalAttach.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(["t1", "t2"]));
+  });
+
+  it("picks an open session other than the main pane's, and the split pane's own is marked", async () => {
+    const user = userEvent.setup();
+    await twoSessions(user);
+    await user.click(within(panel()!).getByRole("button", { name: "Split pane" }));
+    expect(menuItems()).toEqual(["zzdb02", "New terminal"]);
+    await user.click(screen.getByRole("menuitem", { name: "zzdb02" }));
+    expect(split()).toHaveAccessibleName("Split pane: zzdb02");
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    await waitFor(() => expect(splitInput()).toHaveFocus());
+    expect(m.terminalSpawn).toHaveBeenCalledTimes(2);
+
+    await user.click(within(panel()!).getByRole("button", { name: "Split pane" }));
+    expect(screen.getByRole("menuitem", { name: "zzdb02" })).toHaveAttribute("aria-current", "true");
+    // The menu's keys: ↓ wraps, End and Home go to the ends.
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "zzdb02" })).toHaveFocus());
+    await user.keyboard("{End}");
+    expect(screen.getByRole("menuitem", { name: "New terminal" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "zzdb02" })).toHaveFocus();
+    await user.keyboard("{End}{Home}");
+    expect(screen.getByRole("menuitem", { name: "zzdb02" })).toHaveFocus();
+    // Esc only closes the menu.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(split()).toHaveAccessibleName("Split pane: zzdb02");
+  });
+
+  it("draws the focus ring on the split pane only when it was picked by keyboard", async () => {
+    const user = userEvent.setup();
+    await twoSessions(user);
+    const splitView = () => split()!.querySelector(".terminal-view");
+    await user.click(within(panel()!).getByRole("button", { name: "Split pane" }));
+    await user.click(screen.getByRole("menuitem", { name: "zzdb02" }));
+    await waitFor(() => expect(splitInput()).toHaveFocus());
+    expect(splitView()).not.toHaveAttribute("data-keyboard-focus");
+
+    act(() => useTerminalPanelStore.getState().closeSplit("e1"));
+    act(() => within(panel()!).getByRole("button", { name: "Split pane" }).focus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "zzdb02" })).toHaveFocus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(splitInput()).toHaveFocus());
+    expect(splitView()).toHaveAttribute("data-keyboard-focus");
+  });
+
+  it("Close pane and ⌘⇧W close it, from inside it too; its session runs on in its tab and the main pane takes focus", async () => {
+    const user = userEvent.setup();
+    await twoSessions(user);
+    await act(() => useTerminalPanelStore.getState().split("e1", "t2"));
+    await waitFor(() => expect(splitInput()).toHaveFocus());
+
+    await user.keyboard(closeKey);
+    expect(split()).toBeNull();
+    expect(h.terms.flatMap((t) => t.typed)).toEqual([]);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    expect(focusedSession("e1")).toBe("t1");
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    expect(m.terminalClose).not.toHaveBeenCalled();
+
+    await act(() => useTerminalPanelStore.getState().split("e1", "t2"));
+    await user.click(within(split()!).getByRole("button", { name: "Close pane" }));
+    expect(split()).toBeNull();
+    expect(m.terminalClose).not.toHaveBeenCalled();
+  });
+
+  it("selecting the split pane's tab swaps the panes, so neither mirrors the other", async () => {
+    const user = userEvent.setup();
+    await twoSessions(user);
+    await act(() => useTerminalPanelStore.getState().split("e1", "t2"));
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzdb02" }));
+    expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]);
+    expect(screen.getByRole("tabpanel", { name: "zzdb02" })).toBeInTheDocument();
+    expect(split()).toHaveAccessibleName("Split pane: zzweb01");
+  });
+
+  it("closing the split pane's tab closes it; closing the main pane's passes over the split pane's session", async () => {
+    const user = userEvent.setup();
+    await twoSessions(user);
+    await act(() => useTerminalPanelStore.getState().open("e1", "h1"));
+    // Tabs t1 (zzweb01), t2 (zzdb02), t3 (zzweb01); the main pane on t1, the split pane on t2.
+    act(() => useTerminalPanelStore.getState().select("e1", "t1"));
+    await act(() => useTerminalPanelStore.getState().split("e1", "t2"));
+    await user.click(within(panel()!).getAllByRole("button", { name: "Close zzweb01" })[0]!);
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzdb02", "[zzweb01]"]));
+    expect(split()).toHaveAccessibleName("Split pane: zzdb02");
+
+    // The last session but the split pane's: it moves to the main pane, and the split pane closes.
+    await user.click(within(panel()!).getByRole("button", { name: "Close zzweb01" }));
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzdb02]"]));
+    expect(split()).toBeNull();
+
+    await user.click(within(panel()!).getByRole("button", { name: "New terminal" }));
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzdb02", "[zzdb02]"]));
+    act(() => useTerminalPanelStore.getState().select("e1", "t2"));
+    await act(() => useTerminalPanelStore.getState().split("e1", "t4"));
+    await user.click(within(panel()!).getAllByRole("button", { name: "Close zzdb02" })[1]!);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzdb02]"]));
+    expect(split()).toBeNull();
+  });
+
+  it("both panes keep their sessions through hide and show, and ^` gives focus back to the pane that last had it", async () => {
+    const user = userEvent.setup();
+    await twoSessions(user);
+    await act(() => useTerminalPanelStore.getState().split("e1", "t2"));
+    await waitFor(() => expect(splitInput()).toHaveFocus());
+    await user.keyboard(toggleKey);
+    expect(panel()).toBeNull();
+    await user.keyboard(toggleKey);
+    await waitFor(() => expect(splitInput()).toHaveFocus());
+    expect(screen.getByRole("tabpanel", { name: "zzweb01" })).toBeInTheDocument();
+    expect(split()).toHaveAccessibleName("Split pane: zzdb02");
+
+    // Focus in the main pane makes it the focused one, and it stays so with focus outside the panel.
+    act(() => paneInput()!.focus());
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(focusedSession("e1")).toBe("t1");
+    await user.keyboard(toggleKey);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    expect(m.terminalClose).not.toHaveBeenCalled();
+  });
+
+  it("its left edge resizes it, the main pane keeping 480, and the width is remembered", async () => {
+    const user = userEvent.setup();
+    await twoSessions(user);
+    await act(() => useTerminalPanelStore.getState().split("e1", "t2"));
+    const body = document.querySelector<HTMLElement>(".terminal-panel__body")!;
+    Object.defineProperty(body, "clientWidth", { configurable: true, value: 1000 });
+    const edge = within(split()!).getByRole("separator", { name: "Resize split pane" });
+    expect(edge).toHaveAttribute("aria-valuenow", "320");
+    expect(edge).toHaveAttribute("aria-valuemin", "200");
+    act(() => edge.focus());
+    await user.keyboard("{ArrowLeft}");
+    expect(edge).toHaveAttribute("aria-valuenow", "336");
+    // The most it may take: the body's 1000 less the main pane's 480.
+    expect(edge).toHaveAttribute("aria-valuemax", "520");
+    await user.keyboard("{End}");
+    expect(edge).toHaveAttribute("aria-valuenow", "520");
+    await user.keyboard("{ArrowLeft}");
+    expect(edge).toHaveAttribute("aria-valuenow", "520");
+    await user.keyboard("{Home}{ArrowRight}");
+    expect(edge).toHaveAttribute("aria-valuenow", "200");
+    expect(localStorage.getItem(SPLIT_WIDTH_KEY)).toBe("200");
+  });
+
+  it("⌘⇧W with no split pane does nothing, and is Ctrl+Alt+W on Linux", async () => {
+    const user = userEvent.setup();
+    await twoSessions(user);
+    // From inside the main pane: the chord is Raven's even with nothing to close, so the shell never gets it.
+    act(() => paneInput()!.focus());
+    await user.keyboard(closeKey);
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    expect(h.terms.flatMap((t) => t.typed)).toEqual([]);
+    setOs("linux");
+    await act(() => useTerminalPanelStore.getState().split("e1", "t2"));
+    expect(within(split()!).getByRole("button", { name: "Close pane" })).toBeInTheDocument();
+    await waitFor(() => expect(splitInput()).toHaveFocus());
+    await user.keyboard("{Control>}{Alt>}w{/Alt}{/Control}");
+    expect(split()).toBeNull();
+    expect(h.terms.flatMap((t) => t.typed)).toEqual([]);
   });
 });
 
