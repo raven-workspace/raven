@@ -6,6 +6,8 @@ import type { SessionInfo } from "../../types/terminal";
 
 export const PANEL_SHOWN_KEY = "raven.terminal.shown";
 export const PANEL_HEIGHT_KEY = "raven.terminal.height";
+/** The panel's section: `hide` reads from it whether focus was inside. */
+export const TERMINAL_PANEL_ID = "terminal-panel";
 
 /** The size a session is spawned at. The pane fits it to its own size as soon as it attaches. */
 const SPAWN_SIZE = { cols: 80, rows: 24 } as const;
@@ -50,6 +52,11 @@ interface TerminalPanelState {
   byEngagement: Record<string, EngagementSessions>;
   /** Bumped to ask the panel to focus its pane, once the pane is there. */
   focusRequest: number;
+  /**
+   * Set by `hide` when focus was inside the panel: the panel gives focus back once it has hidden and the editor is in
+   * view again, then clears it.
+   */
+  returnFocus: boolean;
   show: (focus?: boolean) => void;
   hide: () => void;
   setHeight: (height: number) => void;
@@ -61,7 +68,10 @@ interface TerminalPanelState {
   /** Open a session pinned to `hostId` (the Target) or to the engagement alone, select it and focus it. */
   open: (engagementId: string, hostId: string | null) => Promise<void>;
   select: (engagementId: string, sessionId: string) => void;
-  /** End a session and drop its tab; closing the last one hides the panel. */
+  /**
+   * End a session and drop its tab; once the last one has gone, the panel hides. A close that fails keeps the tab and
+   * shows why, in the panel.
+   */
   close: (engagementId: string, sessionId: string) => Promise<void>;
   /** On lock: forget every engagement's tabs (they are read again from Rust, whose sessions run on). */
   reset: () => void;
@@ -95,14 +105,18 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
     maximized: false,
     byEngagement: {},
     focusRequest: 0,
+    returnFocus: false,
 
     show: (focus = true) => {
       store(PANEL_SHOWN_KEY, "1");
       set((s) => ({ shown: true, focusRequest: focus ? s.focusRequest + 1 : s.focusRequest }));
     },
+    // Every way of hiding comes here (^\`, the Hide button, the rail, the last tab closing), so each gives focus back.
     hide: () => {
+      if (!get().shown) return;
       store(PANEL_SHOWN_KEY, "0");
-      set({ shown: false, maximized: false });
+      const inside = document.getElementById(TERMINAL_PANEL_ID)?.contains(document.activeElement) ?? false;
+      set({ shown: false, maximized: false, returnFocus: inside });
     },
     setHeight: (height) => {
       const next = clampPanelHeight(height);
@@ -165,12 +179,13 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
     select: (engagementId, sessionId) => patch(engagementId, () => ({ selected: sessionId })),
 
     close: async (engagementId, sessionId) => {
+      const gen = generation;
       try {
         await api.terminalClose(sessionId);
       } catch (raw) {
         // Already gone (its shell exited, or another window closed it): the tab goes all the same.
         if (RavenError.from(raw).code !== "not_found") {
-          patch(engagementId, () => ({ error: `Couldn't close the terminal: ${message(raw)}` }));
+          patch(engagementId, () => ({ error: `Couldn't close the terminal: ${message(raw)}` }), gen);
           return;
         }
       }
@@ -178,7 +193,9 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
         sessions: was.sessions.filter((s) => s.id !== sessionId),
         selected: selectedAfterClose(was.sessions.map((s) => s.id), was.selected, sessionId),
         error: null,
-      }));
+      }), gen);
+      // The vault locked while the close was out: the tabs were forgotten, not closed, so the panel stays as it was.
+      if (gen !== generation) return;
       if ((get().byEngagement[engagementId]?.sessions.length ?? 0) === 0) get().hide();
     },
 

@@ -1,6 +1,7 @@
 import { ArrowsIn, ArrowsOut, Camera, Plus, SquareSplitHorizontal, Terminal, X } from "@phosphor-icons/react";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -13,7 +14,7 @@ import { Collapse, IconButton, Toggle } from "../../../ui/index";
 import { TabMarker } from "../../../ui/TabMarker";
 import { useTargetStore } from "../../workspace/useTargetStore";
 import { TerminalView, type TerminalHandle } from "../TerminalView/TerminalView";
-import { useEngagementSessions, useTerminalPanelStore } from "../useTerminalPanelStore";
+import { TERMINAL_PANEL_ID, useEngagementSessions, useTerminalPanelStore } from "../useTerminalPanelStore";
 import "./TerminalPanel.scss";
 
 export const MAIN_PANE_ID = "terminal-main-pane";
@@ -34,7 +35,7 @@ const openTerminal = (engagementId: string) =>
  * Target, and ^⇧M maximizes the panel over the editor and restores it. ^` and ^⇧` reach Raven from inside the pane too
  * (TerminalView lets them through); ^⇧M, like every other key without ⌘, goes to the shell there.
  */
-function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElement | null>, hide: () => void) {
+function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElement | null>) {
   useKeydown((e) => {
     if (e.defaultPrevented || isDialogOpen()) return;
     const panel = useTerminalPanelStore.getState();
@@ -42,7 +43,7 @@ function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElemen
       e.preventDefault();
       const inside = panelRef.current?.contains(document.activeElement) ?? false;
       if (!panel.shown) panel.show();
-      else if (inside) hide();
+      else if (inside) panel.hide();
       else panel.requestFocus();
     } else if (matches(SHORTCUTS.newTerminal, e)) {
       e.preventDefault();
@@ -122,16 +123,19 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
   // What had focus before it moved into the panel, to give it back when the panel hides.
   const returnTo = useRef<HTMLElement | null>(null);
 
-  const hide = () => {
-    const panel = panelRef.current;
-    if (panel?.contains(document.activeElement)) {
-      const back = returnTo.current?.isConnected && !panel.contains(returnTo.current) ? returnTo.current : null;
-      (back ?? document.querySelector<HTMLElement>(EDITOR_TAB))?.focus();
-    }
+  const returnFocus = useTerminalPanelStore((s) => s.returnFocus);
+  usePanelKeys(engagementId, panelRef);
+
+  // Hidden with focus inside (^`, Hide, the rail, the last tab closing): focus goes back to what had it before the
+  // pane, or else the editor tab in view. After the commit that hid the panel, so a maximized panel's editor is back in
+  // view to take it.
+  useLayoutEffect(() => {
+    if (shown || !returnFocus) return;
+    const back = returnTo.current?.isConnected && !panelRef.current?.contains(returnTo.current) ? returnTo.current : null;
+    (back ?? document.querySelector<HTMLElement>(EDITOR_TAB))?.focus();
     returnTo.current = null;
-    useTerminalPanelStore.getState().hide();
-  };
-  usePanelKeys(engagementId, panelRef, hide);
+    useTerminalPanelStore.setState({ returnFocus: false });
+  }, [shown, returnFocus]);
 
   // The engagement's sessions come from Rust, which kept them through reloads, locks and engagement switches. Read
   // once the panel shows: hidden, it needs none.
@@ -175,17 +179,15 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
     requestAnimationFrame(() => document.getElementById(terminalTabId(next.id))?.focus());
   };
 
-  const close = (sessionId: string) => {
-    if (sessions.length === 1) hide();
-    void useTerminalPanelStore.getState().close(engagementId, sessionId);
-  };
+  const close = (sessionId: string) => void useTerminalPanelStore.getState().close(engagementId, sessionId);
 
   const current = sessions.find((s) => s.id === selected) ?? null;
 
   return (
-    <Collapse open={shown} className="terminal-panel__collapse">
+    <Collapse open={shown} fadeClose className="terminal-panel__collapse">
       <section
         ref={panelRef}
+        id={TERMINAL_PANEL_ID}
         aria-label="Terminal"
         data-maximized={maximized ? "true" : "false"}
         className="terminal-panel"
@@ -241,7 +243,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
               shortcut={SHORTCUTS.maximizeTerminal}
               onClick={() => useTerminalPanelStore.getState().toggleMaximized()}
             />
-            <IconButton icon={X} label="Hide terminal" shortcut={SHORTCUTS.toggleTerminal} onClick={hide} />
+            <IconButton icon={X} label="Hide terminal" shortcut={SHORTCUTS.toggleTerminal} onClick={() => useTerminalPanelStore.getState().hide()} />
           </div>
         </div>
         <div

@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router";
@@ -8,7 +8,7 @@ import App from "../../../App";
 import { setImported } from "../../../engines/library/store";
 import { useLogEntryStore } from "../../../features/capture/useLogEntryStore";
 import { resetNotesStore } from "../../../features/notes/useNotesStore";
-import { PANEL_HEIGHT_KEY, useTerminalPanelStore } from "../../../features/terminal/useTerminalPanelStore";
+import { PANEL_HEIGHT_KEY, PANEL_SHOWN_KEY, useTerminalPanelStore } from "../../../features/terminal/useTerminalPanelStore";
 import { useEditorTabsStore } from "../../../features/workspace/useEditorTabsStore";
 import { useExplorerStore } from "../../../features/workspace/useExplorerStore";
 import { useTargetStore } from "../../../features/workspace/useTargetStore";
@@ -313,6 +313,69 @@ describe("terminal panel (design spec §2.3)", () => {
     expect(panel()).not.toBeNull();
     // ^` never reached the shell.
     expect(h.terms.flatMap((t) => t.typed)).toEqual([]);
+  });
+
+  it("hiding a maximized panel from the pane gives focus back to the editor tab, back in view", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    const editorTab = within(await screen.findByRole("tablist", { name: "Open editors" })).getByRole("tab", { name: "zzweb01" });
+    act(() => editorTab.focus());
+    await user.keyboard(toggleKey);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    act(() => useTerminalPanelStore.getState().toggleMaximized());
+    const work = document.querySelector(".workspace-shell__work")!;
+    expect(work).toHaveClass("workspace-shell__work--terminal-max");
+    // jsdom applies no stylesheet, so record whether the editor was still hidden (display: none) when focus moved.
+    const hiddenWhenFocused: boolean[] = [];
+    editorTab.addEventListener("focus", () => hiddenWhenFocused.push(work.classList.contains("workspace-shell__work--terminal-max")));
+    await user.keyboard(toggleKey);
+    expect(panel()).toBeNull();
+    expect(editorTab).toHaveFocus();
+    expect(hiddenWhenFocused).toEqual([false]);
+  });
+
+  it("the rail's Terminals item gives focus back too, when a click leaves focus in the pane (WKWebView)", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    const editorTab = within(await screen.findByRole("tablist", { name: "Open editors" })).getByRole("tab", { name: "zzweb01" });
+    act(() => editorTab.focus());
+    await user.keyboard(toggleKey);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    // WKWebView doesn't focus a clicked button, so the click lands with focus still in the pane.
+    fireEvent.click(screen.getByRole("button", { name: "Terminals" }));
+    expect(panel()).toBeNull();
+    expect(editorTab).toHaveFocus();
+  });
+
+  it("a last tab that fails to close stays, with the panel shown and the error in view", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    m.terminalClose.mockRejectedValueOnce(new RavenError("io", "hang-up failed"));
+    await user.click(within(panel()!).getByRole("button", { name: "Close zzweb01" }));
+    expect(await within(panel()!).findByRole("alert")).toHaveTextContent("Couldn't close the terminal: hang-up failed");
+    expect(await termTabs()).toEqual(["[zzweb01]"]);
+    expect(useTerminalPanelStore.getState().shown).toBe(true);
+    expect(localStorage.getItem(PANEL_SHOWN_KEY)).toBe("1");
+  });
+
+  it("a lock while a close is out forgets the tabs but leaves the panel shown", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    let finish: () => void = () => {};
+    m.terminalClose.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(null))));
+    const closing = useTerminalPanelStore.getState().close("e1", "t1");
+    act(() => useTerminalPanelStore.getState().reset());
+    await act(async () => {
+      finish();
+      await closing;
+    });
+    expect(useTerminalPanelStore.getState().shown).toBe(true);
+    expect(localStorage.getItem(PANEL_SHOWN_KEY)).toBe("1");
+    expect(useTerminalPanelStore.getState().byEngagement.e1).toBeUndefined();
   });
 
   it("L typed in a focused terminal goes to the shell and doesn't open the log entry tab (RAV-80 review)", async () => {
