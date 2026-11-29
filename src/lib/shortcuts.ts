@@ -174,26 +174,41 @@ function codeOf(key: string): string | undefined {
   return CODES[key];
 }
 
-type KeyEventLike = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
+/** A key event, or as much of one as matching reads. `target` picks the scope: a key from inside a terminal pane is
+ *  matched as the terminal's. */
+export type KeyEventLike = Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & {
+  target?: EventTarget | null;
+};
+
+/** Whether a key or focus event came from inside a terminal pane (its root carries `data-terminal`). */
+export function isTerminalTarget(target: EventTarget | null | undefined): boolean {
+  return target instanceof Element && target.closest("[data-terminal]") !== null;
+}
+
+/** The scope a key event is matched in: "terminal" when it came from inside a terminal pane. */
+export const scopeOf = (e: KeyEventLike): KeyScope => (isTerminalTarget(e.target) ? "terminal" : "app");
 
 /**
  * Whether `e` is this chord. The modifiers must be exactly the chord's, with one allowance: a symbol or digit matched by
  * its character ignores Shift, since some layouts need Shift to type "/", "[" or "1". Matched by its physical key instead
  * (where ⌥ or the layout changed the character), Shift must agree, so Shift on the "/" key is not "/".
  */
-export function chordMatches(c: Chord, e: KeyEventLike): boolean {
+export function chordMatches(c: Chord, e: KeyEventLike, exactShift = false): boolean {
   if (e.metaKey !== c.meta || e.ctrlKey !== c.ctrl || e.altKey !== c.alt) return false;
   const eventKey = EVENT_KEYS[c.key] ?? c.key;
   const isLetter = /^[A-Z]$/.test(c.key);
   const byChar = isLetter ? e.key.toUpperCase() === c.key : e.key === eventKey;
-  if (byChar) return isLetter || eventKey.length > 1 ? e.shiftKey === c.shift : true;
+  if (byChar) return isLetter || eventKey.length > 1 || exactShift ? e.shiftKey === c.shift : true;
   const code = codeOf(c.key);
   return code !== undefined && e.code === code && e.shiftKey === c.shift;
 }
 
-/** Whether `e` is this shortcut on the current OS. `scope` "terminal" is for the terminal pane's key routing. */
-export function matches(sc: Shortcut, e: KeyEventLike, scope: KeyScope = "app", os: Os = current): boolean {
-  return chordMatches(chordFor(sc, os, scope), e);
+/** Whether `e` is this shortcut on the current OS. The scope follows the event's target unless one is given, so on
+ *  Linux ⌘K is Ctrl+K from the page and Ctrl+Shift+K from a terminal pane, and Ctrl+K stays the shell's there. In a
+ *  pane on Linux, Shift is what tells Raven's chord from the shell's key, so it must agree even on a symbol: Ctrl+\
+ *  (SIGQUIT) and Ctrl+[ (Esc) stay the shell's while Ctrl+Shift+\ and Ctrl+Shift+[ are Raven's. */
+export function matches(sc: Shortcut, e: KeyEventLike, scope: KeyScope = scopeOf(e), os: Os = current): boolean {
+  return chordMatches(chordFor(sc, os, scope), e, scope === "terminal" && os === "linux");
 }
 
 /**
@@ -225,7 +240,7 @@ export const SHORTCUTS = {
   toggleTerminal: shortcut("⌃`"),
   /** Opens a new session pinned to the Target (design §3.1). A Ctrl chord: the same on both OSes. */
   newTerminal: shortcut("⌃⇧`"),
-  /** Maximizes the terminal panel over the editor, and restores it (design §3.1). */
+  /** Maximizes the terminal panel over the editor, and restores it (design §3.1). Reaches Raven from a pane (RAV-134). */
   maximizeTerminal: shortcut("⌃⇧M"),
   /** Turns Capture to engagement on and off (design §3.1, RAV-84). ⇧ already: Ctrl+Alt+C on Linux. */
   captureToEngagement: shortcut("⌘⇧C"),
@@ -238,6 +253,9 @@ export const SHORTCUTS = {
   addHost: shortcut("⌘N"),
   /** ↵ copies a command; with ⌘ it is also logged against the host. */
   copyAndLog: shortcut("⌘↵"),
+  /** Copies; in a terminal pane, the selection (Ctrl+Shift+C on Linux there). */
+  copy: shortcut("⌘C"),
+  /** Pastes; in a terminal pane, as bracketed paste (Ctrl+Shift+V on Linux there). */
   paste: shortcut("⌘V"),
 
   /* Status bar */
@@ -283,3 +301,35 @@ export const SHORTCUTS = {
   undo: shortcut("⌘Z"),
   redo: shortcut("⇧⌘Z", { app: "Ctrl+Shift+Z" }),
 } as const;
+
+/* Keys inside a terminal pane */
+
+/**
+ * Where a key pressed in a terminal pane goes (FR-18, design spec §3.2, docs/specs/terminal.md §3 and §9):
+ * - "raven": past the shell to Raven's own listeners;
+ * - "shell": to the shell, and to none of Raven's listeners;
+ * - "copy": copies the pane's selection; "paste": pastes the clipboard into the shell as bracketed paste;
+ * - "native": the shell's, but left for the webview to act on (⌘V on macOS, whose paste event xterm.js handles).
+ */
+export type PaneKeyRoute = "raven" | "shell" | "copy" | "paste" | "native";
+
+/** Every shortcut in the table, one entry each. */
+export const ALL_SHORTCUTS: readonly Shortcut[] = Object.values(SHORTCUTS).flatMap((v): readonly Shortcut[] =>
+  isShortcutList(v) ? v : [v],
+);
+
+/**
+ * Where `e`, pressed in a terminal pane, goes on `os`. One rule on both OSes, read from the shortcut table, so a key
+ * goes to Raven or to the shell, never both: a key that is any shortcut's chord in the terminal's scope is Raven's,
+ * since `matches` gives Raven's handlers exactly those keys from a pane. That is every ⌘ chord drawn in the table on
+ * macOS, its Ctrl+Shift or Ctrl+Alt form on Linux, and the panel's ^`, ^⇧` and ^⇧M on both. ⌘C and ⌘V (Ctrl+Shift+C
+ * and V on Linux) copy and paste instead. On macOS a ⌘ chord no shortcut binds goes to Raven too, as ⌘ is never the
+ * shell's; every other key is the shell's (letters, Esc, ^C, ⌥ keys, readline's Ctrl+_).
+ */
+export function paneKeyRoute(e: KeyEventLike, os: Os = current): PaneKeyRoute {
+  const is = (sc: Shortcut) => matches(sc, e, "terminal", os);
+  if (is(SHORTCUTS.copy)) return "copy";
+  if (is(SHORTCUTS.paste)) return os === "mac" ? "native" : "paste";
+  if (ALL_SHORTCUTS.some(is)) return "raven";
+  return os === "mac" && e.metaKey ? "raven" : "shell";
+}

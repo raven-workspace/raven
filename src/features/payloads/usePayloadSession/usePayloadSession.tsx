@@ -5,7 +5,7 @@ import { encodePs } from "../../../engines/payloads/encodePs";
 import { LISTENERS, placeholderNames } from "../../../engines/payloads/listeners";
 import type { BuiltPayload, GeneratorId, ListenerId, PayloadDef } from "../../../engines/payloads/types";
 import { api } from "../../../lib/api";
-import { isDialogOpen } from "../../../lib/keys";
+import { isDialogOpen, isRavenEscape } from "../../../lib/keys";
 import { reportError } from "../../../lib/lockSignal";
 import { storeChanged } from "../../../lib/storeChange";
 import type { PayloadBuild } from "../../../types/payloadBuild";
@@ -19,7 +19,7 @@ import { usePayloadsStore } from "../usePayloadsStore";
 import { RavenError } from "../../../types/errors";
 import { anyDrawerOpen } from "../../drawers";
 import "./usePayloadSession.scss";
-import { matches, SHORTCUTS } from "../../../lib/shortcuts";
+import { isTerminalTarget, matches, SHORTCUTS } from "../../../lib/shortcuts";
 
 /** In ⌥1–⌥6 order. */
 export const GENERATORS: { id: GeneratorId; label: string }[] = [
@@ -272,8 +272,9 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
   // ⌥1–⌥6, ⌥L, ⌥H, ⌥O, ⌥W, ⌥B, ⌥F and ⌥T, wherever focus is. Capture phase, so the host view's own ⌥1–⌥3 tabs never see them.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // The Workbench stays mounted under an Arsenal or Notes drawer: ⌥H ⌥L ⌥1–⌥6 then belong to that drawer.
-      if (e.defaultPrevented || isDialogOpen() || otherDrawerOpen()) return;
+      // The Workbench stays mounted under an Arsenal or Notes drawer: ⌥H ⌥L ⌥1–⌥6 then belong to that drawer. In a
+      // terminal pane the ⌥ keys are the shell's (design spec §3.2).
+      if (e.defaultPrevented || isDialogOpen() || otherDrawerOpen() || isTerminalTarget(e.target)) return;
       const code = altCode(e);
       const n = code?.startsWith("Digit") ? Number(code.slice(5)) : NaN;
       if (n >= 1 && n <= GENERATORS.length) {
@@ -292,7 +293,7 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
         e.preventDefault();
         hostRef.current?.open();
       } else if (
-        onEscape && e.key === "Escape" && document.activeElement?.getAttribute("aria-expanded") !== "true"
+        onEscape && isRavenEscape(e) && document.activeElement?.getAttribute("aria-expanded") !== "true"
         // A field that takes Esc itself (the Port chip's "Other…" field) closes first.
         && !document.activeElement?.hasAttribute("data-own-esc")
       ) {

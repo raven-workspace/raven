@@ -4,7 +4,7 @@ import { PIVOT_GOALS, type FillInput } from "../../../engines/checklist/index";
 import { useLibrary } from "../../../engines/library/store";
 import { engagementStuck, hostStuck, type StuckLine } from "../../../engines/stuck/index";
 import { cx } from "../../../lib/cx";
-import { isDialogOpen } from "../../../lib/keys";
+import { isDialogOpen, isRavenEscape } from "../../../lib/keys";
 import type { Host } from "../../../types/host";
 import { shortHostName } from "../../../lib/hostName";
 import { XIcon } from "@phosphor-icons/react";
@@ -69,7 +69,7 @@ export function StuckView({
   useEffect(() => {
     if (!open) return;
     const on = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || isDialogOpen()) return;
+      if (!isRavenEscape(e) || e.defaultPrevented || isDialogOpen()) return;
       e.preventDefault();
       closeRef.current();
     };

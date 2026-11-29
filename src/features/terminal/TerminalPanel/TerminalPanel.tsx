@@ -38,8 +38,8 @@ const openTerminal = (engagementId: string) =>
  * The panel's keys (design spec §3.1, §3.2), from anywhere in the engagement but a dialog. ^` from the page shows the
  * panel and focuses its pane; from the pane it hides the panel and gives focus back. ^⇧` opens a session pinned to the
  * Target, and ^⇧M maximizes the panel over the editor and restores it. ⌘⇧C turns Capture to engagement on and off,
- * shown or hidden. ^`, ^⇧` and ⌘⇧C reach Raven from inside the pane too (TerminalView lets them through); ^⇧M, like
- * every other key without ⌘, goes to the shell there.
+ * shown or hidden. All four reach Raven from inside the pane too: TerminalView lets ^`, ^⇧` and ^⇧M through though
+ * they have no ⌘ (design spec §3.2, RAV-134), and ⌘⇧C as one of Raven's chords.
  */
 function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElement | null>, toggleCapture: () => void) {
   useKeydown((e) => {

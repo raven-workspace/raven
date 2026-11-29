@@ -25,6 +25,15 @@ const h = vi.hoisted(() => {
     binary: ((d: string) => void)[] = [];
     resized: ((s: Size) => void)[] = [];
     focus = vi.fn();
+    selection = "";
+    pasted: string[] = [];
+    getSelection() {
+      return this.selection;
+    }
+    /** Like xterm.js: pastes `text`, bracketed when the shell asked for it. */
+    paste(text: string) {
+      this.pasted.push(text);
+    }
     osc = new Map<number, (data: string) => boolean>();
     parser = {
       registerOscHandler: (ident: number, f: (data: string) => boolean) => {
@@ -210,6 +219,7 @@ import { useCaptureStore, type CaptureEvent } from "../../../features/capture/us
 import { useCaptureNoticeStore } from "../../../features/terminal/useCaptureNoticeStore";
 import { TerminalView, type TerminalHandle } from "../../../features/terminal/TerminalView/TerminalView";
 import { makeQueryClient } from "../../../lib/queryClient";
+import { matches, setOs, SHORTCUTS } from "../../../lib/shortcuts";
 import { RavenError } from "../../../types/errors";
 
 const bytes = (s: string) => [...new TextEncoder().encode(s)];
@@ -522,10 +532,6 @@ describe("TerminalView", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("passes every key to the shell until key routing lands", async () => {
-    await mount();
-    expect(terms[0].keyHandler?.(new KeyboardEvent("keydown", { key: "Escape" }))).toBe(true);
-  });
 
   it("gives its owner focus, find and the drawn screen", async () => {
     const ref = createRef<TerminalHandle>();
@@ -815,5 +821,99 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     await mount();
     const key = new KeyboardEvent("keydown", { key: "C", code: "KeyC", metaKey: true, shiftKey: true });
     expect(terms[0].keyHandler?.(key)).toBe(false);
+  });
+});
+
+describe("TerminalView: key routing (FR-18, design spec §3.2, RAV-88)", () => {
+  const key = (init: KeyboardEventInit, type = "keydown") => new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
+  /** What xterm.js is told, and whether the key went on past the pane. */
+  const press = (e: KeyboardEvent) => ({ toXterm: terms[0].keyHandler!(e), bubbles: !e.cancelBubble, prevented: e.defaultPrevented });
+  let readText: ReturnType<typeof vi.fn<() => Promise<string>>>;
+
+  beforeEach(() => {
+    readText = vi.fn(async () => "id\nwhoami");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText } });
+  });
+
+  it("gives the shell its keys and stops them in the pane, so none of Raven's listeners hears one", async () => {
+    await mount();
+    for (const os of ["mac", "linux"] as const) {
+      setOs(os);
+      for (const init of [{ key: "a" }, { key: "A", shiftKey: true }, { key: "1" }, { key: "?" }, { key: "Escape" }, { key: "c", ctrlKey: true }, { key: "r", ctrlKey: true }, { key: "w", ctrlKey: true }, { key: "l", ctrlKey: true }]) {
+        expect(press(key(init)), `${os} ${JSON.stringify(init)}`).toEqual({ toXterm: true, bubbles: false, prevented: false });
+      }
+    }
+  });
+
+  it("lets Raven's chords through to the window, untouched", async () => {
+    await mount();
+    for (const init of [{ key: "k", metaKey: true }, { key: "l", metaKey: true }, { key: "w", metaKey: true }, { key: "`", code: "Backquote", ctrlKey: true }, { key: "M", code: "KeyM", ctrlKey: true, shiftKey: true }]) {
+      expect(press(key(init)), JSON.stringify(init)).toEqual({ toXterm: false, bubbles: true, prevented: false });
+    }
+    setOs("linux");
+    for (const init of [{ key: "K", ctrlKey: true, shiftKey: true }, { key: "L", ctrlKey: true, shiftKey: true }, { key: "l", ctrlKey: true, altKey: true }]) {
+      expect(press(key(init)), JSON.stringify(init)).toEqual({ toXterm: false, bubbles: true, prevented: false });
+    }
+  });
+
+  it("a capture-phase handler and the shell never both get a key: Ctrl+Shift+\\ flips the split, Ctrl+\\ is SIGQUIT", async () => {
+    // FindingSplit's ⌘\ and NotesPanel's ⌘E are window capture listeners: they hear a pane's keys before xterm.js.
+    const view = await mount();
+    setOs("linux");
+    const acted: string[] = [];
+    const onKey = (e: KeyboardEvent) => {
+      if (matches(SHORTCUTS.flipSplit, e)) acted.push("flip");
+      if (matches(SHORTCUTS.notesScope, e)) acted.push("scope");
+    };
+    window.addEventListener("keydown", onKey, true);
+    const input = document.createElement("textarea");
+    view.container.querySelector(".terminal-view__screen")!.append(input);
+    /** The key as it arrives: through the window's capture listeners, then to xterm.js's handler. */
+    const typeInPane = (init: KeyboardEventInit) => {
+      acted.length = 0;
+      const e = key(init);
+      input.dispatchEvent(e);
+      return { acted: [...acted], toXterm: terms[0].keyHandler!(e) };
+    };
+    try {
+      expect(typeInPane({ key: "|", code: "Backslash", ctrlKey: true, shiftKey: true })).toEqual({ acted: ["flip"], toXterm: false });
+      expect(typeInPane({ key: "\\", code: "Backslash", ctrlKey: true })).toEqual({ acted: [], toXterm: true });
+      expect(typeInPane({ key: "E", code: "KeyE", ctrlKey: true, shiftKey: true })).toEqual({ acted: ["scope"], toXterm: false });
+      expect(typeInPane({ key: "e", code: "KeyE", ctrlKey: true })).toEqual({ acted: [], toXterm: true });
+    } finally {
+      window.removeEventListener("keydown", onKey, true);
+    }
+  });
+
+  it("⌘C copies the selection, and copies nothing without one", async () => {
+    await mount();
+    terms[0].selection = "10.0.0.5  open  445";
+    expect(press(key({ key: "c", metaKey: true }))).toEqual({ toXterm: false, bubbles: false, prevented: true });
+    expect(clipboard.copyPlain).toHaveBeenCalledWith("10.0.0.5  open  445");
+    terms[0].selection = "";
+    press(key({ key: "c", metaKey: true }));
+    expect(clipboard.copyPlain).toHaveBeenCalledTimes(1);
+  });
+
+  it("⌘V is left to the webview, whose paste event xterm.js pastes as bracketed paste", async () => {
+    await mount();
+    expect(press(key({ key: "v", metaKey: true }))).toEqual({ toXterm: true, bubbles: false, prevented: false });
+    expect(readText).not.toHaveBeenCalled();
+  });
+
+  it("on Linux, Ctrl+Shift+C copies the selection and Ctrl+Shift+V pastes the clipboard as bracketed paste, once", async () => {
+    await mount();
+    setOs("linux");
+    terms[0].selection = "root:x:0:0";
+    expect(press(key({ key: "C", ctrlKey: true, shiftKey: true }))).toEqual({ toXterm: false, bubbles: false, prevented: true });
+    expect(clipboard.copyPlain).toHaveBeenCalledWith("root:x:0:0");
+    expect(press(key({ key: "V", ctrlKey: true, shiftKey: true }))).toEqual({ toXterm: false, bubbles: false, prevented: true });
+    // xterm.js asks about the keyup as well: it pastes nothing more.
+    press(key({ key: "V", ctrlKey: true, shiftKey: true }, "keyup"));
+    await waitFor(() => expect(terms[0].pasted).toEqual(["id\nwhoami"]));
+    expect(readText).toHaveBeenCalledTimes(1);
+    // ^C and ^V without Shift are the shell's.
+    expect(press(key({ key: "c", ctrlKey: true })).toXterm).toBe(true);
+    expect(press(key({ key: "v", ctrlKey: true })).toXterm).toBe(true);
   });
 });
