@@ -237,3 +237,49 @@ fn a_pin_keeps_its_place_as_trimming_shifts_every_row_and_says_when_its_start_is
     assert_eq!(read.text, screen.plain_text().unwrap());
     assert!(read.text.ends_with(&format!("line {}", n - 1)));
 }
+
+/// libghostty-vt's effect callbacks (`libghostty_vt::effect`): it acts on a clipboard write or read (OSC 52, OSC 1337
+/// Copy, OSC 5522) or answers a query (DA, XTVERSION, ENQ, a size or colour-scheme report) only through one of these,
+/// and writes the answer to the PTY only through `on_pty_write`.
+const EFFECT_CALLBACKS: &[&str] = &[
+    "on_bell", "on_clipboard_read", "on_clipboard_write", "on_color_scheme", "on_desktop_notification",
+    "on_device_attributes", "on_enquiry", "on_program_status", "on_progress_report", "on_pty_write",
+    "on_pwd_changed", "on_render_hold", "on_reset", "on_resize_window", "on_semantic_prompt", "on_size",
+    "on_title_changed", "on_unknown_sequence", "on_xtversion",
+];
+
+fn rust_sources(dir: &std::path::Path, found: &mut Vec<(std::path::PathBuf, String)>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_sources(&path, found);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            let text = std::fs::read_to_string(&path).unwrap();
+            found.push((path, text));
+        }
+    }
+}
+
+/// An OSC 52 write reaches no clipboard (SR-2, RAV-69, RAV-81). libghostty-vt only writes a clipboard through a
+/// clipboard callback, and Raven registers none: of its effect callbacks, Raven's code registers OSC 133's alone. So
+/// a change that adds a clipboard or query handler fails here, and has to come with the owner prompt the issue asks
+/// for. Through the webview it is `output_filter`'s tests and the session tests that show OSC 52 never arrives.
+#[test]
+fn osc_52_reaches_no_clipboard_because_raven_registers_no_clipboard_or_query_handler() {
+    let mut sources = Vec::new();
+    rust_sources(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut sources);
+    assert!(sources.iter().any(|(path, _)| path.ends_with("terminal/mod.rs")), "read the terminal's sources");
+    let mut registered: Vec<&str> = EFFECT_CALLBACKS
+        .iter()
+        .copied()
+        .filter(|name| sources.iter().any(|(_, text)| text.contains(&format!(".{name}("))))
+        .collect();
+    registered.sort_unstable();
+    assert_eq!(registered, ["on_semantic_prompt"]);
+
+    // And fed to the screen Raven builds, a write and a read do nothing it can see: no text, nothing to answer.
+    let mut screen = Screen::new(80, 4).unwrap();
+    screen.feed(b"before\x1b]52;c;cm0gLXJmIH4K\x07\x1b]52;c;?\x07\x1b]5522;type=write\x07after");
+    let text = screen.plain_text().unwrap();
+    assert_eq!(text.trim_end(), "beforeafter");
+}

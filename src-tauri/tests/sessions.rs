@@ -696,3 +696,98 @@ fn a_scrollback_trim_while_a_command_runs_leaves_its_output_whole_or_marks_it_cu
 
 /// Scrollback for the trim test: two pages of about 465 rows each at 100 columns, past the screen itself.
 const TRIMMED_SCROLLBACK: usize = 512 * 1024;
+
+/// Target output that tries the webview (SR-2, RAV-81): a clipboard write and a clipboard read (OSC 52, also as the
+/// 8-bit OSC), links to `javascript:` and `file:` targets (OSC 8), a title carrying markup (OSC 0 and 2), and colour
+/// queries xterm.js would answer into the shell (OSC 10 and 4).
+const HOSTILE_OSC: &[u8] = b"start\n\
+    \x1b]52;c;cm0gLXJmIH4K\x07\
+    \x1b]52;c;?\x1b\\\
+    \xc2\x9d52;p;cGFzdGU=\xc2\x9c\
+    \x1b]8;;javascript:alert(document.domain)\x07js-link\x1b]8;;\x07\n\
+    \x1b]8;id=1;file:///etc/passwd\x1b\\file-link\x1b]8;;\x1b\\\n\
+    \x1b]0;<img src=x onerror=alert(1)>\x07\
+    \x1b]2;pwned-title\x07\
+    \x1b]10;?\x07\x1b]4;1;?\x1b\\\
+    end\n";
+
+/// What of `HOSTILE_OSC` must never reach the webview. The 8-bit OSC 52's payload is checked apart: libghostty-vt
+/// reads it as text, so a redraw shows it as text.
+const HOSTILE_PARTS: &[&str] =
+    &["]52;", "\u{9d}", "cm0gLXJmIH4K", "javascript:", "file:///etc/passwd", "]8;", "onerror", "pwned-title", "]10;?", ";?"];
+
+fn assert_none_hostile(what: &str, bytes: &[u8]) {
+    let text = String::from_utf8_lossy(bytes);
+    for part in HOSTILE_PARTS {
+        assert!(!text.contains(part), "{what} carries {part:?}: {text:?}");
+    }
+}
+
+/// None of `HOSTILE_OSC`'s clipboard writes, link targets or titles reaches the webview, live or in a redraw, while
+/// the links' text does and libghostty-vt still reads it all. A signed mark's place still counts in what the pane
+/// got, though the filter dropped bytes before it.
+fn hostile_osc_never_reaches_the_webview(r: &Rig) {
+    std::fs::write(r.folder.join("hostile.txt"), HOSTILE_OSC).unwrap();
+    let (session, spawned) = r.spawn(None);
+    r.wait_prompt(&session);
+    let pane = Buffer::default();
+    let attached = r.manager.attach(&session.id, Box::new(pane.clone())).unwrap();
+    r.run(&session, "cat hostile.txt");
+    let finished = filed(r, 1);
+    r.wait_prompt(&session);
+    std::thread::sleep(Duration::from_millis(200));
+
+    // Capture files plain text from libghostty-vt (SR-3): no sequence, only the links' text. libghostty-vt reads the
+    // 8-bit OSC as text where xterm.js would run it, so that one's payload is filed as text, never run.
+    assert!(finished[0].output.contains("js-link\nfile-link\nend"), "{:?}", finished[0].output);
+    assert!(!finished[0].output.contains('\x1b') && !finished[0].output.contains("javascript:"), "{:?}", finished[0].output);
+    assert!(r.text(&session).contains("js-link"), "the screen shows the link's text");
+
+    let live: Vec<u8> = pane.messages()[1..].concat();
+    assert_none_hostile("the live output", &live);
+    assert_none_hostile("the spawn's sink", &spawned.messages().concat());
+    // libghostty-vt prints the 8-bit OSC as text, but xterm.js would run it: it is never sent live.
+    assert!(!String::from_utf8_lossy(&live).contains("52;p;cGFzdGU="), "the live output carries the 8-bit OSC 52");
+    let text = String::from_utf8_lossy(&live);
+    assert!(text.contains("js-link") && text.contains("file-link") && text.contains("end"), "{text:?}");
+
+    let shown = finished[0].shown.expect("an attached renderer");
+    assert_eq!(shown.attach, attached.attach);
+    let start = shown.output_start.expect("its 133;C was sent to the pane") as usize;
+    let end = shown.output_end as usize;
+    let before_start = String::from_utf8_lossy(&live[..start]);
+    assert!(before_start.ends_with('\x07') && before_start.contains("133;C;cmdline_url=cat%20hostile.txt"), "{before_start:?}");
+    let output_and_end = String::from_utf8_lossy(&live[start..end]);
+    let d = output_and_end.rfind("\x1b]133;D;").expect("a 133;D");
+    assert!(output_and_end[d..].contains(&format!("raven_secret={}\x07", attached.mark_secret)), "{output_and_end:?}");
+    assert!(output_and_end.ends_with('\x07') && output_and_end.contains("end"), "{output_and_end:?}");
+
+    // A webview that reloads is redrawn from libghostty-vt, which read the links and titles: they stay out of it too.
+    let again = Buffer::default();
+    r.manager.attach(&session.id, Box::new(again.clone())).unwrap();
+    let begun = Instant::now();
+    while again.messages().is_empty() {
+        assert!(begun.elapsed() < Duration::from_secs(5), "no redraw");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let redraw = &again.messages()[0];
+    assert_none_hostile("the redraw", redraw);
+    // Played into a fresh terminal, it still shows the links' text.
+    let mut replay = Screen::new(100, 30).unwrap();
+    replay.feed(redraw);
+    let shown = replay.plain_text().unwrap();
+    assert!(shown.contains("js-link\nfile-link\nend"), "{shown:?}");
+    r.manager.close(&session.id).unwrap();
+}
+
+#[test]
+fn zsh_hostile_osc_never_reaches_the_webview() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    hostile_osc_never_reaches_the_webview(&r);
+}
+
+#[test]
+fn bash_hostile_osc_never_reaches_the_webview() {
+    let r = rig("bash", &[(".bash_profile", "export PS1='test$ '\n")]);
+    hostile_osc_never_reaches_the_webview(&r);
+}

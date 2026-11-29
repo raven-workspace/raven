@@ -6,7 +6,8 @@
 //! counts only when its mark carries that secret, as VS Code's shell integration does with its nonce.
 //!
 //! libghostty-vt doesn't report a mark's other options, so this reads Raven's marks from the raw byte stream itself.
-//! It only reads: the bytes still go to libghostty-vt and the webview unchanged, forged marks included.
+//! It only reads: the bytes still go to libghostty-vt unchanged, forged marks included, and `output_filter` lets
+//! every OSC 133 through to the webview as it is.
 
 use rand::RngCore;
 
