@@ -394,6 +394,27 @@ pub fn by_capture_key(conn: &Connection, key: &str) -> AppResult<Option<LogEntry
     id.map(|id| get(conn, &id)).transpose()
 }
 
+/// Records that the entry's interpreters finished having found nothing to file, so Capture never runs them again
+/// (docs/specs/terminal.md §7). When they file something, `extractions::file` records it with the extraction. The
+/// first time is kept.
+pub fn set_interpreted(conn: &Connection, id: &str) -> AppResult<()> {
+    let n = conn.execute("UPDATE log_entries SET interpreted_at = coalesce(interpreted_at, ?2) WHERE id = ?1", params![id, now_ms()])?;
+    if n == 0 { Err(AppError::NotFound) } else { Ok(()) }
+}
+
+/// Whether the entry's interpreters finished: they found nothing, or they filed an extraction (undone or not). False
+/// only when a reload cut them off after the entry was saved, so the drain runs them before the ack.
+pub fn interpreted(conn: &Connection, id: &str) -> AppResult<bool> {
+    conn.query_row(
+        "SELECT interpreted_at IS NOT NULL OR EXISTS (SELECT 1 FROM extractions WHERE log_entry_id = ?1) \
+         FROM log_entries WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or(AppError::NotFound)
+}
+
 pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
     delete_by_id(conn, "log_entries", id)
 }
@@ -520,6 +541,27 @@ mod tests {
         // And it stays cleared on a later edit that omits it.
         let later = update(c, &en.id, input(cmd())).unwrap();
         assert_eq!(later.payload_id, None);
+    }
+
+    #[test]
+    fn an_entry_records_once_that_its_interpreters_finished() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng(c);
+        let en = create(c, &e, input(cmd())).unwrap();
+        assert!(!interpreted(c, &en.id).unwrap(), "saved, but its interpreters haven't finished");
+        set_interpreted(c, &en.id).unwrap();
+        assert!(interpreted(c, &en.id).unwrap());
+        let first: i64 = c.query_row("SELECT interpreted_at FROM log_entries WHERE id = ?1", [&en.id], |r| r.get(0)).unwrap();
+        c.execute("UPDATE log_entries SET interpreted_at = 1 WHERE id = ?1", [&en.id]).unwrap();
+        set_interpreted(c, &en.id).unwrap();
+        let kept: i64 = c.query_row("SELECT interpreted_at FROM log_entries WHERE id = ?1", [&en.id], |r| r.get(0)).unwrap();
+        assert_eq!(kept, 1, "the first time is kept (was {first})");
+        // An edit keeps it.
+        update(c, &en.id, input(cmd())).unwrap();
+        assert!(interpreted(c, &en.id).unwrap());
+        assert!(matches!(interpreted(c, "nope"), Err(AppError::NotFound)));
+        assert!(matches!(set_interpreted(c, "nope"), Err(AppError::NotFound)));
     }
 
     #[test]

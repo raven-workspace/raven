@@ -221,6 +221,8 @@ pub fn file(conn: &Connection, engagement_id: &str, log_entry_id: &str, proofs: 
     f.tried_pairs(&proofs.tried_pairs)?;
     f.vectors(&proofs.vectors)?;
     let filed = f.finish()?;
+    // The interpreters finished: Capture never runs them on this entry again (docs/specs/terminal.md §7).
+    tx.execute("UPDATE log_entries SET interpreted_at = coalesce(interpreted_at, ?2) WHERE id = ?1", params![log_entry_id, now_ms()])?;
     tx.commit()?;
     Ok(filed)
 }
@@ -1095,6 +1097,21 @@ mod tests {
         assert_eq!(state(&c), before);
         // Nothing is left half open: the next filing works.
         file(&c, "e", "l1", &everything()).unwrap();
+    }
+
+    #[test]
+    fn filing_records_that_the_entry_was_interpreted_and_a_failure_does_not() {
+        let c = vault();
+        earlier_work(&c);
+        assert!(!crate::log::interpreted(&c, "l1").unwrap());
+        let mut bad = everything();
+        bad.vectors.push(VectorProof { host_id: "h1".into(), title: " ".into() });
+        assert!(file(&c, "e", "l1", &bad).is_err());
+        assert!(!crate::log::interpreted(&c, "l1").unwrap(), "a filing that wrote nothing leaves them to run again");
+        file(&c, "e", "l1", &everything()).unwrap();
+        let at: Option<i64> = c.query_row("SELECT interpreted_at FROM log_entries WHERE id = 'l1'", [], |r| r.get(0)).unwrap();
+        assert!(at.is_some(), "stamped in the extraction's own transaction");
+        assert!(crate::log::interpreted(&c, "l1").unwrap());
     }
 
     #[test]

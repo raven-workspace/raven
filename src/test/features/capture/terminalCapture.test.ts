@@ -200,15 +200,97 @@ describe("Capture", () => {
 
     const create = vi.spyOn(fake, "logCreate");
     const file = vi.spyOn(fake, "extractionFile");
+    const engagement = vi.spyOn(fake, "engagementGet");
     await drainCaptured(qc);
     expect(create).not.toHaveBeenCalled();
+    // Its interpreters finished: nothing runs again.
     expect(file).not.toHaveBeenCalled();
+    expect(engagement).not.toHaveBeenCalled();
     expect((await fake.logList(eng.id)).map((e) => e.id)).toEqual([entry!.id]);
     expect((await fake.servicesList(forge.id)).map((s) => s.port).sort((a, b) => a - b)).toEqual([22, 80, 445]);
     expect(fakeTerminal.pending()).toEqual([]);
     const [event] = useCaptureStore.getState().events;
     expect(event).toMatchObject({ commandId: id, outcome: "filed", entryId: entry!.id, hostIds: [forge.id], error: null });
     expect(event!.outcome === "filed" && event!.summary?.counts.join(" ")).toMatch(/3 services/);
+  });
+
+  it("finishes the interpreters when a reload falls between saving the entry and filing what it proves", async () => {
+    const { eng, forge, session } = await seed();
+    const id = fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    // The entry is saved; the webview reloads before the store files what its output proves, and before the ack.
+    vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
+    vi.spyOn(fake, "terminalFinishedAck").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
+    await drainCaptured(qc);
+    const [entry] = await fake.logList(eng.id);
+    expect(await fake.servicesList(forge.id)).toEqual([]);
+    expect(await fake.extractionGet(entry!.id)).toBeNull();
+    expect(fakeTerminal.pending().map((c) => c.id)).toEqual([id]);
+    useCaptureStore.getState().reset();
+
+    const create = vi.spyOn(fake, "logCreate");
+    const file = vi.spyOn(fake, "extractionFile");
+    file.mockClear(); // the same spy as the interrupted save's
+    await drainCaptured(qc);
+    expect(create).not.toHaveBeenCalled();
+    expect(file).toHaveBeenCalledTimes(1);
+    expect(file).toHaveBeenCalledWith(eng.id, entry!.id, expect.anything());
+    expect((await fake.logList(eng.id)).map((e) => e.id)).toEqual([entry!.id]);
+    expect((await fake.servicesList(forge.id)).map((s) => s.port).sort((a, b) => a - b)).toEqual([22, 80, 445]);
+    expect(fakeTerminal.pending()).toEqual([]);
+    const [event] = useCaptureStore.getState().events;
+    expect(event).toMatchObject({ commandId: id, outcome: "filed", entryId: entry!.id, hostIds: [forge.id], error: null });
+    expect(event!.outcome === "filed" && event!.summary?.counts.join(" ")).toMatch(/3 services/);
+    // Undo still takes back what the finished run filed.
+    await undoCaptured(qc, eng.id, entry!.id);
+    expect(await fake.servicesList(forge.id)).toEqual([]);
+  });
+
+  it("finishes the interpreters even if Capture was turned off after the entry was saved", async () => {
+    const { eng, forge, session } = await seed();
+    fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
+    vi.spyOn(fake, "terminalFinishedAck").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
+    await drainCaptured(qc);
+    await setCaptureOn(qc, eng.id, false);
+    await drainCaptured(qc);
+    expect((await fake.servicesList(forge.id)).map((s) => s.port).sort((a, b) => a - b)).toEqual([22, 80, 445]);
+    expect(fakeTerminal.pending()).toEqual([]);
+  });
+
+  it("files what a new host's scan proves when the reload came after the save made the host", async () => {
+    const { eng, session } = await seed();
+    const scan = NMAP.replace("192.0.2.20", "192.0.2.30");
+    fakeTerminal.finish(session.id, { command: "nmap -p- 192.0.2.30", output: scan });
+    vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
+    vi.spyOn(fake, "terminalFinishedAck").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
+    await drainCaptured(qc);
+    const made = (await fake.hostsList(eng.id)).find((h) => h.ip === "192.0.2.30")!;
+    expect(await fake.servicesList(made.id)).toEqual([]);
+    await drainCaptured(qc);
+    expect((await fake.servicesList(made.id)).map((s) => s.port).sort((a, b) => a - b)).toEqual([22, 80, 445]);
+    expect((await fake.hostsList(eng.id)).filter((h) => h.ip === "192.0.2.30")).toHaveLength(1);
+  });
+
+  it("doesn't rerun interpreters that found nothing when a reload falls before the ack", async () => {
+    const { eng, session } = await seed();
+    const id = fakeTerminal.finish(session.id, { command: "ls -la", output: "total 0" });
+    vi.spyOn(fake, "terminalFinishedAck").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
+    await drainCaptured(qc);
+    const [entry] = await fake.logList(eng.id);
+    expect(await fake.extractionGet(entry!.id)).toBeNull();
+    expect(await fake.logInterpreted(entry!.id)).toBe(true);
+    useCaptureStore.getState().reset();
+
+    // Rerunning them would read the engagement and its hosts again.
+    const engagement = vi.spyOn(fake, "engagementGet");
+    const file = vi.spyOn(fake, "extractionFile");
+    const mark = vi.spyOn(fake, "logSetInterpreted");
+    await drainCaptured(qc);
+    expect(engagement).not.toHaveBeenCalled();
+    expect(file).not.toHaveBeenCalled();
+    expect(mark).not.toHaveBeenCalled();
+    expect(fakeTerminal.pending()).toEqual([]);
+    expect(useCaptureStore.getState().events).toEqual([expect.objectContaining({ commandId: id, outcome: "filed", entryId: entry!.id, summary: null, error: null })]);
   });
 
   it("a failed save keeps the command, and it is filed once later", async () => {

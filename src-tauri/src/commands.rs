@@ -396,6 +396,16 @@ pub async fn log_by_capture_key(app: AppHandle, key: String) -> AppResult<Option
 }
 
 #[tauri::command]
+pub async fn log_set_interpreted(app: AppHandle, id: String) -> AppResult<()> {
+    with_vault(app, move |v| log::set_interpreted(v.conn()?, &id)).await
+}
+
+#[tauri::command]
+pub async fn log_interpreted(app: AppHandle, id: String) -> AppResult<bool> {
+    with_vault(app, move |v| log::interpreted(v.conn()?, &id)).await
+}
+
+#[tauri::command]
 pub async fn log_delete(app: AppHandle, id: String) -> AppResult<()> {
     with_vault(app, move |v| log::delete(v.conn()?, &id)).await
 }
