@@ -71,6 +71,8 @@ export interface SaveCaptureArgs {
   onHostCreated?: (host: Host) => void;
   /** Where the entry came from: the log entry tab (the default), or Capture filing a finished terminal command. */
   source?: "log-entry-tab" | "terminal";
+  /** Capture only: the finished command's key, stored with the entry so the command is filed once. */
+  captureKey?: string;
 }
 
 export interface SaveCaptureResult {
@@ -89,7 +91,7 @@ type Scan = NonNullable<CaptureDraft["scan"]>;
  * `EntryChangeError`; one before it reports the error and the hosts it made, and throws the store's error.
  */
 export async function saveCapture(qc: QueryClient, args: SaveCaptureArgs): Promise<SaveCaptureResult> {
-  const { engagementId, draft, edits, image, draftInput, onHostCreated, source = "log-entry-tab" } = args;
+  const { engagementId, draft, edits, image, draftInput, onHostCreated, source = "log-entry-tab", captureKey } = args;
   const hostIds = [...edits.hostIds];
   const hosts = [...args.hosts];
   const createdHostIds: string[] = [];
@@ -125,6 +127,7 @@ export async function saveCapture(qc: QueryClient, args: SaveCaptureArgs): Promi
       content: edits.content,
       ...(edits.payloadId ? { payloadId: edits.payloadId, payloadValues: edits.payloadValues ?? null } : {}),
       attachment: image,
+      ...(captureKey ? { captureKey } : {}),
     });
   } catch (e) {
     // Nothing was saved but the hosts made for its new IPs. A `locked` rejection must reach the vault gate.

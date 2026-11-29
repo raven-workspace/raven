@@ -19,6 +19,8 @@ export type TerminalOutput = (bytes: Uint8Array) => void;
 export interface CapturedCommand {
   /** Raven's number for the command, unique while the app runs. */
   id: number;
+  /** Unique across app runs (the run's id and `id`): the Log entry the command is filed as keeps it (RAV-139). */
+  key: string;
   sessionId: string;
   engagementId: string;
   /** The host the session is pinned to (what `$RHOST` names); null for the engagement alone. */

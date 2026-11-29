@@ -66,6 +66,9 @@ export interface LogEntryInput {
   payloadValues?: Record<string, string> | null;
   at?: number | null;
   attachment?: NewAttachment | null;
+  /** Capture only: the key of the finished command the entry is filed from (`CapturedCommand.key`). Ignored on
+   *  update. */
+  captureKey?: string | null;
 }
 
 /** Mirrors the Rust `Progress`: per-engagement host and flag counts. */

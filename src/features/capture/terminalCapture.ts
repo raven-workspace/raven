@@ -34,9 +34,17 @@ export type CaptureOutcome =
 /**
  * Files one finished command, unless Capture is off for its engagement or the skip list catches it. Its host comes
  * from the log entry tab's attribution, where `$RHOST` names the session's pinned host; the pin is never a fallback.
+ * A command is filed once: the entry keeps the command's key, and a command already in the Log (its save outlived a
+ * reload before the ack) is reported as filed again, without a second entry or a second run of its interpreters.
  */
 export async function fileCaptured(qc: QueryClient, command: CapturedCommand): Promise<CaptureOutcome> {
   try {
+    const already = await api.logByCaptureKey(command.key);
+    if (already) {
+      const extraction = await api.extractionGet(already.id);
+      const summary = extraction && !extraction.undoneAt ? extraction.summary : null;
+      return { outcome: "filed", entryId: already.id, hostIds: already.hostIds, summary, error: null };
+    }
     const engagement = await api.engagementGet(command.engagementId);
     if (!engagement.captureOn) return { outcome: "skipped", reason: "off" };
     const skip = captureSkip(command);
@@ -79,6 +87,7 @@ export async function fileCaptured(qc: QueryClient, command: CapturedCommand): P
         image: null,
         hosts,
         source: "terminal",
+        captureKey: command.key,
       });
       return { outcome: "filed", entryId: entry.id, hostIds: entry.hostIds, summary, error: null };
     } catch (e) {
@@ -109,6 +118,7 @@ let draining: Promise<void> = Promise.resolve();
  * Files every finished command Rust holds, in order, recording what became of each in the capture store. Rust keeps a
  * command until it is acknowledged here, once filed or deliberately skipped, so a lock, a reload or a failed save
  * mid-way leaves it, and the ones after it, waiting for the next drain: the next finished command, or the unlock.
+ * One whose entry was saved before the interruption is found by its key then, and only acknowledged.
  */
 export function drainCaptured(qc: QueryClient): Promise<void> {
   draining = draining.then(async () => {
@@ -127,7 +137,7 @@ export function drainCaptured(qc: QueryClient): Promise<void> {
       try {
         await api.terminalFinishedAck([command.id]);
       } catch (e) {
-        // Rust still holds it; a later drain would file it twice, so stop here rather than go on.
+        // Rust still holds it: stop here, in order. The next drain finds its entry by key and files nothing new.
         reportError(e);
         return;
       }

@@ -5,7 +5,8 @@
 //! The queue is memory only, like the rest of a session's state, and outlives a vault lock: a command that finishes
 //! behind the lock waits, and is filed once the vault is open again. `pending` lists it without removing it; only
 //! `ack`, once the webview has filed or skipped it, takes it out, so a lock, a reload or a failed save mid-way leaves
-//! it waiting.
+//! it waiting. Each command carries a key unique across app runs, which the entry it is filed as keeps, so a reload
+//! between the save and the ack files nothing twice (RAV-139): the drain finds the key in the Log and only acks.
 
 use std::sync::Mutex;
 
@@ -19,6 +20,8 @@ use super::session::{FinishedCommand, SessionId, SessionInfo};
 pub struct CapturedCommand {
     /// Raven's number for this command, unique while the app runs: what the webview reports it was filed as.
     pub id: u64,
+    /// Unique across app runs: this run's id and `id`. The Log entry the command is filed as keeps it.
+    pub key: String,
     pub session_id: SessionId,
     pub engagement_id: String,
     /// The host the session is pinned to: what `$RHOST` names. `None` for the engagement alone.
@@ -31,9 +34,16 @@ pub struct CapturedCommand {
 }
 
 /// Finished commands, oldest first, each numbered as it arrives.
-#[derive(Default)]
 pub struct CaptureQueue {
+    /// New each time the app starts, since numbers start again at 1 with it.
+    run: String,
     inner: Mutex<(u64, Vec<CapturedCommand>)>,
+}
+
+impl Default for CaptureQueue {
+    fn default() -> Self {
+        CaptureQueue { run: uuid::Uuid::new_v4().to_string(), inner: Mutex::default() }
+    }
 }
 
 impl CaptureQueue {
@@ -44,6 +54,7 @@ impl CaptureQueue {
         let id = inner.0;
         inner.1.push(CapturedCommand {
             id,
+            key: format!("{}:{id}", self.run),
             session_id: info.id.clone(),
             engagement_id: info.engagement_id.clone(),
             host_id: info.host_id.clone(),
@@ -124,5 +135,18 @@ mod tests {
         assert_eq!(j["hostId"], "h1");
         assert_eq!(j["outputCutShort"], true);
         assert_eq!(j["exitCode"], 0);
+        assert_eq!(j["key"], format!("{}:1", q.run));
+    }
+
+    #[test]
+    fn a_key_is_unique_across_app_runs() {
+        let (this_run, next_run) = (CaptureQueue::default(), CaptureQueue::default());
+        this_run.push(&info("forge", None), &finished("id", 0));
+        this_run.push(&info("forge", None), &finished("id", 0));
+        next_run.push(&info("forge", None), &finished("id", 0));
+        let (a, b) = (this_run.pending(), next_run.pending());
+        assert_eq!((a[0].id, b[0].id), (1, 1), "numbers start again with each run");
+        assert_ne!(a[0].key, a[1].key);
+        assert_ne!(a[0].key, b[0].key, "the run id tells them apart");
     }
 }
