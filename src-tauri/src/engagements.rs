@@ -336,12 +336,39 @@ pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
     delete_by_id(conn, "engagements", id)
 }
 
-/// Where engagement folders go: `~/Raven`.
-pub fn folder_root() -> AppResult<PathBuf> {
+/// The name of the folder in home that new engagement folders go in. On macOS it is `Raven.noindex`, because a
+/// `*.noindex` name above the files is the one thing that keeps Spotlight out on current macOS (RAV-154). Linux has
+/// no Spotlight, so it is `Raven`.
+#[cfg(target_os = "macos")]
+const FOLDER_ROOT: &str = "Raven.noindex";
+#[cfg(not(target_os = "macos"))]
+const FOLDER_ROOT: &str = "Raven";
+
+/// Where engagement folders went before RAV-154. An engagement keeps the folder stored on it, so those made there stay
+/// there; nothing is ever moved.
+const LEGACY_FOLDER_ROOT: &str = "Raven";
+
+fn home() -> AppResult<PathBuf> {
     std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
-        .map(|home| PathBuf::from(home).join("Raven"))
+        .map(PathBuf::from)
         .ok_or_else(|| AppError::Io("HOME is not set, so there is nowhere for the engagement folder".into()))
+}
+
+/// Where new engagement folders go: `~/Raven.noindex` on macOS, `~/Raven` on Linux.
+pub fn folder_root() -> AppResult<PathBuf> {
+    Ok(home()?.join(FOLDER_ROOT))
+}
+
+/// Every root an engagement folder may be in, for the launch-time Time Machine sweep: the one new folders go in, and on
+/// macOS the `~/Raven` that older ones are still in.
+pub fn folder_roots() -> AppResult<Vec<PathBuf>> {
+    let home = home()?;
+    let mut roots = vec![home.join(FOLDER_ROOT)];
+    if FOLDER_ROOT != LEGACY_FOLDER_ROOT {
+        roots.push(home.join(LEGACY_FOLDER_ROOT));
+    }
+    Ok(roots)
 }
 
 /// The engagement folder: an ordinary, unencrypted directory where the engagement's sessions start (GLOSSARY).
@@ -370,7 +397,7 @@ pub fn folder(conn: &Connection, root: &Path, engagement_id: &str) -> AppResult<
                     params![candidate.to_string_lossy(), engagement_id],
                     |r| r.get(0),
                 )?;
-                // `~/Raven` is shared by every vault (dev, overhaul, release), and a deleted engagement's folder stays:
+                // The root is shared by every vault (dev, overhaul, release), and a deleted engagement's folder stays:
                 // a folder on disk may hold another engagement's files.
                 if !taken && !candidate.exists() {
                     break candidate;
@@ -895,6 +922,38 @@ mod tests {
         std::fs::write(root.path().join("forge").join("loot.txt"), "not this engagement's").unwrap();
         let a = eng(&c, "Forge");
         assert_eq!(folder(&c, root.path(), &a).unwrap(), (root.path().join("forge-2"), true));
+    }
+
+    #[test]
+    fn a_stored_folder_wins_over_a_new_root() {
+        // An engagement whose folder was made in `~/Raven` before RAV-154 keeps it after the root moves.
+        let c = conn();
+        let old_root = tempfile::tempdir().unwrap();
+        let new_root = tempfile::tempdir().unwrap();
+        let a = eng(&c, "Forge");
+        let (fa, _) = folder(&c, old_root.path(), &a).unwrap();
+        std::fs::write(fa.join("loot.txt"), "kept").unwrap();
+        assert_eq!(folder(&c, new_root.path(), &a).unwrap(), (fa.clone(), false));
+        assert!(fa.join("loot.txt").is_file(), "nothing moved");
+        assert!(!new_root.path().join("forge").exists(), "nothing made in the new root");
+        let b = eng(&c, "Gamma");
+        assert_eq!(folder(&c, new_root.path(), &b).unwrap(), (new_root.path().join("gamma"), true));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn on_macos_new_folders_go_where_spotlight_never_looks() {
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        assert_eq!(folder_root().unwrap(), home.join("Raven.noindex"));
+        assert_eq!(folder_roots().unwrap(), vec![home.join("Raven.noindex"), home.join("Raven")]);
+    }
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn on_linux_the_root_stays_raven() {
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        assert_eq!(folder_root().unwrap(), home.join("Raven"));
+        assert_eq!(folder_roots().unwrap(), vec![home.join("Raven")]);
     }
 
     #[test]
