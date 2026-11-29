@@ -52,6 +52,15 @@ const h = vi.hoisted(() => {
     attachCustomKeyEventHandler(handler: (e: KeyboardEvent) => boolean) {
       this.keyHandler = handler;
     }
+    // What the captured-line marks use; no output arrives here, so they mark nothing.
+    parser = { registerOscHandler: () => ({ dispose() {} }) };
+    buffer = { active: { type: "normal", cursorX: 0, cursorY: 0, baseY: 0 }, onBufferChange: () => ({ dispose() {} }) };
+    registerMarker() {
+      return { line: 0, isDisposed: false, dispose() {} };
+    }
+    registerDecoration() {
+      return undefined;
+    }
     onData() {}
     onBinary() {}
     onResize() {}
@@ -89,7 +98,9 @@ const E1: Engagement = {
   domain: null, startsAt: null, endsAt: null, timeboxStart: null, timeboxMinutes: null, status: "active",
   createdAt: 1, updatedAt: 1, lastActivityAt: null, lastRanOn: null, msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true,
 };
-const E2: Engagement = { ...E1, id: "e2", name: "Lab Yy" };
+const E2: Engagement = { ...E1, id: "e2", name: "Lab Yy", captureOn: false };
+/** Each engagement's Capture setting, as the vault holds it. */
+let captureOn: Record<string, boolean> = {};
 const host = (id: string, name: string, ip: string): Host => ({
   id, engagementId: "e1", name, ip, os: null, boardColumn: "information-gathering", boardManual: false,
   dualHomed: false, boardDerived: null, accessReviewedAt: null, adSet: null, adSetEffective: false, access: "none", createdAt: 1, updatedAt: 1,
@@ -155,8 +166,14 @@ beforeEach(() => {
     windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: false, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [],
   });
   m.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
-  m.engagementGet.mockImplementation(async (id) => (id === "e2" ? E2 : E1));
-  m.engagementsList.mockResolvedValue([E1, E2]);
+  captureOn = { e1: E1.captureOn, e2: E2.captureOn };
+  const withCapture = (e: Engagement): Engagement => ({ ...e, captureOn: captureOn[e.id]! });
+  m.engagementGet.mockImplementation(async (id) => withCapture(id === "e2" ? E2 : E1));
+  m.engagementsList.mockImplementation(async () => [withCapture(E1), withCapture(E2)]);
+  m.engagementSetCapture.mockImplementation(async (id, on) => {
+    captureOn[id] = on;
+    return withCapture(id === "e2" ? E2 : E1);
+  });
   m.engagementsProgress.mockResolvedValue({});
   m.hostsList.mockImplementation(async (id) => (id === "e1" ? [WEB, DB] : []));
   m.hostIdentityGet.mockResolvedValue(null);
@@ -438,14 +455,12 @@ describe("terminal panel (design spec §2.3)", () => {
     expect(localStorage.getItem(PANEL_HEIGHT_KEY)).toBe("200");
   });
 
-  it("Capture waits for RAV-84, and Screenshot and Split for theirs: each is there, disabled", async () => {
+  it("Screenshot and Split wait for their issues: each is there, disabled", async () => {
     const user = userEvent.setup();
     await mount("/e/e1/h/h1");
     await user.keyboard(toggleKey);
     await terminals();
     const p = within(panel()!);
-    expect(p.getByRole("button", { name: /^Capture to engagement/ })).toBeDisabled();
-    expect(p.getByRole("button", { name: /^Capture to engagement/ })).toHaveAttribute("aria-pressed", "false");
     expect(p.getByRole("button", { name: "Screenshot pane" })).toBeDisabled();
     expect(p.getByRole("button", { name: "Split pane" })).toBeDisabled();
   });
@@ -458,4 +473,56 @@ describe("terminal panel (design spec §2.3)", () => {
     expect(await within(panel()!).findByRole("alert")).toHaveTextContent("Couldn't open a terminal: no shell");
     expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("Capture to engagement (design spec §2.3, RAV-130)", () => {
+  const capture = () => within(panel()!).getByRole("button", { name: /^Capture to engagement/ });
+  const pressed = (on: boolean) => waitFor(() => expect(capture()).toHaveAttribute("aria-pressed", String(on)));
+  const captureKey = "{Meta>}{Shift>}c{/Shift}{/Meta}";
+
+  it("shows the engagement's own setting, and each engagement's when switching", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    await pressed(true);
+    expect(capture()).toBeEnabled();
+    await go("/e/e2");
+    await pressed(false);
+    await go("/e/e1/h/h1");
+    await pressed(true);
+  });
+
+  it("a click turns Capture off and on for the engagement", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    await pressed(true);
+    await user.click(capture());
+    await pressed(false);
+    expect(m.engagementSetCapture).toHaveBeenLastCalledWith("e1", false);
+    await user.click(capture());
+    await pressed(true);
+    expect(m.engagementSetCapture).toHaveBeenLastCalledWith("e1", true);
+    expect(captureOn).toEqual({ e1: true, e2: false });
+  });
+
+  it("⌘⇧C turns it off and on, from the page and from inside the pane, where it doesn't reach the shell", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    await pressed(true);
+    await waitFor(() => expect(document.activeElement).toBe(paneInput()));
+    await user.keyboard(captureKey);
+    await pressed(false);
+    expect(captureOn.e1).toBe(false);
+    expect(h.terms.at(-1)!.typed).toEqual([]);
+    (document.activeElement as HTMLElement).blur();
+    await user.keyboard(captureKey);
+    await pressed(true);
+    expect(captureOn.e1).toBe(true);
+  });
+
 });

@@ -1,7 +1,10 @@
 // Audit mode's stand-in for the terminal's sessions (src-tauri/src/terminal). There is no shell in a browser, so a
 // session here is a synthetic one: it greets with the ANSI palette (design spec §2.4) and echoes what is typed, with a
 // prompt after each Enter. Enough to see the renderer, its colours, typing and a remount; nothing runs. Each line
-// entered finishes as a command with no output, queued for Capture as Rust's `CaptureQueue` queues a real one.
+// entered finishes as a command, queued for Capture as Rust's `CaptureQueue` queues a real one. It prints nothing,
+// except `nmap`, which prints a canned scan of the web host, so Capture's marks and notice can be seen (RAV-130).
+// Prompts and commands carry OSC 133 marks signed with a stand-in secret, as Raven's shell integration prints them;
+// a redraw leaves them out, as Rust's does.
 import type { CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
 
 const ESC = "\x1b[";
@@ -12,6 +15,33 @@ const encoder = new TextEncoder();
  * default --fg-2.
  */
 const PROMPT = `${ESC}37mkali@kali${ESC}0m ${ESC}38;2;168;168;168m~/engagements/lab${ESC}0m ${ESC}97m$${ESC}0m `;
+
+/** A session's stand-in secret, on every mark the integration prints (src-tauri/src/terminal/signed_marks.rs). */
+const SECRET = "raven_secret=0a0d17";
+const mark = (step: string) => `\x1b]133;${step};${SECRET}\x07`;
+/** The prompt between its signed marks: 133;A before, 133;B after. */
+const SIGNED_PROMPT = `${mark("A")}${PROMPT}${mark("B")}`;
+/** What a redraw draws: the screen without its marks, which libghostty-vt's snapshot doesn't carry. */
+const unmarked = (text: string) => {
+  let out = text;
+  for (let at = out.indexOf("\x1b]133;"); at >= 0; at = out.indexOf("\x1b]133;", at)) {
+    const end = out.indexOf("\x07", at);
+    out = out.slice(0, at) + (end < 0 ? "" : out.slice(end + 1));
+  }
+  return out;
+};
+
+/** What `nmap` prints here: a synthetic scan of the audit's web host (10.10.20.15), in Nmap's normal output. */
+const NMAP_OUTPUT = [
+  "Starting Nmap 7.94SVN ( https://nmap.org )",
+  "Nmap scan report for 10.10.20.15",
+  "Host is up (0.031s latency).",
+  "PORT   STATE    SERVICE VERSION",
+  "21/tcp filtered ftp",
+  "22/tcp open     ssh     OpenSSH 8.2p1 Ubuntu 4ubuntu0.3",
+  "80/tcp open     http    Apache httpd 2.4.41",
+  "Nmap done: 1 IP address (1 host up) scanned in 41.20 seconds",
+];
 
 /** The greeting: the sixteen ANSI colours, normal then bright, each named, then the prompt. */
 function greeting(): string {
@@ -25,7 +55,7 @@ function greeting(): string {
     row(90),
     `${ESC}1mbold${ESC}0m ${ESC}4munderline${ESC}0m ${ESC}7minverse${ESC}0m ${ESC}31;43m[!] red on yellow${ESC}0m`,
     "",
-    PROMPT,
+    SIGNED_PROMPT,
   ].join("\r\n");
 }
 
@@ -80,10 +110,12 @@ function get(id: string): FakeSession {
 function echo(session: FakeSession, bytes: Uint8Array) {
   for (const ch of new TextDecoder().decode(bytes)) {
     if (ch === "\r") {
-      print(session, `\r\n${PROMPT}`);
       const command = session.line;
       session.line = "";
-      finish(session, { command });
+      const output = /^nmap\b/.test(command.trim()) ? NMAP_OUTPUT : [];
+      const printed = output.map((l) => `${l}\r\n`).join("");
+      print(session, `\r\n${mark(`C;cmdline_url=${encodeURIComponent(command)}`)}${printed}${mark("D;0")}${SIGNED_PROMPT}`);
+      finish(session, { command, output: output.join("\n") });
     } else if (ch === "\x7f") {
       print(session, "\b \b");
       session.line = session.line.slice(0, -1);
@@ -114,7 +146,7 @@ export const fakeTerminal = {
     const session = get(id);
     session.out = out;
     // As Rust's redraw: from a reset, then everything so far.
-    out(encoder.encode(`\x1bc${session.screen}`));
+    out(encoder.encode(`\x1bc${unmarked(session.screen)}`));
     return { ...session.info };
   },
   write: (id: string, bytes: Uint8Array) => echo(get(id), bytes),

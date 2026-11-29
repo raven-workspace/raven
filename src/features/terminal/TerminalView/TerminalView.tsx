@@ -16,13 +16,14 @@ import { api } from "../../../lib/api";
 import { reportError } from "../../../lib/lockSignal";
 import { RavenError } from "../../../types/errors";
 import { useFlash } from "../../../ui";
+import { useCaptureStore } from "../../capture/useCaptureStore";
+import { CaptureNotice } from "../CaptureNotice/CaptureNotice";
+import { noticeFor, useCaptureNoticeStore } from "../captureNotice";
 import { TERMINAL_OPTIONS } from "../terminalOptions";
+import { trackCaptureMarks } from "./captureMarks";
 import "./TerminalView.scss";
 
-/**
- * Search options without match decorations: those go through xterm.js's proposed API, which stays off until find (its
- * own issue) decides how matches are highlighted.
- */
+/** Search options without match decorations: how matches are highlighted is find's own issue. */
 export type FindOptions = Omit<ISearchOptions, "decorations">;
 
 /** What a terminal's owner (the panel, find, key routing) can ask of it. */
@@ -58,7 +59,7 @@ export type SessionCall = "attach" | "write" | "resize";
 type Size = { cols: number; rows: number };
 
 /** The terminal panel's keys that reach Raven even from inside a pane (design spec §3.2). */
-const PANEL_KEYS = [SHORTCUTS.toggleTerminal, SHORTCUTS.newTerminal];
+const PANEL_KEYS = [SHORTCUTS.toggleTerminal, SHORTCUTS.newTerminal, SHORTCUTS.captureToEngagement];
 
 /** How long "Copied" shows after a link is copied: the same tick as a copy button's. */
 const COPIED_MS = 1200;
@@ -71,6 +72,10 @@ const COPIED_MS = 1200;
  *
  * When a call finds the session gone (`not_found`, say it was closed elsewhere), the pane ends: a line in the warning
  * amber under the output says so, and what is typed after that is dropped. The tab stays, and nothing is retried.
+ *
+ * Capture's feedback is drawn here (design spec §2.3, RAV-130): a 2px accent mark beside each output row of a command
+ * Capture filed (`trackCaptureMarks`), and under the output the capture notice for the session's last command, with
+ * Undo. A skipped command, or one finished with Capture off, shows neither.
  *
  * The root carries `data-terminal` (Esc and the letter keys leave it alone) and `data-hint-surface` (so `?` is a
  * question mark).
@@ -88,6 +93,8 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   // The session this view found gone, if any. Keyed by id, so a view moved to another session starts live again.
   const [endedSession, setEndedSession] = useState<string | null>(null);
   const ended = endedSession === sessionId;
+  const undoneUpTo = useCaptureNoticeStore((s) => s.undoneUpTo[sessionId]);
+  const notice = useCaptureStore((s) => noticeFor(s.events, sessionId, undoneUpTo));
   const onLinkCopiedRef = useRef((url: string) => {
     setCopiedUrl(url);
     flashCopied();
@@ -115,7 +122,8 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     // Set once a call finds the session gone; nothing more is sent to it after that.
     let gone = false;
 
-    const term = new Terminal({ ...TERMINAL_OPTIONS, theme: { ...TERMINAL_OPTIONS.theme } });
+    // The proposed API is on for decorations, which draw the captured-line marks.
+    const term = new Terminal({ ...TERMINAL_OPTIONS, allowProposedApi: true, theme: { ...TERMINAL_OPTIONS.theme } });
     const fit = new FitAddon();
     const search = new SearchAddon();
     const serialize = new SerializeAddon();
@@ -143,6 +151,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       // No WebGL2 here: the DOM renderer draws instead.
     }
     termRef.current = { term, search, serialize };
+    const marks = trackCaptureMarks(term, sessionId);
     if (hadFocus.current) {
       hadFocus.current = false;
       term.focus();
@@ -205,11 +214,17 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     void (async () => {
       // Rust learns this view's size before it redraws, so the redraw is laid out for it.
       fitToPane();
-      await resizes.idle();
+      // The marks hear Rust's finished commands before the redraw, so none that finishes after it is missed.
+      await Promise.all([resizes.idle(), marks.ready]);
       if (disposed) return;
+      let redrawn = false;
       try {
         await api.terminalAttach(sessionId, (bytes) => {
-          if (!disposed) term.write(bytes);
+          if (disposed) return;
+          // The first batch is the redraw: commands that finished inside it have no marks to pair with.
+          if (!redrawn) marks.redrawn();
+          redrawn = true;
+          term.write(bytes);
         });
       } catch (raw) {
         report("attach")(raw);
@@ -229,6 +244,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       cancelAnimationFrame(frame);
       termRef.current = null;
       hadFocus.current = term.textarea !== undefined && term.textarea === document.activeElement;
+      marks.dispose();
       term.dispose();
     };
   }, [sessionId]);
@@ -236,6 +252,15 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   return (
     <div ref={rootRef} data-terminal="" data-hint-surface="" className={cx("terminal-view", className)}>
       <div ref={screenRef} className="terminal-view__screen" />
+      {notice && (
+        // Undo takes the notice away with its button: the pane takes focus back.
+        <CaptureNotice
+          key={notice.commandId}
+          event={notice}
+          className="terminal-view__notice"
+          onUndone={() => termRef.current?.term.focus()}
+        />
+      )}
       {ended && (
         <p role="status" className="terminal-view__ended">
           This session has ended
