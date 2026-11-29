@@ -203,6 +203,8 @@ pub fn run() {
             terminal::ipc::terminal_finished_pending,
             #[cfg(feature = "terminal")]
             terminal::ipc::terminal_finished_ack,
+            #[cfg(all(feature = "terminal", debug_assertions))]
+            terminal::ipc::terminal_screen_rows,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -261,7 +263,8 @@ mod tests {
                 "terminal_resize",
                 "terminal_close",
                 "terminal_finished_pending",
-                "terminal_finished_ack"
+                "terminal_finished_ack",
+                "terminal_screen_rows"
             ]
         );
 

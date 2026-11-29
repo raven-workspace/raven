@@ -318,6 +318,23 @@ fn resize_reaches_the_shell() {
     r.manager.close(&session.id).unwrap();
 }
 
+/// The runtime emulator check (RAV-72) reads the session's active screen: one row per screen row, the prompt last.
+#[test]
+fn active_rows_are_the_sessions_screen_one_row_each() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
+    let (session, _) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "echo rows-check");
+    r.wait_for(&session, "the echo", |text| text.contains("\nrows-check\n"));
+    r.wait_prompt(&session);
+    let rows = r.manager.active_rows(&session.id).unwrap();
+    assert_eq!(rows.len(), 30);
+    let used: Vec<&str> = rows.iter().map(String::as_str).filter(|row| !row.is_empty()).collect();
+    assert_eq!(used[used.len() - 2..], ["rows-check", "test$"], "rows were {rows:?}");
+    r.manager.close(&session.id).unwrap();
+    assert!(r.manager.active_rows(&session.id).is_err());
+}
+
 #[test]
 fn output_arrives_in_batches_not_one_message_per_read() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);

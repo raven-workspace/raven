@@ -1,0 +1,85 @@
+]133;A[1;34mkali[0m@[1;34mlab[0m:~$ ]133;B./linpeas.sh
+]133;C[1;32m                            ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄[0m
+[1;32m                    ▄▄▄▄▄▄▄             ▄▄▄▄▄▄▄▄[0m
+[1;32m             ▄▄▄▄▄▄▄      ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄[0m
+[1;32m         ▄▄▄▄     ▄ ▄▄▄▄▄▄▄▄ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄[0m
+
+    [1;95mlinpeas-ng[0m (a synthetic sample for Raven's emulator corpus)
+
+[1;34mLEGEND:[0m
+  [1;31;103mRED/YELLOW[0m: 95% a PE vector
+  [1;31mRED[0m: You should take a look to it
+  [1;36mLightCyan[0m: Users with console
+  [1;34mBlue[0m: Users without console & mounted devs
+  [1;32mGreen[0m: Common things (users, groups, SUID/SGID, mounts, .sh scripts, cronjobs)
+
+[1;34m╔══════════╣ [1;32mSystem Information[0m
+[1;34m╠══╣ [1;32mOperative system[0m
+[1;34m╚ [1;36mhttps://book.hacktricks.wiki/en/linux-hardening/privilege-escalation/index.html#kernel-exploits[0m
+Linux version [1;31;103m4.15.0-20-generic[0m (buildd@lgw01-amd64-039) (gcc version 7.3.0 (Ubuntu 7.3.0-16ubuntu3)) #21-Ubuntu SMP Tue Apr 24 06:16:15 UTC 2018
+Distributor ID:	Ubuntu
+Description:	Ubuntu 18.04.6 LTS
+Release:	18.04
+Codename:	bionic
+
+[1;34m╠══╣ [1;32mSudo version[0m
+Sudo version [1;31;103m1.8.21p2[0m
+
+[1;34m╠══╣ [1;32mPATH[0m
+/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:[1;31m/tmp[0m
+
+[1;34m╔══════════╣ [1;32mProcesses, Crons, Timers, Services and Sockets[0m
+root          37  0.1  0.3 /usr/sbin/service-1 --daemon --pidfile /run/service-1.pid
+root          74  0.2  0.6 /usr/sbin/service-2 --daemon --pidfile /run/service-2.pid
+[1;36mwww-data[0m     111  0.3  0.9 /usr/sbin/service-3 --daemon --pidfile /run/service-3.pid
+root         148  0.4  0.2 /usr/sbin/service-4 --daemon --pidfile /run/service-4.pid
+root         185  0.5  0.5 /usr/sbin/service-5 --daemon --pidfile /run/service-5.pid
+[1;36mwww-data[0m     222  0.6  0.8 /usr/sbin/service-6 --daemon --pidfile /run/service-6.pid
+[1;31mroot[0m     259  0.7  0.1 /usr/sbin/service-7 --daemon --pidfile /run/service-7.pid
+root         296  0.8  0.4 /usr/sbin/service-8 --daemon --pidfile /run/service-8.pid
+[1;36mwww-data[0m     333  0.9  0.7 /usr/sbin/service-9 --daemon --pidfile /run/service-9.pid
+root         370  0.0  0.0 /usr/sbin/service-10 --daemon --pidfile /run/service-10.pid
+root         407  0.1  0.3 [1;31;103m/usr/bin/python3 /opt/backup/run.py --config /etc/backup.conf[0m
+[1;36mwww-data[0m     444  0.2  0.6 /usr/sbin/service-12 --daemon --pidfile /run/service-12.pid
+root         481  0.3  0.9 /usr/sbin/service-13 --daemon --pidfile /run/service-13.pid
+[1;31mroot[0m     518  0.4  0.2 /usr/sbin/service-14 --daemon --pidfile /run/service-14.pid
+[1;36mwww-data[0m     555  0.5  0.5 /usr/sbin/service-15 --daemon --pidfile /run/service-15.pid
+root         592  0.6  0.8 /usr/sbin/service-16 --daemon --pidfile /run/service-16.pid
+root         629  0.7  0.1 /usr/sbin/service-17 --daemon --pidfile /run/service-17.pid
+[1;36mwww-data[0m     666  0.8  0.4 /usr/sbin/service-18 --daemon --pidfile /run/service-18.pid
+root         703  0.9  0.7 /usr/sbin/service-19 --daemon --pidfile /run/service-19.pid
+root         740  0.0  0.0 /usr/sbin/service-20 --daemon --pidfile /run/service-20.pid
+[1;31mroot[0m     777  0.1  0.3 /usr/sbin/service-21 --daemon --pidfile /run/service-21.pid
+root         814  0.2  0.6 [1;31;103m/usr/bin/python3 /opt/backup/run.py --config /etc/backup.conf[0m
+root         851  0.3  0.9 /usr/sbin/service-23 --daemon --pidfile /run/service-23.pid
+[1;36mwww-data[0m     888  0.4  0.2 /usr/sbin/service-24 --daemon --pidfile /run/service-24.pid
+root         925  0.5  0.5 /usr/sbin/service-25 --daemon --pidfile /run/service-25.pid
+root         962  0.6  0.8 /usr/sbin/service-26 --daemon --pidfile /run/service-26.pid
+[1;36mwww-data[0m     999  0.7  0.1 /usr/sbin/service-27 --daemon --pidfile /run/service-27.pid
+[1;31mroot[0m    1036  0.8  0.4 /usr/sbin/service-28 --daemon --pidfile /run/service-28.pid
+root        1073  0.9  0.7 /usr/sbin/service-29 --daemon --pidfile /run/service-29.pid
+[1;36mwww-data[0m    1110  0.0  0.0 /usr/sbin/service-30 --daemon --pidfile /run/service-30.pid
+root        1147  0.1  0.3 /usr/sbin/service-31 --daemon --pidfile /run/service-31.pid
+root        1184  0.2  0.6 /usr/sbin/service-32 --daemon --pidfile /run/service-32.pid
+[1;36mwww-data[0m    1221  0.3  0.9 [1;31;103m/usr/bin/python3 /opt/backup/run.py --config /etc/backup.conf[0m
+root        1258  0.4  0.2 /usr/sbin/service-34 --daemon --pidfile /run/service-34.pid
+[1;31mroot[0m    1295  0.5  0.5 /usr/sbin/service-35 --daemon --pidfile /run/service-35.pid
+[1;36mwww-data[0m    1332  0.6  0.8 /usr/sbin/service-36 --daemon --pidfile /run/service-36.pid
+root        1369  0.7  0.1 /usr/sbin/service-37 --daemon --pidfile /run/service-37.pid
+root        1406  0.8  0.4 /usr/sbin/service-38 --daemon --pidfile /run/service-38.pid
+[1;36mwww-data[0m    1443  0.9  0.7 /usr/sbin/service-39 --daemon --pidfile /run/service-39.pid
+root        1480  0.0  0.0 /usr/sbin/service-40 --daemon --pidfile /run/service-40.pid
+
+[1;34m╔══════════╣ [1;32mInteresting Files[0m
+[1;34m╠══╣ [1;32mSUID - Check easy privesc, exploits and write perms[0m
+[1;34m╚ [1;36mhttps://book.hacktricks.wiki/en/linux-hardening/privilege-escalation/index.html#sudo-and-suid[0m
+-rwsr-xr-x 1 root root   20055 Jan 15  2024 /usr/bin/passwd
+-rwsr-xr-x 1 root root   17381 Jan 15  2024 /usr/bin/sudo  --->  [1;31;103mcheck_if_the_sudo_version_is_vulnerable[0m
+-rwsr-xr-x 1 root root   20055 Jan 15  2024 /usr/bin/pkexec  --->  [1;31;103mLinux4.10_to_5.1.17(CVE-2019-13272)/rhel_6(CVE-2011-1485)/Generic_CVE-2021-4034[0m
+-rwsr-xr-x 1 root root   17381 Jan 15  2024 /usr/bin/find  --->  [1;31;103mGTFOBins[0m
+-rwsr-sr-x 1 root root   22729 Jan 15  2024 /opt/tools/backup  --->  [1;31mUnknown SUID binary![0m
+
+[1;34m╠══╣ [1;32mSearching passwords in config PHP files[0m
+/var/www/html/config.php:$db_pass = '[1;31;103mSyntheticOnly-NotARealPassword[0m';
+[1;31m/home/labuser/.bash_history:mysql -u root -pSyntheticOnly-NotARealPassword -h 127.0.0.1 -e "select * from users where admin = 1"[0m
+]133;D;0

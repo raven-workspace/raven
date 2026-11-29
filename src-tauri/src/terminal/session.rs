@@ -193,6 +193,7 @@ enum Message {
     Attach(Box<dyn OutputSink>, u64),
     Resize(Size),
     PlainText(Sender<String>),
+    ActiveRows(Sender<Vec<String>>),
     Close,
 }
 
@@ -452,11 +453,22 @@ impl SessionManager {
 
     /// The session's screen and scrollback as plain text, read from libghostty-vt.
     pub fn plain_text(&self, session_id: &SessionId) -> TerminalResult<String> {
+        self.read_screen(session_id, Message::PlainText)
+    }
+
+    /// The session's active screen, one string per row, as `Screen::active_rows` reads it: what the emulator check
+    /// (RAV-72) holds the renderer's screen to.
+    pub fn active_rows(&self, session_id: &SessionId) -> TerminalResult<Vec<String>> {
+        self.read_screen(session_id, Message::ActiveRows)
+    }
+
+    /// Ask the session's thread, which owns its `Screen`, for something read from it, and wait for the answer.
+    fn read_screen<T>(&self, session_id: &SessionId, ask: fn(Sender<T>) -> Message) -> TerminalResult<T> {
         let (tx, rx) = mpsc::channel();
         {
             let sessions = locked(&self.sessions);
             let session = sessions.get(session_id).ok_or(TerminalError::NoSession)?;
-            session.to_thread.send(Message::PlainText(tx)).map_err(|_| TerminalError::NoSession)?;
+            session.to_thread.send(ask(tx)).map_err(|_| TerminalError::NoSession)?;
         }
         rx.recv_timeout(Duration::from_secs(5)).map_err(|_| TerminalError::NoSession)
     }
@@ -621,6 +633,9 @@ fn run(mut session: SessionThread) {
             }
             Ok(Message::PlainText(reply)) => {
                 let _ = reply.send(session.screen.plain_text().unwrap_or_default());
+            }
+            Ok(Message::ActiveRows(reply)) => {
+                let _ = reply.send(session.screen.active_rows().unwrap_or_default());
             }
             Ok(Message::Close) | Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
