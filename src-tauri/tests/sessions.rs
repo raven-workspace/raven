@@ -675,6 +675,12 @@ fn caught_shell_folder(r: &Rig) {
     std::fs::write(r.folder.join("proof.txt"), format!("{PROOF}\n")).unwrap();
 }
 
+/// `output` without the line macOS's bash 3.2 sometimes prints when it starts a child under load
+/// (`bash: child setpgid (…): Operation not permitted`): the machine's noise, not the caught shell's.
+fn without_setpgid_noise(output: &str) -> String {
+    output.lines().filter(|l| !(l.starts_with("bash: child setpgid (") && l.ends_with("Operation not permitted"))).collect::<Vec<_>>().join("\n")
+}
+
 /// Wait for the caught shell's `count`th prompt to be the screen's last line. The command line that started it names
 /// the prompt once too.
 fn wait_caught_prompt(r: &Rig, session: &SessionInfo, count: usize) {
@@ -704,7 +710,7 @@ fn a_caught_shell_files_each_command_by_prompt(r: &Rig) {
     r.run(&session, "exit");
     filed(r, 5);
     std::thread::sleep(Duration::from_millis(200));
-    let finished = r.finished.all().into_iter().skip(1).collect::<Vec<_>>();
+    let finished = r.finished.all().into_iter().skip(1).map(|b| FinishedCommand { output: without_setpgid_noise(&b.output), ..b }).collect::<Vec<_>>();
     let summary: Vec<(&str, &str, &str, Option<i32>)> =
         finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), b.output.as_str(), b.exit_code)).collect();
     assert_eq!(
@@ -769,8 +775,8 @@ fn caught_session(r: &Rig, steps: &[&[u8]]) -> (Vec<(String, String)>, String) {
     std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     r.manager.close(&session.id).unwrap();
-    let outer = finished.iter().find(|b| b.exit_code.is_some()).unwrap().output.clone();
-    let nested = finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, b.output)).collect();
+    let outer = without_setpgid_noise(&finished.iter().find(|b| b.exit_code.is_some()).unwrap().output);
+    let nested = finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect();
     (nested, outer)
 }
 
@@ -817,7 +823,8 @@ fn a_caught_shell_spends_a_passwords_enter_with_its_command() {
 #[test]
 fn a_caught_shell_files_a_very_long_line_whole() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
-    let (nested, _) = caught_session(&r, &[b"head -c 30000 /dev/zero | tr '\\0' x; echo\r", b"echo after\r"]);
+    std::fs::write(r.folder.join("long.txt"), format!("{}\n", "x".repeat(30000))).unwrap();
+    let (nested, _) = caught_session(&r, &[b"cat long.txt\r", b"echo after\r"]);
     assert_eq!(nested[0].1, "x".repeat(30000));
     assert_eq!(nested[1], ("echo after".to_string(), "after".to_string()));
 }
