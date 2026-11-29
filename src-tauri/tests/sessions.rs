@@ -615,16 +615,16 @@ fn a_scrollback_trim_while_a_command_runs_leaves_its_output_whole_or_marks_it_cu
     let first: u64 = full[0].output.lines().next().unwrap().parse().unwrap();
     assert!(first > 1);
     assert_eq!(full[0].output, seq(first, 3000));
-    // The scrollback is full now, and trims a page of about 465 rows off its top for every page printed. Each command
-    // below prints fewer lines than a page, so its own start survives; four of them span several trims, so some run
-    // while rows shift under them.
-    for n in 2..=5 {
-        r.wait_prompt(&session);
-        r.run(&session, "seq 1 400");
-        let finished = filed(&r, n);
-        assert_eq!(finished[n - 1].output, seq(1, 400), "command {n}");
-        assert!(!finished[n - 1].output_cut_short, "command {n}");
-    }
+    // The scrollback is full now, and trims a page of about 465 rows off its top for every page printed. A command
+    // that prints more than a page but less than the scrollback is trimmed under while it runs, and keeps its start.
+    r.wait_prompt(&session);
+    let top = |r: &Rig| r.text(&session).lines().next().unwrap_or_default().to_string();
+    let before = top(&r);
+    r.run(&session, "seq 1 600");
+    let finished = filed(&r, 2);
+    assert_ne!(top(&r), before, "nothing was trimmed while the command ran");
+    assert_eq!(finished[1].output, seq(1, 600));
+    assert!(!finished[1].output_cut_short);
     r.manager.close(&session.id).unwrap();
 }
 
