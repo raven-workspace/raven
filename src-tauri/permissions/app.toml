@@ -11,6 +11,7 @@ permissions = [
   "allow-vault-lock",
   "allow-settings-get",
   "allow-tun0-address",
+  "allow-disk-encryption",
   "allow-settings-update",
   "allow-third-party-notices",
   "allow-nvd-lookup",

@@ -31,3 +31,7 @@ export type SettingsPatch = Partial<Omit<Settings, "nvdKeySet">> & {
   /** Sets the NVD API key; an empty string clears it. */
   nvdApiKey?: string;
 };
+
+/** Whether the disk is encrypted (src-tauri/src/folder_protection.rs): FileVault on macOS, dm-crypt on Linux.
+ *  `unknown` when the check can't tell. */
+export type DiskEncryption = "on" | "off" | "unknown";

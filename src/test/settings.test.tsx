@@ -24,6 +24,7 @@ function mount() {
 beforeEach(() => {
   vi.resetAllMocks();
   m.settingsGet.mockResolvedValue({ autoLockMinutes: 30, backupRetention: 14, machines: ["Kali (VM)", "Docker build", "Mac"], attackerIp: "", listenerPort: "", kaliUser: "kali", windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: false, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [] });
+  m.diskEncryption.mockResolvedValue("on");
   m.backupsList.mockResolvedValue([
     { file: "a.bak", reason: "daily", createdAt: 1_700_000_000_000, sizeBytes: 1_258_291 },
   ]);
@@ -55,6 +56,48 @@ describe("settings", () => {
   it("the report text note says new reports copy it and started ones keep theirs (RAV-32)", async () => {
     mount();
     expect(await screen.findByText("Raven copies these into each new report. Changing them here doesn't change reports you've already started.")).toHaveClass("settings-page__note");
+  });
+
+  describe("disk encryption (RAV-118)", () => {
+    const row = async () => {
+      const security = (await screen.findByRole("heading", { name: "Security and backups" })).closest("section")!;
+      return within(security).getByRole("group", { name: "Disk encryption" });
+    };
+    const OFF = "Full-disk encryption is off. Files your tools write to engagement folders aren't protected if this disk is lost or copied.";
+    const UNKNOWN = "Raven couldn't check whether this disk is encrypted.";
+
+    it("on shows the state and no warning", async () => {
+      mount();
+      const group = await row();
+      expect(await within(group).findByText("On")).toHaveAttribute("data-variant", "accent");
+      expect(within(group).queryByText(OFF)).not.toBeInTheDocument();
+      expect(within(group).queryByText(UNKNOWN)).not.toBeInTheDocument();
+    });
+
+    it("off shows the warning in the warning colour", async () => {
+      m.diskEncryption.mockResolvedValue("off");
+      mount();
+      const group = await row();
+      expect(await within(group).findByText("Off")).toHaveAttribute("data-variant", "warn");
+      expect(within(group).getByText(OFF)).toHaveClass("settings-page__warning");
+    });
+
+    it("unknown has its own wording", async () => {
+      m.diskEncryption.mockResolvedValue("unknown");
+      mount();
+      const group = await row();
+      expect(await within(group).findByText("Unknown")).toHaveAttribute("data-variant", "warn");
+      expect(within(group).getByText(UNKNOWN)).toHaveClass("settings-page__warning");
+      expect(within(group).queryByText(OFF)).not.toBeInTheDocument();
+    });
+
+    it("a check that fails outright reads as unknown, never on", async () => {
+      m.diskEncryption.mockRejectedValue(new RavenError("io", "io error: background task failed"));
+      mount();
+      const group = await row();
+      expect(await within(group).findByText(UNKNOWN)).toBeInTheDocument();
+      expect(within(group).getByText("Unknown")).toBeInTheDocument();
+    });
   });
 
   it("lists backups with human-readable size and reason chip", async () => {

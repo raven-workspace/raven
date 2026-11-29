@@ -23,6 +23,7 @@ use super::{Size, TerminalError};
 use crate::commands::{VaultState, off_main, with_vault};
 use crate::error::{AppError, AppResult};
 use crate::vault::Vault;
+use crate::folder_protection::{self, DiskEncryptionState};
 use crate::{engagements, hosts, settings, terminal_history};
 
 /// The header naming the session a `terminal_write` body is for. The body itself is the raw bytes.
@@ -218,9 +219,9 @@ pub async fn terminal_spawn(
             None => None,
         };
         let lhost = Some(settings::get(conn)?.attacker_ip).filter(|ip| !ip.trim().is_empty());
-        let folder = engagements::folder(conn, &root, &engagement.id)?;
+        let (folder, created) = engagements::folder(conn, &root, &engagement.id)?;
         let history = terminal_history::recent(conn, &engagement.id, terminal_history::PRELOAD_LIMIT)?;
-        Ok(SpawnRequest {
+        Ok((created, SpawnRequest {
             engagement_id: engagement.id,
             engagement_name: engagement.name,
             host,
@@ -228,9 +229,21 @@ pub async fn terminal_spawn(
             folder,
             history,
             size,
-        })
+        }))
     })
     .await?;
+    let (created, request) = request;
+    if created {
+        // RAV-118: a new engagement folder goes out of backups, and the disk check runs again for Settings.
+        // On its own thread, since `tmutil` can take seconds: the session doesn't wait, and nothing is blocked if it fails.
+        let (app, folder) = (app.clone(), request.folder.clone());
+        std::thread::spawn(move || {
+            if let Err(e) = folder_protection::protect(&folder) {
+                eprintln!("raven: could not keep {} out of backups: {e}", folder.display());
+            }
+            app.state::<DiskEncryptionState>().refresh();
+        });
+    }
     off_main(move || Ok(sessions(&app).spawn(request, Box::new(ChannelSink(on_output)))?)).await
 }
 

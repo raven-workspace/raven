@@ -24,6 +24,18 @@
     color: var(--muted);
   }
 
+  // Disk encryption: its label, then the state chip and, when off or unknown, the warning.
+  .settings-page__disk {
+    display: grid;
+    gap: var(--space-sm);
+    margin-top: var(--space-lg);
+  }
+
+  .settings-page__warning {
+    @include type(meta);
+    color: var(--warn);
+  }
+
   .settings-page__note--spaced {
     margin-top: var(--space-md);
   }

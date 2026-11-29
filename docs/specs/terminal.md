@@ -95,7 +95,12 @@ This loosens FR-11's "the Log is the only record of terminal work": command line
 - **SR-2:** target output is hostile. Rust filters it before the webview: OSC 52 clipboard writes are off or behind a prompt, and OSC 8 links and title changes are untrusted.
 - **SR-3:** captured text is plain text from libghostty-vt, never ANSI.
 - **SR-5 and SR-7, lock:** shells keep running behind the lock, because a lock must never kill a caught shell. The webview drops all terminal state. Rust keeps the last 1,000 lines per session in memory only, locked against swapping (`mlock`) and zeroised on close, on quit or on **Lock and clear**, and replays them on unlock. A per-engagement setting clears them on every lock, for engagements whose rules require it.
-- **SR-6, narrowed:** Raven itself never writes terminal output or scrollback to disk outside the vault. The **engagement folder** is an ordinary, unencrypted directory where tools write their own files (`nmap -oA`, loot, linPEAS output). It sits outside Raven's encryption promise, and the UI says so. The original wording ("no terminal output reaches disk outside the vault") couldn't be kept while also starting shells in a real directory.
+- **SR-6, narrowed:** Raven itself never writes terminal output or scrollback to disk outside the vault. The **engagement folder** is an ordinary, unencrypted directory where tools write their own files (`nmap -oA`, loot, linPEAS output). It sits outside Raven's encryption promise, and the UI says so. Two cheap protections cover the likeliest losses (RAV-118):
+  - **Full-disk encryption check.** At launch and when an engagement folder is first made, Raven checks FileVault (`fdesetup status`) on macOS, or on Linux whether the filesystem holding the home folder sits on a dm-crypt (LUKS) device, read from `/proc/self/mountinfo` and sysfs (LVM on LUKS counts). The result is on, off or unknown, and unknown is never guessed as on. Settings › Security and backups shows it as the Disk encryption row, and when it is off or unknown says so in the warning colour. Nothing is blocked.
+  - **Out of Time Machine.** On macOS each engagement folder gets a sticky `tmutil addexclusion` when it is made, and at launch every folder already in `~/Raven` gets one too. Linux has no Time Machine, and Kali's default desktop (Xfce) runs no file indexer, so Linux needs nothing.
+  - **Spotlight: not yet.** On current macOS a `.metadata_never_index` file no longer stops indexing; only a `*.noindex` folder name above the files does, which means moving `~/Raven`. How to do it is an open question (RAV-154).
+
+  The original wording ("no terminal output reaches disk outside the vault") couldn't be kept while also starting shells in a real directory.
 
 ## 7. Capture
 
