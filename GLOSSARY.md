@@ -67,7 +67,7 @@ Bringing the checklist and the board up to date after a store change: ticks from
 _Avoid_: resync (one step of it), board sync (the last step)
 
 **Entry change**:
-What happened to one log entry: saved by a capture, edited, deleted, or its extraction undone. Every way an entry changes reports one, and one module (`src/features/log/entryChange.ts`) runs what follows, in order: the checklist sync, the exam-sim Metasploit lock, a capture save's extraction summary, then the store change, the save summary and one error after a partial save.
+What happened to one log entry: saved by a capture, edited, deleted, or its extraction undone. Every way an entry changes reports one, and one module (`src/features/log/entryChange.ts`) runs what follows, in order: the checklist sync, the exam-sim Metasploit lock, a capture save's extraction summary, then the store change, the save summary (none for an entry Capture filed from the terminal) and one error after a partial save.
 _Avoid_: after-save, follow-up (a follow-up is one step of it)
 
 **Same domain**:
