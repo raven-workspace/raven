@@ -13,21 +13,26 @@ export interface CollapseProps {
   contentClassName?: string;
   /** Render as a list item (content that sits in a list). */
   as?: "div" | "li";
+  /**
+   * Under reduced motion, fade out over 120ms on close as well as in on open, instead of closing at once. For a panel
+   * whose show and hide are one motion (the terminal panel, design spec §3.3).
+   */
+  fadeClose?: boolean;
 }
 
 /**
  * Content that opens and closes under a disclosure: the height grows in 200ms and shrinks in 150ms while the content
  * fades, so the rows below slide rather than jump. It stays mounted while closing, inert, then unmounts. A parent's
  * grid or flex gap above it is folded into the motion too, so nothing pops at either end.
- * Reduced motion: no height change, a short fade in; closing is immediate.
+ * Reduced motion: no height change, a short fade in; closing is immediate, or a short fade out with `fadeClose`.
  */
-export function Collapse({ open, children, className, contentClassName, as: Tag = "div" }: CollapseProps) {
+export function Collapse({ open, children, className, contentClassName, as: Tag = "div", fadeClose = false }: CollapseProps) {
   // Closing keeps the content mounted until the animation ends; with no animation it unmounts at once.
   const [prevOpen, setPrevOpen] = useState(open);
   const [closing, setClosing] = useState(false);
   if (open !== prevOpen) {
     setPrevOpen(open);
-    setClosing(!open && ANIMATES && !prefersReducedMotion());
+    setClosing(!open && ANIMATES && (fadeClose || !prefersReducedMotion()));
   }
   const ref = useRef<HTMLDivElement & HTMLLIElement>(null);
   const running = useRef<Animation | null>(null);
@@ -52,8 +57,12 @@ export function Collapse({ open, children, className, contentClassName, as: Tag 
     let anim: Animation;
     if (prefersReducedMotion()) {
       running.current = null;
-      if (!open) return;
-      anim = el.animate([{ opacity: fromOpacity }, { opacity: 1 }], { duration: FADE_MS, easing: "ease-out" });
+      if (!open && !fadeClose) return;
+      anim = el.animate([{ opacity: fromOpacity }, { opacity: open ? 1 : 0 }], {
+        duration: FADE_MS,
+        easing: "ease-out",
+        fill: open ? "none" : "forwards",
+      });
     } else {
       const to = open ? el.scrollHeight : 0;
       const toMargin = open ? 0 : -gapAbove(el);
@@ -73,7 +82,8 @@ export function Collapse({ open, children, className, contentClassName, as: Tag 
       el.style.overflow = "";
       if (!open) setClosing(false);
     };
-  }, [open]);
+    // `fadeClose` is fixed for a given use; it is listed so the close reads the current value.
+  }, [open, fadeClose]);
 
   useLayoutEffect(() => () => running.current?.cancel(), []);
 
