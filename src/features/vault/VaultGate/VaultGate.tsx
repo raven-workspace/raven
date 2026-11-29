@@ -35,6 +35,7 @@ import { useSettings } from "../../settings/queries";
 import { cx } from "../../../lib/cx";
 import { prefersReducedMotion } from "../../../ui/motion";
 import { useExplorerStore } from "../../workspace/useExplorerStore";
+import { useTerminalPanelStore } from "../../terminal/useTerminalPanelStore";
 import { useTargetStore } from "../../workspace/useTargetStore";
 import { useEditorTabsStore } from "../../workspace/useEditorTabsStore";
 import "../screens.scss";
@@ -137,6 +138,8 @@ export function VaultGate({ children, chrome = "title-bar" }: { children: ReactN
     useEditorTabsStore.getState().reset();
     // And which hosts the Explorer had open (host ids), and its Add host dialog.
     useExplorerStore.getState().reset();
+    // And the terminal tabs per engagement (session ids and host names): Rust's sessions run on, and are listed again.
+    useTerminalPanelStore.getState().reset();
     // Notes too: after a lock no note text stays in memory. `lock()` has already started the
     // flush, which works from a snapshot.
     discardNotes();

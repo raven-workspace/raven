@@ -10,6 +10,7 @@ import "@xterm/xterm/css/xterm.css";
 import { isWebUrl } from "../../../engines/terminal/webUrl";
 import { binaryBytes, concatBytes, sendInOrder, textBytes } from "../../../engines/terminal/sendInOrder";
 import { copyPlain } from "../../../lib/clipboard";
+import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { cx } from "../../../lib/cx";
 import { api } from "../../../lib/api";
 import { reportError } from "../../../lib/lockSignal";
@@ -56,6 +57,9 @@ export type SessionCall = "attach" | "write" | "resize";
 
 type Size = { cols: number; rows: number };
 
+/** The terminal panel's keys that reach Raven even from inside a pane (design spec §3.2). */
+const PANEL_KEYS = [SHORTCUTS.toggleTerminal, SHORTCUTS.newTerminal];
+
 /** How long "Copied" shows after a link is copied: the same tick as a copy button's. */
 const COPIED_MS = 1200;
 
@@ -76,6 +80,9 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   const screenRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<{ term: Terminal; search: SearchAddon; serialize: SerializeAddon } | null>(null);
   const onSessionErrorRef = useRef(onSessionError);
+  // Whether the terminal had focus when its xterm.js was last disposed, so the next one takes it back (a remount of
+  // the same view, as React's development mode does to every new effect).
+  const hadFocus = useRef(false);
   const [copied, flashCopied] = useFlash(COPIED_MS);
   const [copiedUrl, setCopiedUrl] = useState("");
   // The session this view found gone, if any. Keyed by id, so a view moved to another session starts live again.
@@ -136,9 +143,15 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       // No WebGL2 here: the DOM renderer draws instead.
     }
     termRef.current = { term, search, serialize };
+    if (hadFocus.current) {
+      hadFocus.current = false;
+      term.focus();
+    }
 
-    // Which keys reach Raven rather than the shell is key routing's (RAV-88). Until then every key goes to the shell.
-    term.attachCustomKeyEventHandler(() => true);
+    // ^` and ^⇧` always reach Raven, to hide the panel and open a session (design spec §3.2): xterm.js leaves a key
+    // the handler refuses alone, so it goes on to the window. Which other keys reach Raven is key routing's (RAV-88);
+    // until then they all go to the shell.
+    term.attachCustomKeyEventHandler((e) => !PANEL_KEYS.some((sc) => matches(sc, e, "terminal")));
 
     const report = (call: SessionCall) => (raw: unknown) => {
       if (disposed) return;
@@ -215,6 +228,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       observer.disconnect();
       cancelAnimationFrame(frame);
       termRef.current = null;
+      hadFocus.current = term.textarea !== undefined && term.textarea === document.activeElement;
       term.dispose();
     };
   }, [sessionId]);

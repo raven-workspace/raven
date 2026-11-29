@@ -5,6 +5,8 @@ import { cx } from "../../../lib/cx";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { HostDialog } from "../../hosts/HostDialog/HostDialog";
+import { TerminalPanel } from "../../terminal/TerminalPanel/TerminalPanel";
+import { useTerminalPanelStore } from "../../terminal/useTerminalPanelStore";
 import { ChromeBar } from "../ChromeBar/ChromeBar";
 import { EDITOR_PANEL_ID, EditorTabs } from "../EditorTabs/EditorTabs";
 import { Explorer } from "../Explorer/Explorer";
@@ -48,8 +50,9 @@ function useTabRouting(engagementId: string | undefined) {
 
 /**
  * The window grid around an engagement (design §1.1): the rail beside the frame, and in the frame the Explorer, the
- * editor area (editor tabs over the page) and the terminal panel, over the status bar. No terminal panel yet, so its
- * row is collapsed.
+ * editor area (editor tabs over the page) and the terminal panel under it, over the status bar. Hidden, the panel's
+ * row takes no height; maximized, the panel fills the editor area and the editor tabs and page stay mounted under it,
+ * out of view.
  *
  * ⌘B toggles the Explorer (closed, the editor takes its 264px back) and ⌘N adds a host, open or closed. Both are
  * chords, so `isFreeKey` (which refuses modifiers) does not apply; a dialog, or an editor that took the key (the
@@ -58,6 +61,7 @@ function useTabRouting(engagementId: string | undefined) {
 function EngagementFrame({ engagementId }: { engagementId: string }) {
   const explorerOpen = useExplorerStore((s) => s.open);
   const addingHost = useExplorerStore((s) => s.addingHost);
+  const terminalMax = useTerminalPanelStore((s) => s.shown && s.maximized);
   useKeydown((e) => {
     if (e.defaultPrevented || isDialogOpen()) return;
     const explorer = useExplorerStore.getState();
@@ -81,14 +85,16 @@ function EngagementFrame({ engagementId }: { engagementId: string }) {
               <Explorer engagementId={engagementId} />
             </div>
           )}
-          <div className="workspace-shell__work workspace-shell__work--no-terminal">
+          <div className={cx("workspace-shell__work", terminalMax && "workspace-shell__work--terminal-max")}>
             <div data-slot="editor-tabs" className="workspace-shell__tabs">
               <EditorTabs engagementId={engagementId} />
             </div>
             <div id={EDITOR_PANEL_ID} role="tabpanel" className="workspace-shell__editor">
               <Outlet />
             </div>
-            <div data-slot="terminal" className="workspace-shell__terminal" />
+            <div data-slot="terminal" className="workspace-shell__terminal">
+              <TerminalPanel engagementId={engagementId} />
+            </div>
           </div>
         </div>
         <div data-slot="status-bar" className="workspace-shell__status">

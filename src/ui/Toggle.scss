@@ -24,5 +24,11 @@
       border-color: var(--accent);
       color: var(--accent);
     }
+
+    // As a disabled icon button: faint, and the pointer says no.
+    &:disabled {
+      color: var(--faint);
+      cursor: not-allowed;
+    }
   }
 }

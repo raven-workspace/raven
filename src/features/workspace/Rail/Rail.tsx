@@ -23,6 +23,7 @@ import { ariaKeys, matches, SHORTCUTS, type Keys } from "../../../lib/shortcuts"
 import { IconButton, RavenMark, TitleBarShortcuts, type Hint } from "../../../ui/index";
 import { TabMarker } from "../../../ui/TabMarker";
 import { SECTIONS, sectionPath } from "../../engagements/sections/sections";
+import { useTerminalPanelStore } from "../../terminal/useTerminalPanelStore";
 import { useVaultLock } from "../../vault/VaultGate/VaultGate";
 import { useOpenView } from "../useDrawerTabs";
 import { useExplorerStore } from "../useExplorerStore";
@@ -41,6 +42,9 @@ const SECTION_ICONS: Record<RailSection, Icon> = {
 /** The keys listed under the rail's Shortcuts button after the page's own: the rail's, then the app's. */
 const EVERYWHERE: Hint[] = [
   { keys: SHORTCUTS.toggleSidebar, label: "Explorer", priority: 1 },
+  { keys: SHORTCUTS.toggleTerminal, label: "terminal", priority: 1 },
+  { keys: SHORTCUTS.newTerminal, label: "new terminal", priority: 1 },
+  { keys: SHORTCUTS.maximizeTerminal, label: "maximize terminal", priority: 1 },
   { keys: "1–6", label: "sections", priority: 1 },
   { keys: "7", label: "Report", priority: 1 },
   { keys: "N", label: "Field notes", priority: 1 },
@@ -90,13 +94,14 @@ function Slot({ view, current, icon, label, keys, onClick, expanded }: {
  * down it, then Field notes, Arsenal, Payloads and Manual), and the app group at the foot. The current view's 2 × 20
  * accent bar follows the route and glides between slots (TabMarker; it jumps under reduced motion). Each button does
  * what its key does: the sections navigate, A, M, P and N open or focus their tab, and Explorer toggles the Explorer
- * as ⌘B does. Terminals toggles the terminal panel as ⌃` will, and does nothing until that panel exists.
+ * as ⌘B does. Terminals shows and hides the terminal panel, as ^` does.
  */
 export function Rail({ engagementId }: { engagementId: string }) {
   const navigate = useNavigate();
   const route = useRoute();
   const current = railViewOf(pageOf(engagementId, route));
   const explorerOpen = useExplorerStore((s) => s.open);
+  const terminalShown = useTerminalPanelStore((s) => s.shown);
   const { openReference, openNotes } = useOpenView();
   const lock = useVaultLock();
   const openSettings = () => void navigate("/settings");
@@ -127,8 +132,19 @@ export function Rail({ engagementId }: { engagementId: string }) {
           expanded={explorerOpen}
           onClick={() => useExplorerStore.getState().toggle()}
         />
-        {/* No terminal panel yet (the panel issue): the button is in place and does nothing. */}
-        <Slot view="terminals" current={current} icon={TerminalWindow} label="Terminals" keys={SHORTCUTS.toggleTerminal} onClick={() => {}} />
+        <Slot
+          view="terminals"
+          current={current}
+          icon={TerminalWindow}
+          label="Terminals"
+          keys={SHORTCUTS.toggleTerminal}
+          expanded={terminalShown}
+          onClick={() => {
+            const panel = useTerminalPanelStore.getState();
+            if (panel.shown) panel.hide();
+            else panel.show();
+          }}
+        />
         <div aria-hidden="true" className="rail__dots">
           <span className="rail__dot" />
           <span className="rail__dot" />
