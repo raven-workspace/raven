@@ -7,10 +7,16 @@ import { drainCaptured, OUTPUT_CUT_SHORT, setCaptureOn, undoCaptured } from "../
 import { filedAs, useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
 import { useSaveSummaryStore } from "../../../features/capture/useSaveSummaryStore";
 import { EXTRACTION_FAILED } from "../../../features/log/entryChange";
+import { interpretEntry } from "../../../features/capture/extraction";
 import { RavenError } from "../../../types/errors";
 import { fake, resetFake } from "../../support/fakeStore";
 
 vi.mock("../../../lib/api", () => import("../../../audit/fakeApi"));
+// The real interpreters, with a seam to make one throw as a parser bug would.
+vi.mock("../../../features/capture/extraction", async (actual) => {
+  const real = await actual<typeof import("../../../features/capture/extraction")>();
+  return { ...real, interpretEntry: vi.fn(real.interpretEntry) };
+});
 
 const NMAP = [
   "Starting Nmap 7.94",
@@ -356,6 +362,21 @@ describe("Capture", () => {
     expect(fakeTerminal.pending()).toEqual([]);
     expect(await fake.logList(eng.id)).toHaveLength(3);
     expect(useCaptureStore.getState().events.map((e) => e.outcome)).toEqual(["filed", "filed", "filed"]);
+  });
+
+  it("acknowledges a command whose interpreters threw (not the store), so the queue doesn't stall behind it", async () => {
+    const { eng, session } = await seed();
+    const id = fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    fakeTerminal.finish(session.id, { command: "id", output: "uid=1000(kali)" });
+    vi.mocked(interpretEntry).mockImplementationOnce(() => {
+      throw new TypeError("Cannot read properties of undefined (reading 'port')");
+    });
+    await drainCaptured(qc);
+    const log = await fake.logList(eng.id);
+    expect(log).toHaveLength(2);
+    expect(fakeTerminal.pending()).toEqual([]);
+    expect(useCaptureStore.getState().events.map((e) => e.outcome)).toEqual(["filed", "filed"]);
+    expect(useCaptureStore.getState().events[0]).toMatchObject({ commandId: id, outcome: "filed", error: EXTRACTION_FAILED });
   });
 
   it("acknowledges a saved entry whose filing failed for good, with the error", async () => {

@@ -3,6 +3,7 @@ import { buildDraft, type CaptureDraft, type DraftInput } from "../../engines/ca
 import { api } from "../../lib/api";
 import { reportError } from "../../lib/lockSignal";
 import { storeChanged } from "../../lib/storeChange";
+import { RavenError } from "../../types/errors";
 import { entryChanged, EXTRACTION_ALSO, EXTRACTION_FAILED, type Filing, type StepFailure } from "../log/entryChange";
 import type { Host } from "../../types/host";
 import type { ExtractionSummary, LogContent, LogEntry, LogKind, NewAttachment } from "../../types/log";
@@ -160,16 +161,20 @@ interface InterpretArgs {
  * The steps after the entry exists: the identity, the interpreters and the filing of what they proved, then the entry
  * change. When the interpreters find nothing to file, the store records that they finished all the same, so Capture
  * never runs them on this entry again (`extraction_file` records it when they file something). A failure before the
- * store records it marks the entry change `unfinished`, so Capture can keep the command and run them again (RAV-155).
+ * store records it marks the entry change `unfinished`, so Capture can keep the command and run them again (RAV-155),
+ * but only when the store's rejection stopped them: any other throw (a parser's bug) would stop a second run too.
  */
 async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<SaveCaptureResult> {
   const { engagementId, entry, hosts, createdHostIds, scans, draftInput, credentials, source } = args;
   // Each step runs even when an earlier one failed; the first failure is reported first.
   const failures: StepFailure[] = [];
+  // Whether only the store's rejections stopped the interpreters, so a retry could finish them.
+  let retryable = true;
   let identity: IdentityProved | null = null;
   try {
     identity = await identityOf(entry, hosts);
   } catch (e) {
+    if (!(e instanceof RavenError)) retryable = false;
     failures.push({ reason: e, message: IDENTITY_FAILED, also: "The host's identity didn't update either: paste the output again to retry." });
   }
 
@@ -208,10 +213,11 @@ async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<Sav
       }
     }
   } catch (e) {
+    if (!(e instanceof RavenError)) retryable = false;
     failures.push({ reason: e, message: EXTRACTION_FAILED, also: EXTRACTION_ALSO });
   }
 
-  const { summary } = await entryChanged({ qc, engagementId, change: { change: "saved", entry, filing, failures, source, unfinished: !interpreted } });
+  const { summary } = await entryChanged({ qc, engagementId, change: { change: "saved", entry, filing, failures, source, unfinished: !interpreted && retryable } });
   return { entry, summary };
 }
 
