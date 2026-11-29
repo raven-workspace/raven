@@ -13,6 +13,7 @@ pub mod extractions;
 pub mod host_facts;
 pub mod hosts;
 pub mod field_manual;
+pub mod folder_protection;
 pub mod log;
 pub mod network;
 pub mod notes;
@@ -45,6 +46,18 @@ pub fn run() {
             #[cfg(feature = "terminal")]
             let integration_dir = paths.root.join("shell-integration");
             app.manage(Mutex::new(vault::Vault::new(paths)));
+            app.manage(folder_protection::DiskEncryptionState::default());
+            // RAV-118: the disk encryption check, and the engagement folders already on disk kept out of Time Machine.
+            // Off the main thread, so a slow `fdesetup` or `tmutil` never holds up the window.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                handle.state::<folder_protection::DiskEncryptionState>().refresh();
+                if let Ok(root) = engagements::folder_root() {
+                    for (folder, e) in folder_protection::protect_existing(&root).failed {
+                        eprintln!("raven: could not keep {} out of backups: {e}", folder.display());
+                    }
+                }
+            });
             #[cfg(feature = "terminal")]
             {
                 let sessions = terminal::ipc::manager(app.handle(), integration_dir);
@@ -59,6 +72,7 @@ pub fn run() {
             commands::vault_lock,
             commands::settings_get,
             commands::tun0_address,
+            commands::disk_encryption,
             commands::settings_update,
             commands::third_party_notices,
             commands::nvd_lookup,

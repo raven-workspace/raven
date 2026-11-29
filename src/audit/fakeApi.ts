@@ -739,6 +739,11 @@ const base = {
   settingsGet: async () => clone(db.settings),
   // No tun0 unless the page asks for one (`?tun0=10.10.14.7`), so the status bar's LHOST shows as set by default.
   tun0Address: async () => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tun0")),
+  // On unless the page asks otherwise (`?disk=off` or `?disk=unknown`), so Settings shows no warning by default.
+  diskEncryption: async () => {
+    const asked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("disk");
+    return asked === "off" || asked === "unknown" ? asked : "on";
+  },
   // The repo's own file: the one the app bundle ships.
   thirdPartyNotices: async () => (await import("../../THIRD_PARTY_NOTICES?raw")).default,
   settingsUpdate: async (patch) => {

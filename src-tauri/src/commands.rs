@@ -129,6 +129,13 @@ pub async fn tun0_address() -> AppResult<Option<String>> {
     off_main(|| Ok(crate::tun0::address())).await
 }
 
+/// Whether the disk is encrypted, for Settings' warning (RAV-118): the launch check's result, or the check run now if
+/// it hasn't finished. No vault needed: it reads the OS.
+#[tauri::command]
+pub async fn disk_encryption(app: AppHandle) -> AppResult<crate::folder_protection::DiskEncryption> {
+    off_main(move || Ok(app.state::<crate::folder_protection::DiskEncryptionState>().get())).await
+}
+
 /// THIRD_PARTY_NOTICES as the app bundle ships it (a bundle resource, `tauri.conf.json`), for
 /// Settings › About. Read from the bundle rather than built into the binary, so the page shows the
 /// same file a user finds in the app's folder. No vault needed.

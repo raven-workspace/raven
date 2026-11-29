@@ -53,7 +53,7 @@ import type { Hop, HopInput, InterfaceDismissal, Tunnel, TunnelInput } from "../
 import type { Host, HostInput, BoardColumn } from "../types/host";
 import type { Engagement, EngagementInput, EngagementStatus } from "../types/engagement";
 import { RavenError } from "../types/errors";
-import type { Settings, SettingsPatch } from "../types/settings";
+import type { DiskEncryption, Settings, SettingsPatch } from "../types/settings";
 import type { AttachedSession, CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
 import type { UnlockResult, VaultStatus } from "../types/vault";
 
@@ -91,6 +91,8 @@ export const api = {
   settingsUpdate: (patch: SettingsPatch) => call<Settings>("settings_update", { patch }),
   /** tun0's IPv4 address, or null with no tun0 (src-tauri/src/tun0.rs). */
   tun0Address: () => call<string | null>("tun0_address"),
+  /** Whether full-disk encryption is on, for Settings' warning (RAV-118). */
+  diskEncryption: () => call<DiskEncryption>("disk_encryption"),
   /** THIRD_PARTY_NOTICES from the app bundle, for Settings › About. */
   thirdPartyNotices: () => call<string>("third_party_notices"),
   /** NIST NVD lookup, the one network call (runs in Rust; the key never reaches the webview).

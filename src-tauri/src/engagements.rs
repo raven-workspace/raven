@@ -349,8 +349,9 @@ pub fn folder_root() -> AppResult<PathBuf> {
 /// The first call picks `<root>/<slug of the engagement's name>`, adding `-2`, `-3`, … while that name is another
 /// engagement's in this vault or already on disk (another vault's, or a deleted engagement's left behind), and
 /// stores it on the engagement, so a later rename never moves it. Every call creates
-/// the directory if it is missing, readable only by its owner.
-pub fn folder(conn: &Connection, root: &Path, engagement_id: &str) -> AppResult<PathBuf> {
+/// the directory if it is missing, readable only by its owner, and says whether it did: a folder just made still
+/// needs keeping out of backups (`folder_protection::protect`).
+pub fn folder(conn: &Connection, root: &Path, engagement_id: &str) -> AppResult<(PathBuf, bool)> {
     let row: Option<(String, Option<String>)> = conn
         .query_row("SELECT name, folder FROM engagements WHERE id = ?1", [engagement_id], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -383,14 +384,15 @@ pub fn folder(conn: &Connection, root: &Path, engagement_id: &str) -> AppResult<
             picked
         }
     };
-    create_private_dir(&folder)?;
-    Ok(folder)
+    let created = create_private_dir(&folder)?;
+    Ok((folder, created))
 }
 
-fn create_private_dir(dir: &Path) -> AppResult<()> {
+/// Whether it made the directory.
+fn create_private_dir(dir: &Path) -> AppResult<bool> {
     // An existing folder keeps whatever permissions its owner gave it.
     if dir.is_dir() {
-        return Ok(());
+        return Ok(false);
     }
     std::fs::create_dir_all(dir).map_err(|e| AppError::Io(format!("could not create {}: {e}", dir.display())))?;
     #[cfg(unix)]
@@ -399,7 +401,7 @@ fn create_private_dir(dir: &Path) -> AppResult<()> {
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
             .map_err(|e| AppError::Io(format!("could not restrict {}: {e}", dir.display())))?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// A folder name from an engagement name: lowercase ASCII letters and digits, anything else one `-`, at most 48
@@ -865,8 +867,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let a = eng(&c, "Forge");
         let b = eng(&c, "forge");
-        let fa = folder(&c, root.path(), &a).unwrap();
-        let fb = folder(&c, root.path(), &b).unwrap();
+        let (fa, made_a) = folder(&c, root.path(), &a).unwrap();
+        let (fb, _) = folder(&c, root.path(), &b).unwrap();
+        assert!(made_a, "made on the first call");
+        assert_eq!(folder(&c, root.path(), &a).unwrap(), (fa.clone(), false), "already there on the next");
         assert_eq!(fa, root.path().join("forge"));
         assert_eq!(fb, root.path().join("forge-2"));
         assert!(fa.is_dir() && fb.is_dir());
@@ -878,7 +882,7 @@ mod tests {
 
         c.execute("UPDATE engagements SET name = 'Renamed' WHERE id = ?1", [&a]).unwrap();
         std::fs::remove_dir(&fa).unwrap();
-        assert_eq!(folder(&c, root.path(), &a).unwrap(), fa, "kept after a rename");
+        assert_eq!(folder(&c, root.path(), &a).unwrap(), (fa.clone(), true), "kept after a rename, and made again");
         assert!(fa.is_dir(), "created again when missing");
     }
 
@@ -890,7 +894,7 @@ mod tests {
         std::fs::create_dir_all(root.path().join("forge")).unwrap();
         std::fs::write(root.path().join("forge").join("loot.txt"), "not this engagement's").unwrap();
         let a = eng(&c, "Forge");
-        assert_eq!(folder(&c, root.path(), &a).unwrap(), root.path().join("forge-2"));
+        assert_eq!(folder(&c, root.path(), &a).unwrap(), (root.path().join("forge-2"), true));
     }
 
     #[test]
