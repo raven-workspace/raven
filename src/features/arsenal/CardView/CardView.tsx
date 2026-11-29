@@ -4,6 +4,7 @@ import { categoryLabel } from "../../../engines/library/categories";
 import { useLibrary, useToolkit } from "../../../engines/library/store";
 import type { LibraryCommand } from "../../../engines/library/types";
 import { isTypingTarget } from "../../../lib/keys";
+import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { reportError } from "../../../lib/lockSignal";
 import { useFontsLoaded } from "../../../lib/useFontsLoaded";
 import { api } from "../../../lib/api";
@@ -22,6 +23,8 @@ import { RavenError } from "../../../types/errors";
 import "./CardView.scss";
 
 const COPY_BUTTON = 'button[aria-label^="Copy command"]';
+/** A block's Send to terminal button: only where there is a terminal panel (the workspace shell). */
+const SEND_BUTTON = 'button[aria-label^="Send to terminal"]';
 const CRED_CHIP = '[aria-label^="Fill with credential"]';
 const FILL_VALUES = '[aria-label="Fill values"]';
 
@@ -31,7 +34,8 @@ const FILL_VALUES = '[aria-label="Fill values"]';
  * chip lives in the surface's header: `focusCred` is where the copy guard sends focus when a command needs one.
  *
  * Keys, with focus in the pane: `j`/`k` move between blocks, `c` (or Enter on a block) copies the focused one
- * through the copy guard. `focusBlockId` scrolls to a block and outlines it until the next keypress.
+ * through the copy guard, and ⌘↵ sends it to the terminal where the block has Send to terminal (design spec §2.2).
+ * `focusBlockId` scrolls to a block and outlines it until the next keypress.
  */
 export function CommandPane({ commands, also = [], engagementId, hostId, overrides, onOverrides, focusCred: focusCredChip, focusBlockId = null, contents = false, autoFocus = true, onOpenCard }: {
   commands: LibraryCommand[]; also?: LibraryCommand[]; engagementId: string; hostId: string | null;
@@ -153,8 +157,18 @@ export function CommandPane({ commands, also = [], engagementId, hostId, overrid
       blockEl(waiting)?.querySelector<HTMLElement>(COPY_BUTTON)?.click();
       return;
     }
-    if (e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing || e.defaultPrevented || isTypingTarget(e.target)) return;
     const cur = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("[data-block]") : null;
+    // ⌘↵ from a block j/k or opening a command focused (outside the command box, whose own handler takes it from
+    // inside): its Send to terminal button.
+    if (cur && !e.defaultPrevented && !e.nativeEvent.isComposing && !isTypingTarget(e.target) && matches(SHORTCUTS.sendToTerminal, e.nativeEvent)) {
+      const send = cur.querySelector<HTMLElement>(SEND_BUTTON);
+      if (send) {
+        e.preventDefault();
+        send.click();
+      }
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing || e.defaultPrevented || isTypingTarget(e.target)) return;
     if (e.key === "j" || e.key === "k") {
       // The folded "Also in Raven" blocks are not in the page, so they are not reachable.
       const blocks = [...(root.current?.querySelectorAll<HTMLElement>("[data-block]") ?? [])];
