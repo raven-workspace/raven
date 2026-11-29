@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { ChipSet, Chip, CommandBlock } from "../../../ui/index";
+import { ChipSet, Chip, CommandBlock, useSurfaceShortcuts, type Hint } from "../../../ui/index";
+import { SHORTCUTS } from "../../../lib/shortcuts";
 import { sectionPath } from "../../engagements/sections/sections";
 import { copyKey } from "../../commands/copyCommand";
 import type { FilledCommand } from "../../commands/filledCommand";
 import { useCommandCopy, type CommandCopy } from "../../commands/useCommandCopy";
 import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import "./CommandList.scss";
+
+/** What a page with Send to terminal's ⌘↵ lists under the Shortcuts button (design spec §3.1). */
+const SEND_HINTS: Hint[] = [{ keys: SHORTCUTS.sendToTerminal, label: "send command to terminal", priority: 1 }];
 
 const noToken = () => {};
 const noCred = () => {};
@@ -15,9 +19,10 @@ const noCred = () => {};
  * Filled command blocks (one `CommandBlock` each). Copy goes through the copy guard: a command with an unresolved token
  * focuses it first (`focusToken` / `focusCred`; a surface with no such field passes nothing and the hint still shows).
  * Where there is a terminal panel (the workspace shell), each block also has Send to terminal, which types the text Copy
- * would copy into the focused pane, without Enter (design spec §2.2).
+ * would copy into the focused pane, without Enter (design spec §2.2). Its ⌘↵ is listed under the Shortcuts button while
+ * the list is on screen.
  */
-export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, guard: shared, guardAs, repeatKey }: {
+export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, guard: shared, guardAs, repeatKey, sendKey = true }: {
   commands: FilledCommand[];
   /** The short name of the host in view, for "Copied for <host>". */
   hostName?: string | null;
@@ -32,6 +37,8 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
   guardAs?: Pick<FilledCommand, "id" | "unresolved">;
   /** What the hint tells the user to press for the second try. */
   repeatKey?: string;
+  /** `false` keeps ⌘↵ for the surface's own use (Transfer's copy and log): Send to terminal is then its button alone. */
+  sendKey?: boolean;
 }) {
   // Always called (hooks rule), even when a shared guard replaces it.
   const own = useCommandCopy({ hostName, focusToken, focusCred, ...(repeatKey ? { repeatKey } : {}) });
@@ -42,6 +49,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
 
   const engagementId = useParams().id;
   const sendToTerminal = useSendToTerminal();
+  useSurfaceShortcuts("Command blocks", SEND_HINTS, sendToTerminal !== null && sendKey && commands.length > 0);
 
   const copy = (c: FilledCommand, button: HTMLElement) => {
     setPressed(c.id);
@@ -72,7 +80,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
               name={c.title}
               copyLabel={`Copy command: ${c.title}`}
               onCopyAction={(button) => copy(c, button)}
-              {...(sendToTerminal ? { onSend: () => sendToTerminal(c.copied), sendLabel: `Send to terminal: ${c.title}` } : {})}
+              {...(sendToTerminal ? { onSend: () => sendToTerminal(c.copied), sendLabel: `Send to terminal: ${c.title}`, sendKey } : {})}
             />
           </div>
           {(c.msfMarker || c.viaTunnel || c.portClash || (c.dcByName && !hideDcNote)) && (

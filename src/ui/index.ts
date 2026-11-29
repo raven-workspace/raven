@@ -31,5 +31,5 @@ export { ErrorState, type ErrorStateProps } from "./ErrorState";
 export { PickerTrigger, type PickerTriggerProps } from "./PickerTrigger";
 export { queryState, type QueryLike } from "./QueryState";
 export { highlight, rangesOf, MATCH_CLASS } from "./highlight";
-export { usePageShortcuts } from "./pageShortcuts";
+export { usePageShortcuts, useSurfaceShortcuts } from "./pageShortcuts";
 export { TimedNotice } from "./TimedNotice";

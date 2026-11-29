@@ -210,13 +210,13 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
           {kali.length > 0 && (
             <div className="transfer-generator__half">
               <h3 className="transfer-generator__half-title">1. On Kali</h3>
-              <CommandList commands={kali} hostName={shortName} focusToken={focusToken} />
+              <CommandList commands={kali} hostName={shortName} focusToken={focusToken} sendKey={false} />
             </div>
           )}
           {target.length > 0 && (
             <div className="transfer-generator__half">
               <h3 title={hostName} className="transfer-generator__half-title transfer-generator__half-title--truncate">{kali.length > 0 ? "2" : "1"}. On {hostName}</h3>
-              <CommandList commands={target} hostName={shortName} focusToken={focusToken} guard={guard} {...(targetCmd ? { guardAs: targetCmd } : {})} />
+              <CommandList commands={target} hostName={shortName} focusToken={focusToken} guard={guard} sendKey={false} {...(targetCmd ? { guardAs: targetCmd } : {})} />
               <p className="transfer-generator__note">
                 <Kbd>{keyLabel(SHORTCUTS.copyAndLog)}</Kbd> copies the {host ? hostName : "target"} half and logs it{host ? "" : " (pick a host)"}.
               </p>

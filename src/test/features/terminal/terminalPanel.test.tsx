@@ -982,12 +982,12 @@ describe("Send to terminal from command blocks (FR-14, design spec §2.2, RAV-89
     expect(termIn(mainPane())!.pasted).toEqual([]);
   });
 
-  it("Copy stays the last action, and the key is listed under This host's shortcuts", async () => {
+  it("Copy stays the last action, and the key is listed under Command blocks in the Shortcuts popover", async () => {
     await mount("/e/e1/h/h1");
     const { send } = await firstBlock();
     const buttons = within(send.closest<HTMLElement>(".command-block__box")!).getAllByRole("button");
     expect(buttons.map((b) => b.getAttribute("aria-label")?.split(":")[0])).toEqual(["Send to terminal", "Copy command"]);
-    const hints = usePageShortcutsStore.getState().page!.hints;
-    expect(hints).toContainEqual(expect.objectContaining({ keys: SHORTCUTS.sendToTerminal, label: "send command to terminal" }));
+    const blocks = usePageShortcutsStore.getState().surfaces.find((g) => g.title === "Command blocks");
+    expect(blocks?.hints).toContainEqual(expect.objectContaining({ keys: SHORTCUTS.sendToTerminal, label: "send command to terminal" }));
   });
 });
