@@ -6,7 +6,8 @@ import { reportError } from "../../../lib/lockSignal";
 import { Button } from "../../../ui/index";
 import { undoCaptured } from "../../capture/terminalCapture";
 import { useHosts } from "../../hosts/queries";
-import { noticeText, useCaptureNoticeStore, type FiledEvent } from "../captureNotice";
+import { noticeText } from "../../../engines/terminal/captureNotice";
+import { useCaptureNoticeStore, type FiledEvent } from "../useCaptureNoticeStore";
 import "./CaptureNotice.scss";
 
 export interface CaptureNoticeProps {
@@ -17,8 +18,8 @@ export interface CaptureNoticeProps {
 }
 
 /**
- * "Captured to forge: 3 services updated on forge", with Undo (design spec §2.3): what Capture did with the pane's
- * last command. Undo removes the Log entry and what its output filed (`undoCaptured`), and with it the notice and the
+ * "3 services updated on forge", or "Captured to forge" when its output filed nothing, with Undo (design spec §2.3):
+ * what Capture did with the pane's last command. Undo removes the Log entry and what its output filed (`undoCaptured`), and with it the notice and the
  * command's marks.
  */
 export function CaptureNotice({ event, className, onUndone }: CaptureNoticeProps) {

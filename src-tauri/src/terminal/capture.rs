@@ -90,6 +90,7 @@ mod tests {
             output: format!("{command} ran"),
             output_cut_short: false,
             exit_code,
+            shown: None,
         }
     }
 

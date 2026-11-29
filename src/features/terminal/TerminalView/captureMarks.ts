@@ -1,31 +1,41 @@
 import type { IDisposable, IMarker, Terminal } from "@xterm/xterm";
-import { blockRows, CommandBlocks, parseOsc133, type Block, type Place } from "../../../engines/terminal/commandBlocks";
+import { blockRows, Osc133Scanner, ShownBlocks, type Block, type OscMark, type Place } from "../../../engines/terminal/commandBlocks";
 import { api } from "../../../lib/api";
-import { useCaptureStore, type CaptureEvent } from "../../capture/useCaptureStore";
+import type { FinishedEvent } from "../../../types/terminal";
+import { useCaptureStore } from "../../capture/useCaptureStore";
+import { useCaptureNoticeStore, wasUndone } from "../useCaptureNoticeStore";
 
 /** The class a captured-line mark's element gets (design spec §2.3); TerminalView.scss draws it. */
 export const MARK_CLASS = "terminal-view__mark";
+
+/** OSC 133s kept waiting for xterm.js to parse them. */
+const PENDING_KEPT = 1024;
 
 /** A place in the buffer, kept by an xterm.js marker so it follows scrolling, trimming and reflow. */
 type MarkerPlace = Place & { marker: IMarker };
 
 /** What a pane does with its command blocks. */
 export interface CaptureMarks {
-  /** Resolves once the pane hears Rust's finished commands, so none is missed before the redraw. */
+  /** Resolves once the pane hears Rust's finished commands, so none finished after the attach is missed. */
   ready: Promise<void>;
-  /** Rust is redrawing the pane from scratch: blocks seen so far pair with nothing after. */
-  redrawn: () => void;
+  /** Output from the session's channel, before it is drawn. The first batch is the redraw. */
+  received: (bytes: Uint8Array) => void;
+  /** The attach's number, from `terminalAttach`: the finished commands that name it are this pane's. */
+  attached: (attach: number) => void;
   dispose: () => void;
 }
 
 /**
  * Marks the output rows of each command Capture filed from this pane's session (design spec §2.3, RAV-130): a 2px
  * accent bar beside each row, drawn as an xterm.js decoration, so its place and height come from xterm.js's own rows
- * and follow the buffer as it scrolls, trims and reflows. The rows are read from the OSC 133 marks the pane draws,
- * paired with the commands Rust finishes (`CommandBlocks`); whether one was filed comes from the capture store, so a
- * skipped command, or one filed with Capture off, has no mark, and Undo takes its marks away.
+ * and follow the buffer as it scrolls, trims and reflows.
  *
- * Only commands that finish while the pane is drawing get marks: a redraw (the pane mounting again) carries no marks.
+ * Which rows comes from Rust alone: each finished command names where its signed `133;C` and `133;D` end in this
+ * pane's output, and the pane notes where its cursor was at every OSC 133 it draws (`ShownBlocks`). Whether the
+ * command was filed comes from the capture store, so a skipped command, or one filed with Capture off, has no mark.
+ * Marks go on Undo or a vault lock, never because the store let an old event go.
+ *
+ * Only commands whose `133;D` the pane drew get marks: a redraw (the pane mounting again) carries no marks.
  */
 export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMarks {
   let disposed = false;
@@ -71,43 +81,79 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
     paired.delete(commandId);
   };
 
-  const sync = (events: readonly CaptureEvent[]) => {
+  const sync = () => {
     if (disposed) return;
+    const { events } = useCaptureStore.getState();
+    const notices = useCaptureNoticeStore.getState();
     // Marks are made in the normal buffer, where the output is: a full-screen program waits.
     const normal = term.buffer.active.type === "normal";
     for (const [commandId, entry] of paired) {
       const event = events.find((e) => e.commandId === commandId);
       if (event?.outcome === "filed") {
         if (!entry.drawn && normal) entry.drawn = draw(entry.block);
-      } else if (event || entry.drawn) {
-        // Skipped, failed for good, or undone (its event is gone): it will never have marks.
+      } else if (event || wasUndone(notices, commandId)) {
+        // Skipped, failed for good, or undone: it will never have marks. With no event, it is either waiting to be
+        // filed or kept after the store let its event go.
         forget(commandId);
       }
     }
   };
 
-  const blocks = new CommandBlocks<MarkerPlace>(
-    (commandId, block) => {
-      paired.set(commandId, { block, drawn: null });
-      sync(useCaptureStore.getState().events);
-    },
-    letGo,
-  );
+  const blocks = new ShownBlocks<MarkerPlace>((commandId, block) => {
+    paired.set(commandId, { block, drawn: null });
+    sync();
+  }, letGo);
+
+  // The OSC 133s in the output, oldest first, waiting for xterm.js to parse them; each is matched to its handler
+  // call by its text, so the two can't drift apart.
+  const scanner = new Osc133Scanner();
+  let pending: OscMark[] = [];
+  let sent = 0;
+  let redrawn = false;
+  const received = (bytes: Uint8Array) => {
+    const base = redrawn ? sent : null;
+    if (redrawn) sent += bytes.length;
+    redrawn = true;
+    pending.push(...scanner.feed(bytes, base));
+    // Only if xterm.js skipped OSCs it never parsed would these pile up.
+    if (pending.length > PENDING_KEPT) pending = pending.slice(-PENDING_KEPT);
+  };
 
   const osc = term.parser.registerOscHandler(133, (data) => {
-    const mark = parseOsc133(data);
-    if (mark) blocks.mark(mark, placeAtCursor, Date.now());
+    const at = pending.findIndex((m) => m.data === data);
+    if (at >= 0) {
+      const { end } = pending[at]!;
+      pending = pending.slice(at + 1);
+      // Rust names only where a 133;C or a 133;D ends.
+      if (end !== null && (data.startsWith("C") || data.startsWith("D"))) blocks.place(end, placeAtCursor());
+    }
     // Not handled: anything else that reads OSC 133 still gets it.
     return false;
   });
-  const unsubscribe = useCaptureStore.subscribe((s) => sync(s.events));
-  const bufferChange = term.buffer.onBufferChange(() => sync(useCaptureStore.getState().events));
+
+  // Finishes heard before the attach's number came back wait for it.
+  let attach: number | null = null;
+  let early: FinishedEvent[] = [];
+  const finished = (event: FinishedEvent) => {
+    if (event.attach !== attach || event.outputEnd === null) return;
+    blocks.finished({ commandId: event.commandId, outputStart: event.outputStart, outputEnd: event.outputEnd });
+  };
+
+  const unsubscribe = useCaptureStore.subscribe((state, prev) => {
+    // The vault locked: what was filed is engagement data, so its marks go.
+    if (state.events.length === 0 && prev.events.length > 0) for (const commandId of [...paired.keys()]) forget(commandId);
+    sync();
+  });
+  const unsubscribeNotices = useCaptureNoticeStore.subscribe(sync);
+  const bufferChange = term.buffer.onBufferChange(sync);
 
   let unlisten: (() => void) | null = null;
   const ready = Promise.resolve()
     .then(() =>
       api.onTerminalFinished((event) => {
-        if (!disposed && event.sessionId === sessionId) blocks.finished(event.commandId, Date.now());
+        if (disposed || event.sessionId !== sessionId) return;
+        if (attach === null) early.push(event);
+        else finished(event);
       }),
     )
     .then((stop) => {
@@ -120,13 +166,20 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
 
   return {
     ready,
-    redrawn: () => blocks.reset(),
+    received,
+    attached: (n) => {
+      attach = n;
+      for (const event of early) finished(event);
+      early = [];
+    },
     dispose: () => {
       disposed = true;
       unlisten?.();
       unsubscribe();
+      unsubscribeNotices();
       bufferChange.dispose();
       osc.dispose();
+      blocks.dispose();
       for (const commandId of [...paired.keys()]) forget(commandId);
     },
   };

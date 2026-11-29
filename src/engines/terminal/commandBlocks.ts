@@ -1,32 +1,66 @@
-// Which rows of a pane a finished command printed, as the pane's own renderer saw them (RAV-130). Rust reads commands
-// from its shell's signed OSC 133 marks (src-tauri/src/terminal/signed_marks.rs) and tells the webview each one's
-// number when it finishes; the pane sees the same marks in the bytes it draws. This pairs the two, so the pane can
-// mark the output rows of a command Capture filed.
-//
-// The webview doesn't know a session's secret, so it can't tell Raven's marks from ones target output prints. It
-// leans on how they arrive instead: a mark without a `raven_secret` is ignored; while a command is open, marks carrying
-// another secret are ignored (a hostile file `cat` prints its marks inside the real command's output); and once a
-// block has paired with a command Rust finished, only marks with that block's secret count. A forged block can only
-// pair before then, and only within `PAIR_WINDOW_MS` of a real finish. The worst a forgery does is put the 2px mark
-// beside the wrong rows: what is filed, and what Undo removes, come from Rust and the capture store, never from here.
+// Which rows of a pane a finished command printed (RAV-130). Target output is hostile (SR-2) and can print OSC 133
+// marks of its own, and the webview can't tell them from Raven's: only Rust, which holds the session's secret, can.
+// So Rust says where each finished command's signed marks are, as byte offsets into the output it sent the pane after
+// its redraw (`Shown`, src-tauri/src/terminal/session.rs). The pane notes where its cursor was at every OSC 133 it
+// draws, keyed by the same offsets, and marks only the rows between the two Rust named. A mark Rust didn't sign is
+// never named, so it can't place, move or end a command's marks.
 
-/** One OSC 133 mark, read from the text after `133;`. */
-export interface Osc133Mark {
-  kind: "A" | "B" | "C" | "D";
-  /** The `raven_secret` it carried; null when it carried none. */
-  secret: string | null;
+/** Rust's `MAX_OSC_BYTES` (signed_marks.rs): a longer OSC is skipped to its end, there and here. */
+const MAX_OSC_BYTES = 256 * 1024;
+const decoder = new TextDecoder();
+
+/** One OSC 133 in the output: its text after `133;`, and where it ends (null in a redraw, which Rust names nothing in). */
+export interface OscMark {
+  data: string;
+  end: number | null;
 }
 
-/** Reads an OSC 133 payload (`C;cmdline_url=…;raven_secret=…`); null when it isn't a prompt, input, output or end. */
-export function parseOsc133(data: string): Osc133Mark | null {
-  const [kind, ...options] = data.split(";");
-  if (kind !== "A" && kind !== "B" && kind !== "C" && kind !== "D") return null;
-  let secret: string | null = null;
-  for (const option of options) {
-    const eq = option.indexOf("=");
-    if (eq > 0 && option.slice(0, eq) === "raven_secret") secret = option.slice(eq + 1) || null;
+/**
+ * Finds the OSC 133 sequences in a pane's output, with where each ends, read exactly as Rust's `SignedMarks` reads them
+ * (signed_marks.rs): an OSC ends at BEL, just past it, or at ESC, before it; CAN and SUB cancel it; one longer than
+ * `MAX_OSC_BYTES` is skipped. So an offset here is the offset Rust gives for the same mark.
+ */
+export class Osc133Scanner {
+  private state: "ground" | "escape" | "osc" | "too-long" = "ground";
+  private osc: number[] = [];
+
+  /** Reads the next bytes; `base` is the offset of their first byte, or null for a redraw. */
+  feed(bytes: Uint8Array, base: number | null): OscMark[] {
+    const marks: OscMark[] = [];
+    const finish = (end: number) => {
+      const body = this.osc;
+      this.osc = [];
+      // "133;" is 0x31 0x33 0x33 0x3b.
+      if (body.length < 4 || body[0] !== 0x31 || body[1] !== 0x33 || body[2] !== 0x33 || body[3] !== 0x3b) return;
+      marks.push({ data: decoder.decode(new Uint8Array(body.slice(4))), end: base === null ? null : base + end });
+    };
+    for (let at = 0; at < bytes.length; at++) {
+      const byte = bytes[at]!;
+      if (byte === 0x18 || byte === 0x1a) {
+        this.state = "ground";
+      } else if (this.state === "osc" && byte === 0x1b) {
+        finish(at);
+        this.state = "escape";
+      } else if (this.state === "osc" && byte === 0x07) {
+        finish(at + 1);
+        this.state = "ground";
+      } else if (this.state === "osc" && this.osc.length >= MAX_OSC_BYTES) {
+        this.osc = [];
+        this.state = "too-long";
+      } else if (this.state === "osc") {
+        this.osc.push(byte);
+      } else if (this.state === "too-long") {
+        if (byte === 0x1b) this.state = "escape";
+        else if (byte === 0x07) this.state = "ground";
+      } else if (this.state === "escape" && byte === 0x5d) {
+        this.osc = [];
+        this.state = "osc";
+      } else {
+        this.state = byte === 0x1b ? "escape" : "ground";
+      }
+    }
+    return marks;
   }
-  return { kind, secret };
 }
 
 /** A place in the pane's buffer, as its renderer keeps it: a row that moves as the buffer scrolls and reflows. */
@@ -37,9 +71,8 @@ export interface Place {
 }
 
 /** A command's output in the pane: from its `133;C` to its `133;D`. `start` is null when its `133;C` came before the
- *  pane was drawing (it was part of a redraw, which carries no marks), so its rows aren't known. */
+ *  pane's redraw (which carries no marks), so its rows aren't known. */
 export interface Block<P extends Place = Place> {
-  secret: string;
   start: P | null;
   end: P;
 }
@@ -58,94 +91,68 @@ export function blockRows(block: Block): { first: number; last: number } | null 
   return { first, last };
 }
 
-/**
- * How long apart a command's finish (from Rust) and its `133;D` (from the bytes) may arrive and still pair. They come
- * down separate paths: the finish as an event, the bytes in the next output batch, which the renderer may parse a
- * while later when the output is large. A block or finish left waiting longer than this lost its partner (the pane
- * mounted between the two) and is dropped, so the next ones pair as they should.
- */
-export const PAIR_WINDOW_MS = 5000;
+/** A command Rust finished, with where its signed marks end in the pane's output. */
+export interface ShownFinish {
+  commandId: number;
+  outputStart: number | null;
+  outputEnd: number;
+}
+
+/** Places kept for marks Rust hasn't named yet; the oldest go past this. A command is named within milliseconds. */
+export const PLACES_KEPT = 256;
+/** Finishes kept waiting for the pane to draw their marks; the oldest go past this. */
+export const FINISHES_KEPT = 64;
 
 /**
- * Follows a pane's OSC 133 marks and pairs each block they close with the command Rust finished, in order. `paired`
- * hears each pairing; `dropped` hears each block that won't pair, so its places can be let go.
+ * Pairs the commands Rust finished with the places the pane drew their signed marks at, by offset. A finish waits for
+ * its `133;D` to be drawn, and a place for Rust to name it, whichever comes first. `paired` hears each command's block;
+ * `dropped` hears each place nothing will name, so it can be let go.
  */
-export class CommandBlocks<P extends Place> {
-  private open: { secret: string; start: P } | null = null;
-  /** The secret of the first block that paired: from then on, the only one that counts. */
-  private secret: string | null = null;
-  private blocks: { block: Block<P>; at: number }[] = [];
-  private finishes: { commandId: number; at: number }[] = [];
+export class ShownBlocks<P extends Place> {
+  private places = new Map<number, P>();
+  private finishes: ShownFinish[] = [];
 
   constructor(
     private readonly paired: (commandId: number, block: Block<P>) => void,
     private readonly dropped: (place: P) => void,
-    private readonly window = PAIR_WINDOW_MS,
   ) {}
 
-  /** A mark the pane drew, with where the cursor was when it came (`place`, made only when it is kept). */
-  mark(mark: Osc133Mark, place: () => P, now: number): void {
-    const { kind, secret } = mark;
-    if (!secret || (this.secret !== null && secret !== this.secret)) return;
-    if (kind === "A") {
-      // A new prompt: a command still open never got its end, as Rust reads it.
-      this.closeOpen();
-    } else if (kind === "C") {
-      if (this.open && this.open.secret !== secret) return;
-      this.closeOpen();
-      this.open = { secret, start: place() };
-    } else if (kind === "D") {
-      if (this.open && this.open.secret !== secret) return;
-      const start = this.open?.start ?? null;
-      this.open = null;
-      this.addBlock({ secret, start, end: place() }, now);
+  /** The pane drew an OSC 133 ending at `end` with its cursor at `place`. */
+  place(end: number, place: P): void {
+    const was = this.places.get(end);
+    if (was) this.dropped(was);
+    this.places.set(end, place);
+    while (this.places.size > PLACES_KEPT) {
+      const [oldest, gone] = this.places.entries().next().value!;
+      this.places.delete(oldest);
+      this.dropped(gone);
     }
-  }
-
-  /** Rust finished command `commandId` in this pane's session. */
-  finished(commandId: number, now: number): void {
-    this.prune(now);
-    this.finishes.push({ commandId, at: now });
     this.pair();
   }
 
-  /** The pane was redrawn from scratch: what it saw before pairs with nothing that comes after. */
-  reset(): void {
-    this.closeOpen();
-    for (const { block } of this.blocks) this.drop(block);
-    this.blocks = [];
-    this.finishes = [];
-  }
-
-  private addBlock(block: Block<P>, now: number) {
-    this.prune(now);
-    this.blocks.push({ block, at: now });
+  /** Rust finished a command whose marks it sent this pane. */
+  finished(finish: ShownFinish): void {
+    this.finishes.push(finish);
+    if (this.finishes.length > FINISHES_KEPT) this.finishes.shift();
     this.pair();
   }
 
   private pair() {
-    while (this.blocks.length > 0 && this.finishes.length > 0) {
-      const { block } = this.blocks.shift()!;
-      const { commandId } = this.finishes.shift()!;
-      this.secret ??= block.secret;
-      this.paired(commandId, block);
-    }
+    this.finishes = this.finishes.filter((f) => {
+      const end = this.places.get(f.outputEnd);
+      if (!end) return true;
+      const start = f.outputStart === null ? null : (this.places.get(f.outputStart) ?? null);
+      this.places.delete(f.outputEnd);
+      if (f.outputStart !== null) this.places.delete(f.outputStart);
+      this.paired(f.commandId, { start, end });
+      return false;
+    });
   }
 
-  private prune(now: number) {
-    const stale = (at: number) => now - at > this.window;
-    for (const { block } of this.blocks.filter((b) => stale(b.at))) this.drop(block);
-    this.blocks = this.blocks.filter((b) => !stale(b.at));
-    this.finishes = this.finishes.filter((f) => !stale(f.at));
-  }
-
-  private closeOpen() {
-    if (this.open) this.dropped(this.open.start);
-    this.open = null;
-  }
-
-  private drop(block: Block<P>) {
-    if (block.start) this.dropped(block.start);
-    this.dropped(block.end);
+  /** Lets go of every place nothing has named. */
+  dispose(): void {
+    for (const place of this.places.values()) this.dropped(place);
+    this.places.clear();
+    this.finishes = [];
   }
 }

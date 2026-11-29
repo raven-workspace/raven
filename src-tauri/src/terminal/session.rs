@@ -57,6 +57,31 @@ pub struct FinishedCommand {
     /// what's left of it, and Capture says so in the Log entry.
     pub output_cut_short: bool,
     pub exit_code: i32,
+    /// Where its signed marks are in the output the attached renderer was sent; `None` with no renderer attached.
+    pub shown: Option<Shown>,
+}
+
+/// Where a finished command's signed marks are in the output sent to one attached renderer (RAV-130): byte offsets
+/// counted from the end of that renderer's redraw, each just past the mark as `SignedMark::end` reads it. The pane
+/// marks the rows of a command Capture filed from these, so a mark target output prints, which Rust never signs,
+/// can't place, move or end them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shown {
+    /// Which attach the offsets count in: what `attach` returned.
+    pub attach: u64,
+    /// The end of its `133;C`; `None` when that came before this renderer's redraw.
+    pub output_start: Option<u64>,
+    /// The end of its `133;D`.
+    pub output_end: u64,
+}
+
+/// What `attach` tells the webview: the session, and the number its finished commands' `Shown` offsets name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attached {
+    #[serde(flatten)]
+    pub info: SessionInfo,
+    pub attach: u64,
 }
 
 /// Where finished commands go: Capture (terminal spec §7). Called on the session thread, so it must not block for
@@ -154,7 +179,7 @@ enum Message {
     Output(Vec<u8>),
     Eof,
     Exited(Option<i32>),
-    Attach(Box<dyn OutputSink>),
+    Attach(Box<dyn OutputSink>, u64),
     Resize(Size),
     PlainText(Sender<String>),
     Close,
@@ -192,6 +217,8 @@ pub struct SessionManager {
     events: Arc<dyn SessionEvents>,
     integration_written: Mutex<bool>,
     next_seq: AtomicU64,
+    /// Numbers each attach, across sessions.
+    next_attach: AtomicU64,
 }
 
 impl SessionManager {
@@ -209,6 +236,7 @@ impl SessionManager {
             events,
             integration_written: Mutex::new(false),
             next_seq: AtomicU64::new(0),
+            next_attach: AtomicU64::new(1),
         }
     }
 
@@ -278,6 +306,7 @@ impl SessionManager {
                         marks,
                         open: OpenCommand::default(),
                         sink: Some(sink),
+                        stream: None,
                         rx: from_outside,
                         sessions,
                         history,
@@ -368,12 +397,14 @@ impl SessionManager {
     }
 
     /// Send the session's output to `sink` from now on, starting with a redraw of everything Rust holds. The
-    /// previous sink, from a webview that reloaded, gets nothing more.
-    pub fn attach(&self, session_id: &SessionId, sink: Box<dyn OutputSink>) -> TerminalResult<SessionInfo> {
+    /// previous sink, from a webview that reloaded, gets nothing more. Returns the attach's number, which the
+    /// `Shown` offsets of commands finished from then on name.
+    pub fn attach(&self, session_id: &SessionId, sink: Box<dyn OutputSink>) -> TerminalResult<Attached> {
         let sessions = locked(&self.sessions);
         let session = sessions.get(session_id).ok_or(TerminalError::NoSession)?;
-        session.to_thread.send(Message::Attach(sink)).map_err(|_| TerminalError::NoSession)?;
-        Ok(session.info.clone())
+        let attach = self.next_attach.fetch_add(1, Ordering::Relaxed);
+        session.to_thread.send(Message::Attach(sink, attach)).map_err(|_| TerminalError::NoSession)?;
+        Ok(Attached { info: session.info.clone(), attach })
     }
 
     /// Type `bytes` into the session's shell.
@@ -442,6 +473,9 @@ struct SessionThread {
     /// The command its signed marks have started and not yet ended.
     open: OpenCommand,
     sink: Option<Box<dyn OutputSink>>,
+    /// The attached renderer's number and how many bytes of output it has been sent past its redraw (counting what
+    /// waits in the batch). `None` for the spawn's own sink, or once the renderer is gone.
+    stream: Option<(u64, u64)>,
     rx: Receiver<Message>,
     sessions: Sessions,
     history: Arc<dyn HistorySink>,
@@ -459,6 +493,8 @@ struct OpenCommand {
     /// The command line and where its output starts, from its `133;C`: pinned to the text, because a command can run
     /// for hours while the terminal is resized and its scrollback trimmed.
     output: Option<(String, Pin)>,
+    /// Where its `133;C` ended in the attached renderer's output, as (attach, offset).
+    output_shown: Option<(u64, u64)>,
 }
 
 impl SessionThread {
@@ -470,15 +506,20 @@ impl SessionThread {
         for mark in marks {
             self.screen.feed(&bytes[fed..mark.end]);
             fed = mark.end;
-            self.on_mark(mark);
+            let shown = self.stream.map(|(attach, sent)| (attach, sent + mark.end as u64));
+            self.on_mark(mark, shown);
         }
         self.screen.feed(&bytes[fed..]);
+        if let Some((_, sent)) = &mut self.stream {
+            *sent += bytes.len() as u64;
+        }
         // libghostty-vt's marks carry whatever the stream gives them, target output's included, so history and
         // Capture take only signed ones. Its marks are dropped, unused.
         self.screen.take_marks();
     }
 
-    fn on_mark(&mut self, mark: SignedMark) {
+    /// `shown` is where the mark ends in the attached renderer's output, as (attach, offset).
+    fn on_mark(&mut self, mark: SignedMark, shown: Option<(u64, u64)>) {
         // Positions only fail on a screen too broken to read; then the command is lost, never misread.
         let Ok(at) = self.screen.cursor() else {
             self.open = OpenCommand::default();
@@ -501,6 +542,7 @@ impl SessionThread {
                 }
                 // Like a position, a pin only fails on a broken screen: the command then goes unfiled.
                 self.open.output = self.screen.pin(at).ok().map(|start| (command, start));
+                self.open.output_shown = shown;
             }
             SignedMarkKind::CommandEnd { exit_code } => {
                 // Taking the pin releases it once the output is read.
@@ -515,6 +557,12 @@ impl SessionThread {
                     output: output.text,
                     output_cut_short: output.cut_short,
                     exit_code,
+                    // A start shown to an earlier renderer is in this one's redraw, which has no marks.
+                    shown: shown.map(|(attach, output_end)| Shown {
+                        attach,
+                        output_start: self.open.output_shown.take().filter(|(a, _)| *a == attach).map(|(_, at)| at),
+                        output_end,
+                    }),
                 };
                 self.capture.finished(&self.info, &finished);
             }
@@ -543,13 +591,14 @@ fn run(mut session: SessionThread) {
             }
             Ok(Message::Eof) => eof = true,
             Ok(Message::Exited(code)) => exit = Some((code, Instant::now())),
-            Ok(Message::Attach(mut sink)) => {
+            Ok(Message::Attach(mut sink, attach)) => {
                 // The redraw already holds whatever was waiting to go out.
                 pending.clear();
                 batch_started = None;
                 let snapshot = session.screen.vt_snapshot().unwrap_or_default();
                 if sink.send(snapshot) {
                     session.sink = Some(sink);
+                    session.stream = Some((attach, 0));
                 }
             }
             Ok(Message::Resize(size)) => {
@@ -566,6 +615,9 @@ fn run(mut session: SessionThread) {
         if due || (exit.is_some() && eof) {
             flush(&mut session.sink, &mut pending);
             batch_started = None;
+            if session.sink.is_none() {
+                session.stream = None;
+            }
         }
         if let Some((code, at)) = exit
             && (eof || at.elapsed() >= EXIT_DRAIN)

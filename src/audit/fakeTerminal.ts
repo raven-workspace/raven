@@ -5,7 +5,7 @@
 // except `nmap`, which prints a canned scan of the web host, so Capture's marks and notice can be seen (RAV-130).
 // Prompts and commands carry OSC 133 marks signed with a stand-in secret, as Raven's shell integration prints them;
 // a redraw leaves them out, as Rust's does.
-import type { CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
+import type { AttachedSession, CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
 
 const ESC = "\x1b[";
 const encoder = new TextEncoder();
@@ -66,7 +66,13 @@ interface FakeSession {
   out: TerminalOutput | null;
   /** The line typed since the last Enter. */
   line: string;
+  /** The attached renderer's number and the bytes it has been sent past its redraw, as Rust counts them. */
+  stream: { attach: number; sent: number } | null;
 }
+
+/** Where a finished command's signed marks end in the attached renderer's output (Rust `Shown`). */
+type Shown = Pick<FinishedEvent, "attach" | "outputStart" | "outputEnd">;
+const NOT_SHOWN: Shown = { attach: null, outputStart: null, outputEnd: null };
 
 /** What a fake session finishes: the command line and, for a test, what it printed and its exit code. */
 export type FakeFinished = Partial<Pick<CapturedCommand, "prompt" | "output" | "outputCutShort" | "exitCode">> & { command: string };
@@ -74,10 +80,11 @@ export type FakeFinished = Partial<Pick<CapturedCommand, "prompt" | "output" | "
 let sessions: FakeSession[] = [];
 let seq = 0;
 let commandSeq = 0;
+let attachSeq = 0;
 let finished: CapturedCommand[] = [];
 const finishedListeners = new Set<(event: FinishedEvent) => void>();
 
-function finish(session: FakeSession, command: FakeFinished) {
+function finish(session: FakeSession, command: FakeFinished, shown: Shown = NOT_SHOWN) {
   const captured: CapturedCommand = {
     id: ++commandSeq,
     sessionId: session.info.id,
@@ -90,15 +97,19 @@ function finish(session: FakeSession, command: FakeFinished) {
     ...command,
   };
   finished.push(captured);
-  const event = { sessionId: captured.sessionId, engagementId: captured.engagementId, commandId: captured.id };
+  const event: FinishedEvent = { sessionId: captured.sessionId, engagementId: captured.engagementId, commandId: captured.id, ...shown };
   for (const listener of [...finishedListeners]) listener(event);
   return captured.id;
 }
 
 function print(session: FakeSession, text: string) {
   session.screen += text;
-  session.out?.(encoder.encode(text));
+  const bytes = encoder.encode(text);
+  if (session.stream) session.stream.sent += bytes.length;
+  session.out?.(bytes);
 }
+
+const byteLength = (text: string) => encoder.encode(text).length;
 
 function get(id: string): FakeSession {
   const session = sessions.find((s) => s.info.id === id);
@@ -114,8 +125,14 @@ function echo(session: FakeSession, bytes: Uint8Array) {
       session.line = "";
       const output = /^nmap\b/.test(command.trim()) ? NMAP_OUTPUT : [];
       const printed = output.map((l) => `${l}\r\n`).join("");
-      print(session, `\r\n${mark(`C;cmdline_url=${encodeURIComponent(command)}`)}${printed}${mark("D;0")}${SIGNED_PROMPT}`);
-      finish(session, { command, output: output.join("\n") });
+      const upToStart = `\r\n${mark(`C;cmdline_url=${encodeURIComponent(command)}`)}`;
+      const upToEnd = `${upToStart}${printed}${mark("D;0")}`;
+      const stream = session.stream;
+      const shown: Shown = stream
+        ? { attach: stream.attach, outputStart: stream.sent + byteLength(upToStart), outputEnd: stream.sent + byteLength(upToEnd) }
+        : NOT_SHOWN;
+      print(session, `${upToEnd}${SIGNED_PROMPT}`);
+      finish(session, { command, output: output.join("\n") }, shown);
     } else if (ch === "\x7f") {
       print(session, "\b \b");
       session.line = session.line.slice(0, -1);
@@ -131,23 +148,25 @@ export const fakeTerminal = {
     sessions = [];
     seq = 0;
     commandSeq = 0;
+    attachSeq = 0;
     finished = [];
   },
   spawn(engagementId: string, hostId: string | null, hostName: string | null, out: TerminalOutput): SessionInfo {
     const info: SessionInfo = { id: `term-${++seq}`, engagementId, hostId, hostName, cwd: "~/engagements/lab", shell: "/bin/zsh" };
-    const session: FakeSession = { info, screen: "", out, line: "" };
+    const session: FakeSession = { info, screen: "", out, line: "", stream: null };
     sessions.push(session);
     print(session, greeting());
     return { ...info };
   },
   list: (engagementId: string): SessionInfo[] =>
     sessions.filter((s) => s.info.engagementId === engagementId).map((s) => ({ ...s.info })),
-  attach(id: string, out: TerminalOutput): SessionInfo {
+  attach(id: string, out: TerminalOutput): AttachedSession {
     const session = get(id);
     session.out = out;
-    // As Rust's redraw: from a reset, then everything so far.
+    // As Rust's redraw: from a reset, then everything so far. Offsets count from after it.
     out(encoder.encode(`\x1bc${unmarked(session.screen)}`));
-    return { ...session.info };
+    session.stream = { attach: ++attachSeq, sent: 0 };
+    return { ...session.info, attach: session.stream.attach };
   },
   write: (id: string, bytes: Uint8Array) => echo(get(id), bytes),
   resize: (id: string) => void get(id),

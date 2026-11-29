@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use super::capture::{CaptureQueue, CapturedCommand};
 use super::session::{
-    CaptureSink, FinishedCommand, HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
+    Attached, CaptureSink, FinishedCommand, HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
     SessionManager, ShellConfig, SpawnRequest,
 };
 use super::{Size, TerminalError};
@@ -76,6 +76,11 @@ struct FinishedEvent {
     session_id: SessionId,
     engagement_id: String,
     command_id: u64,
+    /// Which attach `output_start` and `output_end` count in (`FinishedCommand::shown`); all three are `None` when
+    /// no renderer was attached.
+    attach: Option<u64>,
+    output_start: Option<u64>,
+    output_end: Option<u64>,
 }
 
 impl CaptureSink for AppCapture {
@@ -83,7 +88,14 @@ impl CaptureSink for AppCapture {
         let command_id = self.queue.push(info, command);
         let _ = self.app.emit(
             FINISHED_EVENT,
-            FinishedEvent { session_id: info.id.clone(), engagement_id: info.engagement_id.clone(), command_id },
+            FinishedEvent {
+                session_id: info.id.clone(),
+                engagement_id: info.engagement_id.clone(),
+                command_id,
+                attach: command.shown.map(|s| s.attach),
+                output_start: command.shown.and_then(|s| s.output_start),
+                output_end: command.shown.map(|s| s.output_end),
+            },
         );
     }
 }
@@ -228,9 +240,10 @@ pub async fn terminal_list(app: AppHandle, engagement_id: String) -> AppResult<V
     Ok(sessions(&app).list(&engagement_id))
 }
 
-/// Send a session's output to `on_output` from now on, starting with a redraw of its screen and scrollback.
+/// Send a session's output to `on_output` from now on, starting with a redraw of its screen and scrollback. Returns
+/// the session with the attach's number, which later `FinishedEvent`s name.
 #[tauri::command]
-pub async fn terminal_attach(app: AppHandle, session_id: SessionId, on_output: Channel) -> AppResult<SessionInfo> {
+pub async fn terminal_attach(app: AppHandle, session_id: SessionId, on_output: Channel) -> AppResult<Attached> {
     Ok(sessions(&app).attach(&session_id, Box::new(ChannelSink(on_output)))?)
 }
 

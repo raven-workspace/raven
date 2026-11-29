@@ -18,7 +18,8 @@ import { RavenError } from "../../../types/errors";
 import { useFlash } from "../../../ui";
 import { useCaptureStore } from "../../capture/useCaptureStore";
 import { CaptureNotice } from "../CaptureNotice/CaptureNotice";
-import { noticeFor, useCaptureNoticeStore } from "../captureNotice";
+import { noticeFor } from "../../../engines/terminal/captureNotice";
+import { undoneUpTo as undoneUpToIn, useCaptureNoticeStore } from "../useCaptureNoticeStore";
 import { TERMINAL_OPTIONS } from "../terminalOptions";
 import { trackCaptureMarks } from "./captureMarks";
 import "./TerminalView.scss";
@@ -93,7 +94,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   // The session this view found gone, if any. Keyed by id, so a view moved to another session starts live again.
   const [endedSession, setEndedSession] = useState<string | null>(null);
   const ended = endedSession === sessionId;
-  const undoneUpTo = useCaptureNoticeStore((s) => s.undoneUpTo[sessionId]);
+  const undoneUpTo = useCaptureNoticeStore((s) => undoneUpToIn(s, sessionId));
   const notice = useCaptureStore((s) => noticeFor(s.events, sessionId, undoneUpTo));
   const onLinkCopiedRef = useRef((url: string) => {
     setCopiedUrl(url);
@@ -217,15 +218,13 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       // The marks hear Rust's finished commands before the redraw, so none that finishes after it is missed.
       await Promise.all([resizes.idle(), marks.ready]);
       if (disposed) return;
-      let redrawn = false;
       try {
-        await api.terminalAttach(sessionId, (bytes) => {
+        const attached = await api.terminalAttach(sessionId, (bytes) => {
           if (disposed) return;
-          // The first batch is the redraw: commands that finished inside it have no marks to pair with.
-          if (!redrawn) marks.redrawn();
-          redrawn = true;
+          marks.received(bytes);
           term.write(bytes);
         });
+        if (!disposed) marks.attached(attached.attach);
       } catch (raw) {
         report("attach")(raw);
         // A session found gone still shows its notice, which takes a row from the screen: the grid must refit to
