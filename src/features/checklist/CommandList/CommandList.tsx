@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { ChipSet, Chip, CommandBlock, useSurfaceShortcuts, type Hint } from "../../../ui/index";
-import { SHORTCUTS } from "../../../lib/shortcuts";
+import { keyLabel, SHORTCUTS } from "../../../lib/shortcuts";
 import { sectionPath } from "../../engagements/sections/sections";
 import { copyKey } from "../../commands/copyCommand";
 import type { FilledCommand } from "../../commands/filledCommand";
@@ -20,7 +20,8 @@ const noCred = () => {};
  * focuses it first (`focusToken` / `focusCred`; a surface with no such field passes nothing and the hint still shows).
  * Where there is a terminal panel (the workspace shell), each block also has Send to terminal, which types the text Copy
  * would copy into the focused pane, without Enter (design spec §2.2). Its ⌘↵ is listed under the Shortcuts button while
- * the list is on screen.
+ * the list is on screen. A multi-line command for a shell with bracketed paste off is held back once: the block's note
+ * warns that each line would run as it arrives, and a second Send of the same command sends it anyway (RAV-157).
  */
 export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, guard: shared, guardAs, repeatKey }: {
   commands: FilledCommand[];
@@ -47,10 +48,20 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
 
   const engagementId = useParams().id;
   const sendToTerminal = useSendToTerminal();
+  // The Send held back (RAV-157): which block, the command it held, and its note. A Copy, or a Send that goes, drops it.
+  const [heldSend, setHeldSend] = useState<{ id: string; text: string; hint: string } | null>(null);
+  const heldFor = (c: FilledCommand) => (heldSend && heldSend.id === c.id && heldSend.text === c.copied ? heldSend.hint : null);
+  const send = (to: NonNullable<typeof sendToTerminal>, c: FilledCommand) => {
+    const r = to(c.copied, { anyway: heldFor(c) !== null });
+    setHeldSend(r.held
+      ? { id: c.id, text: c.copied, hint: `${r.lines} lines, and this shell would run each as it arrives. Press ${keyLabel(SHORTCUTS.sendToTerminal)} again to send anyway` }
+      : null);
+  };
   useSurfaceShortcuts("Command blocks", SEND_HINTS, sendToTerminal !== null && commands.length > 0);
 
   const copy = (c: FilledCommand, button: HTMLElement) => {
     setPressed(c.id);
+    setHeldSend(null);
     return guard.copy(c, guardAs ? { guardAs } : {}).then((r) => {
       // Held back with no field or chip to take focus here: the Copy button keeps it, so Enter is the second press.
       const a = document.activeElement;
@@ -65,7 +76,9 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
         <li key={c.id} className="command-list__item">
           <div className="command-list__head">
             <span data-testid="command-desc" className={strongTitles ? "command-list__desc command-list__desc--strong" : "command-list__desc"}>{c.title}</span>
-            {guard.forKey === copyKey(guardAs ?? c) && (!guardAs || statusId === c.id) && (guard.hint || guard.confirm) && (
+            {heldFor(c) ? (
+              <span role="status" className="command-list__status command-list__status--warn">{heldFor(c)}</span>
+            ) : guard.forKey === copyKey(guardAs ?? c) && (!guardAs || statusId === c.id) && (guard.hint || guard.confirm) && (
               <span role="status" className={guard.hint || c.unresolved.length > 0 ? "command-list__status command-list__status--warn" : "command-list__status"}>
                 {guard.hint ?? guard.confirm}
               </span>
@@ -78,7 +91,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
               name={c.title}
               copyLabel={`Copy command: ${c.title}`}
               onCopyAction={(button) => copy(c, button)}
-              {...(sendToTerminal ? { onSend: () => sendToTerminal(c.copied), sendLabel: `Send to terminal: ${c.title}` } : {})}
+              {...(sendToTerminal ? { onSend: () => send(sendToTerminal, c), sendLabel: `Send to terminal: ${c.title}` } : {})}
             />
           </div>
           {(c.msfMarker || c.viaTunnel || c.portClash || (c.dcByName && !hideDcNote)) && (

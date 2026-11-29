@@ -22,6 +22,7 @@ import { noticeFor } from "../../../engines/terminal/captureNotice";
 import { undoneUpTo as undoneUpToIn, useCaptureNoticeStore } from "../useCaptureNoticeStore";
 import { TERMINAL_OPTIONS } from "../terminalOptions";
 import { trackCaptureMarks } from "./captureMarks";
+import { trackBracketedPaste } from "../bracketedPaste";
 import { compareEmulatorsOn, watchEmulators } from "../../../engines/terminal/emulatorCompare";
 import { activeRows } from "../../../engines/terminal/screenRows";
 import "./TerminalView.scss";
@@ -226,6 +227,8 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     }
     termRef.current = { term, search, serialize };
     const marks = trackCaptureMarks(term, sessionId);
+    // Send to terminal reads the shell's bracketed paste mode from here, as this pane last parsed it (RAV-157).
+    const pasteMode = trackBracketedPaste(term, sessionId);
     // The hidden developer setting (RAV-72): once output goes quiet, what xterm.js drew is held to libghostty-vt's
     // screen, and any difference is logged. Never in a release build.
     const emulators = import.meta.env.DEV && compareEmulatorsOn()
@@ -376,6 +379,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       termRef.current = null;
       hadFocus.current = term.textarea !== undefined && term.textarea === document.activeElement;
       marks.dispose();
+      pasteMode.dispose();
       emulators?.dispose();
       term.dispose();
     };

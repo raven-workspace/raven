@@ -13,3 +13,14 @@ export function sendableText(text: string): string {
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "")
     .replace(/\n+$/, "");
 }
+
+/**
+ * How many lines Send to terminal holds back (RAV-157): those of a multi-line `text` (as `sendableText` leaves it) going
+ * to a shell that has bracketed paste off, which would run every line but the last as it arrives. Zero, so it sends at
+ * once, for one line, or with bracketed paste on, or while the shell's mode is unknown (`null`: no pane has drawn it).
+ */
+export function heldBackLines(text: string, bracketedPaste: boolean | null): number {
+  if (bracketedPaste !== false) return 0;
+  const lines = text.split("\n").length;
+  return lines > 1 ? lines : 0;
+}
