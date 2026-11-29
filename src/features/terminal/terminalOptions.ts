@@ -51,7 +51,8 @@ export const THEME_TOKENS: Partial<Record<keyof typeof TERMINAL_THEME, string>> 
 export const TERMINAL_ROW_PX = 20;
 /**
  * JetBrains Mono's glyph height at 13px, as xterm.js measures it. The font is bundled (`@fontsource-variable`), so
- * this does not vary by machine; a font change that moves it is caught by the audit's row-height check.
+ * this does not vary by machine; Chromium and WebKit (the app's WKWebView) both measure 17. A font or engine change
+ * that moves it is caught by the audit's row-height checks, which run in both.
  */
 export const TERMINAL_GLYPH_PX = 17;
 

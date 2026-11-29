@@ -1619,17 +1619,36 @@ test("workspace log entry tab: nothing scrolls at the 360px terminal height", as
   }
 });
 
-// Terminal rows (design §2.4, RAV-124): 20px tall at 13px type. xterm.js keeps its input textarea one cell tall, and
-// the screen a whole number of rows, so both read 20px rows whichever renderer drew it.
-test("workspace terminal: a row is 20px tall", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/e/e-lab/h/h-web?workspace");
-  await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
-  await page.locator("body").click({ position: { x: 1, y: 1 } });
-  await page.keyboard.press("Control+Backquote");
-  const xterm = page.locator(".terminal-view .xterm");
-  await xterm.waitFor();
+// Terminal rows (design §2.4, RAV-124): 20px tall at 13px type, in the panel and the /__terminal dev page, in Chromium
+// and in WebKit (the engine of the app's WKWebView), which measure the glyph themselves. Read whichever renderer drew
+// it: xterm.js keeps its input textarea one cell tall, and the fit addon makes the screen as many whole rows as its
+// parent holds, so the screen is floor(parent / 20) rows of 20px (26px rows would leave it a different height).
+async function expectTwentyPixelRows(xterm: Locator) {
   await expect.poll(() => xterm.locator(".xterm-helper-textarea").evaluate((e) => getComputedStyle(e).height)).toBe("20px");
-  const screen = (await xterm.locator(".xterm-screen").boundingBox())!;
-  expect(screen.height % 20).toBe(0);
+  const { screen, wholeRows } = await xterm.evaluate((e) => {
+    const own = getComputedStyle(e);
+    const available = parseFloat(getComputedStyle(e.parentElement!).height) - parseFloat(own.paddingTop) - parseFloat(own.paddingBottom);
+    return { screen: e.querySelector(".xterm-screen")!.getBoundingClientRect().height, wholeRows: Math.floor(available / 20) * 20 };
+  });
+  expect(screen).toBe(wholeRows);
+}
+
+test("workspace terminal: a row is 20px tall, in WebKit too", async ({ page, playwright, baseURL }) => {
+  await inBothEngines(page, playwright, baseURL, async (p) => {
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await p.goto("/e/e-lab/h/h-web?workspace");
+    await p.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+    await p.locator("body").click({ position: { x: 1, y: 1 } });
+    await p.keyboard.press("Control+Backquote");
+    await expectTwentyPixelRows(p.locator(".terminal-view .xterm"));
+  });
+});
+
+test("/__terminal: a row is 20px tall, in WebKit too", async ({ page, playwright, baseURL }) => {
+  await inBothEngines(page, playwright, baseURL, async (p) => {
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await p.goto("/__terminal");
+    await p.getByRole("button", { name: "New session" }).click();
+    await expectTwentyPixelRows(p.locator(".terminal-view .xterm"));
+  });
 });
