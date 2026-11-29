@@ -37,6 +37,11 @@ fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
+/// `[\w.-]`: a character of a user or host name in a prompt.
+fn is_name_char(c: char) -> bool {
+    is_word(c) || c == '.' || c == '-'
+}
+
 /// What follows `[ \t]+` at the start of `rest`, or `""` for nothing at all: the tail of `[$#](?:[ \t]+(.*))?$`.
 fn spaced_tail(rest: &str) -> Option<&str> {
     if rest.is_empty() {
@@ -55,7 +60,7 @@ fn after_first_gt(rest: &str) -> Option<&str> {
 
 /// `^([\w.-]+@[\w.-]+):[^$#]*[$#](?:[ \t]+(.*))?$`: the `user@host` and what follows the prompt.
 fn user_host_prompt(line: &str) -> Option<(&str, &str)> {
-    let name = |s: &str| s.find(|c: char| !(is_word(c) || c == '.' || c == '-')).unwrap_or(s.len());
+    let name = |s: &str| s.find(|c: char| !is_name_char(c)).unwrap_or(s.len());
     let user = name(line);
     if user == 0 || !line[user..].starts_with('@') {
         return None;
@@ -77,7 +82,7 @@ fn red_hat_prompt(line: &str) -> Option<(&str, &str)> {
     let close = rest.find(']')?;
     let (shell, path) = rest[..close].split_once(' ')?;
     let (user, host) = shell.split_once('@')?;
-    let name = |s: &str| !s.is_empty() && s.chars().all(|c| is_word(c) || c == '.' || c == '-');
+    let name = |s: &str| !s.is_empty() && s.chars().all(is_name_char);
     if !name(user) || !name(host) || path.is_empty() {
         return None;
     }
