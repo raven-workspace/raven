@@ -30,7 +30,8 @@ pub struct CapturedCommand {
     pub command: String,
     pub output: String,
     pub output_cut_short: bool,
-    pub exit_code: i32,
+    /// `None` for a command a caught shell ran: only Raven's own shell reports one.
+    pub exit_code: Option<i32>,
 }
 
 /// Finished commands, oldest first, each numbered as it arrives.
@@ -94,7 +95,7 @@ mod tests {
         }
     }
 
-    fn finished(command: &str, exit_code: i32) -> FinishedCommand {
+    fn finished(command: &str, exit_code: Option<i32>) -> FinishedCommand {
         FinishedCommand {
             prompt: "kali@kali:~$ ".into(),
             command: command.into(),
@@ -108,42 +109,42 @@ mod tests {
     #[test]
     fn a_command_waits_oldest_first_until_it_is_acknowledged() {
         let q = CaptureQueue::default();
-        assert_eq!(q.push(&info("forge", Some("h1")), &finished("nmap -p- $RHOST", 0)), 1);
-        assert_eq!(q.push(&info("lab", None), &finished("nxc smb 10.10.11.0/24", 1)), 2);
+        assert_eq!(q.push(&info("forge", Some("h1")), &finished("nmap -p- $RHOST", Some(0))), 1);
+        assert_eq!(q.push(&info("lab", None), &finished("nxc smb 10.10.11.0/24", Some(1))), 2);
         let pending = q.pending();
         assert_eq!(pending.iter().map(|c| (c.id, c.command.as_str())).collect::<Vec<_>>(), [
             (1, "nmap -p- $RHOST"),
             (2, "nxc smb 10.10.11.0/24")
         ]);
         assert_eq!((pending[0].host_id.as_deref(), pending[1].host_id.as_deref()), (Some("h1"), None));
-        assert_eq!(pending[1].exit_code, 1);
+        assert_eq!(pending[1].exit_code, Some(1));
         assert_eq!(q.pending(), pending, "listing removes nothing");
         q.ack(&[1, 99]);
         assert_eq!(q.pending().iter().map(|c| c.id).collect::<Vec<_>>(), [2]);
         q.ack(&[1, 2]);
         assert!(q.pending().is_empty());
-        assert_eq!(q.push(&info("forge", None), &finished("id", 0)), 3, "numbers keep counting after an ack");
+        assert_eq!(q.push(&info("forge", None), &finished("id", None)), 3, "numbers keep counting after an ack");
     }
 
     #[test]
     fn a_command_serializes_camel_case() {
         let q = CaptureQueue::default();
-        q.push(&info("forge", Some("h1")), &FinishedCommand { output_cut_short: true, ..finished("id", 0) });
+        q.push(&info("forge", Some("h1")), &FinishedCommand { output_cut_short: true, ..finished("id", None) });
         let j = serde_json::to_value(&q.pending()[0]).unwrap();
         assert_eq!(j["sessionId"], "s-forge");
         assert_eq!(j["engagementId"], "forge");
         assert_eq!(j["hostId"], "h1");
         assert_eq!(j["outputCutShort"], true);
-        assert_eq!(j["exitCode"], 0);
+        assert_eq!(j["exitCode"], serde_json::Value::Null, "a caught shell's command has no exit code");
         assert_eq!(j["key"], format!("{}:1", q.run));
     }
 
     #[test]
     fn a_key_is_unique_across_app_runs() {
         let (this_run, next_run) = (CaptureQueue::default(), CaptureQueue::default());
-        this_run.push(&info("forge", None), &finished("id", 0));
-        this_run.push(&info("forge", None), &finished("id", 0));
-        next_run.push(&info("forge", None), &finished("id", 0));
+        this_run.push(&info("forge", None), &finished("id", None));
+        this_run.push(&info("forge", None), &finished("id", None));
+        next_run.push(&info("forge", None), &finished("id", None));
         let (a, b) = (this_run.pending(), next_run.pending());
         assert_eq!((a[0].id, b[0].id), (1, 1), "numbers start again with each run");
         assert_ne!(a[0].key, a[1].key);

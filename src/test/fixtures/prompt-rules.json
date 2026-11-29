@@ -1,0 +1,91 @@
+{
+  "about": "The shell prompt rules, held to one set of answers on both sides: detectPrompt, kaliPromptHeader and splitPaste in src/engines/parse/logPaste.ts (src/test/engines/parse/promptRules.test.ts), and their Rust port that splits a caught shell's output by prompt (src-tauri/src/terminal/prompts.rs). A change to either side's rules changes this file, and both suites run it.",
+  "prompts": [
+    { "line": "www-data@forge:/var/www$ id", "prompt": { "shell": "www-data@forge", "command": "id" } },
+    { "line": "www-data@forge:/var/www$", "prompt": { "shell": "www-data@forge", "command": "" } },
+    { "line": "root@kali:/tmp# ls -la", "prompt": { "shell": "root@kali", "command": "ls -la" } },
+    { "line": "bob@web.corp.lan:~$  sudo -l ", "prompt": { "shell": "bob@web.corp.lan", "command": "sudo -l" } },
+    { "line": "j.doe@ms01-x:C:\\$ whoami", "prompt": { "shell": "j.doe@ms01-x", "command": "whoami" } },
+    { "line": "www-data@forge:/var/www$id", "prompt": null },
+    { "line": "www-data@forge /var/www$ id", "prompt": null },
+    { "line": "user@host", "prompt": null },
+    { "line": "PS C:\\> whoami", "prompt": { "shell": "powershell", "command": "whoami" } },
+    { "line": "PS C:\\>", "prompt": { "shell": "powershell", "command": "" } },
+    { "line": "PS C:\\Users\\carol>type proof.txt", "prompt": { "shell": "powershell", "command": "type proof.txt" } },
+    { "line": "*Evil-WinRM* PS C:\\Users\\carol\\Documents> whoami /priv", "prompt": { "shell": "evil-winrm", "command": "whoami /priv" } },
+    { "line": "*Evil-WinRM* PS C:\\Users\\carol\\Documents>", "prompt": { "shell": "evil-winrm", "command": "" } },
+    { "line": "C:\\Windows\\system32>whoami", "prompt": { "shell": "cmd", "command": "whoami" } },
+    { "line": "c:\\>dir", "prompt": { "shell": "cmd", "command": "dir" } },
+    { "line": "C:Windows>dir", "prompt": null },
+    { "line": "└─$ whoami", "prompt": { "shell": "sh", "command": "whoami" } },
+    { "line": "└─# id", "prompt": { "shell": "sh", "command": "id", "root": true } },
+    { "line": "└─$", "prompt": { "shell": "sh", "command": "" } },
+    { "line": "$ id", "prompt": { "shell": "sh", "command": "id" } },
+    { "line": "# id", "prompt": { "shell": "sh", "command": "id", "root": true } },
+    { "line": "$", "prompt": { "shell": "sh", "command": "" } },
+    { "line": "$5 a month", "prompt": null },
+    { "line": "# Nmap 7.94 scan initiated", "prompt": { "shell": "sh", "command": "Nmap 7.94 scan initiated", "root": true } },
+    { "line": "  $ id", "prompt": null },
+    { "line": "whoami", "prompt": null },
+    { "line": "uid=33(www-data) gid=33(www-data) groups=33(www-data)", "prompt": null },
+    { "line": "", "prompt": null }
+  ],
+  "headers": [
+    { "line": "┌──(kali㉿kali)-[~]", "shell": "kali@kali" },
+    { "line": "┌──(root㉿kali)-[/tmp/loot]", "shell": "root@kali" },
+    { "line": "┌──(venv)─(kali㉿kali)-[~/htb]", "shell": "kali@kali" },
+    { "line": "┌──(kali@kali)-[~]  ", "shell": "kali@kali" },
+    { "line": "  ┌──(kali㉿kali)-[~]", "shell": "kali@kali" },
+    { "line": "┌──(kali㉿kali)-[~] extra", "shell": null },
+    { "line": "┌──(kali)-[~]", "shell": null },
+    { "line": "┌──(㉿kali)-[~]", "shell": null },
+    { "line": "└─$ id", "shell": null },
+    { "line": "kali@kali:~$", "shell": null }
+  ],
+  "transcripts": [
+    {
+      "name": "a caught bash shell",
+      "text": "www-data@forge:/var/www$ id\nuid=33(www-data) gid=33(www-data) groups=33(www-data)\nwww-data@forge:/var/www$ sudo -l\nUser www-data may run the following commands on forge:\n    (root) NOPASSWD: /usr/bin/find\nwww-data@forge:/var/www$ cat /root/proof.txt\n0123456789abcdef0123456789abcdef\nwww-data@forge:/var/www$ exit",
+      "blocks": [
+        { "command": "id", "output": "uid=33(www-data) gid=33(www-data) groups=33(www-data)", "shell": "www-data@forge" },
+        { "command": "sudo -l", "output": "User www-data may run the following commands on forge:\n    (root) NOPASSWD: /usr/bin/find", "shell": "www-data@forge" },
+        { "command": "cat /root/proof.txt", "output": "0123456789abcdef0123456789abcdef", "shell": "www-data@forge" },
+        { "command": "exit", "output": "", "shell": "www-data@forge" }
+      ]
+    },
+    {
+      "name": "a PowerShell shell",
+      "text": "PS C:\\Users\\carol> whoami\nms01\\carol\nPS C:\\Users\\carol> type C:\\Users\\carol\\Desktop\\local.txt\nfedcba9876543210fedcba9876543210\n\nPS C:\\Users\\carol> exit",
+      "blocks": [
+        { "command": "whoami", "output": "ms01\\carol", "shell": "powershell" },
+        { "command": "type C:\\Users\\carol\\Desktop\\local.txt", "output": "fedcba9876543210fedcba9876543210", "shell": "powershell" },
+        { "command": "exit", "output": "", "shell": "powershell" }
+      ]
+    },
+    {
+      "name": "an evil-winrm shell",
+      "text": "*Evil-WinRM* PS C:\\Users\\carol\\Documents> whoami\nzone2\\carol\n*Evil-WinRM* PS C:\\Users\\carol\\Documents> whoami /priv\nSeChangeNotifyPrivilege Enabled",
+      "blocks": [
+        { "command": "whoami", "output": "zone2\\carol", "shell": "evil-winrm" },
+        { "command": "whoami /priv", "output": "SeChangeNotifyPrivilege Enabled", "shell": "evil-winrm" }
+      ]
+    },
+    {
+      "name": "bare prompts after a distinctive one",
+      "text": "bob@web:~$ id\nuid=1000(bob)\n$ pwd\n/home/bob\n# whoami\nroot",
+      "blocks": [
+        { "command": "id", "output": "uid=1000(bob)", "shell": "bob@web" },
+        { "command": "pwd", "output": "/home/bob", "shell": "sh" },
+        { "command": "whoami", "output": "root", "shell": "sh", "root": true }
+      ]
+    },
+    {
+      "name": "Kali's two-line prompt",
+      "text": "┌──(kali㉿kali)-[~]\n└─$ whoami\nkali\n\n┌──(root㉿kali)-[/tmp]\n└─# id\nuid=0(root)",
+      "blocks": [
+        { "command": "whoami", "output": "kali", "shell": "kali@kali" },
+        { "command": "id", "output": "uid=0(root)", "shell": "root@kali" }
+      ]
+    }
+  ]
+}

@@ -544,15 +544,15 @@ fn forged_boundaries_never_split_or_relabel_a_command(r: &Rig) {
     }
     std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
-    let summary: Vec<(&str, &str, &str, i32)> =
+    let summary: Vec<(&str, &str, &str, Option<i32>)> =
         finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), b.output.as_str(), b.exit_code)).collect();
     assert_eq!(
         summary,
         [
             // libghostty-vt sees the forged marks too: a `133;A` starts a fresh line on screen, as in any terminal.
-            ("test$", "cat hostile.txt; false", "before\nfake$\nforged$ after", 1),
-            ("test$", "echo ok", "ok", 0),
-            ("test$", "env | grep -c raven_secret", "0", 1),
+            ("test$", "cat hostile.txt; false", "before\nfake$\nforged$ after", Some(1)),
+            ("test$", "echo ok", "ok", Some(0)),
+            ("test$", "env | grep -c raven_secret", "0", Some(1)),
         ]
     );
     r.manager.close(&session.id).unwrap();
@@ -658,6 +658,273 @@ fn zsh_a_resize_while_a_command_runs_leaves_its_output_whole() {
 fn bash_a_resize_while_a_command_runs_leaves_its_output_whole() {
     let r = rig("bash", &[(".bash_profile", "export PS1='test$ '\n")]);
     a_resize_while_a_command_runs_leaves_its_output_whole(&r);
+}
+
+/// A caught shell, as `nc -lvnp` gives one: a bash with no Raven integration, so no marks, a prompt naming the target,
+/// and no job control, which a shell without a terminal of its own doesn't have. `sudo` is a stand-in that prints what
+/// `sudo -l` would.
+const CAUGHT_SHELL: &str = "env -i BASH_SILENCE_DEPRECATION_WARNING=1 PATH=\"$PWD/bin:/usr/bin:/bin\" PS1='www-data@forge:/var/www$ ' bash --norc --noprofile +m -i";
+const PROOF: &str = "0123456789abcdef0123456789abcdef";
+
+fn caught_shell_folder(r: &Rig) {
+    let bin = r.folder.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let sudo = bin.join("sudo");
+    std::fs::write(&sudo, "#!/bin/sh\necho 'User www-data may run the following commands on forge:'\necho '    (root) NOPASSWD: /usr/bin/find'\n").unwrap();
+    std::fs::set_permissions(&sudo, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::write(r.folder.join("proof.txt"), format!("{PROOF}\n")).unwrap();
+}
+
+/// `output` without the line macOS's bash 3.2 sometimes prints when it starts a child under load
+/// (`bash: child setpgid (…): Operation not permitted`): the machine's noise, not the caught shell's.
+fn without_setpgid_noise(output: &str) -> String {
+    output.lines().filter(|l| !(l.starts_with("bash: child setpgid (") && l.ends_with("Operation not permitted"))).collect::<Vec<_>>().join("\n")
+}
+
+/// Wait for the caught shell's `count`th prompt to be the screen's last line. The command line that started it names
+/// the prompt once too.
+fn wait_caught_prompt(r: &Rig, session: &SessionInfo, count: usize) {
+    r.wait_for(session, "the caught shell's prompt", |text| {
+        text.trim_end().ends_with("www-data@forge:/var/www$") && text.matches("www-data@forge:/var/www$").count() > count
+    });
+}
+
+/// Inside a caught shell, each command is filed when the next prompt appears, with the prompt that names its host
+/// (RAV-85); the outer command, filed when it ends, keeps only what came before the first prompt.
+fn a_caught_shell_files_each_command_by_prompt(r: &Rig) {
+    caught_shell_folder(r);
+    let (session, _out) = r.spawn(Some(forge()));
+    r.wait_prompt(&session);
+    r.run(&session, &format!("echo listening on 4444; {CAUGHT_SHELL}"));
+    wait_caught_prompt(r, &session, 1);
+    r.run(&session, "id");
+    wait_caught_prompt(r, &session, 2);
+    r.run(&session, "sudo -l");
+    let first = filed(r, 1);
+    assert_eq!((first[0].prompt.as_str(), first[0].command.as_str()), ("www-data@forge:/var/www$", "id"));
+    assert!(first[0].output.starts_with("uid="), "{:?}", first[0].output);
+    assert_eq!(first[0].exit_code, None);
+    wait_caught_prompt(r, &session, 3);
+    r.run(&session, "cat proof.txt");
+    wait_caught_prompt(r, &session, 4);
+    r.run(&session, "exit");
+    filed(r, 5);
+    std::thread::sleep(Duration::from_millis(200));
+    let finished = r.finished.all().into_iter().skip(1).map(|b| FinishedCommand { output: without_setpgid_noise(&b.output), ..b }).collect::<Vec<_>>();
+    let summary: Vec<(&str, &str, &str, Option<i32>)> =
+        finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), b.output.as_str(), b.exit_code)).collect();
+    assert_eq!(
+        summary,
+        [
+            (
+                "www-data@forge:/var/www$",
+                "sudo -l",
+                "User www-data may run the following commands on forge:\n    (root) NOPASSWD: /usr/bin/find",
+                None
+            ),
+            ("www-data@forge:/var/www$", "cat proof.txt", PROOF, None),
+            ("www-data@forge:/var/www$", "exit", "exit", None),
+            ("test$", &format!("echo listening on 4444; {CAUGHT_SHELL}") as &str, "listening on 4444", Some(0)),
+        ]
+    );
+    assert!(finished.iter().all(|b| b.shown.is_none() || b.exit_code.is_some()), "a nested command has no marks");
+    r.manager.close(&session.id).unwrap();
+}
+
+#[test]
+fn zsh_a_caught_shell_files_each_command_by_prompt() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    a_caught_shell_files_each_command_by_prompt(&r);
+}
+
+#[test]
+fn bash_a_caught_shell_files_each_command_by_prompt() {
+    let r = rig("bash", &[(".bash_profile", "export PS1='test$ '\n")]);
+    a_caught_shell_files_each_command_by_prompt(&r);
+}
+
+/// Run `steps` in a caught shell started in a zsh session, one at a time, each at a fresh prompt, then leave it with
+/// `exit`. A step ending in `?` asks for input: the next one is typed once the screen ends in what it asks, without
+/// waiting for a prompt. Returns the commands filed from the caught shell, oldest first, and the outer command's
+/// output.
+fn caught_session(r: &Rig, steps: &[&[u8]]) -> (Vec<(String, String)>, String) {
+    caught_shell_folder(r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, CAUGHT_SHELL);
+    wait_caught_prompt(r, &session, 1);
+    let mut prompts = 1;
+    for step in steps {
+        if let Some(asked) = step.strip_suffix(b"?") {
+            let (command, question) = std::str::from_utf8(asked).unwrap().split_once('|').unwrap();
+            r.manager.write(&session.id, command.as_bytes()).unwrap();
+            r.wait_for(&session, question, |text| text.trim_end().ends_with(question.trim_end()));
+            continue;
+        }
+        r.manager.write(&session.id, step).unwrap();
+        prompts += 1;
+        wait_caught_prompt(r, &session, prompts);
+    }
+    r.run(&session, "exit");
+    r.wait_prompt(&session);
+    let start = Instant::now();
+    while !r.finished.all().iter().any(|b| b.exit_code.is_some()) {
+        assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let finished = r.finished.all();
+    r.manager.close(&session.id).unwrap();
+    let outer = without_setpgid_noise(&finished.iter().find(|b| b.exit_code.is_some()).unwrap().output);
+    let nested = finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect();
+    (nested, outer)
+}
+
+fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter().map(|(c, o)| (c.to_string(), o.to_string())).collect()
+}
+
+/// An output line that only looks like a prompt (`# …` in a crontab) never ends a command, so the next one is still
+/// filed from its own prompt.
+#[test]
+fn a_caught_shell_reads_hash_comments_as_output_not_prompts() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let crontab = "# /etc/crontab: system-wide crontab\nSHELL=/bin/sh\n# m h dom mon dow user command\n$5 a month\n17 * * * * root cd / && run-parts /etc/cron.hourly";
+    std::fs::write(r.folder.join("crontab"), format!("{crontab}\n")).unwrap();
+    let (nested, _) = caught_session(&r, &[b"cat crontab\r", b"echo after\r"]);
+    assert_eq!(nested, pairs(&[("cat crontab", crontab), ("echo after", "after"), ("exit", "exit")]));
+}
+
+/// A prompt printed again with no Enter (Ctrl-C at a half-typed line) takes the old one's place: the next command
+/// is read from the fresh prompt, never from `sudo -l^C`.
+#[test]
+fn a_caught_shell_prompt_reprinted_after_ctrl_c_takes_the_old_ones_place() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let (nested, _) = caught_session(&r, &[b"echo first\r", b"sudo -l\x03", b"echo second\r"]);
+    assert_eq!(nested, pairs(&[("echo first", "first"), ("echo second", "second"), ("exit", "exit")]));
+}
+
+/// The extra Enters a command takes (a password) are spent with it: a later command that prints prompts, with
+/// nothing typed while it runs, files none of them. Its own output stops at the first.
+#[test]
+fn a_caught_shell_spends_a_passwords_enter_with_its_command() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let transcript = "saved session\nroot@forge:~# id\nuid=0(root)\nroot@forge:~# whoami\nroot";
+    std::fs::write(r.folder.join("transcript.txt"), format!("{transcript}\n")).unwrap();
+    // `read` stands in for sudo's password prompt; the password is typed once it asks.
+    let (nested, _) =
+        caught_session(&r, &[b"read -r -p 'password: ' pw; echo ok\r|password:?", b"secret\r", b"cat transcript.txt\r", b"echo after\r"]);
+    let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(commands, ["read -r -p 'password: ' pw; echo ok", "cat transcript.txt", "echo after", "exit"]);
+    assert_eq!(nested[1].1, "saved session");
+}
+
+/// A line far longer than any prompt, printed as one, is filed whole and doesn't hide the prompt after it.
+#[test]
+fn a_caught_shell_files_a_very_long_line_whole() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    std::fs::write(r.folder.join("long.txt"), format!("{}\n", "x".repeat(30000))).unwrap();
+    let (nested, _) = caught_session(&r, &[b"cat long.txt\r", b"echo after\r"]);
+    assert_eq!(nested[0].1, "x".repeat(30000));
+    assert_eq!(nested[1], ("echo after".to_string(), "after".to_string()));
+}
+
+/// An Enter pressed to wake the shell before its first prompt files nothing.
+#[test]
+fn a_caught_shell_files_nothing_for_an_enter_before_its_first_prompt() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    // The shell waits for the wake-up Enter before its first prompt, as a quiet reverse shell seems to.
+    r.run(&session, &format!("read -r _; {CAUGHT_SHELL}"));
+    r.run(&session, "");
+    wait_caught_prompt(&r, &session, 1);
+    r.run(&session, "echo one");
+    wait_caught_prompt(&r, &session, 2);
+    r.run(&session, "exit");
+    filed(&r, 3);
+    std::thread::sleep(Duration::from_millis(200));
+    let finished = r.finished.all();
+    let commands: Vec<&str> = finished.iter().map(|b| b.command.as_str()).collect();
+    assert_eq!(commands[..2], ["echo one", "exit"]);
+    assert_eq!(finished.len(), 3);
+    r.manager.close(&session.id).unwrap();
+}
+
+/// Leaving a caught shell with Ctrl-C files no `^C` command: only what was run there, and the outer command.
+#[test]
+fn a_caught_shell_left_with_ctrl_c_files_no_ctrl_c_command() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    // A shell Ctrl-C ends, as it ends `nc`: a plain sh loop, which SIGINT kills.
+    let script = "echo connected; while printf 'www-data@forge:/var/www$ '; read -r line; do echo \"ran $line\"; done";
+    std::fs::write(r.folder.join("caught.sh"), script).unwrap();
+    let (session, _out) = r.spawn(Some(forge()));
+    r.wait_prompt(&session);
+    r.run(&session, "sh caught.sh");
+    let prompts = |n: usize| move |text: &str| text.trim_end().ends_with("www-data@forge:/var/www$") && text.matches("www-data@forge:").count() >= n;
+    r.wait_for(&session, "the caught shell's prompt", prompts(1));
+    r.run(&session, "id");
+    r.wait_for(&session, "the next prompt", prompts(2));
+    r.manager.write(&session.id, b"\x03").unwrap();
+    r.wait_prompt(&session);
+    let start = Instant::now();
+    while !r.finished.all().iter().any(|b| b.exit_code.is_some()) {
+        assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let summary: Vec<(String, String)> = r.finished.all().into_iter().map(|b| (b.command, b.output)).collect();
+    assert_eq!(summary, pairs(&[("id", "ran id"), ("sh caught.sh", "connected")]));
+    r.manager.close(&session.id).unwrap();
+}
+
+/// A PowerShell prompt (`PS C:\\Users\\carol>`) splits too. The stand-in reads a line at a time and answers as
+/// PowerShell would; its prompt names no host, so it ends without a newline as PowerShell's does.
+#[test]
+fn a_caught_powershell_files_each_command_by_prompt() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let script = "while printf 'PS C:\\\\Users\\\\carol> '; read -r line; do case \"$line\" in whoami) echo 'ms01\\\\carol';; exit) break;; *) echo \"ran $line\";; esac; done";
+    std::fs::write(r.folder.join("ps.sh"), script).unwrap();
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "sh ps.sh");
+    let ps = |n: usize| move |text: &str| text.trim_end().ends_with("PS C:\\Users\\carol>") && text.matches("PS C:").count() >= n;
+    r.wait_for(&session, "the first PowerShell prompt", ps(1));
+    r.run(&session, "whoami");
+    r.wait_for(&session, "the second", ps(2));
+    r.run(&session, "Get-ChildItem");
+    r.wait_for(&session, "the third", ps(3));
+    r.run(&session, "exit");
+    filed(&r, 4);
+    std::thread::sleep(Duration::from_millis(200));
+    let finished = r.finished.all();
+    let summary: Vec<(&str, &str, &str)> =
+        finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), b.output.as_str())).collect();
+    assert_eq!(summary, [
+        ("PS C:\\Users\\carol>", "whoami", "ms01\\carol"),
+        ("PS C:\\Users\\carol>", "Get-ChildItem", "ran Get-ChildItem"),
+        ("PS C:\\Users\\carol>", "exit", ""),
+        ("test$", "sh ps.sh", ""),
+    ]);
+    r.manager.close(&session.id).unwrap();
+}
+
+/// A command that only prints prompts, with nothing typed while it runs, is one command: `cat` of a saved transcript
+/// files nothing of its own.
+#[test]
+fn a_transcript_printed_with_nothing_typed_stays_one_command() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let transcript = "www-data@forge:/var/www$ id\nuid=33(www-data)\nwww-data@forge:/var/www$ whoami\nwww-data\n";
+    std::fs::write(r.folder.join("transcript.txt"), transcript).unwrap();
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "cat transcript.txt");
+    let finished = filed(&r, 1);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(r.finished.all().len(), 1);
+    assert_eq!((finished[0].command.as_str(), finished[0].output.as_str()), ("cat transcript.txt", transcript.trim_end()));
+    r.manager.close(&session.id).unwrap();
 }
 
 /// Lines `from..=to` as `seq` prints them.

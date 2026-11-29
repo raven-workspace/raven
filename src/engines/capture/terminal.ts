@@ -1,6 +1,8 @@
 import type { CommandBlock } from '../../types/log';
 import { firstSegment } from '../library/matcher';
 import { detectPrompt, kaliPromptHeader } from '../parse/logPaste';
+import { buildDraft, type CaptureDraft, type DraftInput } from './draft';
+import { findFlagInPaste } from './flag';
 
 // Capture (docs/specs/terminal.md §7): which finished terminal commands become Log entries, and the command block
 // each one is.
@@ -35,9 +37,10 @@ const firstWord = (segment: string) => segment.trim().split(/\s+/)[0] ?? '';
 
 /**
  * Why Capture skips a finished command, or null to file it: an empty command line, one made only of housekeeping
- * builtins (`cd`, `cd loot && pwd`; `cd loot && nmap …` is filed), or exit code 127, command not found.
+ * builtins (`cd`, `cd loot && pwd`; `cd loot && nmap …` is filed), or exit code 127, command not found. A command a
+ * caught shell ran has no exit code (null).
  */
-export function captureSkip(command: { command: string; exitCode: number }): CaptureSkip | null {
+export function captureSkip(command: { command: string; exitCode: number | null }): CaptureSkip | null {
   if (!command.command.trim()) return 'empty';
   if (command.exitCode === COMMAND_NOT_FOUND) return 'not-found';
   const words = segments(command.command).map(firstWord).filter(Boolean);
@@ -65,4 +68,17 @@ export function terminalBlock(command: { prompt: string; command: string; output
   const shell = promptShell(command.prompt);
   const output = command.output.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
   return { command: command.command.trim(), output, ...(shell ? { shell } : {}) };
+}
+
+/**
+ * The draft a finished command is filed from: a command entry, on the host its prompt names or else the hosts its
+ * command line names. A command that reads `local.txt` or `proof.txt` and prints the flag is a flag entry instead,
+ * as the same text pasted into the log entry tab would be, on the host the command entry would have had: the flag a
+ * caught shell's `cat proof.txt` prints is filed on the box its prompt names (RAV-85).
+ */
+export function terminalDraft(input: DraftInput): CaptureDraft {
+  const command = buildDraft({ ...input, kind: 'command' });
+  if (!findFlagInPaste(input.text)) return command;
+  const flag = buildDraft({ ...input, kind: 'flag' });
+  return { ...flag, hostIds: command.hostIds, ranOn: command.ranOn };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { withRhost } from '../../../engines/attribution';
-import { buildDraft, captureSkip, HOUSEKEEPING_COMMANDS, promptShell, terminalBlock } from '../../../engines/capture';
+import { buildDraft, captureSkip, HOUSEKEEPING_COMMANDS, promptShell, terminalBlock, terminalDraft } from '../../../engines/capture';
 import { TEST_LIBRARY } from '../../support/library';
 
 const forge = { id: 'h1', name: 'forge', ip: '192.0.2.20', column: 'information-gathering' as const };
@@ -81,5 +81,25 @@ describe('$RHOST names the session host', () => {
 
   it('a host the line names still counts beside $RHOST', () => {
     expect(draftOf('nmap 192.0.2.21', forge).hostIds).toEqual(['h2']);
+  });
+});
+
+describe('a caught shell\'s command (RAV-85)', () => {
+  it('has no exit code, so only the line itself can skip it', () => {
+    expect(captureSkip({ command: 'nmpa', exitCode: null })).toBeNull();
+    expect(captureSkip({ command: 'exit', exitCode: null })).toBe('housekeeping');
+    expect(captureSkip({ command: '', exitCode: null })).toBe('empty');
+  });
+
+  it('is a flag entry on the host its prompt names when it reads proof.txt and prints the flag', () => {
+    const block = terminalBlock({ prompt: 'www-data@forge:/var/www$', command: 'cat /root/proof.txt', output: '0123456789abcdef0123456789abcdef' });
+    const draft = terminalDraft({ ...base, text: `${block.command}\n${block.output}`, blocks: [block], sessionHost: null });
+    expect(draft).toMatchObject({ kind: 'flag', title: expect.stringMatching(/proof/i), hostIds: ['h1'], ranOn: 'forge', unknownScopeIps: [] });
+    expect(draft.content).toMatchObject({ kind: 'flag', flagKind: 'proof', value: '0123456789abcdef0123456789abcdef' });
+  });
+
+  it('is a command entry when it reads a flag file that printed no flag', () => {
+    const block = terminalBlock({ prompt: 'www-data@forge:/var/www$', command: 'cat /root/proof.txt', output: 'cat: /root/proof.txt: Permission denied' });
+    expect(terminalDraft({ ...base, text: `${block.command}\n${block.output}`, blocks: [block], sessionHost: null })).toMatchObject({ kind: 'command', hostIds: ['h1'] });
   });
 });
