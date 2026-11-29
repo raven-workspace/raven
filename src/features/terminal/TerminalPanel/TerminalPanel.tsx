@@ -4,6 +4,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -62,6 +63,45 @@ function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElemen
       toggleCapture();
     }
   });
+}
+
+/**
+ * Capture to engagement (design spec §2.3, RAV-130): the engagement's own setting, turned over by a click or ⌘⇧C.
+ * Each press turns over what the toggle shows, which is what was last asked for until the vault has it, and the
+ * calls go one at a time in that order, so quick presses each count. A failed call shows the stored setting again.
+ * `on` is null until the engagement loads.
+ */
+function useCaptureToggle(engagementId: string) {
+  const qc = useQueryClient();
+  const stored = useEngagement(engagementId).data?.captureOn ?? null;
+  // What the last press asked for, while its call is out: state to draw it, a ref so a second press before the
+  // redraw turns over the first press's value.
+  const [asked, setAsked] = useState<{ engagementId: string; on: boolean } | null>(null);
+  const askedRef = useRef(asked);
+  const calls = useRef({ chain: Promise.resolve(), out: 0 });
+  const ask = (next: { engagementId: string; on: boolean } | null) => {
+    askedRef.current = next;
+    setAsked(next);
+  };
+  const toggle = () => {
+    const was = askedRef.current?.engagementId === engagementId ? askedRef.current.on : stored;
+    if (was === null) return;
+    const on = !was;
+    ask({ engagementId, on });
+    const c = calls.current;
+    c.out++;
+    c.chain = c.chain
+      .then(() => setCaptureOn(qc, engagementId, on))
+      .catch((e: unknown) => {
+        reportError(e);
+        ask(null);
+      })
+      .finally(() => {
+        // The last call is in, and the engagement refetched with it: the stored setting is what to show.
+        if (--c.out === 0) ask(null);
+      });
+  };
+  return { on: asked?.engagementId === engagementId ? asked.on : stored, toggle };
 }
 
 /**
@@ -127,12 +167,8 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const maximized = useTerminalPanelStore((s) => s.maximized);
   const focusRequest = useTerminalPanelStore((s) => s.focusRequest);
   const { sessions, selected, loaded, error } = useEngagementSessions(engagementId);
-  const qc = useQueryClient();
-  const engagement = useEngagement(engagementId).data;
-  // Capture to engagement (design spec §2.3): turned over from the engagement's own setting; nothing until it loads.
-  const toggleCapture = () => {
-    if (engagement) setCaptureOn(qc, engagementId, !engagement.captureOn).catch(reportError);
-  };
+  const capture = useCaptureToggle(engagementId);
+  const toggleCapture = capture.toggle;
   const panelRef = useRef<HTMLElement>(null);
   const viewRef = useRef<TerminalHandle>(null);
   // What had focus before it moved into the panel, to give it back when the panel hides.
@@ -247,9 +283,9 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
           </div>
           <div className="terminal-panel__actions">
             <Toggle
-              on={engagement?.captureOn ?? false}
+              on={capture.on ?? false}
               onChange={toggleCapture}
-              disabled={!engagement}
+              disabled={capture.on === null}
               keys={SHORTCUTS.captureToEngagement}
             >
               Capture to engagement

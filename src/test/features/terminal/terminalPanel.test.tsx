@@ -203,7 +203,7 @@ beforeEach(() => {
   m.terminalAttach.mockImplementation(async (sessionId) => {
     const info = rust.find((s) => s.id === sessionId);
     if (!info) throw new RavenError("not_found", "no such session");
-    return info;
+    return { ...info, attach: 1 };
   });
   m.terminalResize.mockResolvedValue(null);
   m.terminalWrite.mockResolvedValue(null);
@@ -506,6 +506,48 @@ describe("Capture to engagement (design spec §2.3, RAV-130)", () => {
     await pressed(true);
     expect(m.engagementSetCapture).toHaveBeenLastCalledWith("e1", true);
     expect(captureOn).toEqual({ e1: true, e2: false });
+  });
+
+  it("two quick presses each count: the second turns back what the first asked for, in order", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    await pressed(true);
+    // The vault is slow: the first call is still out when the second press comes.
+    const releases: (() => void)[] = [];
+    m.engagementSetCapture.mockImplementation(
+      (id, on) =>
+        new Promise((resolve) =>
+          releases.push(() => {
+            captureOn[id] = on;
+            resolve({ ...E1, captureOn: on });
+          }),
+        ),
+    );
+    await user.keyboard(captureKey);
+    expect(capture()).toHaveAttribute("aria-pressed", "false");
+    await user.click(capture());
+    expect(capture()).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(releases).toHaveLength(1));
+    act(() => releases[0]!());
+    await waitFor(() => expect(releases).toHaveLength(2));
+    act(() => releases[1]!());
+    await pressed(true);
+    expect(m.engagementSetCapture.mock.calls).toEqual([["e1", false], ["e1", true]]);
+    expect(captureOn.e1).toBe(true);
+  });
+
+  it("a failed call shows the stored setting again", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    await pressed(true);
+    m.engagementSetCapture.mockRejectedValueOnce(new RavenError("io", "disk full"));
+    await user.click(capture());
+    await pressed(true);
+    expect(captureOn.e1).toBe(true);
   });
 
   it("⌘⇧C turns it off and on, from the page and from inside the pane, where it doesn't reach the shell", async () => {
