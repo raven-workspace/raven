@@ -14,3 +14,28 @@ export interface SessionInfo {
 
 /** Where a session's output goes: each batch of bytes Rust sends over its Channel, in order. */
 export type TerminalOutput = (bytes: Uint8Array) => void;
+
+/** A finished command waiting for Capture (Rust `CapturedCommand`, src-tauri/src/terminal/capture.rs). */
+export interface CapturedCommand {
+  /** Raven's number for the command, unique while the app runs. */
+  id: number;
+  sessionId: string;
+  engagementId: string;
+  /** The host the session is pinned to (what `$RHOST` names); null for the engagement alone. */
+  hostId: string | null;
+  /** The prompt it was typed at, as plain text; empty when no signed prompt came before it. */
+  prompt: string;
+  command: string;
+  /** Everything it printed, as plain text. */
+  output: string;
+  /** The output's start scrolled out of the terminal before the command finished: `output` is what was left. */
+  outputCutShort: boolean;
+  exitCode: number;
+}
+
+/** Sent when a command finishes and waits for Capture (Rust `FinishedEvent`). */
+export interface FinishedEvent {
+  sessionId: string;
+  engagementId: string;
+  commandId: number;
+}

@@ -1,0 +1,197 @@
+// Capture (docs/specs/terminal.md §7, RAV-84), through the store: finished commands queued as Rust queues them
+// (the fake terminal), filed by the webview's Capture, and the Log, services and capture store read back after.
+import { QueryClient } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeTerminal, type FakeFinished } from "../../../audit/fakeTerminal";
+import { drainCaptured, OUTPUT_CUT_SHORT, setCaptureOn, undoCaptured } from "../../../features/capture/terminalCapture";
+import { filedAs, useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
+import { useSaveSummaryStore } from "../../../features/capture/useSaveSummaryStore";
+import { RavenError } from "../../../types/errors";
+import { fake, resetFake } from "../../support/fakeStore";
+
+vi.mock("../../../lib/api", () => import("../../../audit/fakeApi"));
+
+const NMAP = [
+  "Starting Nmap 7.94",
+  "Nmap scan report for 192.0.2.20",
+  "PORT    STATE SERVICE",
+  "22/tcp  open  ssh",
+  "80/tcp  open  http",
+  "445/tcp open  microsoft-ds",
+].join("\n");
+
+let qc: QueryClient;
+
+beforeEach(() => {
+  resetFake();
+  qc = new QueryClient();
+  useCaptureStore.getState().reset();
+  useSaveSummaryStore.getState().close();
+});
+
+/** The forge lab: forge (192.0.2.20) and web02, and a session pinned to forge. */
+async function seed() {
+  const eng = await fake.engagementCreate({ name: "Forge lab", kind: "lab", scopeCidrs: ["192.0.2.0/24"] });
+  const forge = await fake.hostCreate(eng.id, { name: "forge", ip: "192.0.2.20" });
+  const web = await fake.hostCreate(eng.id, { name: "web02", ip: "192.0.2.21" });
+  const session = await fake.terminalSpawn(eng.id, forge.id, 80, 24, () => {});
+  return { eng, forge, web, session };
+}
+
+/** Finishes each command in the session and lets Capture take them; returns what it recorded. */
+async function run(sessionId: string, ...commands: FakeFinished[]): Promise<CaptureEvent[]> {
+  const ids = commands.map((c) => fakeTerminal.finish(sessionId, c));
+  await drainCaptured(qc);
+  return ids.map((id) => useCaptureStore.getState().events.find((e) => e.commandId === id)!);
+}
+
+describe("Capture", () => {
+  it("files `nmap -p- $RHOST` in a forge session on forge, with the services its output proves", async () => {
+    const { eng, forge, session } = await seed();
+    const [event] = await run(session.id, { command: "nmap -p- $RHOST", output: `\n${NMAP}\n` });
+    const log = await fake.logList(eng.id);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ kind: "command", hostIds: [forge.id], title: expect.any(String), observations: null });
+    expect(log[0]!.content).toEqual({ kind: "command", blocks: [{ command: "nmap -p- $RHOST", output: NMAP, shell: "kali@kali" }] });
+    expect((await fake.servicesList(forge.id)).map((s) => s.port).sort((a, b) => a - b)).toEqual([22, 80, 445]);
+    expect(event).toMatchObject({ outcome: "filed", entryId: log[0]!.id, hostIds: [forge.id], sessionId: session.id, engagementId: eng.id, error: null });
+    expect(event!.outcome === "filed" && event!.summary?.counts.join(" ")).toMatch(/3 services/);
+    expect(filedAs(useCaptureStore.getState().events, event!.commandId)).toBe(log[0]!.id);
+    // The terminal pane says what Capture filed (RAV-130), so no save summary toast pops up.
+    expect(useSaveSummaryStore.getState().current).toBeNull();
+  });
+
+  it("files a CIDR sweep from a forge session at engagement level", async () => {
+    const { eng, session } = await seed();
+    const [event] = await run(session.id, { command: "nxc smb 192.0.2.0/24", output: "SMB 192.0.2.20 445 FORGE [*] Windows" });
+    const log = await fake.logList(eng.id);
+    expect(log.map((e) => e.hostIds)).toEqual([[]]);
+    expect(event).toMatchObject({ outcome: "filed", hostIds: [] });
+  });
+
+  it("skips cd, other housekeeping, empty lines and typos", async () => {
+    const { eng, session } = await seed();
+    const events = await run(
+      session.id,
+      { command: "cd loot" },
+      { command: "clear" },
+      { command: "" },
+      { command: "nmpa -p- $RHOST", output: "zsh: command not found: nmpa", exitCode: 127 },
+    );
+    expect(events.map((e) => e.outcome === "skipped" && e.reason)).toEqual(["housekeeping", "housekeeping", "empty", "not-found"]);
+    expect(await fake.logList(eng.id)).toEqual([]);
+  });
+
+  it("Undo removes the entry and what its output filed", async () => {
+    const { eng, forge, session } = await seed();
+    const [event] = await run(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    const entryId = event!.outcome === "filed" ? event!.entryId : "";
+    await undoCaptured(qc, eng.id, entryId);
+    expect(await fake.logList(eng.id)).toEqual([]);
+    expect(await fake.servicesList(forge.id)).toEqual([]);
+    expect(filedAs(useCaptureStore.getState().events, event!.commandId)).toBeNull();
+  });
+
+  it("Undo removes an entry whose output filed nothing", async () => {
+    const { eng, session } = await seed();
+    const [event] = await run(session.id, { command: "ls -la", output: "total 0" });
+    await undoCaptured(qc, eng.id, event!.outcome === "filed" ? event!.entryId : "");
+    expect(await fake.logList(eng.id)).toEqual([]);
+  });
+
+  it("is on by default, and turning it off stops filing until it is on again", async () => {
+    const { eng, session } = await seed();
+    expect((await fake.engagementGet(eng.id)).captureOn).toBe(true);
+    await setCaptureOn(qc, eng.id, false);
+    expect((await fake.engagementGet(eng.id)).captureOn).toBe(false);
+    const [off] = await run(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    expect(off).toMatchObject({ outcome: "skipped", reason: "off" });
+    expect(await fake.logList(eng.id)).toEqual([]);
+    await setCaptureOn(qc, eng.id, true);
+    await run(session.id, { command: "id", output: "uid=1000(kali)" });
+    expect((await fake.logList(eng.id)).map((e) => e.title)).toHaveLength(1);
+  });
+
+  it("says in the entry when the output was cut short", async () => {
+    const { eng, session } = await seed();
+    await run(session.id, { command: "cat big.log", output: "the tail end", outputCutShort: true });
+    expect((await fake.logList(eng.id))[0]!.observations).toBe(OUTPUT_CUT_SHORT);
+  });
+
+  it("files each engagement's commands in their own engagement, oldest first", async () => {
+    const { eng, session } = await seed();
+    const other = await fake.engagementCreate({ name: "Other lab", kind: "lab" });
+    const otherSession = await fake.terminalSpawn(other.id, null, 80, 24, () => {});
+    fakeTerminal.finish(session.id, { command: "whoami", output: "kali" });
+    fakeTerminal.finish(otherSession.id, { command: "id", output: "uid=1000(kali)" });
+    fakeTerminal.finish(session.id, { command: "hostname", output: "kali" });
+    await drainCaptured(qc);
+    expect((await fake.logList(eng.id)).map((e) => e.content.kind === "command" && e.content.blocks[0]!.command).sort()).toEqual(["hostname", "whoami"]);
+    expect((await fake.logList(other.id)).map((e) => e.content.kind === "command" && e.content.blocks[0]!.command)).toEqual(["id"]);
+    expect(useCaptureStore.getState().events.map((e) => e.commandId)).toEqual([1, 2, 3]);
+  });
+
+  it("leaves commands waiting while the vault is locked, and files them once it opens", async () => {
+    const { eng, session } = await seed();
+    fakeTerminal.finish(session.id, { command: "id", output: "uid=1000(kali)" });
+    vi.spyOn(fake, "terminalFinishedPending").mockRejectedValueOnce(new RavenError("locked", "The vault is locked"));
+    await drainCaptured(qc);
+    expect(await fake.logList(eng.id)).toEqual([]);
+    expect(fakeTerminal.pending()).toHaveLength(1);
+    await drainCaptured(qc);
+    expect(await fake.logList(eng.id)).toHaveLength(1);
+    expect(fakeTerminal.pending()).toEqual([]);
+  });
+
+  it("a lock between reading the queue and the save loses nothing: that command and the ones after it wait", async () => {
+    const { eng, session } = await seed();
+    fakeTerminal.finish(session.id, { command: "whoami", output: "kali" });
+    fakeTerminal.finish(session.id, { command: "id", output: "uid=1000(kali)" });
+    fakeTerminal.finish(session.id, { command: "hostname", output: "kali" });
+    const create = fake.logCreate;
+    let saves = 0;
+    // The vault locks once the first command is filed: the second save is refused, as is the third.
+    vi.spyOn(fake, "logCreate").mockImplementation(async (...args) => {
+      if (++saves > 1) throw new RavenError("locked", "The vault is locked");
+      return create(...args);
+    });
+    await drainCaptured(qc);
+    expect((await fake.logList(eng.id)).map((e) => e.title)).toHaveLength(1);
+    expect(fakeTerminal.pending().map((c) => c.command)).toEqual(["id", "hostname"]);
+    expect(useCaptureStore.getState().events.map((e) => e.outcome)).toEqual(["filed"]);
+
+    vi.mocked(fake.logCreate).mockRestore();
+    await drainCaptured(qc);
+    const commands = (await fake.logList(eng.id)).map((e) => e.content.kind === "command" && e.content.blocks[0]!.command);
+    expect(commands.sort()).toEqual(["hostname", "id", "whoami"]);
+    expect(fakeTerminal.pending()).toEqual([]);
+  });
+
+  it("acknowledges a command whose engagement is gone, so it can't hold up the rest", async () => {
+    const { eng, session } = await seed();
+    const gone = await fake.engagementCreate({ name: "Deleted lab", kind: "lab" });
+    const goneSession = await fake.terminalSpawn(gone.id, null, 80, 24, () => {});
+    fakeTerminal.finish(goneSession.id, { command: "id", output: "uid=1000(kali)" });
+    fakeTerminal.finish(session.id, { command: "whoami", output: "kali" });
+    await fake.engagementDelete(gone.id);
+    await drainCaptured(qc);
+    expect(useCaptureStore.getState().events.map((e) => e.outcome)).toEqual(["failed", "filed"]);
+    expect(await fake.logList(eng.id)).toHaveLength(1);
+    expect(fakeTerminal.pending()).toEqual([]);
+  });
+
+  it("files nothing twice when two finished commands wake it at once", async () => {
+    const { eng, session } = await seed();
+    fakeTerminal.finish(session.id, { command: "whoami", output: "kali" });
+    fakeTerminal.finish(session.id, { command: "id", output: "uid=1000(kali)" });
+    await Promise.all([drainCaptured(qc), drainCaptured(qc)]);
+    expect(await fake.logList(eng.id)).toHaveLength(2);
+  });
+
+  it("a session pinned to no host files $RHOST at engagement level", async () => {
+    const { eng } = await seed();
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    await run(loose.id, { command: "nmap -p- $RHOST", output: "" });
+    expect((await fake.logList(eng.id)).map((e) => e.hostIds)).toEqual([[]]);
+  });
+});

@@ -793,7 +793,7 @@ const base = {
   engagementCreate: async (input) => {
     const e: (typeof db.engagements)[number] = {
       ...cleanEngagement(input), id: nid("e"), status: "active", createdAt: now(), updatedAt: now(), lastActivityAt: null, lastRanOn: null,
-      msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null,
+      msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true,
     };
     db.engagements.push(e);
     syncScope(e.id, e.scopeCidrs);
@@ -819,6 +819,7 @@ const base = {
     if (hostId !== null && !db.hosts.some((h) => h.id === hostId && h.engagementId === engagementId)) throw notFound();
     return clone(assign(find(db.engagements, engagementId), { msfHostId: hostId }, { updatedAt: now() }));
   },
+  engagementSetCapture: async (id: string, on: boolean) => clone(assign(find(db.engagements, id), { captureOn: on }, { updatedAt: now() })),
   engagementSetTimeboxPaused: async (id: string, paused: boolean) => {
     const e = find(db.engagements, id);
     const t = now();
@@ -1459,6 +1460,9 @@ const base = {
     return sessionCall(() => (fakeTerminal.resize(sessionId), null));
   },
   terminalClose: async (sessionId: string) => sessionCall(() => (fakeTerminal.close(sessionId), null)),
+  terminalFinishedPending: async () => clone(fakeTerminal.pending()),
+  terminalFinishedAck: async (ids: number[]) => (fakeTerminal.ack(ids), null),
+  onTerminalFinished: async (onFinished) => fakeTerminal.onFinished(onFinished),
 } satisfies Api;
 
 /** A call on one fake session; a session that isn't open is `not_found`, as the session manager's `NoSession`. */

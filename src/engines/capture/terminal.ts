@@ -1,0 +1,68 @@
+import type { CommandBlock } from '../../types/log';
+import { firstSegment } from '../library/matcher';
+import { detectPrompt, kaliPromptHeader } from '../parse/logPaste';
+
+// Capture (docs/specs/terminal.md §7): which finished terminal commands become Log entries, and the command block
+// each one is.
+
+/**
+ * Shell builtins that only keep the shell itself in order. A command line made of nothing else is noise in the Log,
+ * which feeds the report. `ls` and `cat` are not here: they are often what proves something.
+ */
+export const HOUSEKEEPING_COMMANDS: readonly string[] = ['cd', 'pwd', 'clear', 'exit', 'history', 'export', 'alias', 'source'];
+
+/** The exit code a shell gives a command it can't find: a typo. */
+export const COMMAND_NOT_FOUND = 127;
+
+/** Why a finished command is not filed. */
+export type CaptureSkip = 'empty' | 'housekeeping' | 'not-found';
+
+/** The command line's segments, split at unquoted `;`, `&&`, `||` and `|`, up to a comment. */
+function segments(line: string): string[] {
+  const out: string[] = [];
+  let rest = line;
+  while (rest.trim()) {
+    const segment = firstSegment(rest);
+    out.push(segment);
+    rest = rest.slice(segment.length);
+    if (rest.startsWith('#')) break;
+    rest = rest.replace(/^(?:&&|\|\||;|\|)/, '');
+  }
+  return out;
+}
+
+const firstWord = (segment: string) => segment.trim().split(/\s+/)[0] ?? '';
+
+/**
+ * Why Capture skips a finished command, or null to file it: an empty command line, one made only of housekeeping
+ * builtins (`cd`, `cd loot && pwd`; `cd loot && nmap …` is filed), or exit code 127, command not found.
+ */
+export function captureSkip(command: { command: string; exitCode: number }): CaptureSkip | null {
+  if (!command.command.trim()) return 'empty';
+  if (command.exitCode === COMMAND_NOT_FOUND) return 'not-found';
+  const words = segments(command.command).map(firstWord).filter(Boolean);
+  if (words.length > 0 && words.every((w) => HOUSEKEEPING_COMMANDS.includes(w))) return 'housekeeping';
+  return null;
+}
+
+/**
+ * The `user@host` a shell prompt names, as the log entry tab reads a pasted prompt: Kali's two-line header
+ * (`┌──(kali㉿kali)-[~]`) or a `user@host:path$` prompt. Undefined when the prompt names no host.
+ */
+export function promptShell(prompt: string): string | undefined {
+  const lines = prompt.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+  for (const line of lines) {
+    const header = kaliPromptHeader(line);
+    if (header) return header;
+  }
+  const last = lines[lines.length - 1];
+  const detected = last ? detectPrompt(last.trim()) : null;
+  return detected && detected.shell.includes('@') ? detected.shell : undefined;
+}
+
+/** A finished command as the command block a Log entry stores: its line, its output, and the shell its prompt names. */
+export function terminalBlock(command: { prompt: string; command: string; output: string }): CommandBlock {
+  const shell = promptShell(command.prompt);
+  const output = command.output.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+  return { command: command.command.trim(), output, ...(shell ? { shell } : {}) };
+}

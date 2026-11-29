@@ -36,8 +36,9 @@ export interface StepFailure {
 
 export type EntryChange =
   /** A capture save stored `entry`. `filing` is what the store filed from its output (null: nothing was), and
-   *  `failures` the steps of the save itself that failed (reading the identity, filing). */
-  | { change: "saved"; entry: LogEntry; filing: Filing | null; failures: StepFailure[] }
+   *  `failures` the steps of the save itself that failed (reading the identity, filing). A save from the terminal
+   *  (`source: "terminal"`) shows no save summary: the terminal pane says what Capture filed instead (RAV-130). */
+  | { change: "saved"; entry: LogEntry; filing: Filing | null; failures: StepFailure[]; source?: "log-entry-tab" | "terminal" }
   /** An entry edited and stored. */
   | { change: "edited"; entry: LogEntry }
   /** An entry to delete: the checklist sync takes its ticks off, then deletes it (RAV-41). */
@@ -106,7 +107,7 @@ export async function entryChanged({ qc, engagementId, change }: EntryChangeArgs
 
   const summary = filing?.summary ?? null;
   // The extraction was stored all the same: its summary (and Undo) shows even after a partial save.
-  if (change.change === "saved") useSaveSummaryStore.getState().show(entryId, summary);
+  if (change.change === "saved" && change.source !== "terminal") useSaveSummaryStore.getState().show(entryId, summary);
   if (failures.length === 0) return { summary };
   // A `locked` rejection must reach the vault gate, as query and mutation errors do.
   for (const f of failures) reportError(f.reason);

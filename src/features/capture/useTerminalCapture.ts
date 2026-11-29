@@ -1,0 +1,29 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { api } from "../../lib/api";
+import { drainCaptured } from "./terminalCapture";
+
+/**
+ * Runs Capture while the vault is open: files every finished terminal command Rust holds, now and each time another
+ * finishes. Mounted once, past the vault gate, so commands that finished behind the lock are filed on unlock.
+ */
+export function useTerminalCapture(): void {
+  const qc = useQueryClient();
+  useEffect(() => {
+    let live = true;
+    let stop: (() => void) | null = null;
+    // From a promise, so a webview that can't listen (a test's partial API) only goes without Capture.
+    void Promise.resolve()
+      .then(() => api.onTerminalFinished(() => void drainCaptured(qc)))
+      .then((unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      })
+      .catch(() => {});
+    void drainCaptured(qc);
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [qc]);
+}

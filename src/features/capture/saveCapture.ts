@@ -69,6 +69,8 @@ export interface SaveCaptureArgs {
   draftInput?: DraftInput;
   /** Called for each host created before the entry, so a retry after a failure reuses it. */
   onHostCreated?: (host: Host) => void;
+  /** Where the entry came from: the log entry tab (the default), or Capture filing a finished terminal command. */
+  source?: "log-entry-tab" | "terminal";
 }
 
 export interface SaveCaptureResult {
@@ -87,7 +89,7 @@ type Scan = NonNullable<CaptureDraft["scan"]>;
  * `EntryChangeError`; one before it reports the error and the hosts it made, and throws the store's error.
  */
 export async function saveCapture(qc: QueryClient, args: SaveCaptureArgs): Promise<SaveCaptureResult> {
-  const { engagementId, draft, edits, image, draftInput, onHostCreated } = args;
+  const { engagementId, draft, edits, image, draftInput, onHostCreated, source = "log-entry-tab" } = args;
   const hostIds = [...edits.hostIds];
   const hosts = [...args.hosts];
   const createdHostIds: string[] = [];
@@ -168,6 +170,6 @@ export async function saveCapture(qc: QueryClient, args: SaveCaptureArgs): Promi
     failures.push({ reason: e, message: EXTRACTION_FAILED, also: EXTRACTION_ALSO });
   }
 
-  const { summary } = await entryChanged({ qc, engagementId, change: { change: "saved", entry, filing, failures } });
+  const { summary } = await entryChanged({ qc, engagementId, change: { change: "saved", entry, filing, failures, source } });
   return { entry, summary };
 }

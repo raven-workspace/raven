@@ -52,6 +52,21 @@ export function excludesHosts(line: string): boolean {
   return EXCLUDE.test(firstSegment(line));
 }
 
+/**
+ * `$RHOST` and `${RHOST}`: the host a terminal session is pinned to (terminal spec §7). `$RHOSTS` is another name. A
+ * shell variable, not a command placeholder, so its braces are classes rather than the placeholder grammar's escapes.
+ */
+const RHOST = /\$(?:RHOST(?!\w)|[{]RHOST[}])/g;
+
+/**
+ * The line with `$RHOST` / `${RHOST}` replaced by the session's host (its IP, else its name), so attribution reads it
+ * as naming that host. With no session host the line is unchanged: `$RHOST` then names nothing.
+ */
+export function withRhost(line: string, sessionHost: HostRef | null | undefined): string {
+  const value = sessionHost ? sessionHost.ip || sessionHost.name.trim() : '';
+  return value ? line.replace(RHOST, value) : line;
+}
+
 /** Hosts an attacker-side command line aims at: those named in its first segment; none when it excludes hosts. */
 export function namedHostsInLine(line: string, hosts: HostRef[], domain: string): HostRef[] {
   const segment = firstSegment(line);

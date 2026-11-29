@@ -251,6 +251,11 @@ pub async fn engagement_set_timebox_paused(app: AppHandle, id: String, paused: b
 }
 
 #[tauri::command]
+pub async fn engagement_set_capture(app: AppHandle, id: String, on: bool) -> AppResult<Engagement> {
+    with_vault(app, move |v| engagements::set_capture(v.conn()?, &id, on)).await
+}
+
+#[tauri::command]
 pub async fn hosts_list(app: AppHandle, engagement_id: String) -> AppResult<Vec<Host>> {
     with_vault(app, move |v| hosts::list(v.conn()?, &engagement_id)).await
 }

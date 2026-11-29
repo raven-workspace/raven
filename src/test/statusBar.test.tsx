@@ -20,7 +20,7 @@ const sim = (over: Partial<Engagement> = {}): Engagement => ({
   id: "e1", name: "Mock exam", kind: "exam-sim", client: null, subLabel: null, scopeCidrs: [], domain: null,
   startsAt: null, endsAt: null, timeboxStart: Date.now() - 3 * HOUR, timeboxMinutes: 24 * 60, status: "active",
   createdAt: 0, updatedAt: 0, lastActivityAt: null, lastRanOn: null, msfHostId: null, timeboxPausedMs: 0,
-  timeboxPausedAt: null, ...over,
+  timeboxPausedAt: null, captureOn: true, ...over,
 });
 const settings = (over: Partial<Settings> = {}) => ({ attackerIp: "192.0.2.10", listenerPort: "4444", ...over }) as Settings;
 

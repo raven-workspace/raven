@@ -4,6 +4,7 @@ import { BookOpenText, Gear, Lock, MagnifyingGlass, Package, Stack, X } from "@p
 import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "../../../lib/api";
 import { onLockedError, reportError } from "../../../lib/lockSignal";
+import { useCaptureStore } from "../../capture/useCaptureStore";
 import { useSaveSummaryStore } from "../../capture/useSaveSummaryStore";
 import { useLogEntryStore } from "../../capture/useLogEntryStore";
 import { useCredPickStore } from "../../checklist/credPick";
@@ -127,6 +128,8 @@ export function VaultGate({ children, chrome = "title-bar" }: { children: ReactN
     // Unsaved capture drafts hold engagement data: they go with the lock.
     useLogEntryStore.getState().reset();
     useSaveSummaryStore.getState().close();
+    // What Capture filed names engagement entries too.
+    useCaptureStore.getState().reset();
     // Finding drafts too: they live in memory only and never outlive the session.
     useFindingDraftStore.getState().clearAll();
     // Which credential fills commands is session state too.

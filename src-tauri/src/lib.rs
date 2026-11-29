@@ -78,6 +78,7 @@ pub fn run() {
             commands::engagement_delete,
             commands::engagement_set_msf_host,
             commands::engagement_set_timebox_paused,
+            commands::engagement_set_capture,
             commands::hosts_list,
             commands::host_create,
             commands::host_update,
@@ -197,6 +198,10 @@ pub fn run() {
             terminal::ipc::terminal_resize,
             #[cfg(feature = "terminal")]
             terminal::ipc::terminal_close,
+            #[cfg(feature = "terminal")]
+            terminal::ipc::terminal_finished_pending,
+            #[cfg(feature = "terminal")]
+            terminal::ipc::terminal_finished_ack,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -247,7 +252,16 @@ mod tests {
         assert!(app.len() > 100, "parsed {} commands", app.len());
         assert_eq!(
             terminal,
-            ["terminal_spawn", "terminal_list", "terminal_attach", "terminal_write", "terminal_resize", "terminal_close"]
+            [
+                "terminal_spawn",
+                "terminal_list",
+                "terminal_attach",
+                "terminal_write",
+                "terminal_resize",
+                "terminal_close",
+                "terminal_finished_pending",
+                "terminal_finished_ack"
+            ]
         );
 
         let sets = include_str!("../permissions/app.toml");
