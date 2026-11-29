@@ -188,6 +188,64 @@ describe("Capture", () => {
     expect(await fake.logList(eng.id)).toHaveLength(2);
   });
 
+  it("files a command once when a reload falls between its save and the ack", async () => {
+    const { eng, forge, session } = await seed();
+    const id = fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    // The entry and what its output proved are saved; then the webview reloads before Rust hears it was filed.
+    vi.spyOn(fake, "terminalFinishedAck").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
+    await drainCaptured(qc);
+    const [entry] = await fake.logList(eng.id);
+    expect(fakeTerminal.pending().map((c) => c.id)).toEqual([id]);
+    useCaptureStore.getState().reset(); // a reload starts the webview's stores again
+
+    const create = vi.spyOn(fake, "logCreate");
+    const file = vi.spyOn(fake, "extractionFile");
+    await drainCaptured(qc);
+    expect(create).not.toHaveBeenCalled();
+    expect(file).not.toHaveBeenCalled();
+    expect((await fake.logList(eng.id)).map((e) => e.id)).toEqual([entry!.id]);
+    expect((await fake.servicesList(forge.id)).map((s) => s.port).sort((a, b) => a - b)).toEqual([22, 80, 445]);
+    expect(fakeTerminal.pending()).toEqual([]);
+    const [event] = useCaptureStore.getState().events;
+    expect(event).toMatchObject({ commandId: id, outcome: "filed", entryId: entry!.id, hostIds: [forge.id], error: null });
+    expect(event!.outcome === "filed" && event!.summary?.counts.join(" ")).toMatch(/3 services/);
+  });
+
+  it("a failed save keeps the command, and it is filed once later", async () => {
+    const { eng, session } = await seed();
+    fakeTerminal.finish(session.id, { command: "id", output: "uid=1000(kali)" });
+    vi.spyOn(fake, "logCreate").mockRejectedValueOnce(new RavenError("io", "disk full"));
+    await drainCaptured(qc);
+    expect(await fake.logList(eng.id)).toEqual([]);
+    expect(fakeTerminal.pending()).toHaveLength(1);
+    await drainCaptured(qc);
+    await drainCaptured(qc);
+    expect(await fake.logList(eng.id)).toHaveLength(1);
+    expect(fakeTerminal.pending()).toEqual([]);
+  });
+
+  it("after Undo, a new run of the same command is filed again", async () => {
+    const { eng, session } = await seed();
+    const [first] = await run(session.id, { command: "id", output: "uid=1000(kali)" });
+    await undoCaptured(qc, eng.id, first!.outcome === "filed" ? first!.entryId : "");
+    expect(await fake.logList(eng.id)).toEqual([]);
+    const [second] = await run(session.id, { command: "id", output: "uid=1000(kali)" });
+    const log = await fake.logList(eng.id);
+    expect(log).toHaveLength(1);
+    expect(second).toMatchObject({ outcome: "filed", entryId: log[0]!.id });
+  });
+
+  it("tells command 1 of one app run from command 1 of the next", async () => {
+    const { eng, session } = await seed();
+    await run(session.id, { command: "whoami", output: "kali" });
+    // Rust restarts: its numbers start again, under a new run id. The Log keeps what the last run filed.
+    fakeTerminal.reset();
+    const again = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    const [event] = await run(again.id, { command: "hostname", output: "kali" });
+    expect(event).toMatchObject({ commandId: 1, outcome: "filed" });
+    expect((await fake.logList(eng.id)).map((e) => e.content.kind === "command" && e.content.blocks[0]!.command).sort()).toEqual(["hostname", "whoami"]);
+  });
+
   it("a session pinned to no host files $RHOST at engagement level", async () => {
     const { eng } = await seed();
     const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});

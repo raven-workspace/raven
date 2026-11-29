@@ -26,6 +26,8 @@ import { fakeTerminal } from "./fakeTerminal";
 export type { Api };
 
 let db: AuditFixtures = structuredClone(FIXTURES);
+/** As the Rust `log_entries.capture_key`: the finished command each captured entry was filed from, by key. */
+const captureKeys = new Map<string, string>();
 let seq = 0;
 
 /**
@@ -34,6 +36,7 @@ let seq = 0;
  */
 export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   db = structuredClone(seed);
+  captureKeys.clear();
   seq = 0;
   fakeTerminal.reset();
 }
@@ -253,6 +256,7 @@ function dropLogEntries(ids: Set<string>): void {
     db.log.filter((e) => ids.has(e.id)).flatMap((e) => ("attachmentId" in e.content && e.content.attachmentId ? [e.content.attachmentId] : [])),
   );
   db.log = db.log.filter((e) => !ids.has(e.id));
+  for (const [key, entryId] of captureKeys) if (ids.has(entryId)) captureKeys.delete(key);
   db.attachments = db.attachments.filter((a) => !attachments.has(a.id));
   db.extractions = db.extractions.filter((x) => !ids.has(x.logEntryId));
   for (const f of db.findings) f.stepEntryIds = f.stepEntryIds.filter((id) => !ids.has(id));
@@ -975,7 +979,9 @@ const base = {
 
   logList: async (engagementId: string) => clone(db.log.filter((e) => e.engagementId === engagementId)),
   logCreate: async (engagementId: string, input) => {
-    const { attachment, at, ...rest } = input;
+    const { attachment, at, captureKey, ...rest } = input;
+    // The unique index on `capture_key`: a command is filed once.
+    if (captureKey && captureKeys.has(captureKey)) throw new RavenError("conflict", "that command is already filed");
     const id = nid("l");
     let content = rest.content;
     if (attachment && (content.kind === "screenshot" || content.kind === "flag")) {
@@ -985,11 +991,14 @@ const base = {
     }
     const e = { titleEdited: false, ...rest, kind: content.kind, content, id, engagementId, at: at ?? now(), createdAt: now(), updatedAt: now() };
     db.log.push(e);
+    if (captureKey) captureKeys.set(captureKey, id);
     return clone(e);
   },
+  logByCaptureKey: async (key: string) => clone(db.log.find((e) => e.id === captureKeys.get(key)) ?? null),
   logUpdate: async (id: string, input) => {
     const { at, ...rest } = input;
     delete rest.attachment; // ignored on update
+    delete rest.captureKey; // likewise
     // As the Rust update: an omitted payload id keeps the stored one; a blank one clears it and its values.
     const clearPayload = typeof rest.payloadId === "string" && rest.payloadId.trim() === "";
     if (rest.payloadId === null) delete rest.payloadId;

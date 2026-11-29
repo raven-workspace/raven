@@ -180,6 +180,8 @@ export const api = {
   logCreate: (engagementId: string, input: LogEntryInput) =>
     call<LogEntry>("log_create", { engagementId, input }),
   logUpdate: (id: string, input: LogEntryInput) => call<LogEntry>("log_update", { id, input }),
+  /** The entry Capture filed from the finished command keyed `key` (`CapturedCommand.key`), or null. */
+  logByCaptureKey: (key: string) => call<LogEntry | null>("log_by_capture_key", { key }),
   logDelete: (id: string) => call<null>("log_delete", { id }),
   checklistList: (engagementId: string) => call<ChecklistItem[]>("checklist_list", { engagementId }),
   checklistPut: (engagementId: string, items: ChecklistItemInput[]) =>

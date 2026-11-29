@@ -115,6 +115,10 @@ pub struct LogEntryInput {
     pub at: Option<i64>,
     #[serde(default)]
     pub attachment: Option<NewAttachment>,
+    /// Capture only (docs/specs/terminal.md §7): the key of the finished command this entry is filed from, stored
+    /// with the entry so `by_capture_key` finds it and the command is never filed twice. Ignored on update.
+    #[serde(default)]
+    pub capture_key: Option<String>,
 }
 
 const COLS: &str = "id, engagement_id, kind, title, title_edited, ran_on, observations, \
@@ -240,6 +244,12 @@ pub fn create(conn: &Connection, engagement_id: &str, input: LogEntryInput) -> A
     let title = check_title(&input.title)?;
     check_content(&input.content)?;
     let host_ids = check_hosts(conn, engagement_id, &input.host_ids)?;
+    // The unique index would refuse it too, but as a database error: this says it is final, so Capture acks it.
+    if let Some(key) = blank_to_none(input.capture_key.as_deref())
+        && by_capture_key(conn, &key)?.is_some()
+    {
+        return Err(AppError::Conflict("that command is already filed".into()));
+    }
     let mut content = input.content.clone();
     let wants_attachment = matches!(content, LogContent::Screenshot { .. } | LogContent::Flag { .. });
     let attachment = match (&input.attachment, &content) {
@@ -296,8 +306,8 @@ fn insert_entry(
     let json = serde_json::to_string(content)?;
     tx.execute(
         "INSERT INTO log_entries (id, engagement_id, kind, title, title_edited, ran_on, observations, \
-         returned_nothing, private, content, at, created_at, updated_at, payload_id, payload_values) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14)",
+         returned_nothing, private, content, at, created_at, updated_at, payload_id, payload_values, capture_key) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14,?15)",
         params![
             id,
             engagement_id,
@@ -312,7 +322,8 @@ fn insert_entry(
             at,
             now,
             blank_to_none(input.payload_id.as_deref()),
-            values_json(&input.payload_values)?
+            values_json(&input.payload_values)?,
+            blank_to_none(input.capture_key.as_deref())
         ],
     )?;
     Ok(())
@@ -373,6 +384,14 @@ pub fn update(conn: &Connection, id: &str, input: LogEntryInput) -> AppResult<Lo
     write_hosts(&tx, id, &host_ids)?;
     tx.commit()?;
     get(conn, id)
+}
+
+/// The entry Capture filed from the finished command keyed `key`, if there is one: the drain's check that a command
+/// whose save outlived a reload is already in the Log. Deleting the entry (Undo) takes its key with it.
+pub fn by_capture_key(conn: &Connection, key: &str) -> AppResult<Option<LogEntry>> {
+    let id: Option<String> =
+        conn.query_row("SELECT id FROM log_entries WHERE capture_key = ?1", [key], |r| r.get(0)).optional()?;
+    id.map(|id| get(conn, &id)).transpose()
 }
 
 pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
@@ -439,6 +458,7 @@ mod tests {
             payload_values: None,
             at: None,
             attachment: None,
+            capture_key: None,
         }
     }
 
@@ -500,6 +520,33 @@ mod tests {
         // And it stays cleared on a later edit that omits it.
         let later = update(c, &en.id, input(cmd())).unwrap();
         assert_eq!(later.payload_id, None);
+    }
+
+    #[test]
+    fn a_captured_entry_keeps_its_command_key_until_it_is_deleted() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng(c);
+        assert_eq!(by_capture_key(c, "run-a:1").unwrap(), None);
+        let mut i = input(cmd());
+        i.capture_key = Some("run-a:1".into());
+        let en = create(c, &e, i).unwrap();
+        assert_eq!(by_capture_key(c, "run-a:1").unwrap().map(|x| x.id), Some(en.id.clone()));
+        assert_eq!(by_capture_key(c, "run-b:1").unwrap(), None, "another run's command 1 is another command");
+        // An edit keeps the key, and the same key can't file a second entry.
+        update(c, &en.id, input(cmd())).unwrap();
+        assert!(by_capture_key(c, "run-a:1").unwrap().is_some());
+        let mut again = input(cmd());
+        again.capture_key = Some("run-a:1".into());
+        assert!(matches!(create(c, &e, again), Err(AppError::Conflict(_))));
+        assert_eq!(list(c, &e).unwrap().len(), 1);
+        // Undo deletes the entry, and its key with it.
+        delete(c, &en.id).unwrap();
+        assert_eq!(by_capture_key(c, "run-a:1").unwrap(), None);
+        // A pasted entry carries no key.
+        create(c, &e, input(cmd())).unwrap();
+        let keys: i64 = c.query_row("SELECT count(*) FROM log_entries WHERE capture_key IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!(keys, 0);
     }
 
     fn cmd() -> LogContent {
