@@ -61,6 +61,17 @@ export type SessionCall = "attach" | "write" | "resize";
 
 type Size = { cols: number; rows: number };
 
+/**
+ * Whether the window's last input was a pointer press rather than a key. Kept for the whole window, not per view, so a
+ * pane that mounts after the click that made it (New terminal, a split pane picked from its menu) still knows how its
+ * focus arrived.
+ */
+let lastInputByPointer = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", () => (lastInputByPointer = true), true);
+  window.addEventListener("keydown", () => (lastInputByPointer = false), true);
+}
+
 /** How long "Copied" shows after a link is copied: the same tick as a copy button's. */
 const COPIED_MS = 1200;
 
@@ -114,24 +125,17 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     const root = rootRef.current;
     const screen = screenRef.current;
     if (!root || !screen) return;
-    let byPointer = false;
     const onPointerDown = (e: PointerEvent) => {
-      byPointer = true;
       if (e.target instanceof Node && root.contains(e.target)) setKeyboardFocus(false);
     };
-    const onKeyDown = () => {
-      byPointer = false;
-    };
     // Only xterm.js's own textarea counts: the capture notice's Undo has its own ring.
-    const onFocusIn = (e: FocusEvent) => setKeyboardFocus(!byPointer && e.target instanceof Node && screen.contains(e.target));
+    const onFocusIn = (e: FocusEvent) => setKeyboardFocus(!lastInputByPointer && e.target instanceof Node && screen.contains(e.target));
     const onFocusOut = () => setKeyboardFocus(false);
     window.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("keydown", onKeyDown, true);
     root.addEventListener("focusin", onFocusIn);
     root.addEventListener("focusout", onFocusOut);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("keydown", onKeyDown, true);
       root.removeEventListener("focusin", onFocusIn);
       root.removeEventListener("focusout", onFocusOut);
     };

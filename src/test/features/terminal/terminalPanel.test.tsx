@@ -553,6 +553,24 @@ describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
     expect(split()).toHaveAccessibleName("Split pane: zzdb02");
   });
 
+  it("draws the focus ring on the split pane only when it was picked by keyboard", async () => {
+    const user = userEvent.setup();
+    await twoSessions(user);
+    const splitView = () => split()!.querySelector(".terminal-view");
+    await user.click(within(panel()!).getByRole("button", { name: "Split pane" }));
+    await user.click(screen.getByRole("menuitem", { name: "zzdb02" }));
+    await waitFor(() => expect(splitInput()).toHaveFocus());
+    expect(splitView()).not.toHaveAttribute("data-keyboard-focus");
+
+    act(() => useTerminalPanelStore.getState().closeSplit("e1"));
+    act(() => within(panel()!).getByRole("button", { name: "Split pane" }).focus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "zzdb02" })).toHaveFocus());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(splitInput()).toHaveFocus());
+    expect(splitView()).toHaveAttribute("data-keyboard-focus");
+  });
+
   it("Close pane and ⌘⇧W close it, from inside it too; its session runs on in its tab and the main pane takes focus", async () => {
     const user = userEvent.setup();
     await twoSessions(user);
