@@ -5,6 +5,7 @@ import { sectionPath } from "../../engagements/sections/sections";
 import { copyKey } from "../../commands/copyCommand";
 import type { FilledCommand } from "../../commands/filledCommand";
 import { useCommandCopy, type CommandCopy } from "../../commands/useCommandCopy";
+import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import "./CommandList.scss";
 
 const noToken = () => {};
@@ -13,6 +14,8 @@ const noCred = () => {};
 /**
  * Filled command blocks (one `CommandBlock` each). Copy goes through the copy guard: a command with an unresolved token
  * focuses it first (`focusToken` / `focusCred`; a surface with no such field passes nothing and the hint still shows).
+ * Where there is a terminal panel (the workspace shell), each block also has Send to terminal, which types the text Copy
+ * would copy into the focused pane, without Enter (design spec §2.2).
  */
 export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, guard: shared, guardAs, repeatKey }: {
   commands: FilledCommand[];
@@ -38,6 +41,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
   const statusId = guardAs ? (commands.some((x) => x.id === pressed) ? pressed : commands[0]?.id) : null;
 
   const engagementId = useParams().id;
+  const sendToTerminal = useSendToTerminal();
 
   const copy = (c: FilledCommand, button: HTMLElement) => {
     setPressed(c.id);
@@ -68,6 +72,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
               name={c.title}
               copyLabel={`Copy command: ${c.title}`}
               onCopyAction={(button) => copy(c, button)}
+              {...(sendToTerminal ? { onSend: () => sendToTerminal(c.copied), sendLabel: `Send to terminal: ${c.title}` } : {})}
             />
           </div>
           {(c.msfMarker || c.viaTunnel || c.portClash || (c.dcByName && !hideDcNote)) && (

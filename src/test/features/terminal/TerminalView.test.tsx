@@ -34,6 +34,18 @@ const h = vi.hoisted(() => {
     paste(text: string) {
       this.pasted.push(text);
     }
+    /** The DEC private modes the shell has set; a line editor turns bracketed paste on as it shows its prompt. */
+    modes = { bracketedPasteMode: false };
+    writeParsed: (() => void)[] = [];
+    onWriteParsed(f: () => void) {
+      this.writeParsed.push(f);
+      return { dispose: () => void (this.writeParsed = this.writeParsed.filter((g) => g !== f)) };
+    }
+    /** The shell shows its prompt: bracketed paste goes on, and xterm.js has parsed what said so. */
+    prompt() {
+      this.modes.bracketedPasteMode = true;
+      for (const f of this.writeParsed) f();
+    }
     osc = new Map<number, (data: string) => boolean>();
     parser = {
       registerOscHandler: (ident: number, f: (data: string) => boolean) => {
@@ -217,7 +229,7 @@ class FakeResizeObserver {
 import { PLACES_KEPT } from "../../../engines/terminal/commandBlocks";
 import { useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
 import { useCaptureNoticeStore } from "../../../features/terminal/useCaptureNoticeStore";
-import { TerminalView, type TerminalHandle } from "../../../features/terminal/TerminalView/TerminalView";
+import { SHELL_WAIT_MS, TerminalView, type TerminalHandle } from "../../../features/terminal/TerminalView/TerminalView";
 import { makeQueryClient } from "../../../lib/queryClient";
 import { matches, setOs, SHORTCUTS } from "../../../lib/shortcuts";
 import { RavenError } from "../../../types/errors";
@@ -915,5 +927,69 @@ describe("TerminalView: key routing (FR-18, design spec §3.2, RAV-88)", () => {
     // ^C and ^V without Shift are the shell's.
     expect(press(key({ key: "c", ctrlKey: true })).toXterm).toBe(true);
     expect(press(key({ key: "v", ctrlKey: true })).toXterm).toBe(true);
+  });
+});
+
+describe("TerminalView paste (Send to terminal, design spec §2.2, RAV-89)", () => {
+  async function mountWithHandle() {
+    const ref = createRef<TerminalHandle>();
+    await mount("s1", { ref });
+    // The attach has replied once the observer watches the screen.
+    await waitFor(() => expect(observed.length).toBeGreaterThan(0));
+    return ref;
+  }
+
+  it("pastes into the attached session at once, through xterm.js's paste", async () => {
+    const ref = await mountWithHandle();
+    act(() => ref.current!.paste("nmap -p- 198.51.100.21"));
+    await waitFor(() => expect(terms[0].pasted).toEqual(["nmap -p- 198.51.100.21"]));
+  });
+
+  it("holds a paste asked for before the session attached until it has", async () => {
+    let attach!: () => void;
+    api.terminalAttach.mockImplementationOnce((id: string, out: Output) => new Promise((r) => {
+      outputs.push(out);
+      attach = () => r({ id, attach: 1, markSecret: "0f3c" });
+    }));
+    const ref = createRef<TerminalHandle>();
+    await mount("s1", { ref });
+    act(() => ref.current!.paste("id"));
+    await Promise.resolve();
+    expect(terms[0].pasted).toEqual([]);
+    await act(async () => attach());
+    await waitFor(() => expect(terms[0].pasted).toEqual(["id"]));
+  });
+
+  it("for a new session, waits for the shell's prompt (bracketed paste on) before pasting", async () => {
+    const ref = await mountWithHandle();
+    act(() => ref.current!.paste("whoami", { waitForShell: true }));
+    await Promise.resolve();
+    expect(terms[0].pasted).toEqual([]);
+    act(() => terms[0].prompt());
+    await waitFor(() => expect(terms[0].pasted).toEqual(["whoami"]));
+  });
+
+  it("for a new session whose shell never turns bracketed paste on, pastes after SHELL_WAIT_MS", async () => {
+    const ref = await mountWithHandle();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => ref.current!.paste("whoami", { waitForShell: true }));
+      await act(async () => vi.advanceTimersByTime(SHELL_WAIT_MS - 1));
+      expect(terms[0].pasted).toEqual([]);
+      await act(async () => vi.advanceTimersByTime(1));
+      expect(terms[0].pasted).toEqual(["whoami"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pastes nothing into a session found gone", async () => {
+    api.terminalAttach.mockRejectedValueOnce(new RavenError("not_found", "no such session"));
+    const ref = createRef<TerminalHandle>();
+    await mount("s1", { ref });
+    await screen.findByText("This session has ended");
+    act(() => ref.current!.paste("id"));
+    await Promise.resolve();
+    expect(terms[0].pasted).toEqual([]);
   });
 });

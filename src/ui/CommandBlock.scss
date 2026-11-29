@@ -24,6 +24,11 @@
     background-color: var(--surface);
   }
 
+  // Send to terminal before Copy (design spec §2.2): Copy keeps the last track.
+  .command-block__box--send {
+    grid-template-columns: minmax(0, 1fr) 28px 28px;
+  }
+
   // Joined to what follows (a filled preview's notes).
   .command-block__box--attached {
     border-bottom-right-radius: 0;

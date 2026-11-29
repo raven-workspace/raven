@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useWidth } from "../../../lib/useWidth";
 import { SCROLL_PANE } from "../../../ui/controlStyles";
 import { useLocation, useNavigate } from "react-router";
 import { isDialogOpen, isFreeKey, isTypingTarget, useKeydown } from "../../../lib/keys";
 import { cx } from "../../../lib/cx";
 import { WORKSPACE_SHELL } from "../../../lib/shell";
+import { SHORTCUTS } from "../../../lib/shortcuts";
+import { TerminalEngagementContext } from "../../terminal/sendToTerminal";
 import { Button, EmptyState, Kbd, LoadingState, queryState, Tooltip, usePageShortcuts, type Hint } from "../../../ui/index";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../ui/shadcn/tabs";
 import type { Finding } from "../../../types/findings";
@@ -46,6 +48,11 @@ const HINTS: Hint[] = [
 
 /** With a finding open in the split, J and the tab keys don't apply. */
 const SPLIT_HINTS = HINTS.filter((h) => h.keys !== "J" && h.keys !== "⌥1–3");
+
+/** Where there is a terminal panel, a command block's ⌘↵ types its command there (design spec §2.2, §3.1). */
+const SEND_HINT: Hint = { keys: SHORTCUTS.sendToTerminal, label: "send command to terminal", priority: 5 };
+const TERMINAL_HINTS = [...HINTS, SEND_HINT];
+const TERMINAL_SPLIT_HINTS = [...SPLIT_HINTS, SEND_HINT];
 
 /** The Arsenal or Payloads drawer is open over this page: its keys win (they are not role=dialog). Notes is left out: H and F still work over it, and J below checks it too. */
 
@@ -91,7 +98,8 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
   const [stuckOpen, setStuckOpen] = useState(false);
   // Adding or editing a finding splits the page; its draft is kept in memory when the split closes.
   const [split, setSplit] = useState<Finding | "new" | null>(null);
-  usePageShortcuts("This host", split ? SPLIT_HINTS : HINTS);
+  const terminal = useContext(TerminalEngagementContext) !== null;
+  usePageShortcuts("This host", terminal ? (split ? TERMINAL_SPLIT_HINTS : TERMINAL_HINTS) : split ? SPLIT_HINTS : HINTS);
   const [stuckHost, setStuckHost] = useState(hostId);
   if (stuckHost !== hostId) {
     setStuckHost(hostId);

@@ -255,6 +255,11 @@ export const SHORTCUTS = {
   addHost: shortcut("⌘N"),
   /** ↵ copies a command; with ⌘ it is also logged against the host. */
   copyAndLog: shortcut("⌘↵"),
+  /**
+   * Types a command block's command into the focused terminal pane, without Enter (design §2.2, §3.1). Only while the
+   * block has focus. Ctrl+Enter on Linux.
+   */
+  sendToTerminal: shortcut("⌘↵"),
   /** Copies; in a terminal pane, the selection (Ctrl+Shift+C on Linux there). */
   copy: shortcut("⌘C"),
   /** Pastes; in a terminal pane, as bracketed paste (Ctrl+Shift+V on Linux there). */

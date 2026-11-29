@@ -5,6 +5,7 @@ import { cx } from "../../../lib/cx";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { HostDialog } from "../../hosts/HostDialog/HostDialog";
+import { TerminalEngagementContext } from "../../terminal/sendToTerminal";
 import { TerminalPanel } from "../../terminal/TerminalPanel/TerminalPanel";
 import { useTerminalPanelStore } from "../../terminal/useTerminalPanelStore";
 import { ChromeBar } from "../ChromeBar/ChromeBar";
@@ -74,35 +75,37 @@ function EngagementFrame({ engagementId }: { engagementId: string }) {
     }
   });
   return (
-    <div className="workspace-shell__workspace">
-      <div data-slot="rail" className="workspace-shell__rail">
-        <Rail engagementId={engagementId} />
-      </div>
-      <div className="workspace-shell__frame">
-        <div className={cx("workspace-shell__frame-body", !explorerOpen && "workspace-shell__frame-body--no-explorer")}>
-          {explorerOpen && (
-            <div data-slot="explorer" className="workspace-shell__explorer">
-              <Explorer engagementId={engagementId} />
-            </div>
-          )}
-          <div className={cx("workspace-shell__work", terminalMax && "workspace-shell__work--terminal-max")}>
-            <div data-slot="editor-tabs" className="workspace-shell__tabs">
-              <EditorTabs engagementId={engagementId} />
-            </div>
-            <div id={EDITOR_PANEL_ID} role="tabpanel" className="workspace-shell__editor">
-              <Outlet />
-            </div>
-            <div data-slot="terminal" className="workspace-shell__terminal">
-              <TerminalPanel engagementId={engagementId} />
+    <TerminalEngagementContext value={engagementId}>
+      <div className="workspace-shell__workspace">
+        <div data-slot="rail" className="workspace-shell__rail">
+          <Rail engagementId={engagementId} />
+        </div>
+        <div className="workspace-shell__frame">
+          <div className={cx("workspace-shell__frame-body", !explorerOpen && "workspace-shell__frame-body--no-explorer")}>
+            {explorerOpen && (
+              <div data-slot="explorer" className="workspace-shell__explorer">
+                <Explorer engagementId={engagementId} />
+              </div>
+            )}
+            <div className={cx("workspace-shell__work", terminalMax && "workspace-shell__work--terminal-max")}>
+              <div data-slot="editor-tabs" className="workspace-shell__tabs">
+                <EditorTabs engagementId={engagementId} />
+              </div>
+              <div id={EDITOR_PANEL_ID} role="tabpanel" className="workspace-shell__editor">
+                <Outlet />
+              </div>
+              <div data-slot="terminal" className="workspace-shell__terminal">
+                <TerminalPanel engagementId={engagementId} />
+              </div>
             </div>
           </div>
+          <div data-slot="status-bar" className="workspace-shell__status">
+            <StatusBar engagementId={engagementId} />
+          </div>
         </div>
-        <div data-slot="status-bar" className="workspace-shell__status">
-          <StatusBar engagementId={engagementId} />
-        </div>
+        <HostDialog open={addingHost} onOpenChange={(open) => useExplorerStore.getState().setAddingHost(open)} engagementId={engagementId} />
       </div>
-      <HostDialog open={addingHost} onOpenChange={(open) => useExplorerStore.getState().setAddingHost(open)} engagementId={engagementId} />
-    </div>
+    </TerminalEngagementContext>
   );
 }
 

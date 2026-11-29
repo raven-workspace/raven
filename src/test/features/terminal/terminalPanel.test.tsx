@@ -21,7 +21,8 @@ import { useExplorerStore } from "../../../features/workspace/useExplorerStore";
 import { useTargetStore } from "../../../features/workspace/useTargetStore";
 import { api } from "../../../lib/api";
 import { makeQueryClient } from "../../../lib/queryClient";
-import { setOs } from "../../../lib/shortcuts";
+import { setOs, SHORTCUTS } from "../../../lib/shortcuts";
+import { usePageShortcutsStore } from "../../../ui/pageShortcuts";
 import type { Engagement } from "../../../types/engagement";
 import { RavenError } from "../../../types/errors";
 import type { Host } from "../../../types/host";
@@ -36,6 +37,15 @@ const h = vi.hoisted(() => {
     textarea: HTMLTextAreaElement | null = null;
     keyHandler: (e: KeyboardEvent) => boolean = () => true;
     typed: string[] = [];
+    /** What was pasted into the shell (Send to terminal), as xterm.js's `paste` was given it. */
+    pasted: string[] = [];
+    modes = { bracketedPasteMode: true };
+    paste(text: string) {
+      this.pasted.push(text);
+    }
+    onWriteParsed() {
+      return { dispose() {} };
+    }
     loadAddon() {}
     open(el: HTMLElement) {
       const textarea = document.createElement("textarea");
@@ -893,4 +903,91 @@ describe("Capture to engagement (design spec §2.3, RAV-130)", () => {
     expect(captureOn.e1).toBe(true);
   });
 
+});
+
+describe("Send to terminal from command blocks (FR-14, design spec §2.2, RAV-89)", () => {
+  /** The host page's first command block: its command as shown, and its Send to terminal button. */
+  async function firstBlock() {
+    const send = (await screen.findAllByRole("button", { name: /^Send to terminal: / }))[0]!;
+    const text = send.closest(".command-block__box")!.querySelector("code")!.textContent!;
+    return { send, text };
+  }
+  /** The fake xterm.js drawing the terminal in `pane`. */
+  const termIn = (pane: Element | null) => h.terms.find((t) => t.textarea && pane?.contains(t.textarea));
+  const mainPane = () => document.getElementById("terminal-main-pane");
+  const sendKey = "{Meta>}{Enter}{/Meta}";
+
+  beforeEach(() => setOs("mac"));
+
+  it("with no session and the panel hidden, ⌘↵ opens one pinned to the Target, shows the panel and types the command without Enter", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    const { send, text } = await firstBlock();
+    expect(panel()).toBeNull();
+    act(() => send.focus());
+    await user.keyboard(sendKey);
+
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
+    expect(m.terminalSpawn.mock.calls[0]!.slice(0, 2)).toEqual(["e1", "h1"]);
+    await waitFor(() => expect(termIn(mainPane())?.pasted).toEqual([text]));
+    // Nothing runs: no Enter is typed, and the pane has focus for the owner to check it and press Enter.
+    expect(text).not.toMatch(/[\r\n]$/);
+    expect(termIn(mainPane())!.typed).toEqual([]);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+  });
+
+  it("with the panel shown, Send to terminal types into the open session and focuses its pane", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    const { send, text } = await firstBlock();
+    await user.click(send);
+
+    await waitFor(() => expect(termIn(mainPane())?.pasted).toEqual([text]));
+    expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+  });
+
+  it("with the panel hidden, it shows the panel first and types into the session already open", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await user.click(within(panel()!).getByRole("button", { name: "Hide terminal" }));
+    await waitFor(() => expect(panel()).toBeNull());
+
+    const { send, text } = await firstBlock();
+    act(() => send.focus());
+    await user.keyboard(sendKey);
+    await waitFor(() => expect(termIn(mainPane())?.pasted).toEqual([text]));
+    expect(await termTabs()).toEqual(["[zzweb01]"]);
+    expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+  });
+
+  it("goes to the split pane when it last had focus", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await act(() => useTerminalPanelStore.getState().split("e1", null, "h1"));
+    expect(focusedSession("e1")).toBe("t2");
+    const splitPane = () => document.getElementById("terminal-split-pane");
+
+    const { send, text } = await firstBlock();
+    await user.click(send);
+    await waitFor(() => expect(termIn(splitPane())?.pasted).toEqual([text]));
+    expect(termIn(mainPane())!.pasted).toEqual([]);
+  });
+
+  it("Copy stays the last action, and the key is listed under This host's shortcuts", async () => {
+    await mount("/e/e1/h/h1");
+    const { send } = await firstBlock();
+    const buttons = within(send.closest<HTMLElement>(".command-block__box")!).getAllByRole("button");
+    expect(buttons.map((b) => b.getAttribute("aria-label")?.split(":")[0])).toEqual(["Send to terminal", "Copy command"]);
+    const hints = usePageShortcutsStore.getState().page!.hints;
+    expect(hints).toContainEqual(expect.objectContaining({ keys: SHORTCUTS.sendToTerminal, label: "send command to terminal" }));
+  });
 });

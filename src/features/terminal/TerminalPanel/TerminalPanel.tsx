@@ -175,6 +175,19 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
     (focused === "split" && split ? splitViewRef : viewRef).current?.focus();
   }, [shown, focusRequest, selected, split, focused]);
 
+  // Send to terminal (design spec §2.2): the text goes to the pane that shows its session, once that pane is there.
+  // The store's `show` has already asked for that pane to be focused.
+  const send = useTerminalPanelStore((s) => s.send);
+  useEffect(() => {
+    if (!send || send.engagementId !== engagementId || !shown) return;
+    const pane = send.sessionId === selected ? viewRef : send.sessionId === split ? splitViewRef : null;
+    // Its tab closed before it got here: the text has nowhere to go.
+    if (!pane) return useTerminalPanelStore.getState().sent(send);
+    if (!pane.current) return;
+    pane.current.paste(send.text, { waitForShell: send.waitForShell });
+    useTerminalPanelStore.getState().sent(send);
+  }, [send, engagementId, shown, selected, split]);
+
   const onFocus = (e: React.FocusEvent<HTMLElement>) => {
     const from = e.relatedTarget;
     if (from instanceof HTMLElement && !e.currentTarget.contains(from)) returnTo.current = from;
