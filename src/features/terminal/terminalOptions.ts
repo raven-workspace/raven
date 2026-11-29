@@ -47,13 +47,22 @@ export const THEME_TOKENS: Partial<Record<keyof typeof TERMINAL_THEME, string>> 
   brightWhite: "--fg",
 };
 
+/** A terminal row's height in CSS pixels (design spec §2.4: 20px rows at 13px type). */
+export const TERMINAL_ROW_PX = 20;
+/**
+ * JetBrains Mono's glyph height at 13px, as xterm.js measures it. The font is bundled (`@fontsource-variable`), so
+ * this does not vary by machine; Chromium and WebKit (the app's WKWebView) both measure 17. A font or engine change
+ * that moves it is caught by the audit's row-height checks, which run in both.
+ */
+export const TERMINAL_GLYPH_PX = 17;
+
 /** The session renderer's options (design spec §2.4). */
 export const TERMINAL_OPTIONS = {
   fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
   fontSize: 13,
-  // The spec's value. xterm.js multiplies the glyph's height by it, not the font size, so rows come out 26px tall
-  // rather than 20 (RAV-124 asks which was meant).
-  lineHeight: 20 / 13,
+  // xterm.js multiplies the glyph's height by this, not the font size, so 20px rows over a 17px glyph is 20/17
+  // (RAV-124).
+  lineHeight: TERMINAL_ROW_PX / TERMINAL_GLYPH_PX,
   cursorStyle: "block",
   // Nothing loops (DESIGN.md Motion).
   cursorBlink: false,
