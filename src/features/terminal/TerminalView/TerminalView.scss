@@ -46,7 +46,9 @@
 
   // "This session has ended" (RAV-126): one line under the last output, in the warning amber, once a call finds the
   // session gone. The screen above keeps its output and scrollback.
+  // Positioned, so it paints above the isolated screen even while the grid is still refitting to leave it room.
   .terminal-view__ended {
+    position: relative;
     grid-area: 2 / 1;
     margin: 0;
     padding-top: var(--space-xs);

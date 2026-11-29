@@ -351,6 +351,13 @@ describe("TerminalView", () => {
     api.terminalAttach.mockRejectedValueOnce({ code: "not_found", message: "not found" });
     render(<TerminalView sessionId="gone" />);
     expect(await screen.findByText("This session has ended")).toBeInTheDocument();
+    // The notice takes a row from the screen, so the grid refits to leave it room, and sends no size.
+    await waitFor(() => expect(observed).toHaveLength(1));
+    h.proposed = { cols: 120, rows: 29 };
+    act(() => observed[0]());
+    expect(terms[0].rows).toBe(29);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls.filter((c) => c.startsWith("resize"))).toEqual(["resize gone 120x30"]);
   });
 
   it("ends the pane when a resize finds the session gone", async () => {

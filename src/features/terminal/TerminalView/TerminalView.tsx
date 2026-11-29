@@ -173,15 +173,14 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
      * Fit the grid to the pane and send its size to the session. A hidden or collapsed pane (no size) keeps the grid
      * it has and sends nothing, so the session keeps its size: xterm.js's own 80x24 never reaches a live shell.
      * `fit` only reports a change, and the session may have been drawn at another size before, so the fitted size is
-     * always pushed; one it already has is dropped. Once the session has ended the grid still fits the pane (the
-     * notice takes a line of it), but no size is sent.
+     * always pushed; one it already has is dropped.
      */
     const fitToPane = () => {
       if (root.clientWidth === 0 || root.clientHeight === 0) return;
       const size = fit.proposeDimensions();
       if (!size || !(size.cols > 0 && size.rows > 0)) return;
       fit.fit();
-      if (!gone) resizes.push({ cols: term.cols, rows: term.rows });
+      resizes.push({ cols: term.cols, rows: term.rows });
     };
 
     let frame = 0;
@@ -201,6 +200,9 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
         });
       } catch (raw) {
         report("attach")(raw);
+        // A session found gone still shows its notice, which takes a row from the screen: the grid must refit to
+        // leave it room. Its sizes go nowhere, since the resize sender drops them once the session is gone.
+        if (!disposed && gone) observer.observe(screen);
         return;
       }
       if (disposed) return;
