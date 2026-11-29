@@ -7,9 +7,9 @@
 //!   launch. Linux has no Time Machine, and Kali's default desktop (Xfce) runs no file indexer, so there is nothing to
 //!   do there.
 //!
-//! Spotlight isn't kept out yet: on macOS 27 a `.metadata_never_index` file in a folder no longer stops indexing, and
-//! the one mechanism that does (a `*.noindex` folder name above it) means moving `~/Raven`, which is the owner's call
-//! (RAV-154).
+//! Spotlight is kept out by the root's name instead (RAV-154): new engagement folders go in `~/Raven.noindex` on macOS
+//! (`engagements::folder_root`), because on macOS 27 a `.metadata_never_index` file no longer stops indexing and a
+//! `*.noindex` name above the files does. Folders made in `~/Raven` before that stay there, still indexed.
 //!
 //! Every command here is a fixed program with fixed arguments and a path Raven picked: nothing from the page reaches a
 //! command line. Nothing here needs admin rights.
@@ -174,7 +174,7 @@ pub struct Protected {
     pub failed: Vec<(PathBuf, AppError)>,
 }
 
-/// At launch: protects every folder already in `root` (`~/Raven`) that isn't yet. That is every vault's engagement
+/// At launch: protects every folder already in `root` (`engagements::folder_roots`) that isn't yet. That is every vault's engagement
 /// folders (dev, overhaul and release share the root) and those a deleted engagement left behind. A folder that already
 /// has its exclusion is skipped, since `tmutil` can take seconds a folder. One failure doesn't stop the rest.
 pub fn protect_existing(root: &Path) -> Protected {

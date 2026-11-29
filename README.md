@@ -42,7 +42,7 @@ export PATH="$HOME/zig:$PATH"               # add this line to your shell's rc f
 zig version                                 # 0.17.1
 ```
 
-The terminal's sessions start in the engagement folder, `~/Raven/<engagement>/`: an ordinary, unencrypted folder for the files your tools write, outside the vault. Only full-disk encryption protects it, so Settings warns when FileVault (macOS) or LUKS (Linux) is off or can't be checked. On macOS, Raven also keeps each engagement folder out of Time Machine backups. Spotlight can still index it for now.
+The terminal's sessions start in the engagement folder, `~/Raven.noindex/<engagement>/` on macOS and `~/Raven/<engagement>/` on Linux: an ordinary, unencrypted folder for the files your tools write, outside the vault. Only full-disk encryption protects it, so Settings warns when FileVault (macOS) or LUKS (Linux) is off or can't be checked. On macOS, Raven also keeps each engagement folder out of Time Machine backups, and the `.noindex` name keeps Spotlight from indexing it. Engagement folders made in `~/Raven` before that stay where they are, and Spotlight still indexes them.
 
 ### Installing on Kali
 

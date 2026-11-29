@@ -52,7 +52,7 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 handle.state::<folder_protection::DiskEncryptionState>().refresh();
-                if let Ok(root) = engagements::folder_root() {
+                for root in engagements::folder_roots().unwrap_or_default() {
                     for (folder, e) in folder_protection::protect_existing(&root).failed {
                         eprintln!("raven: could not keep {} out of backups: {e}", folder.display());
                     }
