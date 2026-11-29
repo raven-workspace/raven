@@ -645,6 +645,28 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.keyboard.insertText(LOG_ENTRY_HTTP);
     },
   },
+  // The terminal panel (design §2.3) under the host page, shown with ^`: one audit session pinned to the Target, its
+  // greeting drawn, the pane focused. Then maximized with ^⇧M from the page, over the editor.
+  {
+    id: "workspace-terminal", path: workspace(H), ready: "role=tablist[name='Terminals'] >> role=tab[selected]", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("Control+Backquote");
+      await page.locator(".terminal-view .xterm").waitFor();
+    },
+  },
+  {
+    id: "workspace-terminal-maximized", path: workspace(H), ready: "section[aria-label='Terminal'][data-maximized='true']", widths: [1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("Control+Backquote");
+      await page.locator(".terminal-view .xterm").waitFor();
+      await focusBody(page);
+      await page.keyboard.press("Control+Shift+M");
+    },
+  },
   { id: "workspace-finding-tab", path: workspace(`${E}/f/f-3`), ready: "role=tab[name='SNMP community string public'][selected]", widths: [1100, 1440], setup: chromeReady },
   // The status bar (design §1.5–§1.7) on the exam sim, which has every cell: at 1100 the cells drop in their order.
   { id: "workspace-exam-host", path: workspace(EXAM_DC), ready: TIMEBOX, widths: [1100, 1440], setup: chromeReady },

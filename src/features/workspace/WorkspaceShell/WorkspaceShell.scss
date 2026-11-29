@@ -61,16 +61,22 @@
     border-right: 1px solid var(--line);
   }
 
+  // The terminal panel's row is as tall as the panel: its own height while shown, nothing while hidden.
   .workspace-shell__work {
     display: grid;
-    grid-template-rows: 40px minmax(0, 1fr) var(--terminal-h, 360px);
+    grid-template-rows: 40px minmax(0, 1fr) auto;
     min-width: 0;
     min-height: 0;
   }
 
-  // No terminal panel yet: its row takes no height.
-  .workspace-shell__work--no-terminal {
-    --terminal-h: 0px;
+  // Maximized, the panel takes the whole editor area; the editor tabs and the page stay mounted, out of view.
+  .workspace-shell__work--terminal-max {
+    grid-template-rows: minmax(0, 1fr);
+
+    > .workspace-shell__tabs,
+    > .workspace-shell__editor {
+      display: none;
+    }
   }
 
   // The editor tabs draw the row's hairline themselves, under the selected tab's underline.
@@ -87,6 +93,9 @@
   }
 
   .workspace-shell__terminal {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
     min-height: 0;
     overflow: hidden;
   }

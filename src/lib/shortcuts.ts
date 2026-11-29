@@ -223,6 +223,14 @@ export const SHORTCUTS = {
   toggleSidebar: shortcut("⌘B"),
   /** Shows and hides the terminal panel (design §3.1). A Ctrl chord: the same on both OSes. */
   toggleTerminal: shortcut("⌃`"),
+  /** Opens a new session pinned to the Target (design §3.1). A Ctrl chord: the same on both OSes. */
+  newTerminal: shortcut("⌃⇧`"),
+  /** Maximizes the terminal panel over the editor, and restores it (design §3.1). */
+  maximizeTerminal: shortcut("⌃⇧M"),
+  /** Turns Capture to engagement on and off (design §3.1, RAV-84). ⇧ already: Ctrl+Alt+C on Linux. */
+  captureToEngagement: shortcut("⌘⇧C"),
+  /** Screenshots the focused terminal pane (design §3.1; v2). ⇧ already: Ctrl+Alt+S on Linux. */
+  screenshotPane: shortcut("⌘⇧S"),
   newEngagement: shortcut("⌘N"),
   /** Closes the editor tab in view (workspace shell). */
   closeTab: shortcut("⌘W"),

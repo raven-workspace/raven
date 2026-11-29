@@ -1,0 +1,398 @@
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
+import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import App from "../../../App";
+import { setImported } from "../../../engines/library/store";
+import { useLogEntryStore } from "../../../features/capture/useLogEntryStore";
+import { resetNotesStore } from "../../../features/notes/useNotesStore";
+import { PANEL_HEIGHT_KEY, useTerminalPanelStore } from "../../../features/terminal/useTerminalPanelStore";
+import { useEditorTabsStore } from "../../../features/workspace/useEditorTabsStore";
+import { useExplorerStore } from "../../../features/workspace/useExplorerStore";
+import { useTargetStore } from "../../../features/workspace/useTargetStore";
+import { api } from "../../../lib/api";
+import { makeQueryClient } from "../../../lib/queryClient";
+import type { Engagement } from "../../../types/engagement";
+import { RavenError } from "../../../types/errors";
+import type { Host } from "../../../types/host";
+import type { SessionInfo } from "../../../types/terminal";
+
+// xterm.js draws to a canvas jsdom doesn't have, so it is faked as far as focus and keys go: like the real one, it
+// takes keys in a hidden textarea, and a key its custom handler accepts is handled there and goes no further.
+const h = vi.hoisted(() => {
+  class FakeTerminal {
+    cols = 80;
+    rows = 24;
+    textarea: HTMLTextAreaElement | null = null;
+    keyHandler: (e: KeyboardEvent) => boolean = () => true;
+    typed: string[] = [];
+    loadAddon() {}
+    open(el: HTMLElement) {
+      const textarea = document.createElement("textarea");
+      textarea.className = "xterm-helper-textarea";
+      textarea.addEventListener("keydown", (e) => {
+        if (!this.keyHandler(e)) return;
+        // A modifier on its own types nothing.
+        if (!["Control", "Shift", "Alt", "Meta"].includes(e.key)) this.typed.push(e.key);
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      el.append(textarea);
+      this.textarea = textarea;
+    }
+    focus() {
+      this.textarea?.focus();
+    }
+    write() {}
+    dispose() {
+      this.textarea?.remove();
+    }
+    attachCustomKeyEventHandler(handler: (e: KeyboardEvent) => boolean) {
+      this.keyHandler = handler;
+    }
+    onData() {}
+    onBinary() {}
+    onResize() {}
+  }
+  return { FakeTerminal, terms: [] as FakeTerminal[] };
+});
+
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class extends h.FakeTerminal {
+    constructor() {
+      super();
+      h.terms.push(this);
+    }
+  },
+}));
+vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
+vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { proposeDimensions() { return undefined; } fit() {} } }));
+vi.mock("@xterm/addon-search", () => ({ SearchAddon: class {} }));
+vi.mock("@xterm/addon-serialize", () => ({ SerializeAddon: class {} }));
+vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
+vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class { onContextLoss() {} dispose() {} } }));
+vi.mock("../../../lib/api");
+// The workspace shell, as `npm run tauri:overhaul` runs it.
+vi.mock("../../../lib/shell", () => ({ WORKSPACE_SHELL: true, readWorkspaceShell: () => true }));
+const m = vi.mocked(api, true);
+
+class FakeResizeObserver {
+  observe() {}
+  disconnect() {}
+}
+
+// Synthetic fixtures only (RFC 5737 addresses, invented names).
+const E1: Engagement = {
+  id: "e1", name: "Lab Zz", kind: "lab", client: null, subLabel: null, scopeCidrs: ["198.51.100.0/24"],
+  domain: null, startsAt: null, endsAt: null, timeboxStart: null, timeboxMinutes: null, status: "active",
+  createdAt: 1, updatedAt: 1, lastActivityAt: null, lastRanOn: null, msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null,
+};
+const E2: Engagement = { ...E1, id: "e2", name: "Lab Yy" };
+const host = (id: string, name: string, ip: string): Host => ({
+  id, engagementId: "e1", name, ip, os: null, boardColumn: "information-gathering", boardManual: false,
+  dualHomed: false, boardDerived: null, accessReviewedAt: null, adSet: null, adSetEffective: false, access: "none", createdAt: 1, updatedAt: 1,
+});
+const WEB = host("h1", "zzweb01", "198.51.100.21");
+const DB = host("h2", "zzdb02", "198.51.100.22");
+
+/** Rust's sessions, as the session manager holds them: per engagement, oldest first. */
+let rust: SessionInfo[] = [];
+let seq = 0;
+
+const nav: { to: NavigateFunction } = { to: () => undefined };
+function GrabRouter() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    nav.to = navigate;
+  });
+  return null;
+}
+
+async function mount(path: string) {
+  render(
+    <QueryClientProvider client={makeQueryClient()}>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+        <GrabRouter />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("button", { name: "Search hosts, notes and commands" });
+}
+
+const go = (to: string) => act(() => void nav.to(to));
+const panel = () => screen.queryByRole("region", { name: "Terminal" });
+const terminals = () => screen.findByRole("tablist", { name: "Terminals" });
+/** The terminal tabs' labels, in order, with the selected one marked. */
+async function termTabs(): Promise<string[]> {
+  return within(await terminals()).getAllByRole("tab").map((t) => (t.getAttribute("aria-selected") === "true" ? `[${t.textContent}]` : t.textContent ?? ""));
+}
+const editorTabs = async () =>
+  within(await screen.findByRole("tablist", { name: "Open editors" })).getAllByRole("tab").map((t) => t.textContent);
+const paneInput = () => panel()?.querySelector("textarea.xterm-helper-textarea") ?? null;
+const toggleKey = "{Control>}[Backquote]{/Control}";
+const newKey = "{Control>}{Shift>}[Backquote]{/Shift}{/Control}";
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.resetAllMocks();
+  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  h.terms.length = 0;
+  rust = [];
+  seq = 0;
+  useTerminalPanelStore.getState().reset();
+  useTerminalPanelStore.setState({ shown: false, height: 360, maximized: false });
+  useEditorTabsStore.getState().reset();
+  useTargetStore.getState().reset();
+  useExplorerStore.getState().reset();
+  useLogEntryStore.getState().reset();
+  resetNotesStore();
+  setImported({ commands: [], cards: [] });
+  m.settingsGet.mockResolvedValue({
+    autoLockMinutes: 30, backupRetention: 14, machines: ["Kali (VM)"], attackerIp: "192.0.2.10", listenerPort: "4444", kaliUser: "kali",
+    windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: false, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [],
+  });
+  m.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
+  m.engagementGet.mockImplementation(async (id) => (id === "e2" ? E2 : E1));
+  m.engagementsList.mockResolvedValue([E1, E2]);
+  m.engagementsProgress.mockResolvedValue({});
+  m.hostsList.mockImplementation(async (id) => (id === "e1" ? [WEB, DB] : []));
+  m.hostIdentityGet.mockResolvedValue(null);
+  m.vectorsList.mockResolvedValue([]);
+  m.servicesList.mockResolvedValue([]);
+  m.servicesListEngagement.mockResolvedValue([]);
+  m.logList.mockResolvedValue([]);
+  m.tunnelsList.mockResolvedValue([]);
+  m.hopsList.mockResolvedValue([]);
+  m.checklistList.mockResolvedValue([]);
+  m.checklistPut.mockResolvedValue([]);
+  m.credentialsList.mockResolvedValue([]);
+  m.credAttemptsList.mockResolvedValue([]);
+  m.usernamesList.mockResolvedValue([]);
+  m.accessGrantsList.mockResolvedValue([]);
+  m.payloadBuildsList.mockResolvedValue([]);
+  m.findingsList.mockResolvedValue([]);
+  m.notesList.mockResolvedValue([]);
+  m.ruledOutList.mockResolvedValue([]);
+  m.terminalList.mockImplementation(async (engagementId) => rust.filter((s) => s.engagementId === engagementId));
+  m.terminalSpawn.mockImplementation(async (engagementId, hostId) => {
+    const hostName = [WEB, DB].find((x) => x.id === hostId)?.name ?? null;
+    const info: SessionInfo = { id: `t${++seq}`, engagementId, hostId, hostName, cwd: "/tmp/zz", shell: "/bin/zsh" };
+    rust.push(info);
+    return info;
+  });
+  m.terminalAttach.mockImplementation(async (sessionId) => {
+    const info = rust.find((s) => s.id === sessionId);
+    if (!info) throw new RavenError("not_found", "no such session");
+    return info;
+  });
+  m.terminalResize.mockResolvedValue(null);
+  m.terminalWrite.mockResolvedValue(null);
+  m.terminalClose.mockImplementation(async (sessionId) => {
+    rust = rust.filter((s) => s.id !== sessionId);
+    return null;
+  });
+});
+
+describe("terminal panel (design spec §2.3)", () => {
+  it("is hidden until shown, and opens nothing while hidden", async () => {
+    await mount("/e/e1/h/h1");
+    await editorTabs();
+    expect(panel()).toBeNull();
+    expect(m.terminalList).not.toHaveBeenCalled();
+    expect(m.terminalSpawn).not.toHaveBeenCalled();
+  });
+
+  it("^` shows it with a session pinned to the Target, labelled with its host, and focuses its pane", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await editorTabs();
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
+    expect(m.terminalSpawn.mock.calls[0]!.slice(0, 2)).toEqual(["e1", "h1"]);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    expect(screen.getByRole("tabpanel", { name: "zzweb01" })).toBeInTheDocument();
+  });
+
+  it("New terminal opens another pinned to the Target; a click or the arrows switch; ^⇧` opens one from the pane", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.click(await screen.findByRole("button", { name: "Terminals" }));
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await go("/e/e1/h/h2");
+    await user.click(within(panel()!).getByRole("button", { name: "New terminal" }));
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]));
+    expect(m.terminalSpawn.mock.calls[1]!.slice(0, 2)).toEqual(["e1", "h2"]);
+
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzweb01" }));
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    await user.keyboard("{ArrowRight}");
+    expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]);
+
+    // From inside the pane: xterm.js lets ^⇧` through to Raven rather than typing it.
+    act(() => (paneInput() as HTMLElement).focus());
+    await user.keyboard(newKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzweb01", "zzdb02", "[zzdb02]"]));
+    expect(h.terms.at(-2)!.typed).toEqual([]);
+    // Each pane only ever attaches; none of this closed a session.
+    expect(m.terminalClose).not.toHaveBeenCalled();
+  });
+
+  it("closing a tab ends its session and selects its neighbour; closing the last hides the panel", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await user.keyboard(newKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzweb01", "[zzweb01]"]));
+
+    const closeButtons = () => within(panel()!).getAllByRole("button", { name: "Close zzweb01" });
+    await user.click(closeButtons()[1]!);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    expect(m.terminalClose).toHaveBeenCalledWith("t2");
+    await user.click(closeButtons()[0]!);
+    expect(m.terminalClose).toHaveBeenCalledWith("t1");
+    await waitFor(() => expect(panel()).toBeNull());
+    expect(rust).toEqual([]);
+  });
+
+  it("a session found gone when closed still loses its tab", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await user.keyboard(newKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzweb01", "[zzweb01]"]));
+    m.terminalClose.mockRejectedValueOnce(new RavenError("not_found", "no such session"));
+    await user.click(within(panel()!).getAllByRole("button", { name: "Close zzweb01" })[1]!);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    expect(within(panel()!).queryByRole("alert")).toBeNull();
+  });
+
+  it("hiding, showing, switching pages and switching engagements end no session; each engagement shows only its own", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+
+    await user.click(within(panel()!).getByRole("button", { name: "Hide terminal" }));
+    expect(panel()).toBeNull();
+    await go("/e/e1/s/log");
+    await user.click(screen.getByRole("button", { name: "Terminals" }));
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+
+    // Another engagement: its own sessions, none yet, so one opens, pinned to the engagement alone (no Target there).
+    await go("/e/e2");
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zsh]"]));
+    expect(m.terminalSpawn.mock.calls.at(-1)!.slice(0, 2)).toEqual(["e2", null]);
+    await go("/e/e1/h/h1");
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    expect(m.terminalClose).not.toHaveBeenCalled();
+    expect(rust.map((s) => s.id)).toEqual(["t1", "t2"]);
+  });
+
+  it("^` from the page focuses the shown pane; from the pane it hides the panel and gives focus back", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    const editorTab = within(await screen.findByRole("tablist", { name: "Open editors" })).getByRole("tab", { name: "zzweb01" });
+    act(() => editorTab.focus());
+    await user.keyboard(toggleKey);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    await user.keyboard(toggleKey);
+    expect(panel()).toBeNull();
+    expect(editorTab).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Terminals" }));
+    await terminals();
+    act(() => editorTab.focus());
+    await user.keyboard(toggleKey);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    expect(panel()).not.toBeNull();
+    // ^` never reached the shell.
+    expect(h.terms.flatMap((t) => t.typed)).toEqual([]);
+  });
+
+  it("L typed in a focused terminal goes to the shell and doesn't open the log entry tab (RAV-80 review)", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    await user.keyboard("l");
+    expect(h.terms.at(-1)!.typed).toEqual(["l"]);
+    expect(await editorTabs()).toEqual(["zzweb01"]);
+    expect(screen.queryByRole("region", { name: "New log entry" })).toBeNull();
+  });
+
+  it("the letter keys stay Raven's while the terminal's textarea isn't the target, even with xterm.js passing the key on", async () => {
+    // Belt and braces for RAV-88: if xterm.js let L through, the textarea is still a typing target, so L stays put.
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    h.terms.at(-1)!.keyHandler = () => false;
+    await user.keyboard("l");
+    expect(await editorTabs()).toEqual(["zzweb01"]);
+  });
+
+  it("^⇧M maximizes the panel over the editor and restores it", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    const work = document.querySelector(".workspace-shell__work")!;
+    expect(work).not.toHaveClass("workspace-shell__work--terminal-max");
+    // From the page: inside the pane, ^⇧M goes to the shell like every other key without ⌘ (design spec §3.2).
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    await user.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
+    expect(work).toHaveClass("workspace-shell__work--terminal-max");
+    expect(panel()).toHaveAttribute("data-maximized", "true");
+    // Maximized, there is no edge to drag.
+    expect(within(panel()!).queryByRole("separator")).toBeNull();
+    await user.click(within(panel()!).getByRole("button", { name: "Restore terminal" }));
+    expect(work).not.toHaveClass("workspace-shell__work--terminal-max");
+    expect(within(panel()!).getByRole("button", { name: "Maximize terminal" })).toBeInTheDocument();
+  });
+
+  it("its top edge resizes it between 200 and 520, and the height is remembered", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    const edge = within(panel()!).getByRole("separator", { name: "Resize terminal" });
+    expect(edge).toHaveAttribute("aria-valuenow", "360");
+    act(() => edge.focus());
+    await user.keyboard("{ArrowUp}");
+    expect(edge).toHaveAttribute("aria-valuenow", "376");
+    await user.keyboard("{End}");
+    expect(edge).toHaveAttribute("aria-valuenow", "520");
+    await user.keyboard("{ArrowUp}");
+    expect(edge).toHaveAttribute("aria-valuenow", "520");
+    await user.keyboard("{Home}{ArrowDown}");
+    expect(edge).toHaveAttribute("aria-valuenow", "200");
+    expect(localStorage.getItem(PANEL_HEIGHT_KEY)).toBe("200");
+  });
+
+  it("Capture waits for RAV-84, and Screenshot and Split for theirs: each is there, disabled", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    const p = within(panel()!);
+    expect(p.getByRole("button", { name: /^Capture to engagement/ })).toBeDisabled();
+    expect(p.getByRole("button", { name: /^Capture to engagement/ })).toHaveAttribute("aria-pressed", "false");
+    expect(p.getByRole("button", { name: "Screenshot pane" })).toBeDisabled();
+    expect(p.getByRole("button", { name: "Split pane" })).toBeDisabled();
+  });
+
+  it("a session that can't open says so in the panel", async () => {
+    const user = userEvent.setup();
+    m.terminalSpawn.mockRejectedValue(new RavenError("io", "no shell"));
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    expect(await within(panel()!).findByRole("alert")).toHaveTextContent("Couldn't open a terminal: no shell");
+    expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
+  });
+});

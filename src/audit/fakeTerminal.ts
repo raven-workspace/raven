@@ -5,7 +5,12 @@ import type { SessionInfo, TerminalOutput } from "../types/terminal";
 
 const ESC = "\x1b[";
 const encoder = new TextEncoder();
-const PROMPT = `${ESC}32mkali@kali${ESC}0m:${ESC}34m~/engagements/lab${ESC}0m$ `;
+/**
+ * The prompt in the terminal panel's colours (design spec §2.3): `kali@kali` in --muted-2 (ANSI white), the path in
+ * --muted (written as true colour: no ANSI colour is it), `$` in --fg (bright white), and the typed command in the
+ * default --fg-2.
+ */
+const PROMPT = `${ESC}37mkali@kali${ESC}0m ${ESC}38;2;168;168;168m~/engagements/lab${ESC}0m ${ESC}97m$${ESC}0m `;
 
 /** The greeting: the sixteen ANSI colours, normal then bright, each named, then the prompt. */
 function greeting(): string {

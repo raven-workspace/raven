@@ -1,0 +1,160 @@
+@use "@/styles/abstracts" as *;
+
+// The terminal panel (design spec §2.3): a 36px header of terminal tabs and actions over the main pane, under a top
+// hairline. Its height is the owner's (--terminal-h, set on the section), 360 by default; maximized, it fills the
+// editor area instead.
+@layer features {
+  // Collapse's wrapper: the slot's one row, so a maximized panel can fill it.
+  .terminal-panel__collapse {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .terminal-panel {
+    position: relative;
+    display: grid;
+    grid-template-rows: 36px minmax(0, 1fr);
+    height: var(--terminal-h, 360px);
+    min-width: 0;
+    min-height: 0;
+    border-top: 1px solid var(--line);
+    background-color: var(--bg);
+
+    &[data-maximized="true"] {
+      height: 100%;
+    }
+  }
+
+  // The draggable top edge: an 8px strip centred on the hairline, over the header's top.
+  .terminal-panel__edge {
+    position: absolute;
+    z-index: 1;
+    top: calc(-1 * var(--space-xs) - 1px);
+    right: 0;
+    left: 0;
+    height: var(--space-sm);
+    cursor: row-resize;
+    touch-action: none;
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -3px;
+    }
+  }
+
+  .terminal-panel__header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: center;
+    min-width: 0;
+    padding-right: var(--space-sm);
+    border-bottom: 1px solid var(--line);
+  }
+
+  // The tabs, then New terminal. Past the panel's width the row scrolls sideways rather than squeezing labels.
+  .terminal-panel__tabs {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: center;
+    height: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  // The label (icon and name), then its close button.
+  .terminal-panel__tab {
+    display: grid;
+    grid-template-columns: max-content 28px;
+    align-items: center;
+    gap: var(--space-xs);
+    height: 100%;
+    padding-right: var(--space-xs);
+    @include type(meta);
+    color: var(--muted);
+
+    &[data-selected="true"] {
+      color: var(--fg);
+    }
+  }
+
+  // Icon then name, gap 8, with the tab's 12px lead: the tab's click target, its full height.
+  .terminal-panel__label {
+    display: grid;
+    grid-template-columns: 16px minmax(0, max-content);
+    align-items: center;
+    gap: var(--space-sm);
+    height: 100%;
+    padding: 0 0 0 var(--space-md);
+    border: 0;
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: default;
+    @include transition-colors;
+
+    @media (hover: hover) {
+      &:hover {
+        color: var(--fg);
+      }
+    }
+  }
+
+  .terminal-panel__name {
+    @include truncate;
+    max-width: 12rem;
+  }
+
+  .terminal-panel__new {
+    margin-left: var(--space-xs);
+  }
+
+  // The selected tab's 2px accent underline, inset 8px each side, on the header's hairline.
+  .terminal-panel__marker::after {
+    content: "";
+    position: absolute;
+    right: var(--space-sm);
+    bottom: -1px;
+    left: var(--space-sm);
+    height: 2px;
+    background-color: var(--accent);
+  }
+
+  .terminal-panel__actions {
+    display: grid;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: var(--space-sm);
+  }
+
+  // The main pane: 12px over and under the output, 16px either side of its lines.
+  .terminal-panel__pane {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--space-md) var(--space-lg);
+    background-color: var(--bg);
+  }
+
+  .terminal-panel__view {
+    grid-row: 1;
+  }
+
+  // A call that failed (listing, opening or closing a session), in the warning amber under the pane.
+  .terminal-panel__error {
+    grid-row: 2;
+    margin: 0;
+    padding-top: var(--space-xs);
+    @include type(meta);
+    @include truncate;
+    color: var(--warn);
+  }
+}
