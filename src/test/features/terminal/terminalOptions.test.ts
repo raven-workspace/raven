@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { TERMINAL_OPTIONS, TERMINAL_THEME, THEME_TOKENS } from "../../../features/terminal/terminalOptions";
+import { TERMINAL_GLYPH_PX, TERMINAL_OPTIONS, TERMINAL_ROW_PX, TERMINAL_THEME, THEME_TOKENS } from "../../../features/terminal/terminalOptions";
 
 const tokens = readFileSync(join(__dirname, "../../../styles/tokens.css"), "utf8");
 /** A token's value from tokens.css, as six-digit lowercase hex. */
@@ -23,7 +23,15 @@ describe("terminal options (design spec §2.4)", () => {
       macOptionIsMeta: true,
       scrollback: 10000,
     });
-    expect(TERMINAL_OPTIONS.lineHeight).toBe(20 / 13);
+  });
+
+  it("draws 20px rows over JetBrains Mono's 17px glyph (RAV-124)", () => {
+    expect(TERMINAL_ROW_PX).toBe(20);
+    expect(TERMINAL_GLYPH_PX).toBe(17);
+    // xterm.js's cell height is floor(device glyph height × lineHeight): whole rows at 1×, 2× and 3×, never a pixel short.
+    for (const scale of [1, 2, 3]) {
+      expect(Math.floor(TERMINAL_GLYPH_PX * scale * TERMINAL_OPTIONS.lineHeight) / scale, `at ${scale}×`).toBe(20);
+    }
   });
 
   it("uses Raven's tokens where the palette names one", () => {

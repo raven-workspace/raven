@@ -1618,3 +1618,18 @@ test("workspace log entry tab: nothing scrolls at the 360px terminal height", as
     await expect.poll(scrolled, { message: kind }).toEqual([]);
   }
 });
+
+// Terminal rows (design §2.4, RAV-124): 20px tall at 13px type. xterm.js keeps its input textarea one cell tall, and
+// the screen a whole number of rows, so both read 20px rows whichever renderer drew it.
+test("workspace terminal: a row is 20px tall", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/e/e-lab/h/h-web?workspace");
+  await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press("Control+Backquote");
+  const xterm = page.locator(".terminal-view .xterm");
+  await xterm.waitFor();
+  await expect.poll(() => xterm.locator(".xterm-helper-textarea").evaluate((e) => getComputedStyle(e).height)).toBe("20px");
+  const screen = (await xterm.locator(".xterm-screen").boundingBox())!;
+  expect(screen.height % 20).toBe(0);
+});
