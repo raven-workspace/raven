@@ -681,13 +681,18 @@ describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
   it("⌘⇧W with no split pane does nothing, and is Ctrl+Alt+W on Linux", async () => {
     const user = userEvent.setup();
     await twoSessions(user);
+    // From inside the main pane: the chord is Raven's even with nothing to close, so the shell never gets it.
+    act(() => paneInput()!.focus());
     await user.keyboard(closeKey);
     expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    expect(h.terms.flatMap((t) => t.typed)).toEqual([]);
     setOs("linux");
     await act(() => useTerminalPanelStore.getState().split("e1", "t2"));
     expect(within(split()!).getByRole("button", { name: "Close pane" })).toBeInTheDocument();
+    await waitFor(() => expect(splitInput()).toHaveFocus());
     await user.keyboard("{Control>}{Alt>}w{/Alt}{/Control}");
     expect(split()).toBeNull();
+    expect(h.terms.flatMap((t) => t.typed)).toEqual([]);
   });
 });
 
