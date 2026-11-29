@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use raven_lib::terminal::Screen;
+use raven_lib::terminal::output_filter::OutputFilter;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -84,11 +85,10 @@ fn xterm_js_and_libghostty_vt_agree_on_every_recording() {
     for recording in &recordings {
         let bytes = std::fs::read(corpus().join(&recording.file))
             .unwrap_or_else(|e| panic!("read {}: {e}", recording.file));
-        // libghostty-vt is fed the PTY's bytes as they are, and the renderer is sent the same bytes today (session.rs,
-        // `run`). Once the session filters what it sends the renderer (RAV-81), xterm.js is to be played the filtered
-        // bytes here: the check compares what each emulator is given.
+        // libghostty-vt is fed the PTY's bytes as they are, and the renderer is sent them filtered (session.rs, `run`,
+        // RAV-81): the check compares what each emulator is given.
         let libghostty_vt = libghostty_vt_rows(&bytes, recording);
-        let xterm = xterm_rows(&bytes, recording);
+        let xterm = xterm_rows(&OutputFilter::new().filter(&bytes), recording);
         let found = differences(&libghostty_vt, &xterm);
         if !found.is_empty() {
             failures.push(format!(

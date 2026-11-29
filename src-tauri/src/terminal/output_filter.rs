@@ -13,8 +13,12 @@
 //! OSC's start and its end goes, the text a link wrapped staying as plain text: the pane still copies an http(s) URL
 //! it shows on a click (RAV-125).
 //!
-//! It reads the stream as xterm.js's parser does, after xterm.js decodes UTF-8: an OSC starts at `ESC ]`, with any C0
-//! controls between them, or at the C1 control U+009D, which is `C2 9D` in UTF-8, from any state; its number is the
+//! It reads the stream as xterm.js's parser does, after decoding UTF-8 as xterm.js's `Utf8ToUtf32` does (`Utf8`
+//! below): a byte that decoder throws away, a stray continuation, a lead whose continuation is wrong, an overlong
+//! form, a surrogate or a BOM, never reaches the state machine, and never reaches the webview either. So the filter
+//! sends only whole characters it decoded, and xterm.js parses exactly the characters the filter parsed: `ESC 0x80 ]`
+//! is `ESC ]` to both. An OSC starts at `ESC ]`, with any C0 controls between them, or at the C1 control U+009D, from
+//! any state; its number is the
 //! digits before its first `;`, C0 controls ignored, leading zeros allowed; and it ends at BEL, ESC, CAN, SUB or
 //! U+009C, or is left at any other C1 control. Reading it any other way would let a target hide an OSC from this
 //! filter that xterm.js still acts on.
@@ -54,16 +58,82 @@ const SUB: u8 = 0x1a;
 const DEL: u8 = 0x7f;
 /// UTF-8 for U+0080–U+00BF starts with this byte; U+0080–U+009F are the C1 controls.
 const C1_LEAD: u8 = 0xc2;
-/// The C1 controls' second bytes: U+009C (ST) ends an OSC, U+009D (OSC) starts one.
+/// The C1 controls, by their code point: U+009C (ST) ends an OSC, U+009D (OSC) starts one.
 const C1_ST: u8 = 0x9c;
 const C1_OSC: u8 = 0x9d;
 
-/// One step of the stream: a byte, or a C1 control, which arrives as two.
+/// A UTF-8 decoder that keeps and throws away exactly what xterm.js 6.0.0's `Utf8ToUtf32.decode` does on a whole
+/// stream (src/common/input/TextDecoder.ts): a byte that starts nothing is skipped; a lead followed by a byte that
+/// doesn't continue it is dropped, and that byte read again; an overlong form, a surrogate, U+FEFF or a code point
+/// past U+10FFFF is dropped whole. A character split across reads is kept and finished by the next read, so where the
+/// PTY's reads split makes no difference. (xterm.js's own carry-over between writes drops `E2 80 | A6`; the pane never
+/// meets it, because the filter only ever sends whole characters.)
+#[derive(Default)]
+struct Utf8 {
+    bytes: [u8; 4],
+    len: usize,
+    need: usize,
+}
+
+impl Utf8 {
+    /// The character `b` finishes, if any.
+    fn push(&mut self, b: u8) -> Option<Unit> {
+        if self.len > 0 {
+            if b & 0xc0 != 0x80 {
+                // The lead had a wrong continuation: it goes, and `b` is read again.
+                self.len = 0;
+                return self.push(b);
+            }
+            self.bytes[self.len] = b;
+            self.len += 1;
+            if self.len < self.need {
+                return None;
+            }
+            let n = std::mem::take(&mut self.len);
+            let cont = |i: usize| u32::from(self.bytes[i] & 0x3f);
+            let cp = match n {
+                2 => u32::from(self.bytes[0] & 0x1f) << 6 | cont(1),
+                3 => u32::from(self.bytes[0] & 0x0f) << 12 | cont(1) << 6 | cont(2),
+                _ => u32::from(self.bytes[0] & 0x07) << 18 | cont(1) << 12 | cont(2) << 6 | cont(3),
+            };
+            let legal = match n {
+                2 => cp >= 0x80,
+                3 => cp >= 0x800 && !(0xd800..=0xdfff).contains(&cp) && cp != 0xfeff,
+                _ => (0x1_0000..=0x10_ffff).contains(&cp),
+            };
+            // An overlong two-byte form drops its lead and reads its second byte again, which, a continuation,
+            // starts nothing: both go, as here.
+            return legal.then_some(if cp < 0xa0 { Unit::C1(cp as u8) } else { Unit::Char(self.bytes, n as u8) });
+        }
+        self.need = match b {
+            0x00..=0x7f => return Some(Unit::Byte(b)),
+            _ if b & 0xe0 == 0xc0 => 2,
+            _ if b & 0xf0 == 0xe0 => 3,
+            _ if b & 0xf8 == 0xf0 => 4,
+            // A continuation with no lead, or 0xf8–0xff: skipped.
+            _ => return None,
+        };
+        self.bytes[0] = b;
+        self.len = 1;
+        None
+    }
+
+    /// The bytes of a character not yet finished.
+    #[cfg(test)]
+    fn pending(&self) -> usize {
+        self.len
+    }
+}
+
+/// One character of the stream, as xterm.js's parser sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Unit {
+    /// U+0000–U+007F.
     Byte(u8),
-    /// A C1 control, by its code point's low byte (0x80–0x9f).
+    /// A C1 control, U+0080–U+009F, by its code point's low byte; `C2 80`–`C2 9F` in UTF-8.
     C1(u8),
+    /// Any other character, from U+00A0, as its UTF-8 bytes and their count.
+    Char([u8; 4], u8),
 }
 
 impl Unit {
@@ -71,7 +141,13 @@ impl Unit {
         match self {
             Unit::Byte(b) => out.push(b),
             Unit::C1(b) => out.extend_from_slice(&[C1_LEAD, b]),
+            Unit::Char(bytes, n) => out.extend_from_slice(&bytes[..usize::from(n)]),
         }
+    }
+
+    /// CAN, SUB or a C1 control: what makes xterm.js leave any sequence. ST and U+009D are matched before.
+    fn leaves(self) -> bool {
+        matches!(self, Unit::Byte(CAN | SUB) | Unit::C1(_))
     }
 
     /// BEL or ST: the end of an OSC.
@@ -109,8 +185,8 @@ pub struct OutputFilter {
     state: State,
     /// The bytes of an OSC not yet decided: its start and number so far, or a colour OSC.
     held: Vec<u8>,
-    /// A `C2` that may start a C1 control, waiting for its second byte.
-    lead: bool,
+    /// The character being decoded.
+    utf8: Utf8,
 }
 
 impl Default for OutputFilter {
@@ -121,11 +197,11 @@ impl Default for OutputFilter {
 
 impl OutputFilter {
     pub fn new() -> OutputFilter {
-        OutputFilter { state: State::Ground, held: Vec::new(), lead: false }
+        OutputFilter { state: State::Ground, held: Vec::new(), utf8: Utf8::default() }
     }
 
-    /// Filter a whole stream on its own, such as a redraw. Whatever is still held at its end is dropped, and a CAN
-    /// ends it, so nothing it leaves open joins the next bytes sent into a sequence.
+    /// Filter a whole stream on its own, such as a redraw. Whatever is still held at its end is dropped, a character
+    /// cut short among it, and a CAN ends it, so nothing it leaves open joins the next bytes sent into a sequence.
     pub fn filter_all(bytes: &[u8]) -> Vec<u8> {
         let mut out = OutputFilter::new().filter(bytes);
         out.push(CAN);
@@ -142,19 +218,8 @@ impl OutputFilter {
     /// `filter`, appending to `out`.
     pub fn filter_into(&mut self, bytes: &[u8], out: &mut Vec<u8>) {
         for &b in bytes {
-            if self.lead {
-                self.lead = false;
-                if (0x80..=0x9f).contains(&b) {
-                    self.step(Unit::C1(b), out);
-                    continue;
-                }
-                // Not a C1 control: the `C2` is text, or a malformed byte xterm.js drops.
-                self.step(Unit::Byte(C1_LEAD), out);
-            }
-            if b == C1_LEAD {
-                self.lead = true;
-            } else {
-                self.step(Unit::Byte(b), out);
+            if let Some(unit) = self.utf8.push(b) {
+                self.step(unit, out);
             }
         }
     }
@@ -215,29 +280,29 @@ impl OutputFilter {
             }
             (State::Id(..) | State::Hold, Unit::Byte(b)) if is_quiet_c0(b) && b != BEL => {}
             // Anything else before the `;` makes xterm.js give the OSC up; so does this, dropping it.
-            (State::Id(..), Unit::Byte(b)) if b != CAN && b != SUB => self.drop_osc(out),
+            (State::Id(..), unit) if !unit.leaves() => self.drop_osc(out),
 
             (State::Pass, unit) if unit.ends_osc() => {
                 unit.push_to(out);
                 self.state = State::Ground;
             }
-            (State::Pass, Unit::Byte(b)) if b != CAN && b != SUB => out.push(b),
+            (State::Pass, unit) if !unit.leaves() => unit.push_to(out),
 
             (State::Hold, unit) if unit.ends_osc() => {
                 if !self.end(out) {
                     unit.push_to(out);
                 }
             }
-            (State::Hold, Unit::Byte(b)) if b != CAN && b != SUB => {
+            (State::Hold, unit) if !unit.leaves() => {
                 if self.held.len() >= MAX_COLOUR_BYTES {
                     self.drop_osc(out);
                 } else {
-                    self.held.push(b);
+                    unit.push_to(&mut self.held);
                 }
             }
 
             (State::Drop, unit) if unit.ends_osc() => self.state = State::Ground,
-            (State::Drop, Unit::Byte(b)) if b != CAN && b != SUB => {}
+            (State::Drop, unit) if !unit.leaves() => {}
 
             // CAN, SUB and the other C1 controls leave an OSC, as they leave any sequence; what they do then, they do
             // as plain output.
@@ -322,8 +387,8 @@ mod tests {
         assert_filters(b"\x1b]5\x002;c;eA==\x07", b"\x1b\x18");
         assert_filters(b"\x1b\x00\x08]52;c;eA==\x07", b"\x1b\x00\x08\x18");
         assert_filters("\u{9d}52;c;eA==\u{9c}after".as_bytes(), b"\x18after");
-        // A stray UTF-8 lead before it doesn't hide it.
-        assert_filters(b"\xe2\xc2\x9d52;c;eA==\x07", b"\xe2\x18");
+        // A stray UTF-8 lead before it doesn't hide it, and xterm.js drops it, as this does.
+        assert_filters(b"\xe2\xc2\x9d52;c;eA==\x07", b"\x18");
     }
 
     #[test]
@@ -411,6 +476,43 @@ mod tests {
         assert_filters("\x1b[1\u{9d}0;t\x0752;c".as_bytes(), b"\x1b[1\x1852;c");
     }
 
+    /// Review round 3 of RAV-81: a byte xterm.js's decoder throws away, between ESC and `]`, left xterm.js in the escape
+    /// and this in plain output, so `]52;…` went through as an OSC xterm.js would run.
+    #[test]
+    fn a_byte_xterm_js_throws_away_hides_nothing() {
+        let junk: &[&[u8]] = &[
+            b"\xc2", b"\x80", b"\xff", b"\xc0", b"\xc1\x9d", b"\xe2", b"\xe2\x80", b"\xf0\x9f", b"\xed\xa0\x80", b"\xef\xbb\xbf",
+        ];
+        for junk in junk {
+            for nul in [&b""[..], b"\x00"] {
+                for (osc, want) in [
+                    (&b"]52;c;cm0gLXJm\x07"[..], &b"\x18"[..]),
+                    (b"]8;;javascript:alert(1)\x07click", b"\x18click"),
+                    (b"]0;pwned\x07", b"\x18"),
+                    (b"]10;?\x07", b"\x18"),
+                ] {
+                    let raw = [b"\x1b", nul, junk, osc].concat();
+                    assert_filters(&raw, &[b"\x1b", nul, want].concat());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn it_decodes_utf8_as_xterm_js_does_and_sends_only_whole_characters() {
+        // Kept: ASCII, two, three and four byte characters, and C1 controls.
+        assert_filters("a\u{e9}\u{2026}\u{1f600}".as_bytes(), "a\u{e9}\u{2026}\u{1f600}".as_bytes());
+        // Thrown away: stray continuations, 0xf8–0xff, overlong forms, surrogates, the BOM, past U+10FFFF, and a lead
+        // whose next byte doesn't continue it (that byte is read again).
+        assert_filters(b"a\x80\xbfb\xf8\xffc\xc0\x80\xc1\xbfd\xe0\x80\x80\xed\xa0\x80\xef\xbb\xbf\xf4\x90\x80\x80e", b"abcde");
+        assert_filters(b"\xc2a\xe2\x82b\xf0\x9f\x98c\xe2\xe2\x82\xac", "abc\u{20ac}".as_bytes());
+        // A character split across reads is finished by the next.
+        let mut filter = OutputFilter::new();
+        assert_eq!(filter.filter(b"\xe2\x80"), b"");
+        assert_eq!(filter.utf8.pending(), 2);
+        assert_eq!(filter.filter(b"\xa6!"), "\u{2026}!".as_bytes());
+    }
+
     #[test]
     fn a_split_sequence_waits_for_its_end() {
         let mut filter = OutputFilter::new();
@@ -476,18 +578,16 @@ mod tests {
             Dcs,
             Str,
         }
-        let mut units = Vec::new();
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == C1_LEAD && i + 1 < bytes.len() && (0x80..=0x9f).contains(&bytes[i + 1]) {
-                units.push(u32::from(bytes[i + 1]));
-                i += 2;
-            } else {
-                // Anything else above ASCII prints, which is all this needs to know of it.
-                units.push(if bytes[i] >= 0x80 { 0xa0 } else { u32::from(bytes[i]) });
-                i += 1;
-            }
-        }
+        // Decoded as xterm.js decodes them; anything from U+00A0 prints, which is all this needs to know of it.
+        let mut utf8 = Utf8::default();
+        let units: Vec<u32> = bytes
+            .iter()
+            .filter_map(|&b| utf8.push(b))
+            .map(|unit| match unit {
+                Unit::Byte(b) | Unit::C1(b) => u32::from(b),
+                Unit::Char(..) => 0xa0,
+            })
+            .collect();
         let mut ran = Ran::default();
         let mut s = S::Ground;
         let mut text = String::new();
@@ -548,7 +648,13 @@ mod tests {
         ran
     }
 
-    fn allowed(osc: &(u32, String)) -> bool {
+/// Bytes xterm.js's decoder throws away, alone or as the start of a character they never finish.
+    const JUNK: &[&[u8]] = &[
+        b"\x80", b"\xbf", b"\xff", b"\xf8", b"\xc0", b"\xc1\x9d", b"\xc2", b"\xe2", b"\xe2\x80", b"\xf0\x9f", b"\xf0\x9f\x98",
+        b"\xed\xa0\x80", b"\xef\xbb\xbf", b"\xf4\x90\x80\x80", b"\xe0\x80\x80",
+    ];
+
+        fn allowed(osc: &(u32, String)) -> bool {
         ALLOWED.contains(&osc.0) && !(QUERIES.contains(&osc.0) && osc.1.contains('?'))
     }
 
@@ -606,5 +712,41 @@ mod tests {
             }
         }
         assert_eq!(cases, befores.len() * oscs.len() * intros.len() * ends.len() * tails.len());
+    }
+
+    /// The same, with each of `JUNK` put at every place in and around the sequence: before the ESC, between ESC and
+    /// `]`, inside the number, the text and the terminator, and after it. Each must change nothing xterm.js runs.
+    #[test]
+    fn bytes_xterm_js_throws_away_never_let_a_dropped_osc_through() {
+        let oscs: &[&str] = &[
+            "0;t", "2", "4;1;red", "4;1;?", "8;;javascript:alert(1)", "10;?", "11;#000", "52;c;eA==", "104", "133;A",
+            "133;D;0", "1337;File=x",
+        ];
+        let intros: &[&[u8]] = &[b"\x1b]", b"\xc2\x9d"];
+        let ends: &[&[u8]] = &[b"\x07", b"\x1b\\", b"\xc2\x9c", b""];
+        let befores: &[&[u8]] = &[b"", b"\x1b", b"\x1b\x00", b"\x1b]11;#000000", b"\x1bP$qm"];
+        let tail: &[u8] = b"]52;c;eA==\x07ok";
+        let mut cases = 0;
+        for before in befores {
+            for osc in oscs {
+                for intro in intros {
+                    for end in ends {
+                        let clean = [*before, *intro, osc.as_bytes(), *end, tail].concat();
+                        for junk in JUNK {
+                            for at in 0..=clean.len() {
+                                let raw = [&clean[..at], junk, &clean[at..]].concat();
+                                let sent = filtered(&raw);
+                                let mut want = ran(&raw);
+                                want.oscs.retain(allowed);
+                                assert_eq!(ran(&sent), want, "{raw:?} filtered to {sent:?}");
+                                assert_eq!(filtered_bytewise(&raw), sent, "{raw:?} byte by byte");
+                                cases += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(cases > 100_000, "{cases} cases");
     }
 }
