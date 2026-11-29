@@ -22,6 +22,8 @@ import { noticeFor } from "../../../engines/terminal/captureNotice";
 import { undoneUpTo as undoneUpToIn, useCaptureNoticeStore } from "../useCaptureNoticeStore";
 import { TERMINAL_OPTIONS } from "../terminalOptions";
 import { trackCaptureMarks } from "./captureMarks";
+import { compareEmulatorsOn, watchEmulators } from "../../../engines/terminal/emulatorCompare";
+import { activeRows } from "../../../engines/terminal/screenRows";
 import "./TerminalView.scss";
 
 /** Search options without match decorations: how matches are highlighted is find's own issue. */
@@ -153,6 +155,15 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     }
     termRef.current = { term, search, serialize };
     const marks = trackCaptureMarks(term, sessionId);
+    // The hidden developer setting (RAV-72): once output goes quiet, what xterm.js drew is held to libghostty-vt's
+    // screen, and any difference is logged. Never in a release build.
+    const emulators = import.meta.env.DEV && compareEmulatorsOn()
+      ? watchEmulators({
+          xterm: () => new Promise((resolve) => term.write("", () => resolve(activeRows(term.buffer.active, term.rows)))),
+          libghosttyVt: () => api.terminalScreenRows(sessionId),
+          differ: (differences) => console.warn(`Raven: xterm.js and libghostty-vt disagree on ${sessionId}`, differences),
+        })
+      : null;
     if (hadFocus.current) {
       hadFocus.current = false;
       term.focus();
@@ -225,6 +236,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
         const draw = (bytes: Uint8Array) => {
           marks.received(bytes);
           term.write(bytes);
+          emulators?.output();
         };
         const attached = await api.terminalAttach(sessionId, (bytes) => {
           if (disposed) return;
@@ -255,6 +267,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       termRef.current = null;
       hadFocus.current = term.textarea !== undefined && term.textarea === document.activeElement;
       marks.dispose();
+      emulators?.dispose();
       term.dispose();
     };
   }, [sessionId]);

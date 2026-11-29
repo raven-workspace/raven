@@ -1471,6 +1471,10 @@ const base = {
   terminalClose: async (sessionId: string) => sessionCall(() => (fakeTerminal.close(sessionId), null)),
   terminalFinishedPending: async () => clone(fakeTerminal.pending()),
   terminalFinishedAck: async (ids: number[]) => (fakeTerminal.ack(ids), null),
+  // The fake keeps no screen of its own to compare with xterm.js's (RAV-72): it answers as for a session gone.
+  terminalScreenRows: async (sessionId: string): Promise<string[]> => sessionCall(() => {
+    throw new Error(`no screen for ${sessionId}`);
+  }),
   onTerminalFinished: async (onFinished) => fakeTerminal.onFinished(onFinished),
 } satisfies Api;
 

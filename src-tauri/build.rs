@@ -4,8 +4,9 @@
 //!
 //! The command list is read from `generate_handler!` in `src/lib.rs`, one command per line, so registering a command
 //! there is all it takes: this script declares it in the manifest and writes it into its set. A command behind
-//! `#[cfg(feature = "terminal")]` goes in `terminal-commands`, every other one in `app-commands`. Its permissions
-//! exist either way, so the capability needs no feature switch.
+//! `#[cfg(feature = "terminal")]`, or the terminal's debug-only `#[cfg(all(feature = "terminal", debug_assertions))]`,
+//! goes in `terminal-commands`, every other one in `app-commands`. Its permissions exist either way, so the capability
+//! needs no feature switch.
 
 use std::fmt::Write as _;
 
@@ -45,7 +46,7 @@ fn permission_sets(app: &[String], terminal: &[String]) -> String {
         ("app-commands", "Every Raven command outside the terminal.", app),
         (
             "terminal-commands",
-            "The terminal's commands: spawn, write, resize and close, list and attach for a reloaded webview, and finished_pending and finished_ack for Capture.",
+            "The terminal's commands: spawn, write, resize and close, list and attach for a reloaded webview, finished_pending and finished_ack for Capture, and screen_rows for the emulator check in debug builds.",
             terminal,
         ),
     ] {
