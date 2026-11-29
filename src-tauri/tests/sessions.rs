@@ -755,8 +755,11 @@ fn hostile_osc_never_reaches_the_webview(r: &Rig) {
     }
     let redraw = &again.messages()[0];
     assert_none_hostile("the redraw", redraw);
-    let redrawn = String::from_utf8_lossy(redraw);
-    assert!(redrawn.contains("js-link") && !redrawn.contains("\x1b\\js-link"), "{redrawn:?}");
+    // Played into a fresh terminal, it still shows the links' text.
+    let mut replay = Screen::new(100, 30).unwrap();
+    replay.feed(redraw);
+    let shown = replay.plain_text().unwrap();
+    assert!(shown.contains("js-link\nfile-link\nend"), "{shown:?}");
     r.manager.close(&session.id).unwrap();
 }
 
