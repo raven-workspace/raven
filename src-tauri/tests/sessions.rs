@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use raven_lib::terminal::{Screen, Size};
+use raven_lib::terminal::{SCROLLBACK_MAX_BYTES, Screen, Size};
 use raven_lib::terminal::session::{
     CaptureSink, FinishedCommand, HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
     SessionManager, ShellConfig, SpawnRequest,
@@ -92,6 +92,11 @@ fn shell_path(name: &str) -> PathBuf {
 
 /// A manager running `shell` with its own HOME holding `files`.
 fn rig(shell: &str, files: &[(&str, &str)]) -> Rig {
+    rig_keeping(shell, files, SCROLLBACK_MAX_BYTES)
+}
+
+/// A manager like `rig`'s whose sessions keep `scrollback_max_bytes` of scrollback.
+fn rig_keeping(shell: &str, files: &[(&str, &str)], scrollback_max_bytes: usize) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     // macOS temp folders sit behind a symlink; the shell's $PWD shows the real path.
     let root = dir.path().canonicalize().unwrap();
@@ -112,6 +117,7 @@ fn rig(shell: &str, files: &[(&str, &str)]) -> Rig {
             (OsString::from("HOME"), home.clone().into_os_string()),
             (OsString::from("ZDOTDIR"), home.clone().into_os_string()),
         ],
+        scrollback_max_bytes,
     };
     let manager = SessionManager::new(config, history.clone(), finished.clone(), exits.clone());
     Rig { _dir: dir, home, folder, manager, history, finished, exits }
@@ -546,3 +552,81 @@ fn bash_capture_takes_only_the_integrations_own_prompt_input_and_finished_marks(
     let r = rig("bash", &[(".bash_profile", "export PS1='test$ '\n")]);
     forged_boundaries_never_split_or_relabel_a_command(&r);
 }
+
+/// Wait until `n` commands are filed, and return them.
+fn filed(r: &Rig, n: usize) -> Vec<FinishedCommand> {
+    let start = Instant::now();
+    while r.finished.all().len() < n {
+        assert!(start.elapsed() < Duration::from_secs(30), "filed {:#?}", r.finished.all());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    r.finished.all()
+}
+
+/// A resize while a command runs reflows its soft-wrapped output and the wrapped command line above it. The filed
+/// output is still exactly what the command printed (RAV-127).
+fn a_resize_while_a_command_runs_leaves_its_output_whole(r: &Rig) {
+    let wide = "x".repeat(150);
+    std::fs::write(r.folder.join("wide.txt"), format!("{wide}\n")).unwrap();
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    // The command waits for `go` so the resize lands while it runs; its line is long enough to wrap at 40 columns.
+    r.run(&session, "cat wide.txt; until [ -e go ]; do sleep 0.05; done; echo done-after-the-resize");
+    r.wait_for(&session, "the wide line", |text| text.contains(&wide));
+    r.manager.resize(&session.id, Size::new(40, 30).unwrap()).unwrap();
+    std::fs::write(r.folder.join("go"), "").unwrap();
+    r.wait_for(&session, "the command's end", |text| text.contains("\ndone-after-the-resize\n"));
+    let finished = filed(r, 1);
+    assert_eq!(finished[0].output, format!("{wide}\ndone-after-the-resize"));
+    assert!(!finished[0].output_cut_short);
+    r.manager.close(&session.id).unwrap();
+}
+
+#[test]
+fn zsh_a_resize_while_a_command_runs_leaves_its_output_whole() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    a_resize_while_a_command_runs_leaves_its_output_whole(&r);
+}
+
+#[test]
+fn bash_a_resize_while_a_command_runs_leaves_its_output_whole() {
+    let r = rig("bash", &[(".bash_profile", "export PS1='test$ '\n")]);
+    a_resize_while_a_command_runs_leaves_its_output_whole(&r);
+}
+
+/// Lines `from..=to` as `seq` prints them.
+fn seq(from: u64, to: u64) -> String {
+    (from..=to).map(|n| n.to_string()).collect::<Vec<_>>().join("\n")
+}
+
+/// Scrollback trimmed at its cap while a command runs shifts every row under it. The filed output is still exactly what
+/// the command printed; once its start is trimmed away, it is what's left, marked cut short (RAV-127). The sessions keep
+/// a small scrollback, so a few thousand lines trim it.
+#[test]
+fn a_scrollback_trim_while_a_command_runs_leaves_its_output_whole_or_marks_it_cut_short() {
+    let zshrc = "bindkey -e\nexport PS1='test$ '\n";
+    let r = rig_keeping("zsh", &[(".zshenv", ZSHENV), (".zshrc", zshrc)], TRIMMED_SCROLLBACK);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    // More lines than the scrollback holds: its start is trimmed away before it ends.
+    r.run(&session, "seq 1 3000");
+    let full = filed(&r, 1);
+    assert!(full[0].output_cut_short, "3,000 lines didn't fill the scrollback");
+    let first: u64 = full[0].output.lines().next().unwrap().parse().unwrap();
+    assert!(first > 1);
+    assert_eq!(full[0].output, seq(first, 3000));
+    // The scrollback is full now, and trims a page of about 465 rows off its top for every page printed. A command
+    // that prints more than a page but less than the scrollback is trimmed under while it runs, and keeps its start.
+    r.wait_prompt(&session);
+    let top = |r: &Rig| r.text(&session).lines().next().unwrap_or_default().to_string();
+    let before = top(&r);
+    r.run(&session, "seq 1 600");
+    let finished = filed(&r, 2);
+    assert_ne!(top(&r), before, "nothing was trimmed while the command ran");
+    assert_eq!(finished[1].output, seq(1, 600));
+    assert!(!finished[1].output_cut_short);
+    r.manager.close(&session.id).unwrap();
+}
+
+/// Scrollback for the trim test: two pages of about 465 rows each at 100 columns, past the screen itself.
+const TRIMMED_SCROLLBACK: usize = 512 * 1024;

@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use super::shell::{self, SessionEnv, ShellKind};
 use super::signed_marks::{SessionSecret, SignedMark, SignedMarkKind, SignedMarks};
-use super::{Cursor, Screen, Size, TerminalError, TerminalResult, pty};
+use super::{Cursor, Pin, PinnedText, Screen, Size, TerminalError, TerminalResult, pty};
 
 /// Output is held this long after its first byte, then sent as one message (spec: every 5–16 ms).
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(8);
@@ -50,8 +50,12 @@ pub struct FinishedCommand {
     pub prompt: String,
     /// The command line, from the integration's `133;C`; empty if the shell sent none.
     pub command: String,
-    /// Everything printed from its `133;C` to its `133;D`, as plain text.
+    /// Everything printed from its `133;C` to its `133;D`, as plain text. Its start is pinned to the text, so a
+    /// resize or a scrollback trim while the command ran doesn't move it (RAV-127).
     pub output: String,
+    /// The output's start was trimmed out of scrollback, or reset away, before the command finished: `output` is only
+    /// what's left of it, and Capture says so in the Log entry.
+    pub output_cut_short: bool,
     pub exit_code: i32,
 }
 
@@ -130,12 +134,19 @@ pub struct ShellConfig {
     pub integration_dir: PathBuf,
     /// Set last in every session's environment. Tests give the shell its own `HOME` with them.
     pub env_overrides: Vec<(OsString, OsString)>,
+    /// Scrollback each session keeps. Tests make it small, to trim it quickly.
+    pub scrollback_max_bytes: usize,
 }
 
 impl ShellConfig {
     /// The user's login shell, with integration files under `integration_dir`.
     pub fn login(integration_dir: PathBuf) -> ShellConfig {
-        ShellConfig { shell: shell::login_shell_path(), integration_dir, env_overrides: Vec::new() }
+        ShellConfig {
+            shell: shell::login_shell_path(),
+            integration_dir,
+            env_overrides: Vec::new(),
+            scrollback_max_bytes: super::SCROLLBACK_MAX_BYTES,
+        }
     }
 }
 
@@ -248,10 +259,11 @@ impl SessionManager {
             let capture = Arc::clone(&self.capture);
             let events = Arc::clone(&self.events);
             let size = request.size;
+            let scrollback = self.config.scrollback_max_bytes;
             std::thread::Builder::new()
                 .name("raven-session".into())
                 .spawn(move || {
-                    let screen = match Screen::new(size.cols(), size.rows()) {
+                    let screen = match Screen::with_scrollback(size.cols(), size.rows(), scrollback) {
                         Ok(screen) => screen,
                         Err(error) => {
                             let _ = ready_tx.send(Err(error));
@@ -437,15 +449,16 @@ struct SessionThread {
     events: Arc<dyn SessionEvents>,
 }
 
-/// The command signed marks have started and not yet ended, in screen positions.
+/// The command signed marks have started and not yet ended, in screen positions and pins.
 #[derive(Default)]
 struct OpenCommand {
     /// Where the last signed `133;A` left the cursor.
     prompt_start: Option<Cursor>,
     /// The prompt's text, read at its `133;B`.
     prompt: String,
-    /// The command line and where its output starts, from its `133;C`.
-    output: Option<(String, Cursor)>,
+    /// The command line and where its output starts, from its `133;C`: pinned to the text, because a command can run
+    /// for hours while the terminal is resized and its scrollback trimmed.
+    output: Option<(String, Pin)>,
 }
 
 impl SessionThread {
@@ -486,14 +499,21 @@ impl SessionThread {
                 if !command.is_empty() {
                     self.history.record(&self.info.engagement_id, &command);
                 }
-                self.open.output = Some((command, at));
+                // Like a position, a pin only fails on a broken screen: the command then goes unfiled.
+                self.open.output = self.screen.pin(at).ok().map(|start| (command, start));
             }
             SignedMarkKind::CommandEnd { exit_code } => {
+                // Taking the pin releases it once the output is read.
                 let Some((command, start)) = self.open.output.take() else { return };
+                let output = self.screen.text_from(&start, at).unwrap_or_else(|_| PinnedText {
+                    text: String::new(),
+                    cut_short: true,
+                });
                 let finished = FinishedCommand {
                     prompt: std::mem::take(&mut self.open.prompt),
                     command,
-                    output: self.screen.text_between(start, at).unwrap_or_default(),
+                    output: output.text,
+                    output_cut_short: output.cut_short,
                     exit_code,
                 };
                 self.capture.finished(&self.info, &finished);

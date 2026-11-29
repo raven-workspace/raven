@@ -14,7 +14,8 @@ use std::rc::Rc;
 use libghostty_vt::Terminal;
 use libghostty_vt::effect::SemanticPromptKind;
 use libghostty_vt::fmt::{Format, Formatter};
-use libghostty_vt::point::{Coordinate, Point};
+use libghostty_vt::grid_ref::TrackedGridRef;
+use libghostty_vt::point::{Coordinate, Point, Space};
 use libghostty_vt::screen::CellSemanticContent;
 use libghostty_vt::selection::Selection;
 use libghostty_vt::fmt::Extras;
@@ -121,6 +122,24 @@ pub struct Cursor {
     pub col: u16,
 }
 
+/// A place in the screen's text that moves with the text: a libghostty-vt tracked grid reference (RAV-127). Reflow on
+/// a resize and scrollback trimming carry it along, where a noted `Cursor` would point at whatever text moved into its
+/// row. Dropping it releases the reference.
+pub struct Pin {
+    cell: TrackedGridRef,
+    /// The cursor's wrap was pending when it was taken: the place is just past `cell`, the last column it printed.
+    after: bool,
+}
+
+/// The text read from a `Pin` up to a cursor position.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinnedText {
+    pub text: String,
+    /// The pinned text was trimmed out of scrollback, or the screen reset, before it was read: `text` is only what's
+    /// left, from the top of scrollback, not all of it.
+    pub cut_short: bool,
+}
+
 /// A row of the screen split by OSC 133 semantic content.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SemanticRow {
@@ -137,8 +156,14 @@ pub struct Screen {
 
 impl Screen {
     pub fn new(cols: u16, rows: u16) -> TerminalResult<Self> {
+        Self::with_scrollback(cols, rows, SCROLLBACK_MAX_BYTES)
+    }
+
+    /// A screen that keeps `max_bytes` of scrollback instead of `SCROLLBACK_MAX_BYTES`: tests trim it without
+    /// printing 10 MiB first.
+    pub fn with_scrollback(cols: u16, rows: u16, max_bytes: usize) -> TerminalResult<Self> {
         let mut terminal = Terminal::new(cols, rows)?;
-        terminal.set_scrollback_max_bytes(Some(SCROLLBACK_MAX_BYTES))?;
+        terminal.set_scrollback_max_bytes(Some(max_bytes))?;
         let marks = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&marks);
         terminal.on_semantic_prompt(move |term, event| {
@@ -234,6 +259,27 @@ impl Screen {
             .set_selection(Some(selection))?;
         let bytes = formatter.format_alloc(None)?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    /// Pin the place at cursor position `at`, so it can be read from after the screen changes shape.
+    pub fn pin(&self, at: Cursor) -> TerminalResult<Pin> {
+        let cols = self.terminal.cols()?;
+        // A grid reference points at a cell, and a pending wrap puts the cursor past the last one: pin the cell it
+        // printed last instead.
+        let after = at.col >= cols;
+        let x = if after { cols.saturating_sub(1) } else { at.col };
+        let cell = self.terminal.track_grid_ref(Point::Screen(Coordinate { x, y: at.row }))?;
+        Ok(Pin { cell, after })
+    }
+
+    /// The plain text from `start` up to, not including, `end`, as `text_between` reads it. If the pinned text is
+    /// gone, trimmed out of scrollback or reset away, it reads what's left from the top of scrollback and says so.
+    pub fn text_from(&self, start: &Pin, end: Cursor) -> TerminalResult<PinnedText> {
+        let (start, cut_short) = match start.cell.point(Space::Screen)? {
+            Some(Coordinate { x, y }) => (Cursor { row: y, col: x + u16::from(start.after) }, false),
+            None => (Cursor { row: 0, col: 0 }, true),
+        };
+        Ok(PinnedText { text: self.text_between(start, end)?, cut_short })
     }
 
     /// Rows in scrollback, above the active screen.
