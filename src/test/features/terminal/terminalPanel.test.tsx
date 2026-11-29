@@ -9,11 +9,13 @@ import { setImported } from "../../../engines/library/store";
 import { useLogEntryStore } from "../../../features/capture/useLogEntryStore";
 import { resetNotesStore } from "../../../features/notes/useNotesStore";
 import { PANEL_HEIGHT_KEY, PANEL_SHOWN_KEY, useTerminalPanelStore } from "../../../features/terminal/useTerminalPanelStore";
+import { usePaletteStore } from "../../../features/palette/usePaletteStore";
 import { useEditorTabsStore } from "../../../features/workspace/useEditorTabsStore";
 import { useExplorerStore } from "../../../features/workspace/useExplorerStore";
 import { useTargetStore } from "../../../features/workspace/useTargetStore";
 import { api } from "../../../lib/api";
 import { makeQueryClient } from "../../../lib/queryClient";
+import { setOs } from "../../../lib/shortcuts";
 import type { Engagement } from "../../../types/engagement";
 import { RavenError } from "../../../types/errors";
 import type { Host } from "../../../types/host";
@@ -142,7 +144,7 @@ async function termTabs(): Promise<string[]> {
 }
 const editorTabs = async () =>
   within(await screen.findByRole("tablist", { name: "Open editors" })).getAllByRole("tab").map((t) => t.textContent);
-const paneInput = () => panel()?.querySelector("textarea.xterm-helper-textarea") ?? null;
+const paneInput = () => panel()?.querySelector<HTMLTextAreaElement>("textarea.xterm-helper-textarea") ?? null;
 const toggleKey = "{Control>}[Backquote]{/Control}";
 const newKey = "{Control>}{Shift>}[Backquote]{/Shift}{/Control}";
 
@@ -160,6 +162,7 @@ beforeEach(() => {
   useExplorerStore.getState().reset();
   useLogEntryStore.getState().reset();
   resetNotesStore();
+  usePaletteStore.getState().close();
   setImported({ commands: [], cards: [] });
   m.settingsGet.mockResolvedValue({
     autoLockMinutes: 30, backupRetention: 14, machines: ["Kali (VM)"], attackerIp: "192.0.2.10", listenerPort: "4444", kaliUser: "kali",
@@ -424,10 +427,11 @@ describe("terminal panel (design spec §2.3)", () => {
     await terminals();
     const work = document.querySelector(".workspace-shell__work")!;
     expect(work).not.toHaveClass("workspace-shell__work--terminal-max");
-    // From the page: inside the pane, ^⇧M goes to the shell like every other key without ⌘ (design spec §3.2).
-    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    // From inside the pane too: like ^` and ^⇧`, ^⇧M passes the shell to reach Raven (RAV-134).
+    await waitFor(() => expect(paneInput()).toHaveFocus());
     await user.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
     expect(work).toHaveClass("workspace-shell__work--terminal-max");
+    expect(h.terms.at(-1)!.typed).toEqual([]);
     expect(panel()).toHaveAttribute("data-maximized", "true");
     // Maximized, there is no edge to drag.
     expect(within(panel()!).queryByRole("separator")).toBeNull();
@@ -472,6 +476,108 @@ describe("terminal panel (design spec §2.3)", () => {
     await user.keyboard(toggleKey);
     expect(await within(panel()!).findByRole("alert")).toHaveTextContent("Couldn't open a terminal: no shell");
     expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("key routing while a pane has focus (FR-18, design spec §3.2, RAV-88)", () => {
+  /** Shows the panel from the editor tab by keyboard, and returns the pane's terminal once its pane has focus. */
+  async function focusPane(user: ReturnType<typeof userEvent.setup>) {
+    await mount("/e/e1/h/h1");
+    await editorTabs();
+    await user.keyboard(toggleKey);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    return h.terms.at(-1)!;
+  }
+  const shortcutsOpen = () => document.querySelector(".shortcuts-popover") !== null;
+
+  it("letters, digits and ? are typed into the shell, and none of Raven's keys fires", async () => {
+    const user = userEvent.setup();
+    const term = await focusPane(user);
+    await user.keyboard("aLn17?");
+    expect(term.typed).toEqual(["a", "L", "n", "1", "7", "?"]);
+    expect(paneInput()).toHaveFocus();
+    expect(await editorTabs()).toEqual(["zzweb01"]);
+    expect(shortcutsOpen()).toBe(false);
+    expect(screen.queryByRole("region", { name: "New log entry" })).toBeNull();
+  });
+
+  it("the xterm.js textarea counts as typing, so the letter keys and ? stay put even if a key got past xterm.js", async () => {
+    const user = userEvent.setup();
+    const term = await focusPane(user);
+    term.keyHandler = () => false;
+    await user.keyboard("l?");
+    expect(await editorTabs()).toEqual(["zzweb01"]);
+    expect(shortcutsOpen()).toBe(false);
+  });
+
+  it("Esc never blurs the pane or leaves the page, even if it got past xterm.js", async () => {
+    const user = userEvent.setup();
+    const term = await focusPane(user);
+    await user.keyboard("{Escape}");
+    expect(term.typed).toEqual(["Escape"]);
+    // useEscapeTo is a window listener: let the next Esc reach it.
+    term.keyHandler = () => false;
+    await user.keyboard("{Escape}");
+    expect(paneInput()).toHaveFocus();
+    expect(await editorTabs()).toEqual(["zzweb01"]);
+    expect(within(screen.getByRole("tablist", { name: "Open editors" })).getByRole("tab", { name: "zzweb01" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("on macOS, ^C, ^R, ^W and ^L go to the shell; ⌘K, ⌘W and ⌘L reach Raven", async () => {
+    const user = userEvent.setup();
+    const term = await focusPane(user);
+    await user.keyboard("{Control>}crwl{/Control}");
+    expect(term.typed).toEqual(["c", "r", "w", "l"]);
+    await user.keyboard("{Meta>}k{/Meta}");
+    expect(usePaletteStore.getState().isOpen).toBe(true);
+    act(() => usePaletteStore.getState().close());
+    act(() => paneInput()!.focus());
+    await user.keyboard("{Meta>}w{/Meta}");
+    await waitFor(() => expect(within(screen.getByRole("tablist", { name: "Open editors" })).queryByRole("tab", { name: "zzweb01" })).toBeNull());
+    expect(term.typed).toEqual(["c", "r", "w", "l"]);
+  });
+
+  it("on Linux, plain Ctrl is the shell's: Ctrl+K, Ctrl+W and Ctrl+L type; Ctrl+Shift+K and Ctrl+Shift+W reach Raven", async () => {
+    setOs("linux");
+    const user = userEvent.setup();
+    const term = await focusPane(user);
+    // Each is a Raven key outside a pane (Ctrl+K search, Ctrl+W close tab, Ctrl+L lock): in a pane, none fires.
+    await user.keyboard("{Control>}kwlr{/Control}");
+    expect(term.typed).toEqual(["k", "w", "l", "r"]);
+    expect(usePaletteStore.getState().isOpen).toBe(false);
+    expect(m.vaultLock).not.toHaveBeenCalled();
+    expect(await editorTabs()).toEqual(["zzweb01"]);
+    await user.keyboard("{Control>}{Shift>}K{/Shift}{/Control}");
+    expect(usePaletteStore.getState().isOpen).toBe(true);
+    act(() => usePaletteStore.getState().close());
+    act(() => paneInput()!.focus());
+    await user.keyboard("{Control>}{Shift>}W{/Shift}{/Control}");
+    await waitFor(() => expect(within(screen.getByRole("tablist", { name: "Open editors" })).queryByRole("tab", { name: "zzweb01" })).toBeNull());
+    expect(term.typed).toEqual(["k", "w", "l", "r"]);
+  });
+
+  it("^` and ^⇧M reach Raven from the pane on Linux too", async () => {
+    setOs("linux");
+    const user = userEvent.setup();
+    const term = await focusPane(user);
+    await user.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
+    expect(panel()).toHaveAttribute("data-maximized", "true");
+    await user.keyboard(toggleKey);
+    expect(panel()).toBeNull();
+    expect(term.typed).toEqual([]);
+  });
+
+  it("draws the focus ring when focus arrives by keyboard, not by a click", async () => {
+    const user = userEvent.setup();
+    await focusPane(user);
+    const view = () => panel()!.querySelector(".terminal-view")!;
+    expect(view()).toHaveAttribute("data-keyboard-focus");
+    await user.click(paneInput()!);
+    expect(view()).not.toHaveAttribute("data-keyboard-focus");
+    act(() => paneInput()!.blur());
+    await user.click(paneInput()!);
+    expect(paneInput()).toHaveFocus();
+    expect(view()).not.toHaveAttribute("data-keyboard-focus");
   });
 });
 

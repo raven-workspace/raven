@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { isTerminalTarget } from "./shortcuts";
 
 /** True when the key went to a text field, select or editable element. */
 export function isTypingTarget(target: EventTarget | null): boolean {
@@ -63,12 +64,13 @@ export function useKeydown(handler: (e: KeyboardEvent) => void) {
 
 /**
  * Esc navigates to `path`, unless a dialog is open (Radix closes it first) or
- * focus is in a text field (Esc then just leaves the field).
+ * focus is in a text field (Esc then just leaves the field). In a terminal pane Esc is the shell's (vim needs it), so
+ * it neither navigates nor blurs (design spec §3.2).
  */
 export function useEscapeTo(path: string) {
   const navigate = useNavigate();
   useKeydown((e) => {
-    if (e.key !== "Escape" || e.defaultPrevented || isDialogOpen()) return;
+    if (e.key !== "Escape" || e.defaultPrevented || isDialogOpen() || isTerminalTarget(e.target)) return;
     if (isTypingTarget(e.target)) {
       (e.target as HTMLElement).blur();
       return;
@@ -86,7 +88,7 @@ export function useEscapeBack() {
   const navigate = useNavigate();
   const location = useLocation();
   useKeydown((e) => {
-    if (e.key !== "Escape" || e.defaultPrevented || isDialogOpen()) return;
+    if (e.key !== "Escape" || e.defaultPrevented || isDialogOpen() || isTerminalTarget(e.target)) return;
     if (isTypingTarget(e.target)) {
       (e.target as HTMLElement).blur();
       return;

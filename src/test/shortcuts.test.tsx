@@ -6,6 +6,7 @@ import {
   editorKey,
   keyLabel,
   matches,
+  paneKeyRoute,
   parseLinux,
   parseMac,
   setOs,
@@ -157,6 +158,62 @@ describe("matching a key event", () => {
     // Shift on the "/" key is ⌘?, left to macOS Help.
     expect(matches(SHORTCUTS.toggleThread, press("?", { metaKey: true, shiftKey: true }, "Slash"), "app", "mac")).toBe(false);
     expect(matches(SHORTCUTS.flipSplit, press("\\", { ctrlKey: true }, "Backslash"), "app", "linux")).toBe(true);
+  });
+});
+
+describe("keys inside a terminal pane (FR-18, design spec §3.2, RAV-88)", () => {
+  const route = (os: Os, key: string, mods: Parameters<typeof press>[1] = {}, code = "") => paneKeyRoute(press(key, mods, code), os);
+
+  it("letters, digits, ?, Esc and every plain Ctrl key go to the shell, on both OSes", () => {
+    for (const os of ["mac", "linux"] as const) {
+      for (const k of ["a", "L", "1", "7", "?", "Escape", "Tab", "Enter"]) expect(route(os, k), `${os} ${k}`).toBe("shell");
+      // ^C, ^R, ^W, ^L, ^K, ^N, ^D: the shell's, though ⌘W, ⌘L, ⌘K and ⌘N are Ctrl+W… outside a pane on Linux.
+      for (const k of ["c", "r", "w", "l", "k", "n", "d"]) expect(route(os, k, { ctrlKey: true }), `${os} ^${k}`).toBe("shell");
+      // ⌥ keys too (readline's Meta-b, Meta-f).
+      expect(route(os, "b", { altKey: true }, "KeyB")).toBe("shell");
+    }
+  });
+
+  it("^`, ^⇧` and ^⇧M reach Raven on both OSes", () => {
+    for (const os of ["mac", "linux"] as const) {
+      expect(route(os, "`", { ctrlKey: true }, "Backquote")).toBe("raven");
+      expect(route(os, "~", { ctrlKey: true, shiftKey: true }, "Backquote")).toBe("raven");
+      expect(route(os, "M", { ctrlKey: true, shiftKey: true }, "KeyM")).toBe("raven");
+    }
+  });
+
+  it("on macOS every ⌘ chord reaches Raven but ⌘C, which copies, and ⌘V, left to the webview's paste", () => {
+    for (const [key, shiftKey] of [["k", false], ["n", false], ["w", false], ["C", true], ["L", true], ["l", false], [",", false], ["b", false]] as const) {
+      expect(route("mac", key, { metaKey: true, shiftKey }), `⌘${shiftKey ? "⇧" : ""}${key}`).toBe("raven");
+    }
+    expect(route("mac", "c", { metaKey: true })).toBe("copy");
+    expect(route("mac", "v", { metaKey: true })).toBe("native");
+  });
+
+  it("on Linux Raven's chords are Ctrl+Shift, or Ctrl+Alt where macOS has ⇧, and Ctrl+Shift+C/V copy and paste", () => {
+    for (const k of ["K", "N", "W", "L", "B"]) expect(route("linux", k, { ctrlKey: true, shiftKey: true }), `Ctrl+Shift+${k}`).toBe("raven");
+    expect(route("linux", "<", { ctrlKey: true, shiftKey: true }, "Comma")).toBe("raven");
+    expect(route("linux", "c", { ctrlKey: true, altKey: true })).toBe("raven");
+    expect(route("linux", "l", { ctrlKey: true, altKey: true })).toBe("raven");
+    expect(route("linux", "C", { ctrlKey: true, shiftKey: true })).toBe("copy");
+    expect(route("linux", "V", { ctrlKey: true, shiftKey: true })).toBe("paste");
+  });
+
+  it("on Linux any other Ctrl+Shift key stays the shell's, as readline's undo (Ctrl+_) does", () => {
+    expect(route("linux", "_", { ctrlKey: true, shiftKey: true }, "Minus")).toBe("shell");
+    expect(route("linux", "R", { ctrlKey: true, shiftKey: true })).toBe("shell");
+  });
+
+  it("a key from inside a terminal pane is matched in the terminal's scope", () => {
+    const root = document.createElement("div");
+    root.setAttribute("data-terminal", "");
+    const textarea = document.createElement("textarea");
+    root.append(textarea);
+    const fromPane = (key: string, mods: Parameters<typeof press>[1]) => ({ ...press(key, mods), target: textarea });
+    expect(matches(SHORTCUTS.search, fromPane("k", { ctrlKey: true }), undefined, "linux")).toBe(false);
+    expect(matches(SHORTCUTS.search, fromPane("K", { ctrlKey: true, shiftKey: true }), undefined, "linux")).toBe(true);
+    expect(matches(SHORTCUTS.search, { ...press("k", { ctrlKey: true }), target: document.body }, undefined, "linux")).toBe(true);
+    expect(matches(SHORTCUTS.search, fromPane("k", { metaKey: true }), undefined, "mac")).toBe(true);
   });
 });
 

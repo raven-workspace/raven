@@ -27,7 +27,7 @@ import { usePayloadsStore } from "../../payloads/usePayloadsStore";
 import "./ArsenalDrawer.scss";
 import { useFillScope } from "../useFillScope";
 import { RavenError } from "../../../types/errors";
-import { matches, SHORTCUTS } from "../../../lib/shortcuts";
+import { isTerminalTarget, matches, SHORTCUTS } from "../../../lib/shortcuts";
 
 type Row = ResultRow & ({ kind: "category"; category: string } | { kind: "hit"; hit: ArsenalHit });
 
@@ -176,7 +176,8 @@ function DrawerBody({ engagementId, hostId: routeHostId }: { engagementId: strin
   const inCategory = !searching && category !== null && onList;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || isDialogOpen()) return;
+      // Esc in a terminal pane is the shell's (design spec §3.2).
+      if (e.key !== "Escape" || e.defaultPrevented || isDialogOpen() || isTerminalTarget(e.target)) return;
       if (document.activeElement?.getAttribute("aria-expanded") === "true") return;
       e.preventDefault();
       // Opened from the Manual: one Esc is all it takes to get back to the note.

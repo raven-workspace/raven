@@ -123,10 +123,10 @@ Measurements, states and motion are in design §1 to §3. These are the decision
 
 ## 9. Keys inside the terminal
 
-Rule (FR-18): while a terminal pane has focus, every key without ⌘ goes to the shell, except ^\` and ^⇧\`.
+Rule (FR-18): while a terminal pane has focus, every key without ⌘ goes to the shell, except ^\`, ^⇧\` and ^⇧M (Maximize terminal, added by RAV-134: most shells read it as Ctrl+M, Enter, so the shell loses nothing).
 
 - Esc never blurs the terminal. `useEscapeTo` and `useEscapeBack` return early inside `[data-terminal]`. Esc only ever escapes; it never selects or acts.
-- ⌘ chords reach Raven. ⌘C copies the selection, ⌘V pastes as bracketed paste, and ^C goes to the shell.
+- ⌘ chords reach Raven. ⌘C copies the selection, ⌘V pastes as bracketed paste, and ^C goes to the shell. The shell's keys stop at the pane, so none of Raven's own listeners (a page's ⌥ keys, a drawer's Esc) acts on them.
 - The terminal root carries `data-hint-surface`, so `?` types a question mark.
 - Send to terminal (⌘↵) types a command block's filled command into the focused session **without Enter**, so the owner reads it before it runs.
 - The Linux variants follow §3.
