@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import { useMatch, useNavigate } from "react-router";
 import { searchArsenal, type ArsenalHit } from "../../../engines/library/arsenalSearch";
 import { useLibrary, useToolkit } from "../../../engines/library/store";
-import { isDialogOpen, isFreeKey, useKeydown } from "../../../lib/keys";
+import { isDialogOpen, isFreeKey, isRavenEscape, useKeydown } from "../../../lib/keys";
 import { reportError } from "../../../lib/lockSignal";
 import { BELOW_TITLE_BAR, Button, HintLine, useDrawerPresence, useFadeOnChange, type Hint } from "../../../ui/index";
 import { useCredPickStore } from "../../checklist/credPick";
@@ -176,7 +176,7 @@ function DrawerBody({ engagementId, hostId: routeHostId }: { engagementId: strin
   const inCategory = !searching && category !== null && onList;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || isDialogOpen()) return;
+      if (!isRavenEscape(e) || e.defaultPrevented || isDialogOpen()) return;
       if (document.activeElement?.getAttribute("aria-expanded") === "true") return;
       e.preventDefault();
       // Opened from the Manual: one Esc is all it takes to get back to the note.

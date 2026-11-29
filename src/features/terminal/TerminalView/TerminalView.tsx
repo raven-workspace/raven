@@ -10,7 +10,7 @@ import "@xterm/xterm/css/xterm.css";
 import { isWebUrl } from "../../../engines/terminal/webUrl";
 import { binaryBytes, concatBytes, sendInOrder, textBytes } from "../../../engines/terminal/sendInOrder";
 import { copyPlain } from "../../../lib/clipboard";
-import { matches, SHORTCUTS } from "../../../lib/shortcuts";
+import { paneKeyRoute } from "../../../lib/shortcuts";
 import { cx } from "../../../lib/cx";
 import { api } from "../../../lib/api";
 import { reportError } from "../../../lib/lockSignal";
@@ -22,6 +22,8 @@ import { noticeFor } from "../../../engines/terminal/captureNotice";
 import { undoneUpTo as undoneUpToIn, useCaptureNoticeStore } from "../useCaptureNoticeStore";
 import { TERMINAL_OPTIONS } from "../terminalOptions";
 import { trackCaptureMarks } from "./captureMarks";
+import { compareEmulatorsOn, watchEmulators } from "../../../engines/terminal/emulatorCompare";
+import { activeRows } from "../../../engines/terminal/screenRows";
 import "./TerminalView.scss";
 
 /** Search options without match decorations: how matches are highlighted is find's own issue. */
@@ -59,9 +61,6 @@ export type SessionCall = "attach" | "write" | "resize";
 
 type Size = { cols: number; rows: number };
 
-/** The terminal panel's keys that reach Raven even from inside a pane (design spec §3.2). */
-const PANEL_KEYS = [SHORTCUTS.toggleTerminal, SHORTCUTS.newTerminal, SHORTCUTS.captureToEngagement];
-
 /** How long "Copied" shows after a link is copied: the same tick as a copy button's. */
 const COPIED_MS = 1200;
 
@@ -78,8 +77,11 @@ const COPIED_MS = 1200;
  * Capture filed (`trackCaptureMarks`), and under the output the capture notice for the session's last command, with
  * Undo. A skipped command, or one finished with Capture off, shows neither.
  *
- * The root carries `data-terminal` (Esc and the letter keys leave it alone) and `data-hint-surface` (so `?` is a
- * question mark).
+ * Keys are routed by `paneKeyRoute` (FR-18, design spec §3.2): Raven's chords pass to the window, ⌘C/⌘V (Ctrl+Shift+C/V
+ * on Linux) copy the selection and paste as bracketed paste, and every other key is the shell's alone. The root
+ * carries `data-terminal` (Esc and the letter keys leave it alone, and `matches` reads a key from inside it in the
+ * terminal's scope), `data-hint-surface` (so `?` is a question mark), and `data-keyboard-focus` while focus that
+ * arrived by keyboard is in the pane, for its owner to draw the focus ring.
  */
 export function TerminalView({ sessionId, className, onSessionError, ref }: TerminalViewProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -94,6 +96,8 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   // The session this view found gone, if any. Keyed by id, so a view moved to another session starts live again.
   const [endedSession, setEndedSession] = useState<string | null>(null);
   const ended = endedSession === sessionId;
+  // Whether the pane's focus arrived by keyboard (Tab, ^`): only then is its focus ring drawn (design spec §3.2).
+  const [keyboardFocus, setKeyboardFocus] = useState(false);
   const undoneUpTo = useCaptureNoticeStore((s) => undoneUpToIn(s, sessionId));
   const notice = useCaptureStore((s) => noticeFor(s.events, sessionId, undoneUpTo));
   const onLinkCopiedRef = useRef((url: string) => {
@@ -103,6 +107,35 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   useEffect(() => {
     onSessionErrorRef.current = onSessionError;
   });
+
+  // The last input before focus arrived says how it came: a pointer press (a click on the pane, the rail's Terminals)
+  // or a key. Pressing the pane takes the ring away, as a click on any control does.
+  useEffect(() => {
+    const root = rootRef.current;
+    const screen = screenRef.current;
+    if (!root || !screen) return;
+    let byPointer = false;
+    const onPointerDown = (e: PointerEvent) => {
+      byPointer = true;
+      if (e.target instanceof Node && root.contains(e.target)) setKeyboardFocus(false);
+    };
+    const onKeyDown = () => {
+      byPointer = false;
+    };
+    // Only xterm.js's own textarea counts: the capture notice's Undo has its own ring.
+    const onFocusIn = (e: FocusEvent) => setKeyboardFocus(!byPointer && e.target instanceof Node && screen.contains(e.target));
+    const onFocusOut = () => setKeyboardFocus(false);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    root.addEventListener("focusin", onFocusIn);
+    root.addEventListener("focusout", onFocusOut);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+      root.removeEventListener("focusin", onFocusIn);
+      root.removeEventListener("focusout", onFocusOut);
+    };
+  }, []);
 
   useImperativeHandle(
     ref,
@@ -153,15 +186,42 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     }
     termRef.current = { term, search, serialize };
     const marks = trackCaptureMarks(term, sessionId);
+    // The hidden developer setting (RAV-72): once output goes quiet, what xterm.js drew is held to libghostty-vt's
+    // screen, and any difference is logged. Never in a release build.
+    const emulators = import.meta.env.DEV && compareEmulatorsOn()
+      ? watchEmulators({
+          xterm: () => new Promise((resolve) => term.write("", () => resolve(activeRows(term.buffer.active, term.rows)))),
+          libghosttyVt: () => api.terminalScreenRows(sessionId),
+          differ: (differences) => console.warn(`Raven: xterm.js and libghostty-vt disagree on ${sessionId}`, differences),
+        })
+      : null;
     if (hadFocus.current) {
       hadFocus.current = false;
       term.focus();
     }
 
-    // ^` and ^⇧` always reach Raven, to hide the panel and open a session (design spec §3.2): xterm.js leaves a key
-    // the handler refuses alone, so it goes on to the window. Which other keys reach Raven is key routing's (RAV-88);
-    // until then they all go to the shell.
-    term.attachCustomKeyEventHandler((e) => !PANEL_KEYS.some((sc) => matches(sc, e, "terminal")));
+    // Key routing (FR-18, design spec §3.2): every key without ⌘ is the shell's, but for the panel's ^`, ^⇧` and ^⇧M.
+    // xterm.js leaves a key the handler refuses alone, so Raven's chords go on to the window. The shell's keys stop
+    // here, so none of Raven's listeners further up (a page's ⌥ keys, an uppercase letter xterm.js types on keypress)
+    // ever hears them. xterm.js asks about keydown, keypress and keyup alike; copy and paste act on keydown only.
+    term.attachCustomKeyEventHandler((e) => {
+      const route = paneKeyRoute(e);
+      if (route === "raven") return false;
+      e.stopPropagation();
+      if (route === "shell" || route === "native") return true;
+      if (e.type === "keydown") {
+        e.preventDefault();
+        if (route === "copy") {
+          const selection = term.getSelection();
+          if (selection) copyPlain(selection).catch(reportError);
+        } else {
+          navigator.clipboard.readText().then((text) => {
+            if (!disposed && !gone && text) term.paste(text);
+          }, reportError);
+        }
+      }
+      return false;
+    });
 
     const report = (call: SessionCall) => (raw: unknown) => {
       if (disposed) return;
@@ -225,6 +285,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
         const draw = (bytes: Uint8Array) => {
           marks.received(bytes);
           term.write(bytes);
+          emulators?.output();
         };
         const attached = await api.terminalAttach(sessionId, (bytes) => {
           if (disposed) return;
@@ -255,12 +316,19 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       termRef.current = null;
       hadFocus.current = term.textarea !== undefined && term.textarea === document.activeElement;
       marks.dispose();
+      emulators?.dispose();
       term.dispose();
     };
   }, [sessionId]);
 
   return (
-    <div ref={rootRef} data-terminal="" data-hint-surface="" className={cx("terminal-view", className)}>
+    <div
+      ref={rootRef}
+      data-terminal=""
+      data-hint-surface=""
+      data-keyboard-focus={keyboardFocus ? "" : undefined}
+      className={cx("terminal-view", className)}
+    >
       <div ref={screenRef} className="terminal-view__screen" />
       {notice && (
         // Undo takes the notice away with its button: the pane takes focus back.

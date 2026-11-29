@@ -36,6 +36,7 @@ The owner has changed these after the hand-off. **They win over the specs and th
 | §2.2 Host page, Facts | Groups 12px apart; the only lines are the Privesc vectors list's (a hairline on top, one under each row) | A hairline (`--line`) between every fact group and the next, whatever the group holds, empty ones included. The Privesc vectors list keeps its own lines. | RAV-101 |
 | §2.2 Host page, Header | The details run's gap is 8 | 16 (`--space-lg`) between the details. The OS icon and its label keep their 4. | RAV-101 |
 | §2.2 Host page, Facts | Nothing; the app gave each fact group's toggle a "Fold / Open {title}" tooltip (RAV-22) | No tooltip on the toggles, in either shell: the label is on screen. Services' `S` is listed in the Shortcuts popover instead. See `DESIGN.md`: no tooltip on a control whose label is already visible. | RAV-101 |
+| §3.2 When the terminal has focus | Every key without ⌘ goes to the shell, except ⌃\` and ⌃⇧\` | Every key without ⌘ goes to the shell, except ⌃\`, ⌃⇧\` and ⌃⇧M (Maximize terminal). Most shells read ⌃⇧M as Ctrl+M (Enter), so the shell loses nothing. | RAV-134 |
 
 ## How to use it for UI work
 

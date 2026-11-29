@@ -15,6 +15,9 @@
 # - cargo test runs with the `terminal` feature, so each platform also installs Zig and builds
 #   libghostty-vt, cached per Ghostty commit. The app build and the .deb leave the feature off,
 #   as plain `tauri dev` does, until the terminal ships (RAV-90).
+# - cargo test includes the emulator check (src-tauri/tests/emulator_corpus.rs, RAV-72): each
+#   recording in src-tauri/tests/emulator-corpus/ is played through libghostty-vt and through a
+#   headless xterm.js in Node, and any row that differs fails the job.
 #
 # - The licence check runs once, on Linux amd64: `npm run notices -- --check` regenerates
 #   THIRD_PARTY_NOTICES for every shipped target and fails if a dependency's licence is missing or
@@ -298,7 +301,8 @@ jobs:
       - name: cargo test
         working-directory: src-tauri
         # With the terminal, so its PTY and libghostty-vt tests run on every target. The app build
-        # below leaves it off, as plain `tauri dev` does, so the default build is checked too.
+        # below leaves it off, as plain `tauri dev` does, so the default build is checked too. The
+        # emulator check runs xterm.js from node_modules, so npm ci must come first.
         run: cargo test --locked --features terminal,libghostty-vt/pkg-config
 
       - name: Build the Tauri app

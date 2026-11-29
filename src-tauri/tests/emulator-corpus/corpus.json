@@ -1,0 +1,7 @@
+[
+  { "file": "nmap.raw", "tool": "nmap -sC -sV", "cols": 80, "rows": 24, "source": "synthetic" },
+  { "file": "linpeas.raw", "tool": "linPEAS", "cols": 80, "rows": 24, "source": "synthetic" },
+  { "file": "msfconsole.raw", "tool": "msfconsole menus", "cols": 100, "rows": 30, "source": "synthetic" },
+  { "file": "vim.raw", "tool": "vim", "cols": 80, "rows": 24, "source": "recorded" },
+  { "file": "htop.raw", "tool": "htop", "cols": 100, "rows": 30, "source": "synthetic" }
+]

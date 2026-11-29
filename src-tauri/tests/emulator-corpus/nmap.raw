@@ -1,0 +1,39 @@
+]133;A[1;34mkali[0m@[1;34mlab[0m:~$ ]133;Bnmap -sC -sV -p- 192.0.2.10
+]133;CStarting Nmap 7.94SVN ( https://nmap.org ) at 2026-11-29 10:14 UTC
+Stats: 0:00:41 elapsed; 0 hosts completed (1 up), 1 undergoing SYN Stealth Scan
+SYN Stealth Scan Timing: About 38.21% done; ETC: 10:16 (0:01:06 remaining)
+Nmap scan report for target.lab (192.0.2.10)
+Host is up (0.031s latency).
+Not shown: 65528 closed tcp ports (reset)
+PORT      STATE    SERVICE     VERSION
+21/tcp    open     ftp         vsftpd 3.0.3
+22/tcp    open     ssh         OpenSSH 8.4p1 Debian 5+deb11u1 (protocol 2.0)
+| ssh-hostkey: 
+|   3072 aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99 (RSA)
+|   256 99:88:77:66:55:44:33:22:11:00:ff:ee:dd:cc:bb:aa (ECDSA)
+|_  256 01:23:45:67:89:ab:cd:ef:fe:dc:ba:98:76:54:32:10 (ED25519)
+80/tcp    open     http        Apache httpd 2.4.56 ((Debian))
+|_http-title: Lab Intranet — Login
+| http-methods: 
+|_  Supported Methods: GET HEAD POST OPTIONS
+|_http-server-header: Apache/2.4.56 (Debian)
+139/tcp   open     netbios-ssn Samba smbd 4.6.2
+445/tcp   open     netbios-ssn Samba smbd 4.6.2
+3306/tcp  open     mysql       MySQL 5.7.42-0ubuntu0.18.04.1
+| mysql-info: 
+|   Protocol: 10
+|   Version: 5.7.42-0ubuntu0.18.04.1
+|   Capabilities flags: 65535 Some Capabilities: Speaks41ProtocolOld, SupportsTransactions, DontAllowDatabaseTableColumn, IgnoreSigpipes, LongColumnFlag, SupportsCompression
+|_  Salt: \x1Fq7\x0Bd>\x7F\x13Ny
+8080/tcp  filtered http-proxy
+Service Info: Host: TARGET; OS: Linux; CPE: cpe:/o:linux:linux_kernel
+
+Host script results:
+| smb2-time: 
+|   date: 2026-11-29T10:16:02
+|_  start_date: N/A
+|_nbstat: NetBIOS name: TARGET, NetBIOS user: <unknown>, NetBIOS MAC: <unknown> (unknown)
+
+Service detection performed. Please report any incorrect results at https://nmap.org/submit/ .
+Nmap done: 1 IP address (1 host up) scanned in 98.62 seconds
+]133;D;0]133;A[1;34mkali[0m@[1;34mlab[0m:~$ ]133;B

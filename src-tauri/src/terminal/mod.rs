@@ -16,7 +16,7 @@ use libghostty_vt::effect::SemanticPromptKind;
 use libghostty_vt::fmt::{Format, Formatter};
 use libghostty_vt::grid_ref::TrackedGridRef;
 use libghostty_vt::point::{Coordinate, Point, Space};
-use libghostty_vt::screen::CellSemanticContent;
+use libghostty_vt::screen::{CellSemanticContent, CellWide};
 use libghostty_vt::selection::Selection;
 use libghostty_vt::fmt::Extras;
 use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
@@ -313,6 +313,37 @@ impl Screen {
             .set_selection(Some(selection))?;
         let bytes = formatter.format_alloc(None)?;
         Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
+    }
+
+    /// The active screen, the rows the cursor can reach, one string per row, top first. What the emulator check
+    /// (RAV-72) holds xterm.js's screen to: each cell's text in turn, a blank cell as a space and a wide character's
+    /// spacer as nothing, with trailing spaces trimmed and a soft wrap kept as a row break. It reads cells, not
+    /// `Format::Plain`, so both emulators are read the same way (`src/engines/terminal/screenRows.ts`).
+    pub fn active_rows(&self) -> TerminalResult<Vec<String>> {
+        (0..u32::from(self.terminal.rows()?)).map(|y| self.row_cells(|x| Point::Active(Coordinate { x, y }))).collect()
+    }
+
+    /// Every row, scrollback first and then the active screen, read as `active_rows` reads them.
+    pub fn all_rows(&self) -> TerminalResult<Vec<String>> {
+        let total = u32::try_from(self.terminal.total_rows()?).unwrap_or(u32::MAX);
+        (0..total).map(|y| self.row_cells(|x| Point::Screen(Coordinate { x, y }))).collect()
+    }
+
+    fn row_cells(&self, at: impl Fn(u16) -> Point) -> TerminalResult<String> {
+        let mut text = String::new();
+        let mut graphemes = ['\0'; 16];
+        for x in 0..self.terminal.cols()? {
+            let cell = self.terminal.grid_ref(at(x))?;
+            if matches!(cell.cell()?.wide()?, CellWide::SpacerTail | CellWide::SpacerHead) {
+                continue;
+            }
+            match cell.graphemes(&mut graphemes)? {
+                0 => text.push(' '),
+                len => text.extend(&graphemes[..len]),
+            }
+        }
+        text.truncate(text.trim_end_matches(' ').len());
+        Ok(text)
     }
 
     /// Screen row `row`, split into the text each OSC 133 mark tagged as prompt, input or output.

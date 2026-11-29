@@ -61,8 +61,8 @@ Recorded in ADR 0003. **Rust owns each terminal; xterm.js only draws it.**
 - **PTY:** `portable-pty` 0.9.
 - **State:** libghostty-vt, the MIT C library from Ghostty with a stable C ABI since 1.0. It is used through `libghostty-vt-sys` (the libghostty-rs repo), pinned to a git commit that supports vt-1.0.2, because the crates.io release (0.2.2) predates 1.0. Building it needs Zig 0.17, pinned and cached per target in CI. libghostty-vt holds the screen, scrollback and OSC 133 marks, and everything Raven files is read from it as plain text.
 - **Renderer:** xterm.js with the `webgl`, `fit`, `search`, `serialize` and `web-links` addons, fed the filtered byte stream over a binary Tauri Channel batched every 5–16 ms. Options and the ANSI palette are in design §2.4. Red is allowed inside the terminal only, and green is kept distinct from Raven's accent, so tool output never reads as something Raven confirmed.
-- **IPC:** `spawn(engagement_id)`, `write(session_id, bytes)`, `resize(session_id, cols, rows)` and `close(session_id)`, and nothing else. The shell comes from Rust (the user's login `$SHELL`), never from the frontend.
-- **Two emulators can disagree.** Evidence follows libghostty-vt. CI plays recorded tool output (nmap, linPEAS, msfconsole menus, vim, htop) through both and fails on any difference.
+- **IPC:** `spawn(engagement_id)`, `write(session_id, bytes)`, `resize(session_id, cols, rows)` and `close(session_id)`, and nothing else. A debug build also has `terminal_screen_rows(session_id)`, which reads libghostty-vt's screen for the emulator check's developer setting (RAV-72); a release build doesn't register it. The shell comes from Rust (the user's login `$SHELL`), never from the frontend.
+- **Two emulators can disagree.** Evidence follows libghostty-vt. CI plays recorded tool output (nmap, linPEAS, msfconsole menus, vim, htop) through both and fails on any difference (RAV-72, `src-tauri/tests/emulator-corpus/`). A hidden developer setting compares the two at runtime too (`src/engines/terminal/emulatorCompare.ts`).
 
 ### 5.1 Sessions
 
@@ -124,10 +124,10 @@ Measurements, states and motion are in design §1 to §3. These are the decision
 
 ## 9. Keys inside the terminal
 
-Rule (FR-18): while a terminal pane has focus, every key without ⌘ goes to the shell, except ^\` and ^⇧\`.
+Rule (FR-18): while a terminal pane has focus, every key without ⌘ goes to the shell, except ^\`, ^⇧\` and ^⇧M (Maximize terminal, added by RAV-134: most shells read it as Ctrl+M, Enter, so the shell loses nothing).
 
 - Esc never blurs the terminal. `useEscapeTo` and `useEscapeBack` return early inside `[data-terminal]`. Esc only ever escapes; it never selects or acts.
-- ⌘ chords reach Raven. ⌘C copies the selection, ⌘V pastes as bracketed paste, and ^C goes to the shell.
+- ⌘ chords reach Raven. ⌘C copies the selection, ⌘V pastes as bracketed paste, and ^C goes to the shell. The shell's keys stop at the pane, so none of Raven's own listeners (a page's ⌥ keys, a drawer's Esc) acts on them.
 - The terminal root carries `data-hint-surface`, so `?` types a question mark.
 - Send to terminal (⌘↵) types a command block's filled command into the focused session **without Enter**, so the owner reads it before it runs.
 - The Linux variants follow §3.

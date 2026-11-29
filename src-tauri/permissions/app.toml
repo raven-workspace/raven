@@ -143,7 +143,7 @@ permissions = [
 
 [[set]]
 identifier = "terminal-commands"
-description = "The terminal's commands: spawn, write, resize and close, list and attach for a reloaded webview, and finished_pending and finished_ack for Capture."
+description = "The terminal's commands: spawn, write, resize and close, list and attach for a reloaded webview, finished_pending and finished_ack for Capture, and screen_rows for the emulator check in debug builds."
 permissions = [
   "allow-terminal-spawn",
   "allow-terminal-list",
@@ -153,4 +153,5 @@ permissions = [
   "allow-terminal-close",
   "allow-terminal-finished-pending",
   "allow-terminal-finished-ack",
+  "allow-terminal-screen-rows",
 ]

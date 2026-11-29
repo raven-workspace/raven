@@ -349,6 +349,9 @@ export const api = {
   terminalFinishedPending: () => call<CapturedCommand[]>("terminal_finished_pending"),
   /** Takes finished commands out of Capture's queue, once each is filed or deliberately skipped. */
   terminalFinishedAck: (ids: number[]) => call<null>("terminal_finished_ack", { ids }),
+  /** The session's active screen as libghostty-vt holds it, one string per row. Debug builds only: the developer
+   *  setting that compares it with xterm.js's (`src/engines/terminal/emulatorCompare.ts`, RAV-72) reads it. */
+  terminalScreenRows: (sessionId: string) => call<string[]>("terminal_screen_rows", { sessionId }),
   /** Calls `onFinished` each time a command finishes and waits to be taken. Resolves to the unsubscribe. */
   onTerminalFinished: async (onFinished: (event: FinishedEvent) => void): Promise<() => void> =>
     listen<FinishedEvent>("terminal-finished", (e) => onFinished(e.payload)),

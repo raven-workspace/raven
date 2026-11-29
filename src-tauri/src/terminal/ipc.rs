@@ -289,6 +289,15 @@ pub async fn terminal_finished_ack(app: AppHandle, ids: Vec<u64>) -> AppResult<(
     Ok(())
 }
 
+/// The session's active screen as libghostty-vt holds it, one string per row: for the developer setting that compares
+/// it with what xterm.js drew (RAV-72, `src/engines/terminal/emulatorCompare.ts`). Debug builds only: a release build
+/// doesn't register it.
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub async fn terminal_screen_rows(app: AppHandle, session_id: SessionId) -> AppResult<Vec<String>> {
+    off_main(move || Ok(sessions(&app).active_rows(&session_id)?)).await
+}
+
 /// End a session: its shell is hung up and its state dropped.
 #[tauri::command]
 pub async fn terminal_close(app: AppHandle, session_id: SessionId) -> AppResult<()> {

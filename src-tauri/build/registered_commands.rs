@@ -9,7 +9,9 @@ fn registered_commands(lib: &str) -> (Vec<String>, Vec<String>) {
     let (mut app, mut terminal) = (Vec::new(), Vec::new());
     let mut terminal_only = false;
     for line in handlers.lines().skip(1).map(str::trim) {
-        if line == "#[cfg(feature = \"terminal\")]" {
+        // A debug-only terminal command is still the terminal's: its permission exists in a release build too, where
+        // nothing is registered under it.
+        if line == "#[cfg(feature = \"terminal\")]" || line == "#[cfg(all(feature = \"terminal\", debug_assertions))]" {
             terminal_only = true;
         } else if let Some(path) = line.strip_suffix(',') {
             let name = path.rsplit("::").next().unwrap_or(path).to_owned();
