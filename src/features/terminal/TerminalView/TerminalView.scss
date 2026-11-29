@@ -2,10 +2,11 @@
 
 // One session, drawn by xterm.js (design spec §2.4). It fills the box its owner gives it; the owner sets any padding
 // (the terminal panel's main pane has 12). xterm.js sizes its own grid inside, so the screen only needs a definite box.
+// The second row holds the ended notice, and is empty while the session is live.
 @layer features {
   .terminal-view {
     display: grid;
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
     height: 100%;
     min-width: 0;
     min-height: 0;
@@ -41,6 +42,19 @@
     pointer-events: none;
     @include type(meta);
     color: var(--muted-2);
+  }
+
+  // "This session has ended" (RAV-126): one line under the last output, in the warning amber, once a call finds the
+  // session gone. The screen above keeps its output and scrollback.
+  // Positioned, so it paints above the isolated screen even while the grid is still refitting to leave it room.
+  .terminal-view__ended {
+    position: relative;
+    grid-area: 2 / 1;
+    margin: 0;
+    padding-top: var(--space-xs);
+    @include type(meta);
+    @include truncate;
+    color: var(--warn);
   }
 
   .terminal-view__copied-icon {

@@ -42,8 +42,10 @@ export interface TerminalViewProps {
   sessionId: string;
   className?: string;
   /**
-   * A call on the session failed: attaching, typing into it or resizing it. `not_found` means the session is gone.
-   * The view keeps going (later keys are still sent); how the panel shows it is RAV-126.
+   * A call on the session failed: attaching, typing into it or resizing it. Every failure is reported here. On
+   * `not_found` (the session is gone) the view also ends itself: it shows "This session has ended" and sends no more
+   * keys or sizes, with its output and scrollback left readable (RAV-126). On any other error it keeps going, and
+   * later keys are still sent.
    */
   onSessionError?: (error: RavenError, call: SessionCall) => void;
   ref?: Ref<TerminalHandle>;
@@ -63,6 +65,9 @@ const COPIED_MS = 1200;
  * session's Channel. On mount it reattaches to the session, so Rust redraws its screen and scrollback from scratch;
  * unmounting only stops drawing, and the shell runs on.
  *
+ * When a call finds the session gone (`not_found`, say it was closed elsewhere), the pane ends: a line in the warning
+ * amber under the output says so, and what is typed after that is dropped. The tab stays, and nothing is retried.
+ *
  * The root carries `data-terminal` (Esc and the letter keys leave it alone) and `data-hint-surface` (so `?` is a
  * question mark).
  */
@@ -73,6 +78,9 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   const onSessionErrorRef = useRef(onSessionError);
   const [copied, flashCopied] = useFlash(COPIED_MS);
   const [copiedUrl, setCopiedUrl] = useState("");
+  // The session this view found gone, if any. Keyed by id, so a view moved to another session starts live again.
+  const [endedSession, setEndedSession] = useState<string | null>(null);
+  const ended = endedSession === sessionId;
   const onLinkCopiedRef = useRef((url: string) => {
     setCopiedUrl(url);
     flashCopied();
@@ -97,6 +105,8 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     const screen = screenRef.current;
     if (!root || !screen) return;
     let disposed = false;
+    // Set once a call finds the session gone; nothing more is sent to it after that.
+    let gone = false;
 
     const term = new Terminal({ ...TERMINAL_OPTIONS, theme: { ...TERMINAL_OPTIONS.theme } });
     const fit = new FitAddon();
@@ -131,12 +141,26 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     term.attachCustomKeyEventHandler(() => true);
 
     const report = (call: SessionCall) => (raw: unknown) => {
-      if (!disposed) onSessionErrorRef.current?.(RavenError.from(raw), call);
+      if (disposed) return;
+      const error = RavenError.from(raw);
+      if (error.code === "not_found" && !gone) {
+        gone = true;
+        setEndedSession(sessionId);
+      }
+      onSessionErrorRef.current?.(error, call);
     };
-    const writes = sendInOrder<Uint8Array>((bytes) => api.terminalWrite(sessionId, bytes), concatBytes, report("write"));
+    // Keys typed while a call was out wait in the queue; once the session is gone they are dropped, not sent.
+    const writes = sendInOrder<Uint8Array>(
+      async (bytes) => {
+        if (!gone) await api.terminalWrite(sessionId, bytes);
+      },
+      concatBytes,
+      report("write"),
+    );
     // A size the session already has is not sent again (the first fit and the first size below can both be one).
     let sentSize: Size | null = null;
     const resizes = sendInOrder<Size>(async (size) => {
+      if (gone) return;
       if (sentSize && sentSize.cols === size.cols && sentSize.rows === size.rows) return;
       await api.terminalResize(sessionId, size.cols, size.rows);
       sentSize = size;
@@ -176,10 +200,14 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
         });
       } catch (raw) {
         report("attach")(raw);
+        // A session found gone still shows its notice, which takes a row from the screen: the grid must refit to
+        // leave it room. Its sizes go nowhere, since the resize sender drops them once the session is gone.
+        if (!disposed && gone) observer.observe(screen);
         return;
       }
       if (disposed) return;
-      observer.observe(root);
+      // The screen, not the root: the ended notice takes a row from the screen without changing the root's size.
+      observer.observe(screen);
     })();
 
     return () => {
@@ -194,6 +222,11 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   return (
     <div ref={rootRef} data-terminal="" data-hint-surface="" className={cx("terminal-view", className)}>
       <div ref={screenRef} className="terminal-view__screen" />
+      {ended && (
+        <p role="status" className="terminal-view__ended">
+          This session has ended
+        </p>
+      )}
       {copied && (
         <p role="status" className="terminal-view__copied">
           <Check size={16} className="terminal-view__copied-icon" aria-hidden />

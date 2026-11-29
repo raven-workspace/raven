@@ -12,7 +12,7 @@
 
   .terminal-harness__bar {
     display: grid;
-    grid-template-columns: 16rem 12rem repeat(3, max-content) minmax(0, 1fr);
+    grid-template-columns: 16rem 12rem repeat(4, max-content) minmax(0, 1fr);
     gap: var(--space-sm);
     align-items: center;
   }
