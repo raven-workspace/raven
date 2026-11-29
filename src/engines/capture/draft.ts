@@ -1,7 +1,7 @@
 import type { BoardColumn, HostOs } from '../../types/host';
 import type { CommandBlock, LogContent, LogKind } from '../../types/log';
 import type { ScanPort } from '../../types/service';
-import { HOST_IP, hostsNamedIn, isKaliLabel, namedHostsInLine, shellHost, type HostRef } from '../attribution';
+import { HOST_IP, hostsNamedIn, isKaliLabel, namedHostsInLine, shellHost, withRhost, type HostRef } from '../attribution';
 import { detectOsFromScan } from '../parse/commandOutput';
 import { detectAndParseScan, parseMultiHostScan, type ParsedPort } from '../parse/scan';
 import { splitPaste } from '../parse/logPaste';
@@ -35,6 +35,10 @@ export type DraftInput = {
   lastRanOn: string | null;
   /** The command library: it names a command's title and tells a command from a note. */
   library: LibraryCommand[];
+  /** A command entry's blocks as already read (a terminal command, from its signed marks), instead of `text` split. */
+  blocks?: CommandBlock[];
+  /** The host a terminal session is pinned to: a command naming `$RHOST` names it. Never a fallback. */
+  sessionHost?: HostRef | null;
 };
 
 function union(lists: HostRef[][]): HostRef[] {
@@ -135,10 +139,10 @@ export function buildDraft(input: DraftInput): CaptureDraft {
   };
 
   if (kind === 'command') {
-    const blocks: CommandBlock[] = splitPaste(text);
+    const blocks: CommandBlock[] = input.blocks ?? splitPaste(text);
     const perBlock = blocks.map((b) => {
       const sh = shellHost(b.shell, undefined, hosts, domain);
-      return sh ? [sh] : namedHostsInLine(b.command, hosts, domain);
+      return sh ? [sh] : namedHostsInLine(withRhost(b.command, input.sessionHost), hosts, domain);
     });
     const attributed = union(perBlock);
 
@@ -146,7 +150,7 @@ export function buildDraft(input: DraftInput): CaptureDraft {
     const kaliShell = blocks.some((b) => b.shell && isKaliLabel(b.shell));
     const ranOn = hostShell ? hostShell.name : kaliShell && kaliMachine ? kaliMachine : fallbackRanOn;
 
-    const lines = blocks.map((b) => b.command).join('\n');
+    const lines = blocks.map((b) => withRhost(b.command, input.sessionHost)).join('\n');
     const scan = attributed.length === 1 ? scanFor(blocks.map((b) => b.output).join('\n'), attributed[0], domain) : null;
     return {
       kind,

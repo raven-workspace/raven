@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-terminal-finished-take"
+description = "Enables the terminal_finished_take command without any pre-configured scope."
+commands.allow = ["terminal_finished_take"]
+
+[[permission]]
+identifier = "deny-terminal-finished-take"
+description = "Denies the terminal_finished_take command without any pre-configured scope."
+commands.deny = ["terminal_finished_take"]

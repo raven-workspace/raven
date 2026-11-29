@@ -1,0 +1,12 @@
+{
+  "name": "Capture is on for a new engagement, turns off and on, and an edit keeps it",
+  "steps": [
+    { "do": "engagementCreate", "args": [{ "name": "Forge lab", "kind": "lab" }], "as": "lab", "expect": { "captureOn": true } },
+    { "do": "engagementSetCapture", "args": ["$lab", false], "expect": { "id": "$lab", "captureOn": false } },
+    { "do": "engagementUpdate", "args": ["$lab", { "name": "Forge lab, renamed", "kind": "lab" }], "expect": { "captureOn": false } },
+    { "do": "engagementGet", "args": ["$lab"], "expect": { "name": "Forge lab, renamed", "captureOn": false } },
+    { "do": "engagementSetCapture", "args": ["$lab", true], "expect": { "captureOn": true } },
+    { "do": "engagementsList", "args": [], "expect": [{ "id": "$lab", "captureOn": true }] },
+    { "do": "engagementSetCapture", "args": ["no-such-engagement", true], "error": { "code": "not_found" } }
+  ]
+}

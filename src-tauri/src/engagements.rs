@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 const COLS: &str = "id, name, kind, client, sub_label, scope_cidrs, domain, starts_at, ends_at, \
                     timebox_start, timebox_minutes, status, created_at, updated_at, last_activity_at, last_ran_on, msf_host_id, \
-                    timebox_paused_ms, timebox_paused_at";
+                    timebox_paused_ms, timebox_paused_at, capture_on";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +35,8 @@ pub struct Engagement {
     pub timebox_paused_ms: i64,
     /// Exam sims: when the running pause began; `None` while the timebox runs.
     pub timebox_paused_at: Option<i64>,
+    /// Capture (terminal spec §7): finished terminal commands are filed as Log entries. On by default.
+    pub capture_on: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -131,6 +133,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Engagement> {
         msf_host_id: r.get(16)?,
         timebox_paused_ms: r.get(17)?,
         timebox_paused_at: r.get(18)?,
+        capture_on: r.get(19)?,
     })
 }
 
@@ -204,6 +207,14 @@ pub fn set_last_ran_on(conn: &Connection, id: &str, value: Option<&str>) -> AppR
 pub fn set_msf_host(conn: &Connection, id: &str, host_id: Option<&str>) -> AppResult<Engagement> {
     check_scope(conn, id, host_id)?;
     conn.execute("UPDATE engagements SET msf_host_id = ?2, updated_at = ?3 WHERE id = ?1", params![id, host_id, now_ms()])?;
+    get(conn, id)
+}
+
+/// Turns Capture on or off for the engagement (terminal spec §7).
+pub fn set_capture(conn: &Connection, id: &str, on: bool) -> AppResult<Engagement> {
+    if conn.execute("UPDATE engagements SET capture_on = ?2, updated_at = ?3 WHERE id = ?1", params![id, on, now_ms()])? == 0 {
+        return Err(AppError::NotFound);
+    }
     get(conn, id)
 }
 
@@ -466,6 +477,18 @@ mod tests {
         let j = serde_json::to_value(&e).unwrap();
         assert_eq!(j["scopeCidrs"][0], "10.0.0.0/24");
         assert!(j.get("subLabel").is_some() && j.get("lastActivityAt").is_some());
+    }
+
+    #[test]
+    fn capture_is_on_by_default_and_survives_an_update() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = create(c, input("forge", "lab")).unwrap();
+        assert!(e.capture_on);
+        assert!(!set_capture(c, &e.id, false).unwrap().capture_on);
+        assert!(!update(c, &e.id, input("forge", "lab")).unwrap().capture_on, "an edit keeps the setting");
+        assert!(set_capture(c, &e.id, true).unwrap().capture_on);
+        assert!(matches!(set_capture(c, "nope", true), Err(AppError::NotFound)));
     }
 
     #[test]

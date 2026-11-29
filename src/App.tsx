@@ -16,6 +16,7 @@ import { NotesPage } from "./features/notes/NotesPage/NotesPage";
 import { FindingPage } from "./features/findings/FindingPage/FindingPage";
 import { LogEntryTab } from "./features/capture/LogEntryTab/LogEntryTab";
 import { WORKSPACE_SHELL } from "./lib/shell";
+import { useTerminalCapture } from "./features/capture/useTerminalCapture";
 
 // Dev-only component gallery. `import.meta.env.DEV` is false in builds, so the
 // route and its chunk are dropped from release bundles.
@@ -28,6 +29,12 @@ const ReportCompare = import.meta.env.MODE === "audit" ? lazy(() => import("./de
 function SettingsRoute() {
   useEscapeTo("/");
   return <SettingsPage onRestored={useVault().markLocked} />;
+}
+
+/** Capture (terminal spec §7) files finished terminal commands while the vault is open. */
+function TerminalCapture() {
+  useTerminalCapture();
+  return null;
 }
 
 export default function App() {
@@ -91,6 +98,7 @@ export default function App() {
   return (
     <TooltipProvider>
     <VaultGate chrome={WORKSPACE_SHELL ? "workspace" : "title-bar"}>
+      <TerminalCapture />
       <Routes>{WORKSPACE_SHELL ? <Route element={<WorkspaceShell />}>{pages}</Route> : pages}</Routes>
     </VaultGate>
     </TooltipProvider>

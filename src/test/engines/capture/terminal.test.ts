@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import { withRhost } from '../../../engines/attribution';
+import { buildDraft, captureSkip, HOUSEKEEPING_COMMANDS, promptShell, terminalBlock } from '../../../engines/capture';
+import { TEST_LIBRARY } from '../../support/library';
+
+const forge = { id: 'h1', name: 'forge', ip: '192.0.2.20', column: 'information-gathering' as const };
+const web = { id: 'h2', name: 'web02', ip: '192.0.2.21', column: 'information-gathering' as const };
+const base = { image: null, kind: 'command' as const, hosts: [forge, web], scope: ['192.0.2.0/24'], domain: '', machines: ['Kali (VM)'], lastRanOn: null, library: TEST_LIBRARY };
+const KALI_PROMPT = '┌──(kali㉿kali)-[~/engagements/forge]\n└─$ ';
+
+/** The draft a finished command makes, as Capture builds it. */
+function draftOf(command: string, sessionHost: typeof forge | null, output = '') {
+  const block = terminalBlock({ prompt: KALI_PROMPT, command, output });
+  return buildDraft({ ...base, text: `${command}\n${output}`, blocks: [block], sessionHost });
+}
+
+describe('the skip list (terminal spec §7)', () => {
+  it('names the eight housekeeping builtins, in one place', () => {
+    expect(HOUSEKEEPING_COMMANDS).toEqual(['cd', 'pwd', 'clear', 'exit', 'history', 'export', 'alias', 'source']);
+  });
+
+  it.each(HOUSEKEEPING_COMMANDS)('skips %s', (word) => {
+    expect(captureSkip({ command: `${word} something`, exitCode: 0 })).toBe('housekeeping');
+  });
+
+  it('skips empty lines and command not found', () => {
+    expect(captureSkip({ command: '   ', exitCode: 0 })).toBe('empty');
+    expect(captureSkip({ command: 'nmpa -p- 192.0.2.20', exitCode: 127 })).toBe('not-found');
+  });
+
+  it('skips a line made only of housekeeping, but keeps one that runs something else', () => {
+    expect(captureSkip({ command: 'cd loot && pwd; clear', exitCode: 0 })).toBe('housekeeping');
+    expect(captureSkip({ command: 'cd loot && nmap -p- 192.0.2.20', exitCode: 0 })).toBeNull();
+    expect(captureSkip({ command: 'export RHOST=192.0.2.20 # for later', exitCode: 0 })).toBe('housekeeping');
+  });
+
+  it('keeps ls, cat and a failing command that ran', () => {
+    expect(captureSkip({ command: 'ls -la', exitCode: 0 })).toBeNull();
+    expect(captureSkip({ command: 'cat /etc/passwd', exitCode: 0 })).toBeNull();
+    expect(captureSkip({ command: 'nxc smb 192.0.2.20 -u a -p b', exitCode: 1 })).toBeNull();
+    expect(captureSkip({ command: 'cdrecord image.iso', exitCode: 0 })).toBeNull();
+  });
+});
+
+describe('a finished command as a block', () => {
+  it('reads the host a prompt names', () => {
+    expect(promptShell(KALI_PROMPT)).toBe('kali@kali');
+    expect(promptShell('www-data@forge:/var/www$ ')).toBe('www-data@forge');
+    expect(promptShell('❯ ')).toBeUndefined();
+    expect(promptShell('')).toBeUndefined();
+  });
+
+  it('drops the blank line before the output and the space after it', () => {
+    expect(terminalBlock({ prompt: '❯ ', command: ' id ', output: '\r\nuid=1000(kali)\r\n\r\n' })).toEqual({ command: 'id', output: 'uid=1000(kali)' });
+    expect(terminalBlock({ prompt: KALI_PROMPT, command: 'id', output: '' })).toEqual({ command: 'id', output: '', shell: 'kali@kali' });
+  });
+});
+
+describe('$RHOST names the session host', () => {
+  it('replaces $RHOST and ${RHOST}, never $RHOSTS', () => {
+    expect(withRhost('nmap -p- $RHOST', forge)).toBe('nmap -p- 192.0.2.20');
+    expect(withRhost('gobuster dir -u http://${RHOST}/', forge)).toBe('gobuster dir -u http://192.0.2.20/');
+    expect(withRhost('set RHOSTS $RHOSTS', forge)).toBe('set RHOSTS $RHOSTS');
+    expect(withRhost('nmap $RHOST', { ...forge, ip: null })).toBe('nmap forge');
+    expect(withRhost('nmap $RHOST', null)).toBe('nmap $RHOST');
+  });
+
+  it('files `nmap -p- $RHOST` on the session host, scan included', () => {
+    const out = ['Nmap scan report for 192.0.2.20', 'PORT   STATE SERVICE', '22/tcp open  ssh', '80/tcp open  http'].join('\n');
+    const d = draftOf('nmap -p- $RHOST', forge, out);
+    expect(d.hostIds).toEqual(['h1']);
+    expect(d.scan?.ports.map((p) => p.port)).toEqual([22, 80]);
+    expect(d.content).toEqual({ kind: 'command', blocks: [{ command: 'nmap -p- $RHOST', output: out, shell: 'kali@kali' }] });
+  });
+
+  it('never falls back to the session host', () => {
+    expect(draftOf('nxc smb 192.0.2.0/24', forge).hostIds).toEqual([]);
+    expect(draftOf('id', forge).hostIds).toEqual([]);
+    expect(draftOf('nmap -p- $RHOST', null).hostIds).toEqual([]);
+  });
+
+  it('a host the line names still counts beside $RHOST', () => {
+    expect(draftOf('nmap 192.0.2.21', forge).hostIds).toEqual(['h2']);
+  });
+});

@@ -1,4 +1,5 @@
 import { Channel, invoke, type InvokeArgs, type InvokeOptions } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import type { FieldManualSnapshot } from "../engines/fieldManual/merge";
@@ -53,7 +54,7 @@ import type { Host, HostInput, BoardColumn } from "../types/host";
 import type { Engagement, EngagementInput, EngagementStatus } from "../types/engagement";
 import { RavenError } from "../types/errors";
 import type { Settings, SettingsPatch } from "../types/settings";
-import type { SessionInfo, TerminalOutput } from "../types/terminal";
+import type { CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
 import type { UnlockResult, VaultStatus } from "../types/vault";
 
 /** Calls a Tauri command; any rejection becomes a `RavenError`. */
@@ -131,6 +132,8 @@ export const api = {
     call<Engagement>("engagement_set_msf_host", { engagementId, hostId }),
   engagementSetTimeboxPaused: (id: string, paused: boolean) =>
     call<Engagement>("engagement_set_timebox_paused", { id, paused }),
+  /** Turns Capture (terminal spec §7) on or off for the engagement. */
+  engagementSetCapture: (id: string, on: boolean) => call<Engagement>("engagement_set_capture", { id, on }),
   engagementDelete: (id: string) => call<null>("engagement_delete", { id }),
 
   hostsList: (engagementId: string) => call<Host[]>("hosts_list", { engagementId }),
@@ -339,6 +342,12 @@ export const api = {
     call<null>("terminal_resize", { sessionId, cols, rows }),
   /** End a session: its shell is hung up and its state dropped. */
   terminalClose: (sessionId: string) => call<null>("terminal_close", { sessionId }),
+  /** The finished commands waiting for Capture (§7), oldest first, each handed out once. Fails while the vault is
+   *  locked, and they keep waiting. */
+  terminalFinishedTake: () => call<CapturedCommand[]>("terminal_finished_take"),
+  /** Calls `onFinished` each time a command finishes and waits to be taken. Resolves to the unsubscribe. */
+  onTerminalFinished: async (onFinished: (event: FinishedEvent) => void): Promise<() => void> =>
+    listen<FinishedEvent>("terminal-finished", (e) => onFinished(e.payload)),
 };
 
 export type Api = typeof api;

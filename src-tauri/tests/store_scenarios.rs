@@ -50,6 +50,7 @@ fn call(c: &Connection, cmd: &str, a: &[Value]) -> AppResult<Value> {
         "engagementSetStatus" => out!(engagements::set_status(c, &s(0), &s(1))),
         "engagementSetMsfHost" => out!(engagements::set_msf_host(c, &s(0), o(1).as_deref())),
         "engagementSetTimeboxPaused" => out!(engagements::set_timebox_paused(c, &s(0), arg(cmd, a, 1))),
+        "engagementSetCapture" => out!(engagements::set_capture(c, &s(0), arg(cmd, a, 1))),
         "engagementDelete" => out!(engagements::delete(c, &s(0))),
         "engagementsProgress" => out!(engagements::progress_all(c)),
 

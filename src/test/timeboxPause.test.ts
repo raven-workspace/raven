@@ -10,7 +10,7 @@ const START = 1_000 * HOUR;
 const sim = (over: Partial<Engagement> = {}): Engagement => ({
   id: "e", name: "Sim", kind: "exam-sim", client: null, subLabel: null, scopeCidrs: [], domain: null, startsAt: null,
   endsAt: null, timeboxStart: START, timeboxMinutes: 1425, status: "active", createdAt: 0, updatedAt: 0,
-  lastActivityAt: null, lastRanOn: null, msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, ...over,
+  lastActivityAt: null, lastRanOn: null, msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true, ...over,
 });
 const left = (e: Engagement, now: number) => timeLeft(e.timeboxStart, e.timeboxMinutes!, timeboxNow(e, now));
 const state = (e: Engagement, now: number) => timeboxState({ ...e, timeboxMinutes: e.timeboxMinutes! }, now);

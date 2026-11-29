@@ -45,7 +45,7 @@ fn permission_sets(app: &[String], terminal: &[String]) -> String {
         ("app-commands", "Every Raven command outside the terminal.", app),
         (
             "terminal-commands",
-            "The terminal's commands: spawn, write, resize and close, and list and attach for a reloaded webview.",
+            "The terminal's commands: spawn, write, resize and close, list and attach for a reloaded webview, and finished_take for Capture.",
             terminal,
         ),
     ] {

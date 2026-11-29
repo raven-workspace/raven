@@ -30,6 +30,7 @@ permissions = [
   "allow-engagement-delete",
   "allow-engagement-set-msf-host",
   "allow-engagement-set-timebox-paused",
+  "allow-engagement-set-capture",
   "allow-hosts-list",
   "allow-host-create",
   "allow-host-update",
@@ -141,7 +142,7 @@ permissions = [
 
 [[set]]
 identifier = "terminal-commands"
-description = "The terminal's commands: spawn, write, resize and close, and list and attach for a reloaded webview."
+description = "The terminal's commands: spawn, write, resize and close, list and attach for a reloaded webview, and finished_take for Capture."
 permissions = [
   "allow-terminal-spawn",
   "allow-terminal-list",
@@ -149,4 +150,5 @@ permissions = [
   "allow-terminal-write",
   "allow-terminal-resize",
   "allow-terminal-close",
+  "allow-terminal-finished-take",
 ]

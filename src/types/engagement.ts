@@ -25,6 +25,8 @@ export interface Engagement {
   timeboxPausedMs: number;
   /** Exam sims: when the running pause began; null while the timebox runs. */
   timeboxPausedAt: number | null;
+  /** Capture (terminal spec §7): finished terminal commands are filed as Log entries. On by default. */
+  captureOn: boolean;
 }
 
 /** Mirrors the Rust `EngagementInput` (create and full update). */

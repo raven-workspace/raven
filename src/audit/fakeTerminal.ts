@@ -1,7 +1,8 @@
 // Audit mode's stand-in for the terminal's sessions (src-tauri/src/terminal). There is no shell in a browser, so a
 // session here is a synthetic one: it greets with the ANSI palette (design spec §2.4) and echoes what is typed, with a
-// prompt after each Enter. Enough to see the renderer, its colours, typing and a remount; nothing runs.
-import type { SessionInfo, TerminalOutput } from "../types/terminal";
+// prompt after each Enter. Enough to see the renderer, its colours, typing and a remount; nothing runs. Each line
+// entered finishes as a command with no output, queued for Capture as Rust's `CaptureQueue` queues a real one.
+import type { CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
 
 const ESC = "\x1b[";
 const encoder = new TextEncoder();
@@ -28,10 +29,36 @@ interface FakeSession {
   /** Everything it has printed, replayed on attach as Rust replays its screen. */
   screen: string;
   out: TerminalOutput | null;
+  /** The line typed since the last Enter. */
+  line: string;
 }
+
+/** What a fake session finishes: the command line and, for a test, what it printed and its exit code. */
+export type FakeFinished = Partial<Pick<CapturedCommand, "prompt" | "output" | "outputCutShort" | "exitCode">> & { command: string };
 
 let sessions: FakeSession[] = [];
 let seq = 0;
+let commandSeq = 0;
+let finished: CapturedCommand[] = [];
+const finishedListeners = new Set<(event: FinishedEvent) => void>();
+
+function finish(session: FakeSession, command: FakeFinished) {
+  const captured: CapturedCommand = {
+    id: ++commandSeq,
+    sessionId: session.info.id,
+    engagementId: session.info.engagementId,
+    hostId: session.info.hostId,
+    prompt: "kali@kali:~/engagements/lab$ ",
+    output: "",
+    outputCutShort: false,
+    exitCode: 0,
+    ...command,
+  };
+  finished.push(captured);
+  const event = { sessionId: captured.sessionId, engagementId: captured.engagementId, commandId: captured.id };
+  for (const listener of [...finishedListeners]) listener(event);
+  return captured.id;
+}
 
 function print(session: FakeSession, text: string) {
   session.screen += text;
@@ -47,9 +74,18 @@ function get(id: string): FakeSession {
 /** Echo typed bytes as a line editor would: Enter prints a fresh prompt, Backspace rubs out one character. */
 function echo(session: FakeSession, bytes: Uint8Array) {
   for (const ch of new TextDecoder().decode(bytes)) {
-    if (ch === "\r") print(session, `\r\n${PROMPT}`);
-    else if (ch === "\x7f") print(session, "\b \b");
-    else if (ch >= " ") print(session, ch);
+    if (ch === "\r") {
+      print(session, `\r\n${PROMPT}`);
+      const command = session.line;
+      session.line = "";
+      finish(session, { command });
+    } else if (ch === "\x7f") {
+      print(session, "\b \b");
+      session.line = session.line.slice(0, -1);
+    } else if (ch >= " ") {
+      print(session, ch);
+      session.line += ch;
+    }
   }
 }
 
@@ -57,10 +93,12 @@ export const fakeTerminal = {
   reset() {
     sessions = [];
     seq = 0;
+    commandSeq = 0;
+    finished = [];
   },
   spawn(engagementId: string, hostId: string | null, hostName: string | null, out: TerminalOutput): SessionInfo {
     const info: SessionInfo = { id: `term-${++seq}`, engagementId, hostId, hostName, cwd: "~/engagements/lab", shell: "/bin/zsh" };
-    const session: FakeSession = { info, screen: "", out };
+    const session: FakeSession = { info, screen: "", out, line: "" };
     sessions.push(session);
     print(session, greeting());
     return { ...info };
@@ -79,5 +117,17 @@ export const fakeTerminal = {
   close(id: string) {
     get(id);
     sessions = sessions.filter((s) => s.info.id !== id);
+  },
+  /** Finish a command in a session, as its shell's signed `133;D` would; returns the command's number. */
+  finish: (id: string, command: FakeFinished): number => finish(get(id), command),
+  /** Every queued finished command, oldest first, leaving the queue empty. */
+  take(): CapturedCommand[] {
+    const out = finished;
+    finished = [];
+    return out;
+  },
+  onFinished(listener: (event: FinishedEvent) => void): () => void {
+    finishedListeners.add(listener);
+    return () => void finishedListeners.delete(listener);
   },
 };

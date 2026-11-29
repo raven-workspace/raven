@@ -21,6 +21,7 @@ use libghostty_vt::selection::Selection;
 use libghostty_vt::fmt::Extras;
 use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
+pub mod capture;
 pub mod ipc;
 pub mod pty;
 pub mod session;
