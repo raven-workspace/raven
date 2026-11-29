@@ -1,20 +1,11 @@
 import { SquareSplitHorizontal } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState } from "react";
 import { sessionLabel } from "../../../engines/terminal/panel";
 import { IconButton } from "../../../ui/index";
+import { MENU, MENU_ITEM, MENU_ITEM_PAGE, walkMenuItems } from "../../../ui/menu";
 import type { SessionInfo } from "../../../types/terminal";
 import "./SplitMenu.scss";
-
-/** ↑↓ walk the menu's items, wrapping; Home and End go to the ends. */
-function walk(e: KeyboardEvent<HTMLDivElement>) {
-  const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-  const at = items.indexOf(document.activeElement as HTMLButtonElement);
-  const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[e.key];
-  if (to === undefined) return;
-  e.preventDefault();
-  items[(to + items.length) % items.length]?.focus();
-}
 
 /**
  * The terminal header's Split pane button (design spec §2.3): a menu of what the split pane can show, the open
@@ -56,7 +47,7 @@ export function SplitMenu({
           sideOffset={4}
           role="menu"
           aria-label="Show in split pane"
-          onKeyDown={walk}
+          onKeyDown={walkMenuItems}
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
@@ -65,7 +56,7 @@ export function SplitMenu({
             if (picked.current) e.preventDefault();
             picked.current = false;
           }}
-          className="split-menu"
+          className={MENU}
         >
           {others.map((s) => (
             <button
@@ -73,13 +64,14 @@ export function SplitMenu({
               type="button"
               role="menuitem"
               aria-current={s.id === split ? "true" : undefined}
-              className="split-menu__item"
+              className={`${MENU_ITEM_PAGE} split-menu__session`}
+              title={sessionLabel(s)}
               onClick={() => pick(s.id)}
             >
-              <span className="split-menu__label">{sessionLabel(s)}</span>
+              {sessionLabel(s)}
             </button>
           ))}
-          <button type="button" role="menuitem" className="split-menu__item" onClick={() => pick(null)}>
+          <button type="button" role="menuitem" className={MENU_ITEM} onClick={() => pick(null)}>
             New terminal
           </button>
         </Popover.Content>

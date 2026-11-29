@@ -10,7 +10,7 @@ import { Button, Dialog, Tooltip } from "../../../../ui/index";
 import { currentRun, deleteBlockAt, isEdited, refreshLabel, refreshRun, sourceRun, type SourceRun } from "../pageActions";
 import { usePageContext } from "../ReportDataContext/ReportDataContext";
 import { keyLabel, SHORTCUTS } from "../../../../lib/shortcuts";
-import { MENU, MENU_ITEM, MENU_ITEM_DESTRUCTIVE, MENU_ITEM_PAGE, walkMenuItems } from "../../menuItems/menuItems";
+import { MENU, MENU_ITEM, MENU_ITEM_DESTRUCTIVE, MENU_ITEM_PAGE, walkMenuItems } from "../../../../ui/menu";
 
 type Hovered = { node: PMNode; pos: number } | null;
 

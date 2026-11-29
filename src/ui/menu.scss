@@ -1,18 +1,22 @@
-@use "@/styles/abstracts/index" as *;
-@use "../popup" as *;
+@use "@/styles/abstracts" as *;
 
-@layer features {
-  // The report's small popover menus (a tab menu, the block handle's ⋯ menu).
-  .report-menu {
+@layer components {
+  // The small popover menus (src/ui/menu.ts): the strong hairline on the surface tint, lifted off the page by a soft
+  // shadow, as the report's other popovers are.
+  .popover-menu {
     z-index: var(--z-popover);
-    @include report-popup;
+    display: grid;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--surface);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
     min-width: 10rem;
     gap: var(--space-xs);
     padding: var(--space-xs);
   }
 
   // A text item in one of them.
-  .report-menu__item {
+  .popover-menu__item {
     display: grid;
     height: 1.75rem;
     align-items: center;
@@ -38,8 +42,8 @@
     }
   }
 
-  // An item naming a page (Move to appendix's picker): a long title is cut short, never wraps.
-  .report-menu__item--page {
+  // An item naming something long (a page in Move to appendix's picker, a session): cut short, never wrapped.
+  .popover-menu__item--page {
     max-width: 22rem;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -47,7 +51,7 @@
   }
 
   // Delete: amber on hover and keyboard focus.
-  .report-menu__item--destructive {
+  .popover-menu__item--destructive {
     @media (hover: hover) {
       &:hover {
         color: var(--warn);
