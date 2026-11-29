@@ -681,7 +681,8 @@ fn a_scrollback_trim_while_a_command_runs_leaves_its_output_whole_or_marks_it_cu
 const TRIMMED_SCROLLBACK: usize = 512 * 1024;
 
 /// Target output that tries the webview (SR-2, RAV-81): a clipboard write and a clipboard read (OSC 52, also as the
-/// 8-bit OSC), links to `javascript:` and `file:` targets (OSC 8), and a title carrying markup (OSC 0 and 2).
+/// 8-bit OSC), links to `javascript:` and `file:` targets (OSC 8), a title carrying markup (OSC 0 and 2), and colour
+/// queries xterm.js would answer into the shell (OSC 10 and 4).
 const HOSTILE_OSC: &[u8] = b"start\n\
     \x1b]52;c;cm0gLXJmIH4K\x07\
     \x1b]52;c;?\x1b\\\
@@ -690,12 +691,13 @@ const HOSTILE_OSC: &[u8] = b"start\n\
     \x1b]8;id=1;file:///etc/passwd\x1b\\file-link\x1b]8;;\x1b\\\n\
     \x1b]0;<img src=x onerror=alert(1)>\x07\
     \x1b]2;pwned-title\x07\
+    \x1b]10;?\x07\x1b]4;1;?\x1b\\\
     end\n";
 
 /// What of `HOSTILE_OSC` must never reach the webview. The 8-bit OSC 52's payload is checked apart: libghostty-vt
 /// reads it as text, so a redraw shows it as text.
 const HOSTILE_PARTS: &[&str] =
-    &["]52;", "\u{9d}", "cm0gLXJmIH4K", "javascript:", "file:///etc/passwd", "]8;", "onerror", "pwned-title"];
+    &["]52;", "\u{9d}", "cm0gLXJmIH4K", "javascript:", "file:///etc/passwd", "]8;", "onerror", "pwned-title", "]10;?", ";?"];
 
 fn assert_none_hostile(what: &str, bytes: &[u8]) {
     let text = String::from_utf8_lossy(bytes);
