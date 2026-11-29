@@ -547,6 +547,14 @@ describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
 
     await user.click(within(panel()!).getByRole("button", { name: "Split pane" }));
     expect(screen.getByRole("menuitem", { name: "zzdb02" })).toHaveAttribute("aria-current", "true");
+    // The menu's keys: ↓ wraps, End and Home go to the ends.
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "zzdb02" })).toHaveFocus());
+    await user.keyboard("{End}");
+    expect(screen.getByRole("menuitem", { name: "New terminal" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "zzdb02" })).toHaveFocus();
+    await user.keyboard("{End}{Home}");
+    expect(screen.getByRole("menuitem", { name: "zzdb02" })).toHaveFocus();
     // Esc only closes the menu.
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).toBeNull();
@@ -655,9 +663,12 @@ describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
     Object.defineProperty(body, "clientWidth", { configurable: true, value: 1000 });
     const edge = within(split()!).getByRole("separator", { name: "Resize split pane" });
     expect(edge).toHaveAttribute("aria-valuenow", "320");
+    expect(edge).toHaveAttribute("aria-valuemin", "200");
     act(() => edge.focus());
     await user.keyboard("{ArrowLeft}");
     expect(edge).toHaveAttribute("aria-valuenow", "336");
+    // The most it may take: the body's 1000 less the main pane's 480.
+    expect(edge).toHaveAttribute("aria-valuemax", "520");
     await user.keyboard("{End}");
     expect(edge).toHaveAttribute("aria-valuenow", "520");
     await user.keyboard("{ArrowLeft}");

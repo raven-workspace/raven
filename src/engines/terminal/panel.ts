@@ -47,8 +47,13 @@ export const SPLIT_WIDTH_STEP = 16;
  */
 export function clampSplitWidth(width: number, room?: number): number {
   if (!Number.isFinite(width)) return SPLIT_WIDTH.default;
-  const max = room === undefined ? Number.POSITIVE_INFINITY : Math.max(SPLIT_WIDTH.min, Math.floor(room - MAIN_PANE_MIN));
+  const max = room === undefined ? Number.POSITIVE_INFINITY : maxSplitWidth(room);
   return Math.min(max, Math.max(SPLIT_WIDTH.min, Math.round(width)));
+}
+
+/** The widest the split pane may be in a panel `room` wide: what leaves the main pane its 480, never under the minimum. */
+export function maxSplitWidth(room: number): number {
+  return Math.max(SPLIT_WIDTH.min, Math.floor(room - MAIN_PANE_MIN));
 }
 
 /** A viewport in the terminal panel (GLOSSARY: Pane). */

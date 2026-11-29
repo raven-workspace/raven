@@ -1,60 +1,26 @@
 import { X } from "@phosphor-icons/react";
-import { useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type Ref, type RefObject } from "react";
-import { sessionLabel, SPLIT_WIDTH, SPLIT_WIDTH_STEP } from "../../../engines/terminal/panel";
+import { useEffect, useReducer, type Ref, type RefObject } from "react";
+import { maxSplitWidth, sessionLabel, SPLIT_WIDTH, SPLIT_WIDTH_STEP } from "../../../engines/terminal/panel";
 import { SHORTCUTS } from "../../../lib/shortcuts";
 import { IconButton } from "../../../ui/index";
 import type { SessionInfo } from "../../../types/terminal";
+import { ResizeEdge } from "../ResizeEdge/ResizeEdge";
 import { TerminalView, type TerminalHandle } from "../TerminalView/TerminalView";
 import { SPLIT_PANE_ID, useTerminalPanelStore } from "../useTerminalPanelStore";
 import "./SplitPane.scss";
 
-/**
- * The split pane's left edge: drag it, or use ← and → while it has focus, to set the pane's width. Wider than leaves
- * the main pane its 480 it never goes; `room` is the panel body the two panes share.
- */
-function SplitEdge({ width, room }: { width: number; room: RefObject<HTMLElement | null> }) {
-  const drag = useRef<{ x: number; width: number } | null>(null);
-  // A body not laid out yet (no width) sets no ceiling.
-  const setWidth = (to: number) => useTerminalPanelStore.getState().setSplitWidth(to, room.current?.clientWidth || undefined);
-  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    // From the width it shows, which a narrow window may have made less than the one asked for.
-    const shows = e.currentTarget.parentElement?.getBoundingClientRect().width ?? width;
-    drag.current = { x: e.clientX, width: Math.round(shows) };
-  };
-  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    // Left makes the pane wider: its left edge moves away from the panel's right edge.
-    if (drag.current) setWidth(drag.current.width + drag.current.x - e.clientX);
-  };
-  const onPointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    drag.current = null;
-  };
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const step = { ArrowLeft: SPLIT_WIDTH_STEP, ArrowRight: -SPLIT_WIDTH_STEP }[e.key];
-    const to = e.key === "Home" ? SPLIT_WIDTH.min : e.key === "End" ? Number.POSITIVE_INFINITY : step === undefined ? null : width + step;
-    if (to === null) return;
-    e.preventDefault();
-    setWidth(to === Number.POSITIVE_INFINITY ? room.current?.clientWidth || width : to);
-  };
-  return (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize split pane"
-      aria-valuemin={SPLIT_WIDTH.min}
-      aria-valuenow={width}
-      tabIndex={0}
-      className="split-pane__edge"
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerEnd}
-      onPointerCancel={onPointerEnd}
-      onKeyDown={onKeyDown}
-    />
-  );
+/** The room's width, kept current as it changes; 0 until it is laid out. */
+function useWidthOf(room: RefObject<HTMLElement | null>): number {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const el = room.current;
+    if (!el) return;
+    const observer = new ResizeObserver(redraw);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [room]);
+  // Read on every draw, so a width set in the store and a window resize both show at once.
+  return room.current?.clientWidth ?? 0;
 }
 
 /**
@@ -76,6 +42,11 @@ export function SplitPane({
   viewRef: Ref<TerminalHandle>;
 }) {
   const label = sessionLabel(session);
+  // The widest the pane may be, the main pane keeping its 480, and what it shows: no wider than that. A body not laid
+  // out yet sets no ceiling.
+  const roomWidth = useWidthOf(room);
+  const max = roomWidth > 0 ? maxSplitWidth(roomWidth) : Math.max(width, SPLIT_WIDTH.min);
+  const shown = Math.min(width, max);
   return (
     <div
       id={SPLIT_PANE_ID}
@@ -84,7 +55,17 @@ export function SplitPane({
       className="split-pane"
       onFocus={() => useTerminalPanelStore.getState().setFocused(engagementId, "split")}
     >
-      <SplitEdge width={width} room={room} />
+      {/* The left edge: drag it, or ← and → while it has focus, to set the pane's width. */}
+      <ResizeEdge
+        edge="left"
+        label="Resize split pane"
+        value={shown}
+        min={SPLIT_WIDTH.min}
+        max={max}
+        step={SPLIT_WIDTH_STEP}
+        onResize={(to) => useTerminalPanelStore.getState().setSplitWidth(to, roomWidth || undefined)}
+        className="split-pane__edge"
+      />
       <div className="split-pane__header">
         <span className="split-pane__name" title={label}>
           {label}

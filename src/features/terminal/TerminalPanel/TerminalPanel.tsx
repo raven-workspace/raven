@@ -7,7 +7,6 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import { PANEL_HEIGHT, PANEL_HEIGHT_STEP, sessionLabel } from "../../../engines/terminal/panel";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
@@ -18,6 +17,7 @@ import { TabMarker } from "../../../ui/TabMarker";
 import { setCaptureOn } from "../../capture/terminalCapture";
 import { useEngagement } from "../../engagements/queries";
 import { useTargetStore } from "../../workspace/useTargetStore";
+import { ResizeEdge } from "../ResizeEdge/ResizeEdge";
 import { SplitMenu } from "../SplitMenu/SplitMenu";
 import { SplitPane } from "../SplitPane/SplitPane";
 import { TerminalView, type TerminalHandle } from "../TerminalView/TerminalView";
@@ -108,52 +108,6 @@ function useCaptureToggle(engagementId: string) {
       });
   };
   return { on: asked?.engagementId === engagementId ? asked.on : stored, toggle };
-}
-
-/**
- * The panel's top edge: drag it, or use ↑ and ↓ while it has focus, to set the panel's height between 200 and 520.
- */
-function ResizeEdge({ height }: { height: number }) {
-  const drag = useRef<{ y: number; height: number } | null>(null);
-  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { y: e.clientY, height };
-  };
-  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!drag.current) return;
-    // Up makes the panel taller: its top edge rises.
-    useTerminalPanelStore.getState().setHeight(drag.current.height + drag.current.y - e.clientY);
-  };
-  const onPointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    drag.current = null;
-  };
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const step = { ArrowUp: PANEL_HEIGHT_STEP, ArrowDown: -PANEL_HEIGHT_STEP }[e.key];
-    const to = e.key === "Home" ? PANEL_HEIGHT.min : e.key === "End" ? PANEL_HEIGHT.max : step === undefined ? null : height + step;
-    if (to === null) return;
-    e.preventDefault();
-    useTerminalPanelStore.getState().setHeight(to);
-  };
-  return (
-    <div
-      role="separator"
-      aria-orientation="horizontal"
-      aria-label="Resize terminal"
-      aria-valuemin={PANEL_HEIGHT.min}
-      aria-valuemax={PANEL_HEIGHT.max}
-      aria-valuenow={height}
-      tabIndex={0}
-      className="terminal-panel__edge"
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerEnd}
-      onPointerCancel={onPointerEnd}
-      onKeyDown={onKeyDown}
-    />
-  );
 }
 
 /**
@@ -256,7 +210,19 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
         style={{ "--terminal-h": `${height}px` } as CSSProperties}
         onFocus={onFocus}
       >
-        {!maximized && <ResizeEdge height={height} />}
+        {!maximized && (
+          // The top edge: drag it, or ↑ and ↓ while it has focus, to set the panel's height between 200 and 520.
+          <ResizeEdge
+            edge="top"
+            label="Resize terminal"
+            value={height}
+            min={PANEL_HEIGHT.min}
+            max={PANEL_HEIGHT.max}
+            step={PANEL_HEIGHT_STEP}
+            onResize={(to) => useTerminalPanelStore.getState().setHeight(to)}
+            className="terminal-panel__edge"
+          />
+        )}
         <div className="terminal-panel__header">
           <div role="tablist" aria-label="Terminals" className="terminal-panel__tabs" onKeyDown={onTabKeyDown}>
             <TabMarker className="terminal-panel__marker" follow={FOLLOW} />

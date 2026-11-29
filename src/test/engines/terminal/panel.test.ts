@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   clampPanelHeight,
   clampSplitWidth,
+  maxSplitWidth,
   PANEL_HEIGHT,
   panesAfterClose,
   panesAfterSelect,
@@ -71,6 +72,11 @@ describe("clampSplitWidth (design spec §2.3, §1.7: 320 by default, the main pa
 
   it("reads anything unreadable as the default", () => {
     expect(clampSplitWidth(Number("wide"))).toBe(320);
+  });
+
+  it("maxSplitWidth is the room less the main pane's 480, never under the minimum", () => {
+    expect(maxSplitWidth(1000)).toBe(520);
+    expect(maxSplitWidth(600)).toBe(SPLIT_WIDTH.min);
   });
 });
 
