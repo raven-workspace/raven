@@ -15,6 +15,8 @@ Drives the real UI against the in-memory fake backend (`npm run dev:audit`, port
   `page-overflow`, `document-scroll`, `overflow`, `clipped` and `mid-token-wrap`. The list lives in `FAILING_CHECKS` (`audit/types.ts`).
   `document-scroll` is the window itself scrolling at all: the document taller or wider than the viewport, or `scrollTo(0, 5000)`
   moving it (Raven scrolls only inside its panes; an escaped absolutely placed child once made the Manual 8452px tall).
+  It is the frame rule in `.impeccable/design-full.md` (Scrolling): it runs on every workspace screen at 1100 and 1440, and it measures
+  the document, so a frame pushed past the window fails even though `html, body { overflow: hidden }` hides the scroll.
   `offscreen`, `squeezed`, `narrow-wrap`, `truncated`, `long-lines`, `off-scale-spacing` and the rest are reported only.
   A screen that can't reach its ready state, a page error, or a failed self-test also fails the run.
 - How the failing checks judge what shows, and what each still can't see:
