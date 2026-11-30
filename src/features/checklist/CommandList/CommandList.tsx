@@ -17,6 +17,15 @@ const noToken = () => {};
 const noCred = () => {};
 
 /**
+ * A press held back with no field or chip taking focus: the block's own button gets it, so the key the note names is
+ * that block's second press. A clicked button is not focused in WKWebView, so focus may have gone nowhere.
+ */
+function keepFocus(button: HTMLElement | null) {
+  const a = document.activeElement;
+  if (button && (!a || a === document.body || a === button)) button.focus();
+}
+
+/**
  * Filled command blocks (one `CommandBlock` each). Copy goes through the copy guard: a command with an unresolved token
  * focuses it first (`focusToken` / `focusCred`; a surface with no such field passes nothing and the hint still shows).
  * Where there is a terminal panel (the workspace shell), each block also has Send to terminal, which types the text Copy
@@ -24,7 +33,8 @@ const noCred = () => {};
  * the list is on screen. Send goes through the same copy guard: a command with an unresolved token is held back once
  * and focuses it, as Copy does (RAV-156); a multi-line command for a shell with bracketed paste off is held back once
  * more, the block's note warning that each line would run as it arrives (RAV-157). A second Send of the same command
- * sends it anyway, ⌘↵ included from the field the guard focused.
+ * sends it anyway, ⌘↵ included from the field the guard focused. A hold-back of either with no field or chip to take
+ * focus leaves it on the button pressed (`keepFocus`), so its key is the block's second press (RAV-170).
  */
 export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, guard: shared, guardAs, repeatKey }: {
   commands: FilledCommand[];
@@ -67,7 +77,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
    * Send goes through the copy guard (RAV-156): an unfilled token holds it back once and takes focus to its field, then
    * a multi-line command for a shell that may run each line as it arrives holds it back once more (RAV-157).
    */
-  const send = (to: NonNullable<typeof sendToTerminal>, c: FilledCommand) => {
+  const send = (to: NonNullable<typeof sendToTerminal>, c: FilledCommand, button: HTMLElement | null) => {
     const lines = to.hold(c.copied);
     const warning = lines
       ? { warn: `${lines.lines} lines, and this shell ${lines.known ? "would" : "may"} run each as it arrives`, warnKey: `lines|${c.copied}` }
@@ -77,6 +87,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
     const was = heldSend && isHeld(c) && heldSend.at?.contains(document.activeElement) ? heldSend.at : null;
     const r = guard.send(c, { warning }, () => to.type(c.copied));
     setHeldSend(r ? { id: c.id, text: c.copied, hint: r.hint, at: (r.focus ? focusedOutside(c.id) : null) ?? was } : null);
+    if (r) keepFocus(button);
   };
   // ⌘↵ in the field or chip a held-back Send took focus to is that Send's next press (the hint names ⌘↵), ahead of the
   // page's own ⌘↵ there (Transfer's copy and log). Anywhere else, ⌘↵ is not this Send's.
@@ -88,7 +99,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
       if (e.defaultPrevented || e.isComposing || !matches(SHORTCUTS.sendToTerminal, e) || !heldAt.contains(document.activeElement)) return;
       e.preventDefault();
       e.stopPropagation();
-      send(sendToTerminal, heldCmd);
+      send(sendToTerminal, heldCmd, null);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -99,9 +110,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
     setPressed(c.id);
     setHeldSend(null);
     return guard.copy(c, guardAs ? { guardAs } : {}).then((r) => {
-      // Held back with no field or chip to take focus here: the Copy button keeps it, so Enter is the second press.
-      const a = document.activeElement;
-      if (r === "guarded" && (!a || a === document.body || a === button)) button.focus();
+      if (r === "guarded") keepFocus(button);
       return r;
     });
   };
@@ -134,7 +143,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
                 name={c.title}
                 copyLabel={`Copy command: ${c.title}`}
                 onCopyAction={(button) => copy(c, button)}
-                {...(sendToTerminal ? { onSend: () => send(sendToTerminal, c), sendLabel: `Send to terminal: ${c.title}` } : {})}
+                {...(sendToTerminal ? { onSend: (button: HTMLButtonElement | null) => send(sendToTerminal, c, button), sendLabel: `Send to terminal: ${c.title}` } : {})}
               />
             </div>
             {(c.msfMarker || c.viaTunnel || c.portClash || (c.dcByName && !hideDcNote)) && (

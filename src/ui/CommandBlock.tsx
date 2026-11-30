@@ -43,9 +43,10 @@ export interface CommandBlockProps {
   attached?: boolean;
   /**
    * Send to terminal (design spec §2.2): a button before Copy, and ⌘↵ while focus is in the block. The caller types the
-   * command into the terminal; without it the block has Copy alone.
+   * command into the terminal; without it the block has Copy alone. A click hands it the Send button, for a caller that
+   * holds the send back to keep focus on; ⌘↵ hands it null, since focus is already in the block.
    */
-  onSend?: () => void;
+  onSend?: (button: HTMLButtonElement | null) => void;
   /** Accessible name of the Send to terminal button when "Send to terminal" alone is ambiguous. */
   sendLabel?: string;
 }
@@ -84,7 +85,7 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
           if (e.defaultPrevented || !matches(SHORTCUTS.sendToTerminal, e.nativeEvent)) return;
           e.preventDefault();
           e.stopPropagation();
-          onSend();
+          onSend(null);
         })}
       >
         <pre
@@ -126,7 +127,7 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
             label={sendLabel ?? "Send to terminal"}
             shortcut={SHORTCUTS.sendToTerminal}
             {...(copyTabIndex !== undefined ? { tabIndex: copyTabIndex } : {})}
-            onClick={onSend}
+            onClick={(e) => onSend(e.currentTarget)}
           />
         )}
         <IconButton
