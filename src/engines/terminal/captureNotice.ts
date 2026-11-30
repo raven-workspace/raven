@@ -11,17 +11,17 @@ export interface NoticeEvent {
 
 /**
  * The event a session's notice is for: its newest finished command's, while Capture filed it. A later command,
- * filed or not, replaces it, so a skipped one (`cd`, a typo) shows none; once a command's notice is undone
- * (`undoneUpTo`, the newest undone in the session), no older one's comes back in its place.
+ * filed or not, replaces it, so a skipped one (`cd`, a typo) shows none; once a command's notice goes, undone or
+ * dismissed (`goneUpTo`, the newest such command in the session), neither it nor an older one's comes back.
  */
 export function noticeFor<E extends NoticeEvent>(
   events: readonly E[],
   sessionId: string,
-  undoneUpTo: number | undefined,
+  goneUpTo: number | undefined,
 ): Extract<E, { outcome: "filed" }> | null {
   let latest: E | null = null;
   for (const e of events) if (e.sessionId === sessionId && (!latest || e.commandId > latest.commandId)) latest = e;
-  if (!latest || latest.outcome !== "filed" || latest.commandId <= (undoneUpTo ?? 0)) return null;
+  if (!latest || latest.outcome !== "filed" || latest.commandId <= (goneUpTo ?? 0)) return null;
   return latest as Extract<E, { outcome: "filed" }>;
 }
 

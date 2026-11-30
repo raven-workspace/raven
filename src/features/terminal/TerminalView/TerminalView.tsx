@@ -18,8 +18,7 @@ import { RavenError } from "../../../types/errors";
 import { useFlash } from "../../../ui";
 import { useCaptureStore } from "../../capture/useCaptureStore";
 import { CaptureNotice } from "../CaptureNotice/CaptureNotice";
-import { noticeFor } from "../../../engines/terminal/captureNotice";
-import { undoneUpTo as undoneUpToIn, useCaptureNoticeStore } from "../useCaptureNoticeStore";
+import { dismissShownNotice, shownNotice, useCaptureNoticeStore } from "../useCaptureNoticeStore";
 import { TERMINAL_OPTIONS } from "../terminalOptions";
 import { trackCaptureMarks } from "./captureMarks";
 import { trackBracketedPaste } from "../bracketedPaste";
@@ -80,6 +79,15 @@ if (typeof window !== "undefined") {
   window.addEventListener("keydown", () => (lastInputByPointer = false), true);
 }
 
+/**
+ * The UI Events modifier keys (AltGraph and Linux's Super and Hyper among them): pressed alone, they type nothing into
+ * the pane, so they leave the capture notice up.
+ */
+const MODIFIER_KEYS = new Set([
+  "Alt", "AltGraph", "CapsLock", "Control", "Fn", "FnLock", "Hyper", "Meta", "NumLock", "OS", "ScrollLock", "Shift", "Super",
+  "Symbol", "SymbolLock",
+]);
+
 /** How long "Copied" shows after a link is copied: the same tick as a copy button's. */
 const COPIED_MS = 1200;
 
@@ -115,8 +123,10 @@ function shellPrompt(term: Terminal, ms: number): Promise<void> {
  * amber under the output says so, and what is typed after that is dropped. The tab stays, and nothing is retried.
  *
  * Capture's feedback is drawn here (design spec §2.3, RAV-130): a 2px accent mark beside each output row of a command
- * Capture filed (`trackCaptureMarks`), and under the output the capture notice for the session's last command, with
- * Undo. A skipped command, or one finished with Capture off, shows neither.
+ * Capture filed (`trackCaptureMarks`), and the capture notice for the session's last command, with Undo and X. A
+ * skipped command, or one finished with Capture off, shows neither. The notice floats over the screen's bottom-left
+ * corner (RAV-141), so showing it or taking it away never resizes the session. It goes on the first key typed into the
+ * pane (the key still reaches the shell), on X, on Undo, or when the next finished command replaces it.
  *
  * Keys are routed by `paneKeyRoute` (FR-18, design spec §3.2): Raven's chords pass to the window, ⌘C/⌘V (Ctrl+Shift+C/V
  * on Linux) copy the selection and paste as bracketed paste, and every other key is the shell's alone. The root
@@ -145,8 +155,9 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   const blank = blankSession === sessionId && !ended;
   // Whether the pane's focus arrived by keyboard (Tab, ^`): only then is its focus ring drawn (design spec §3.2).
   const [keyboardFocus, setKeyboardFocus] = useState(false);
-  const undoneUpTo = useCaptureNoticeStore((s) => undoneUpToIn(s, sessionId));
-  const notice = useCaptureStore((s) => noticeFor(s.events, sessionId, undoneUpTo));
+  const notices = useCaptureNoticeStore();
+  const events = useCaptureStore((s) => s.events);
+  const notice = shownNotice(events, notices, sessionId);
   const onLinkCopiedRef = useRef((url: string) => {
     setCopiedUrl(url);
     flashCopied();
@@ -250,10 +261,13 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     // xterm.js leaves a key the handler refuses alone, so Raven's chords go on to the window. The shell's keys stop
     // here, so none of Raven's listeners further up (a page's ⌥ keys, an uppercase letter xterm.js types on keypress)
     // ever hears them. xterm.js asks about keydown, keypress and keyup alike; copy and paste act on keydown only.
+    // A key typed into the pane (a paste too, but not a copy or a lone modifier) takes the capture notice away, and
+    // still goes on to the shell.
     term.attachCustomKeyEventHandler((e) => {
       const route = paneKeyRoute(e);
       if (route === "raven") return false;
       e.stopPropagation();
+      if (e.type === "keydown" && route !== "copy" && !MODIFIER_KEYS.has(e.key)) dismissShownNotice(sessionId);
       if (route === "shell" || route === "native") return true;
       if (e.type === "keydown") {
         e.preventDefault();
@@ -400,14 +414,25 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       className={cx("terminal-view", className)}
     >
       <div ref={screenRef} className="terminal-view__screen" />
-      {notice && (
-        // Undo takes the notice away with its button: the pane takes focus back.
-        <CaptureNotice
-          key={notice.commandId}
-          event={notice}
-          className="terminal-view__notice"
-          onUndone={() => termRef.current?.term.focus()}
-        />
+      {(notice || copied) && (
+        <div className="terminal-view__float">
+          {notice && (
+            // Undo and X take the notice away with their buttons: the pane takes focus back.
+            <CaptureNotice
+              key={notice.commandId}
+              event={notice}
+              className="terminal-view__notice"
+              onUndone={() => termRef.current?.term.focus()}
+              onDismissed={() => termRef.current?.term.focus()}
+            />
+          )}
+          {copied && (
+            <p role="status" className="terminal-view__copied">
+              <Check size={16} className="terminal-view__copied-icon" aria-hidden />
+              <span className="terminal-view__copied-text">Copied {copiedUrl}</span>
+            </p>
+          )}
+        </div>
       )}
       {ended && (
         <p role="status" className="terminal-view__ended">
@@ -417,12 +442,6 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       {blank && (
         <p role="status" className="terminal-view__ended">
           Raven couldn't redraw this terminal. Output from here on will show.
-        </p>
-      )}
-      {copied && (
-        <p role="status" className="terminal-view__copied">
-          <Check size={16} className="terminal-view__copied-icon" aria-hidden />
-          <span className="terminal-view__copied-text">Copied {copiedUrl}</span>
         </p>
       )}
     </div>
