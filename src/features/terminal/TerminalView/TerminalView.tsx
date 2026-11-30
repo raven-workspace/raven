@@ -18,8 +18,7 @@ import { RavenError } from "../../../types/errors";
 import { useFlash } from "../../../ui";
 import { useCaptureStore } from "../../capture/useCaptureStore";
 import { CaptureNotice } from "../CaptureNotice/CaptureNotice";
-import { noticeFor } from "../../../engines/terminal/captureNotice";
-import { noticeGoneUpTo, useCaptureNoticeStore } from "../useCaptureNoticeStore";
+import { dismissShownNotice, shownNotice, useCaptureNoticeStore } from "../useCaptureNoticeStore";
 import { TERMINAL_OPTIONS } from "../terminalOptions";
 import { trackCaptureMarks } from "./captureMarks";
 import { trackBracketedPaste } from "../bracketedPaste";
@@ -80,15 +79,14 @@ if (typeof window !== "undefined") {
   window.addEventListener("keydown", () => (lastInputByPointer = false), true);
 }
 
-/** Keys that only modify another: pressed alone, they type nothing into the pane. */
-const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn"]);
-
-/** The session's capture notice goes: the newest filed command's, if one shows (RAV-141). */
-function dismissNotice(sessionId: string) {
-  const goneUpTo = noticeGoneUpTo(useCaptureNoticeStore.getState(), sessionId);
-  const notice = noticeFor(useCaptureStore.getState().events, sessionId, goneUpTo);
-  if (notice) useCaptureNoticeStore.getState().dismiss(sessionId, notice.commandId);
-}
+/**
+ * The UI Events modifier keys (AltGraph and Linux's Super and Hyper among them): pressed alone, they type nothing into
+ * the pane, so they leave the capture notice up.
+ */
+const MODIFIER_KEYS = new Set([
+  "Alt", "AltGraph", "CapsLock", "Control", "Fn", "FnLock", "Hyper", "Meta", "NumLock", "OS", "ScrollLock", "Shift", "Super",
+  "Symbol", "SymbolLock",
+]);
 
 /** How long "Copied" shows after a link is copied: the same tick as a copy button's. */
 const COPIED_MS = 1200;
@@ -157,8 +155,9 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   const blank = blankSession === sessionId && !ended;
   // Whether the pane's focus arrived by keyboard (Tab, ^`): only then is its focus ring drawn (design spec §3.2).
   const [keyboardFocus, setKeyboardFocus] = useState(false);
-  const goneUpTo = useCaptureNoticeStore((s) => noticeGoneUpTo(s, sessionId));
-  const notice = useCaptureStore((s) => noticeFor(s.events, sessionId, goneUpTo));
+  const notices = useCaptureNoticeStore();
+  const events = useCaptureStore((s) => s.events);
+  const notice = shownNotice(events, notices, sessionId);
   const onLinkCopiedRef = useRef((url: string) => {
     setCopiedUrl(url);
     flashCopied();
@@ -268,7 +267,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       const route = paneKeyRoute(e);
       if (route === "raven") return false;
       e.stopPropagation();
-      if (e.type === "keydown" && route !== "copy" && !MODIFIER_KEYS.has(e.key)) dismissNotice(sessionId);
+      if (e.type === "keydown" && route !== "copy" && !MODIFIER_KEYS.has(e.key)) dismissShownNotice(sessionId);
       if (route === "shell" || route === "native") return true;
       if (e.type === "keydown") {
         e.preventDefault();

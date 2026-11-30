@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import type { CaptureEvent } from "../capture/useCaptureStore";
+import { noticeFor } from "../../engines/terminal/captureNotice";
+import { useCaptureStore, type CaptureEvent } from "../capture/useCaptureStore";
 
 /** A capture event for a command Capture filed. */
 export type FiledEvent = Extract<CaptureEvent, { outcome: "filed" }>;
@@ -37,6 +38,17 @@ export const noticeGoneUpTo = (s: CaptureNoticeState, sessionId: string): number
   if (undone === undefined) return dismissed;
   return dismissed === undefined ? undone : Math.max(undone, dismissed);
 };
+
+/** The notice `sessionId`'s pane shows (design spec §2.3): its newest filed command's, unless that one's notice went. */
+export const shownNotice = (events: readonly CaptureEvent[], notices: CaptureNoticeState, sessionId: string): FiledEvent | null =>
+  noticeFor(events, sessionId, noticeGoneUpTo(notices, sessionId));
+
+/** Dismisses the notice `sessionId`'s pane shows, if any (RAV-141). The entry and its marks stay. */
+export function dismissShownNotice(sessionId: string) {
+  const notices = useCaptureNoticeStore.getState();
+  const notice = shownNotice(useCaptureStore.getState().events, notices, sessionId);
+  if (notice) notices.dismiss(sessionId, notice.commandId);
+}
 
 /** Whether command `commandId`'s entry was undone from its notice. */
 export const wasUndone = (s: CaptureNoticeState, commandId: number): boolean => s.undone.some((u) => u.commandId === commandId);
