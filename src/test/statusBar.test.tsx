@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -102,6 +102,20 @@ describe("the status bar's cells", () => {
     await within(b).findByRole("group", { name: /^Dates/ });
     expect(within(b).queryByRole("group", { name: "Timebox" })).toBeNull();
     expect(within(b).queryByRole("button", { name: /Metasploit/ })).toBeNull();
+  });
+
+  it("a lab shows Rooted and Flags, and a client engagement leaves both out", async () => {
+    m.engagementGet.mockResolvedValue(sim({ kind: "lab", timeboxStart: null, timeboxMinutes: null }));
+    const lab = await bar();
+    await within(lab).findByRole("group", { name: "Rooted 0/3" });
+    expect(within(lab).getByRole("group", { name: "Flags 2/6" })).toBeInTheDocument();
+    cleanup();
+    m.engagementGet.mockResolvedValue(sim({ kind: "client", client: "Example Ltd", timeboxStart: null, timeboxMinutes: null }));
+    const client = await bar();
+    await within(client).findByRole("group", { name: /^Dates/ });
+    expect(within(client).queryByRole("group", { name: /^Rooted/ })).toBeNull();
+    expect(within(client).queryByRole("group", { name: /^Flags/ })).toBeNull();
+    expect(client).not.toHaveTextContent(/Rooted|Flags/);
   });
 });
 

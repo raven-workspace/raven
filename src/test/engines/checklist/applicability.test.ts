@@ -75,6 +75,18 @@ describe('applicableGoals', () => {
     expect(HOST_GOALS.find((g) => g.id === 'h-pe-proof')?.title).toBe('Capture proof.txt as root/SYSTEM in one frame');
   });
 
+  it('labs and exam sims keep the local.txt and proof.txt goals; a client engagement leaves both out', () => {
+    const flagGoals = (kind: 'exam-sim' | 'lab' | 'client') =>
+      all(goalsFor(host({ os: 'linux' }), onPorts(22), { kind })).filter((id) => id === 'h-orient-proof' || id === 'h-pe-proof');
+    expect(flagGoals('lab')).toEqual(['h-orient-proof', 'h-pe-proof']);
+    expect(flagGoals('exam-sim')).toEqual(['h-orient-proof', 'h-pe-proof']);
+    expect(flagGoals('client')).toEqual([]);
+    // The rest of the stages stay: only the flag captures go.
+    const client = goalsFor(host({ os: 'linux' }), onPorts(22), { kind: 'client' });
+    expect(ids(client, 'initial-foothold')).toContain('h-stab-shell');
+    expect(ids(client, 'privilege-escalation').at(-1)).toBe('h-pe-lin-kernel');
+  });
+
   it('initial-foothold stage lists goals in order', () => {
     const r = goalsFor(host({ os: 'windows' }), onPorts(445, 5985, 1433));
     expect(ids(r, 'initial-foothold')).toEqual([

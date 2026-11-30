@@ -64,6 +64,11 @@ export function hasTimebox(e: Pick<Engagement, "kind" | "timeboxMinutes">): e is
   return e.kind === "exam-sim" && e.timeboxMinutes !== null;
 }
 
+/** Whether the engagement keeps score in rooted hosts and flags: labs and exam sims do, a client engagement does not. */
+export function hasFlags(kind: EngagementKind): boolean {
+  return kind !== "client";
+}
+
 export function shortDate(ms: number, withYear: boolean): string {
   return new Date(ms).toLocaleDateString("en-US", {
     month: "short",

@@ -1,7 +1,7 @@
 import { useNow } from "../../../lib/keys";
 import type { Engagement } from "../../../types/engagement";
 import { useCleanupCounts } from "../../cleanup/queries";
-import { dateRange, EMPTY_PROGRESS, hasTimebox } from "../../engagements/format";
+import { dateRange, EMPTY_PROGRESS, hasFlags, hasTimebox } from "../../engagements/format";
 import { MsfLock } from "../../engagements/MsfLock/MsfLock";
 import { useEngagement } from "../../engagements/queries";
 import { Cell, useFitStrip } from "../../engagements/StatusStrip/StatusStrip";
@@ -26,6 +26,7 @@ const listenersText = (n: number) => `${n} ${n === 1 ? "listener" : "listeners"}
 /**
  * The status bar at the foot of the frame (design §1.5): LHOST, Listeners, the engagement's cells (Rooted, Flags,
  * Metasploit, Threads, Cleanup), then the timebox at the right end. An engagement with no timebox shows its dates there.
+ * Rooted and Flags are lab and exam-sim scores, so a client engagement leaves them out (RAV-102).
  */
 export function StatusBar({ engagementId }: { engagementId: string }) {
   const e = useEngagement(engagementId).data;
@@ -44,13 +45,14 @@ function Bar({ engagement: e }: { engagement: Engagement }) {
   const cleanup = useCleanupCounts().data?.[e.id] ?? 0;
   const listeners = useListenerCount(e.id);
   const { outer, inner } = useFitStrip(LAST_DROP);
+  const scored = hasFlags(e.kind);
   return (
     <div ref={outer} role="status" aria-label="Engagement status" className="status-bar">
       <div ref={inner} className="status-bar__cells">
         <LhostCell />
         <span data-drop={DROP.listeners}>{listenersText(listeners)}</span>
-        <Cell label="Rooted" value={progress ? `${progress.hostsRooted}/${progress.hostsTotal}` : dash} step={DROP.rooted} tone={tone} />
-        <Cell label="Flags" value={progress ? `${progress.flagsFound}/${progress.flagsTotal}` : dash} step={DROP.flags} tone={tone} />
+        {scored && <Cell label="Rooted" value={progress ? `${progress.hostsRooted}/${progress.hostsTotal}` : dash} step={DROP.rooted} tone={tone} />}
+        {scored && <Cell label="Flags" value={progress ? `${progress.flagsFound}/${progress.flagsTotal}` : dash} step={DROP.flags} tone={tone} />}
         {e.kind === "exam-sim" && <MsfLock engagement={e} step={DROP.msf} />}
         {threads > 0 && <Cell label="Threads" value={String(threads)} step={DROP.threads} />}
         {cleanup > 0 && <Cell label="Cleanup" value={String(cleanup)} step={DROP.cleanup} />}

@@ -14,6 +14,7 @@ import {
   EMPTY_PROGRESS,
   dateRange,
   formatDuration,
+  hasFlags,
   hasTimebox,
   timeLeft,
   timeboxElapsed,
@@ -119,8 +120,13 @@ export function StatusStrip({ engagement: e, named = false }: { engagement: Enga
         ) : (
           <Cell label="Dates" value={dateRange(e.startsAt, e.endsAt, now)} />
         )}
-        <Cell label="Rooted" value={progress ? `${progress.hostsRooted}/${progress.hostsTotal}` : dash} step={STEP.rooted} tone={failed ? "warn" : undefined} />
-        <Cell label="Flags" value={progress ? `${progress.flagsFound}/${progress.flagsTotal}` : dash} step={STEP.flags} tone={failed ? "warn" : undefined} />
+        {/* Rooted and Flags are lab and exam-sim scores: a client engagement leaves them out. */}
+        {hasFlags(e.kind) && (
+          <Cell label="Rooted" value={progress ? `${progress.hostsRooted}/${progress.hostsTotal}` : dash} step={STEP.rooted} tone={failed ? "warn" : undefined} />
+        )}
+        {hasFlags(e.kind) && (
+          <Cell label="Flags" value={progress ? `${progress.flagsFound}/${progress.flagsTotal}` : dash} step={STEP.flags} tone={failed ? "warn" : undefined} />
+        )}
         {e.kind === "exam-sim" && <MsfLock engagement={e} step={STEP.msf} />}
         {threads > 0 && <Cell label="Threads" value={String(threads)} step={STEP.threads} />}
         {cleanup > 0 && <Cell label="Cleanup" value={String(cleanup)} step={STEP.cleanup} />}

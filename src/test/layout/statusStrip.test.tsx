@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
@@ -51,6 +51,21 @@ describe("status strip and title bar", () => {
       .filter((s) => /^(Dates|Timebox|Rooted|Flags|Metasploit|Threads|Cleanup|LHOST)$/.test(s.textContent ?? "") && s.children.length === 0)
       .map((s) => s.textContent);
     expect(labels).toEqual(["Dates", "Rooted", "Flags", "Metasploit", "LHOST"]);
+  });
+
+  it("a lab shows Rooted and Flags; a client engagement leaves both out", async () => {
+    m.engagementGet.mockResolvedValue({ ...E1, kind: "lab" });
+    const lab = await mountStrip();
+    await within(lab).findByText("LHOST");
+    expect(within(lab).getByText("Rooted")).toBeInTheDocument();
+    expect(within(lab).getByText("Flags")).toBeInTheDocument();
+    cleanup();
+    m.engagementGet.mockResolvedValue({ ...E1, kind: "client", client: "Example Ltd" });
+    const client = await mountStrip();
+    await within(client).findByText("LHOST");
+    expect(within(client).queryByText("Rooted")).toBeNull();
+    expect(within(client).queryByText("Flags")).toBeNull();
+    expect(within(client).getByText("Dates")).toBeInTheDocument();
   });
 
   it("with a timebox, open threads and cleanup, every cell is in the documented order", async () => {
