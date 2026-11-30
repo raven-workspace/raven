@@ -154,6 +154,39 @@ describe("CommandList Send to terminal, multi-line into a shell without brackete
     expect(send).toHaveBeenLastCalledWith("e1", null, MULTI.copied);
   });
 
+  it("a freshly opened session whose pane has read no output yet: holds back, saying the shell may run each line", async () => {
+    const send = vi.spyOn(useTerminalPanelStore.getState(), "sendToTerminal").mockResolvedValue();
+    const user = userEvent.setup();
+    list({ commands: [MULTI] });
+    expect(bracketedPaste("s1")).toBeNull();
+    await user.click(sendButton("Stage it"));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("3 lines, and this shell may run each as it arrives. Press ⌘↵ again to send anyway");
+    await user.click(sendButton("Stage it"));
+    expect(send).toHaveBeenCalledExactlyOnceWith("e1", null, MULTI.copied);
+  });
+
+  it("no session open, so Send would open one: holds back first; the second press opens it and sends", async () => {
+    useTerminalPanelStore.setState({ byEngagement: {} });
+    const send = vi.spyOn(useTerminalPanelStore.getState(), "sendToTerminal").mockResolvedValue();
+    const user = userEvent.setup();
+    list({ commands: [MULTI] });
+    await user.click(sendButton("Stage it"));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("3 lines, and this shell may run each as it arrives");
+    await user.click(sendButton("Stage it"));
+    expect(send).toHaveBeenCalledExactlyOnceWith("e1", null, MULTI.copied);
+  });
+
+  it("no session open: a single-line command sends on the first press", async () => {
+    useTerminalPanelStore.setState({ byEngagement: {} });
+    const send = vi.spyOn(useTerminalPanelStore.getState(), "sendToTerminal").mockResolvedValue();
+    const user = userEvent.setup();
+    list();
+    await user.click(sendButton("Fetch it"));
+    expect(send).toHaveBeenCalledExactlyOnceWith("e1", null, CMD.copied);
+  });
+
   it("a Copy drops the hold-back: the next Send warns again", async () => {
     await shell("\x1b[?2004l");
     vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();

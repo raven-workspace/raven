@@ -11,8 +11,11 @@ import { focusedSession, useTerminalPanelStore } from "./useTerminalPanelStore";
  */
 export const TerminalEngagementContext = createContext<string | null>(null);
 
-/** What a Send did: typed the text, or held it back because its `lines` would each run as they arrive (RAV-157). */
-export type SendResult = { held: false } | { held: true; lines: number };
+/**
+ * What a Send did: typed the text, or held it back because its `lines` may each run as they arrive (RAV-157). `known`:
+ * the shell has bracketed paste off, rather than a mode no pane has read yet.
+ */
+export type SendResult = { held: false } | { held: true; lines: number; known: boolean };
 
 /** Send to terminal: type `text` unless held back; `anyway` (the second press of a held-back Send) skips the check. */
 export type SendToTerminal = (text: string, options?: { anyway?: boolean }) => SendResult;
@@ -20,8 +23,9 @@ export type SendToTerminal = (text: string, options?: { anyway?: boolean }) => S
 /**
  * Send to terminal for the engagement in view: types the text into its focused pane without Enter and focuses that
  * pane, showing the panel or opening a session pinned to the Target first (`sendToTerminal`). A multi-line command for
- * a shell that has bracketed paste off, as its pane last read it, is held back instead and types nothing
- * (`heldBackLines`): the caller warns, and a second press sends it `anyway`. Null where there is no terminal panel.
+ * a shell not known to have bracketed paste on (off as its pane last read it, or no pane has read it, a session about
+ * to open included) is held back instead and types nothing (`heldBackLines`): the caller warns, and a second press
+ * sends it `anyway`. Null where there is no terminal panel.
  */
 export function useSendToTerminal(): SendToTerminal | null {
   const engagementId = useContext(TerminalEngagementContext);
@@ -29,8 +33,9 @@ export function useSendToTerminal(): SendToTerminal | null {
   return (text, { anyway = false } = {}) => {
     if (!anyway) {
       const session = focusedSession(engagementId);
-      const lines = heldBackLines(sendableText(text), session === null ? null : bracketedPaste(session));
-      if (lines > 0) return { held: true, lines };
+      const mode = session === null ? null : bracketedPaste(session);
+      const lines = heldBackLines(sendableText(text), mode);
+      if (lines > 0) return { held: true, lines, known: mode === false };
     }
     const target = useTargetStore.getState().byEngagement[engagementId] ?? null;
     void useTerminalPanelStore.getState().sendToTerminal(engagementId, target, text);

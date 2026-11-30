@@ -16,11 +16,12 @@ export function sendableText(text: string): string {
 
 /**
  * How many lines Send to terminal holds back (RAV-157): those of a multi-line `text` (as `sendableText` leaves it) going
- * to a shell that has bracketed paste off, which would run every line but the last as it arrives. Zero, so it sends at
- * once, for one line, or with bracketed paste on, or while the shell's mode is unknown (`null`: no pane has drawn it).
+ * to a shell not known to have bracketed paste on, which may run every line but the last as it arrives. A mode no pane
+ * has read yet (`null`: a session not drawn since it opened or the webview reloaded, or none open yet) counts as off.
+ * Zero, so it sends at once, for one line or with bracketed paste on.
  */
 export function heldBackLines(text: string, bracketedPaste: boolean | null): number {
-  if (bracketedPaste !== false) return 0;
+  if (bracketedPaste === true) return 0;
   const lines = text.split("\n").length;
   return lines > 1 ? lines : 0;
 }

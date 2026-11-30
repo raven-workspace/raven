@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { cx } from "../../../lib/cx";
 import { Link, useParams } from "react-router";
 import { ChipSet, Chip, CommandBlock, useSurfaceShortcuts, type Hint } from "../../../ui/index";
 import { keyLabel, SHORTCUTS } from "../../../lib/shortcuts";
@@ -54,7 +55,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
   const send = (to: NonNullable<typeof sendToTerminal>, c: FilledCommand) => {
     const r = to(c.copied, { anyway: heldFor(c) !== null });
     setHeldSend(r.held
-      ? { id: c.id, text: c.copied, hint: `${r.lines} lines, and this shell would run each as it arrives. Press ${keyLabel(SHORTCUTS.sendToTerminal)} again to send anyway` }
+      ? { id: c.id, text: c.copied, hint: `${r.lines} lines, and this shell ${r.known ? "would" : "may"} run each as it arrives. Press ${keyLabel(SHORTCUTS.sendToTerminal)} again to send anyway` }
       : null);
   };
   useSurfaceShortcuts("Command blocks", SEND_HINTS, sendToTerminal !== null && commands.length > 0);
@@ -72,52 +73,53 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
 
   return (
     <ul className="command-list">
-      {commands.map((c) => (
-        <li key={c.id} className="command-list__item">
-          <div className="command-list__head">
-            <span data-testid="command-desc" className={strongTitles ? "command-list__desc command-list__desc--strong" : "command-list__desc"}>{c.title}</span>
-            {heldFor(c) ? (
-              <span role="status" className="command-list__status command-list__status--warn">{heldFor(c)}</span>
-            ) : guard.forKey === copyKey(guardAs ?? c) && (!guardAs || statusId === c.id) && (guard.hint || guard.confirm) && (
-              <span role="status" className={guard.hint || c.unresolved.length > 0 ? "command-list__status command-list__status--warn" : "command-list__status"}>
-                {guard.hint ?? guard.confirm}
-              </span>
+      {commands.map((c) => {
+        // The block's note: a held-back Send's, else the copy guard's when it belongs here. Both hold-backs warn.
+        const held = heldFor(c);
+        const guarded = guard.forKey === copyKey(guardAs ?? c) && (!guardAs || statusId === c.id) ? (guard.hint ?? guard.confirm) : null;
+        const note = held ?? guarded;
+        const warn = held !== null || guard.hint !== null || c.unresolved.length > 0;
+        return (
+          <li key={c.id} className="command-list__item">
+            <div className="command-list__head">
+              <span data-testid="command-desc" className={strongTitles ? "command-list__desc command-list__desc--strong" : "command-list__desc"}>{c.title}</span>
+              {note && <span role="status" className={cx("command-list__status", warn && "command-list__status--warn")}>{note}</span>}
+            </div>
+            <div data-testid="command-block">
+              <CommandBlock
+                text={c.shown}
+                tokens={c.tokens ?? []}
+                name={c.title}
+                copyLabel={`Copy command: ${c.title}`}
+                onCopyAction={(button) => copy(c, button)}
+                {...(sendToTerminal ? { onSend: () => send(sendToTerminal, c), sendLabel: `Send to terminal: ${c.title}` } : {})}
+              />
+            </div>
+            {(c.msfMarker || c.viaTunnel || c.portClash || (c.dcByName && !hideDcNote)) && (
+              <ChipSet>
+                {c.dcByName && !hideDcNote && <Chip title="No Kerberos/LDAP seen: the DC was picked by its host name">DC (by name)</Chip>}
+                {c.msfMarker && <Chip>uses your one Metasploit host</Chip>}
+                {c.portClash && (
+                  <Chip variant="warn" title={`A listener on ${c.portClash.port} is already in the log; a second reverse shell on it will clash`}>
+                    port {c.portClash.port} already has a listener; try {c.portClash.suggested}
+                  </Chip>
+                )}
+                {c.viaTunnel && (() => {
+                  const label = c.viaTunnel.down ? `via tunnel on ${c.viaTunnel.viaHostName} (down)` : `via tunnel on ${c.viaTunnel.viaHostName}`;
+                  const variant = c.viaTunnel.down ? "warn" : "default";
+                  // Outside an engagement there is no Network to open: the note stays a plain chip.
+                  if (!engagementId) return <Chip variant={variant}>{label}</Chip>;
+                  return (
+                    <Link to={sectionPath(engagementId, "network")} state={{ hostId: c.viaTunnel.viaHostId }} className="command-list__tunnel-link">
+                      <Chip variant={variant}>{label}</Chip>
+                    </Link>
+                  );
+                })()}
+              </ChipSet>
             )}
-          </div>
-          <div data-testid="command-block">
-            <CommandBlock
-              text={c.shown}
-              tokens={c.tokens ?? []}
-              name={c.title}
-              copyLabel={`Copy command: ${c.title}`}
-              onCopyAction={(button) => copy(c, button)}
-              {...(sendToTerminal ? { onSend: () => send(sendToTerminal, c), sendLabel: `Send to terminal: ${c.title}` } : {})}
-            />
-          </div>
-          {(c.msfMarker || c.viaTunnel || c.portClash || (c.dcByName && !hideDcNote)) && (
-            <ChipSet>
-              {c.dcByName && !hideDcNote && <Chip title="No Kerberos/LDAP seen: the DC was picked by its host name">DC (by name)</Chip>}
-              {c.msfMarker && <Chip>uses your one Metasploit host</Chip>}
-              {c.portClash && (
-                <Chip variant="warn" title={`A listener on ${c.portClash.port} is already in the log; a second reverse shell on it will clash`}>
-                  port {c.portClash.port} already has a listener; try {c.portClash.suggested}
-                </Chip>
-              )}
-              {c.viaTunnel && (() => {
-                const label = c.viaTunnel.down ? `via tunnel on ${c.viaTunnel.viaHostName} (down)` : `via tunnel on ${c.viaTunnel.viaHostName}`;
-                const variant = c.viaTunnel.down ? "warn" : "default";
-                // Outside an engagement there is no Network to open: the note stays a plain chip.
-                if (!engagementId) return <Chip variant={variant}>{label}</Chip>;
-                return (
-                  <Link to={sectionPath(engagementId, "network")} state={{ hostId: c.viaTunnel.viaHostId }} className="command-list__tunnel-link">
-                    <Chip variant={variant}>{label}</Chip>
-                  </Link>
-                );
-              })()}
-            </ChipSet>
-          )}
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
