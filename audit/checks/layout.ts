@@ -92,18 +92,23 @@ export function collectLayoutIssues(): RawIssue[] {
     add("page-overflow", null, `scrollWidth ${de.scrollWidth} > innerWidth ${window.innerWidth}`, "html");
   }
 
-  // document-scroll: the window itself never scrolls (Raven scrolls inside its own panes). Catches what page-overflow
-  // can't, e.g. absolutely placed children escaping a pane's scroller and growing the document.
+  // document-scroll: the window itself never scrolls and the frame never overflows it (DESIGN.md, Scrolling); Raven
+  // scrolls inside its own panes. Catches what page-overflow can't, e.g. absolutely placed children escaping a pane's
+  // scroller and growing the document. Raven's html and body are both overflow: hidden, which makes body clip its own
+  // overflow: the document then measures the window whatever the frame does, so body is measured too.
   {
     const se = document.scrollingElement ?? de;
     const before = { x: window.scrollX, y: window.scrollY };
     window.scrollTo(0, 5000);
     const moved = window.scrollY;
     window.scrollTo(before.x, before.y);
-    const tall = se.scrollHeight > window.innerHeight + TOL;
-    const wide = se.scrollWidth > window.innerWidth + TOL;
+    const boxes = [se, document.body];
+    const height = Math.max(...boxes.map((b) => b.scrollHeight));
+    const width = Math.max(...boxes.map((b) => b.scrollWidth));
+    const tall = height > window.innerHeight + TOL;
+    const wide = width > window.innerWidth + TOL;
     if (tall || wide || moved > 0) {
-      add("document-scroll", null, `the window scrolls: scrollHeight ${se.scrollHeight} / innerHeight ${window.innerHeight}, scrollWidth ${se.scrollWidth} / innerWidth ${window.innerWidth}, scrollTo(0, 5000) reached y=${moved}`, "html");
+      add("document-scroll", null, `the window overflows: scrollHeight ${height} / innerHeight ${window.innerHeight}, scrollWidth ${width} / innerWidth ${window.innerWidth}, scrollTo(0, 5000) reached y=${moved}`, "html");
     }
   }
 
