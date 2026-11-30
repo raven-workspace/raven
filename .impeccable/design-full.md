@@ -17,17 +17,17 @@ colors:
   warn: "#e0a030"
 typography:
   title:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "20px"
     fontWeight: 600
     lineHeight: "28px"
   heading:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "15px"
     fontWeight: 600
     lineHeight: "22px"
   body:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: "20px"
@@ -37,23 +37,23 @@ typography:
     fontWeight: 400
     lineHeight: "20px"
   meta:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "13px"
     fontWeight: 400
     lineHeight: "18px"
   label:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "12px"
     fontWeight: 600
     lineHeight: "16px"
     letterSpacing: "0.08em"
   read-title:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "24px"
     fontWeight: 600
     lineHeight: "32px"
   read:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "15px"
     fontWeight: 400
     lineHeight: "26px"
@@ -144,7 +144,7 @@ The Manual is the one reading surface, and it adds two reading roles that nothin
 | meta | 13 / 18 | 400 | UI | Helper text, secondary row lines, hint labels, warnings, empty-state text, field labels |
 | label | 12 / 16 | 600, uppercase, +0.08em | UI | Section labels only |
 
-**Fonts.** UI is Jost (variable, weight 100–900, upright and italic) and Mono is Ioskeley Mono Term, the Nerd Font Mono build (400, 500, 600 and 700), both bundled from `src/assets/fonts`. Mono sets code, data, every key hint and the terminal. While Jost loads, "Jost Fallback" stands in: local Arial scaled to Jost's widths and vertical metrics (`size-adjust` 95.9%, ascent 111.5%, descent 39.1%), so the swap doesn't reflow text. It isn't a separate typeface; never set it directly.
+**Fonts.** UI is Jost (variable, weight 100–900, upright and italic) and Mono is Ioskeley Mono Term, the Term build, so every glyph is one cell (400, 500, 600, 700 and italic), both bundled from `src/assets/fonts`. Mono sets code, data, every key hint and the terminal. While Jost loads, "Jost Fallback" stands in: local Arial scaled to Jost's widths and vertical metrics (`size-adjust` 95.9%, ascent 111.5%, descent 39.1%), so the swap doesn't reflow text. Jost has no key glyphs, so "Ioskeley Mono Term Keys" fills them in: the mono file, limited by `unicode-range` to the arrows and ⌃ ⌘ ⌥ ⇧ ⇥ ↵ ⌫ ⌦ ⎋, for a key that sits in a sentence. A key hint is still set wholly in mono, through `KeyText`. It isn't a separate typeface; never set it directly.
 
 ### Named Rules
 
@@ -280,7 +280,7 @@ One `HintLine` component; feature code never builds hint strings.
 - A single line that never wraps. Each hint has a priority. When the container is too narrow, the lowest-priority hints drop out, and a final `?` hint opens the full list.
 - At most 5 hints visible. The primary action comes first and Esc/close last.
 - **Kbd:** 20px tall, at least 20px wide, 12px Ioskeley Mono Term, `--fg-2` on `--surface`, with a `--line-strong` border.
-  - Modifier and arrow keys are symbols (⌘ ⌥ 󰜷 ↵ ⇥ → ←). Shift is 󰜷 (U+F0737, Ioskeley's Nerd Font up arrow), never ⇧: only the mono face has it, so a key is never set in Jost (`SHIFT_GLYPH`, `src/lib/shortcuts.ts`).
+  - Modifier and arrow keys are symbols (⌘ ⌥ ⇧ ↵ ⇥ → ←). In a key hint, Shift is drawn as Phosphor's `ArrowFatUp` (`KeyText`, `src/ui`), 1em square, and read to screen readers as ⇧; the design spec's 󰜷 is overridden (RAV-184).
   - Named keys are words in Title case (`Esc`, `Tab`, `Space`).
   - A range is one cap: `⌥1–6`.
 - Shortcuts also live in the tooltips of the controls they trigger, so hint lines stay short.

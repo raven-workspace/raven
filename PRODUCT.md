@@ -202,7 +202,7 @@ The checklist (what they've done, what their options are next) and the host fact
 ## Brand Commitments
 
 - The name is Raven.
-- The theme is called **Ink**: dark, with a single accent colour and no red. Destructive actions use the warning amber. The interface font is Jost; commands, code, data, key hints and the terminal use Ioskeley Mono Term (the Nerd Font Mono build), which also draws Shift as 󰜷 in every key hint.
+- The theme is called **Ink**: dark, with a single accent colour and no red. Destructive actions use the warning amber. The interface font is Jost; commands, code, data, key hints and the terminal use Ioskeley Mono Term. Key hints draw Shift as an up-arrow icon.
 - The incumbent visual system is the design authority for refinements.
 
 ## Evidence on Hand

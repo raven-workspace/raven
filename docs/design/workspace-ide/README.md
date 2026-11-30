@@ -29,10 +29,10 @@ The [owner overrides](#owner-overrides) win over all of these.
 
 ## Type
 
-- **UI: Jost.** **Code, key hints and the terminal: Ioskeley Mono Term** (the Nerd Font Mono build). Body stays 14px.
-- **Shift is written `󰜷`** (U+F0737, Ioskeley's Nerd Font bold up arrow), never ⇧. Only the mono font has it, so every key hint renders in `--font-mono`; in any other font it shows as an empty box. In the app, `SHIFT_GLYPH` in `src/lib/shortcuts.ts` draws it; definitions, code and docs still write ⇧, because nothing outside the app has the font.
-- The fonts the mockups embed are web subsets. The app bundles the full fonts (`src/assets/fonts/`, and for the exam PDF `src-tauri/fonts/`).
-- Spec 2 §2.4's terminal row keeps the repo's RAV-124 wording, 20px rows at `lineHeight` 20/17: xterm.js multiplies the glyph's height, and Ioskeley Mono Term's 13px glyph measures 17, as JetBrains Mono's did. The 2026-11-30 export says "lineHeight 20/13", the pre-RAV-124 text.
+- **UI: Jost.** **Code, key hints and the terminal: Ioskeley Mono Term.** Body stays 14px.
+- The specs and mockups write Shift as `󰜷` (U+F0737, the Nerd Font build's bold up arrow). The app draws Phosphor's `ArrowFatUp` instead: see the owner override below.
+- The fonts the mockups embed are web subsets. The app bundles the full Term build (`src/assets/fonts/`, and for the exam PDF `src-tauri/fonts/`), without Nerd Font icons.
+- Spec 2 §2.4's terminal row keeps the repo's RAV-124 wording, 20px rows with `lineHeight` over xterm.js's glyph height: Ioskeley Mono Term's 13px glyph measures 16, so it's 20/16. The 2026-11-30 export says "lineHeight 20/13", the pre-RAV-124 text.
 
 ## Owner overrides
 
@@ -45,6 +45,7 @@ The owner has changed these after the hand-off. **They win over the specs and th
 | §2.2 Host page, Facts | Nothing; the app gave each fact group's toggle a "Fold / Open {title}" tooltip (RAV-22) | No tooltip on the toggles, in either shell: the label is on screen. Services' `S` is listed in the Shortcuts popover instead. See `DESIGN.md`: no tooltip on a control whose label is already visible. | RAV-101 |
 | §3.2 When the terminal has focus | Every key without ⌘ goes to the shell, except ⌃\` and ⌃⇧\` | Every key without ⌘ goes to the shell, except ⌃\`, ⌃⇧\` and ⌃⇧M (Maximize terminal). Most shells read ⌃⇧M as Ctrl+M (Enter), so the shell loses nothing. | RAV-134 |
 | §1.2 Rail, App group | Lock is an IconButton ("Lock · ⌘L") that locks on a click, and nothing more | Lock still locks on a click, and gains a context menu (right-click, the keyboard's menu key or ⇧F10) of two items: "Lock" with ⌘L, and "Lock and clear" with ⌥⌘L (Ctrl+Alt+Shift+L on Linux), which also wipes every terminal session's scrollback. Lock and clear is amber on hover and focus, as a destructive menu item is. | RAV-83 |
+| §3 and every key hint (Spec 3's lede, the mockups) | Shift is written `󰜷` (U+F0737, Ioskeley Mono Term's Nerd Font bold up arrow), and every key hint is in `--font-mono` | Shift is Phosphor's `ArrowFatUp` (`KeyText` in `src/ui`), 1em square, read to screen readers as ⇧. Key hints stay in `--font-mono`, and the mono font is the Term build without Nerd Font icons, so no icon licences ship. Text that can't hold an icon (a native `title`, an `aria-label`) keeps ⇧. | RAV-184 |
 
 ## How to use it for UI work
 

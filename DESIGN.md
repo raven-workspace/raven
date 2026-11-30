@@ -17,17 +17,17 @@ colors:
   warn: "#e0a030"
 typography:
   title:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "20px"
     fontWeight: 600
     lineHeight: "28px"
   heading:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "15px"
     fontWeight: 600
     lineHeight: "22px"
   body:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: "20px"
@@ -37,23 +37,23 @@ typography:
     fontWeight: 400
     lineHeight: "20px"
   meta:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "13px"
     fontWeight: 400
     lineHeight: "18px"
   label:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "12px"
     fontWeight: 600
     lineHeight: "16px"
     letterSpacing: "0.08em"
   read-title:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "24px"
     fontWeight: 600
     lineHeight: "32px"
   read:
-    fontFamily: "Jost, Jost Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "15px"
     fontWeight: 400
     lineHeight: "26px"
@@ -118,7 +118,7 @@ Don't:
 - Don't use amber at rest for an action, or more than one amber control at rest per screen.
 - Don't put Delete in a persistent header.
 - Don't put a bordered `Kbd` inside a bordered button, or an "esc" cap in a dialog corner.
-- Don't draw Shift as ⇧ in the UI: it's 󰜷 (U+F0737, Ioskeley Mono Term's Nerd Font up arrow), which only the mono face has, so a key hint is always set in `--font-mono`. Docs and code write ⇧.
+- Don't draw Shift as the ⇧ character in a key hint: it's Phosphor's `ArrowFatUp`, through `KeyText`, which also reads it to screen readers as ⇧. Text that can't hold an icon (a native `title`, an `aria-label`, a notice built as a string) keeps ⇧. Docs and code write ⇧.
 - Don't put a tooltip on a control whose label is already visible. Tooltips are for icon-only controls and for naming a key.
 - Don't use text glyphs (✓ ? ◐ ○ ▸ ▾ ⌄) as icons.
 - Don't use a brand logo for a tool-agnostic action.
