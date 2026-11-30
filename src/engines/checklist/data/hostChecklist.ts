@@ -38,6 +38,8 @@ const BRUTE: GoalApplies = { ports: [21, 22, 445, 1433, 3389, 5985], services: [
 const SCANNED: GoalApplies = { ports: [] };
 const LIN: GoalApplies = { os: ['linux'] };
 const WIN: GoalApplies = { os: ['windows'] };
+/** The local.txt and proof.txt captures: labs and exam sims score in flags, a client engagement has none (RAV-102). */
+const FLAGGED: GoalApplies = { kinds: ['lab', 'exam-sim'] };
 
 const g = (
   stage: string,
@@ -128,6 +130,7 @@ const initialFoothold: ChecklistGoal[] = withPlaybook([
     'h-orient-proof',
     'Capture local.txt with proof in one frame',
     'From the stabilized interactive shell (web-shell proof does not count): local.txt or user.txt plus whoami, hostname and IP in one command. Take it even when the host has no local flag: it is the proof of access.',
+    FLAGGED,
   ),
   g(IF, 'Right after landing', 'h-foot-arrived', 'Log how you got in', 'The hop chain is what the report and the stuck check are built from.'),
 ]);
@@ -162,7 +165,7 @@ const privilegeEscalation: ChecklistGoal[] = withPlaybook([
     'h-pe-proof',
     'Capture proof.txt as root/SYSTEM in one frame',
     'proof.txt (or root.txt) plus whoami, hostname and IP in one command from the root/SYSTEM shell: points only count with that frame.',
-    { os: ['linux', 'windows'] },
+    { os: ['linux', 'windows'], ...FLAGGED },
   ),
 ]);
 
