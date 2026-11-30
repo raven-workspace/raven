@@ -1,0 +1,14 @@
+@use "@/styles/abstracts" as *;
+
+@layer features {
+  // A Lock menu item: its label, then its key, set apart as a tooltip's key is.
+  .lock-button__item {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    gap: var(--space-lg);
+  }
+
+  .lock-button__key {
+    @include mono;
+    color: var(--muted);
+  }
+}

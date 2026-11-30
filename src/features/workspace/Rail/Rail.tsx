@@ -7,7 +7,6 @@ import {
   Key,
   ListBullets,
   ListChecks,
-  Lock,
   NotePencil,
   Package,
   ShareNetwork,
@@ -24,7 +23,8 @@ import { IconButton, RavenMark, TitleBarShortcuts, type Hint } from "../../../ui
 import { TabMarker } from "../../../ui/TabMarker";
 import { SECTIONS, sectionPath } from "../../engagements/sections/sections";
 import { useTerminalPanelStore } from "../../terminal/useTerminalPanelStore";
-import { useVaultLock } from "../../vault/VaultGate/VaultGate";
+import { useVaultLock, useVaultLockAndClear } from "../../vault/VaultGate/VaultGate";
+import { LockButton } from "../LockButton/LockButton";
 import { useOpenView } from "../useDrawerTabs";
 import { useExplorerStore } from "../useExplorerStore";
 import { useRoute } from "../useRoute";
@@ -57,6 +57,7 @@ const EVERYWHERE: Hint[] = [
   { keys: SHORTCUTS.closeTab, label: "close tab", priority: 1 },
   { keys: SHORTCUTS.search, label: "search", priority: 1 },
   { keys: SHORTCUTS.lock, label: "lock", priority: 1 },
+  { keys: SHORTCUTS.lockAndClear, label: "lock and clear", priority: 1 },
   { keys: SHORTCUTS.settings, label: "settings", priority: 1 },
 ];
 
@@ -105,6 +106,7 @@ export function Rail({ engagementId }: { engagementId: string }) {
   const terminalShown = useTerminalPanelStore((s) => s.shown);
   const { openReference, openNotes } = useOpenView();
   const lock = useVaultLock();
+  const lockAndClear = useVaultLockAndClear();
   const openSettings = () => void navigate("/settings");
 
   // ⌘, opens Settings. A chord, so `isFreeKey` doesn't apply; a dialog, or the report editor's own ⌘, (subscript),
@@ -169,14 +171,7 @@ export function Rail({ engagementId }: { engagementId: string }) {
       </div>
       <div className="rail__app">
         <TitleBarShortcuts everywhere={EVERYWHERE} place="rail" />
-        <IconButton
-          icon={Lock}
-          label="Lock"
-          shortcut={SHORTCUTS.lock}
-          tooltipSide="right"
-          aria-keyshortcuts={ariaKeys(SHORTCUTS.lock)}
-          onClick={() => lock?.()}
-        />
+        <LockButton onLock={() => lock?.()} onLockAndClear={() => lockAndClear?.()} />
         <IconButton
           icon={Gear}
           label="Settings"

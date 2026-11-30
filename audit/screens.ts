@@ -629,6 +629,14 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.keyboard.press("?");
     },
   },
+  {
+    // The rail's Lock button's context menu: Lock, and Lock and clear (RAV-83, the README's owner override for §1.2).
+    id: "workspace-lock-menu", path: workspace(E), ready: "role=menu[name='Lock']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Lock" }).click({ button: "right" });
+    },
+  },
   { id: "workspace-notes-tab", path: workspace(`${E}/notes/${AUDIT_IDS.webHost}`), ready: "role=region[name=/^Notes: /]", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-arsenal-tab", path: workspace(`${E}/arsenal`), ready: "role=main[name='Arsenal']", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-manual-tab", path: workspace(`${E}${MANUAL_LONG}`), ready: `${NOTE_PANE} article[aria-label='Zz Status Codes'] table`, widths: [1100, 1440], setup: chromeReady },

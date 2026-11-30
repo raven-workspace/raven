@@ -86,6 +86,8 @@ export const api = {
   vaultCreate: (password: string) => call<null>("vault_create", { password }),
   vaultUnlock: (password: string) => call<UnlockResult>("vault_unlock", { password }),
   vaultLock: () => call<null>("vault_lock"),
+  /** Lock and clear: locks as `vaultLock` does, and wipes every terminal session's scrollback. */
+  vaultLockAndClear: () => call<null>("vault_lock_and_clear"),
 
   settingsGet: () => call<Settings>("settings_get"),
   settingsUpdate: (patch: SettingsPatch) => call<Settings>("settings_update", { patch }),
@@ -136,6 +138,7 @@ export const api = {
     call<Engagement>("engagement_set_timebox_paused", { id, paused }),
   /** Turns Capture (terminal spec §7) on or off for the engagement. */
   engagementSetCapture: (id: string, on: boolean) => call<Engagement>("engagement_set_capture", { id, on }),
+  engagementSetClearTerminalOnLock: (id: string, on: boolean) => call<Engagement>("engagement_set_clear_terminal_on_lock", { id, on }),
   engagementDelete: (id: string) => call<null>("engagement_delete", { id }),
 
   hostsList: (engagementId: string) => call<Host[]>("hosts_list", { engagementId }),

@@ -114,11 +114,12 @@ class FakeResizeObserver {
 const E1: Engagement = {
   id: "e1", name: "Lab Zz", kind: "lab", client: null, subLabel: null, scopeCidrs: ["198.51.100.0/24"],
   domain: null, startsAt: null, endsAt: null, timeboxStart: null, timeboxMinutes: null, status: "active",
-  createdAt: 1, updatedAt: 1, lastActivityAt: null, lastRanOn: null, msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true,
+  createdAt: 1, updatedAt: 1, lastActivityAt: null, lastRanOn: null, msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true, clearTerminalOnLock: false,
 };
 const E2: Engagement = { ...E1, id: "e2", name: "Lab Yy", captureOn: false };
 /** Each engagement's Capture setting, as the vault holds it. */
 let captureOn: Record<string, boolean> = {};
+let clearOnLock: Record<string, boolean> = {};
 const host = (id: string, name: string, ip: string): Host => ({
   id, engagementId: "e1", name, ip, os: null, boardColumn: "information-gathering", boardManual: false,
   dualHomed: false, boardDerived: null, accessReviewedAt: null, adSet: null, adSetEffective: false, access: "none", createdAt: 1, updatedAt: 1,
@@ -186,11 +187,16 @@ beforeEach(() => {
   });
   m.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
   captureOn = { e1: E1.captureOn, e2: E2.captureOn };
-  const withCapture = (e: Engagement): Engagement => ({ ...e, captureOn: captureOn[e.id]! });
+  clearOnLock = { e1: true, e2: false };
+  const withCapture = (e: Engagement): Engagement => ({ ...e, captureOn: captureOn[e.id]!, clearTerminalOnLock: clearOnLock[e.id]! });
   m.engagementGet.mockImplementation(async (id) => withCapture(id === "e2" ? E2 : E1));
   m.engagementsList.mockImplementation(async () => [withCapture(E1), withCapture(E2)]);
   m.engagementSetCapture.mockImplementation(async (id, on) => {
     captureOn[id] = on;
+    return withCapture(id === "e2" ? E2 : E1);
+  });
+  m.engagementSetClearTerminalOnLock.mockImplementation(async (id, on) => {
+    clearOnLock[id] = on;
     return withCapture(id === "e2" ? E2 : E1);
   });
   m.engagementsProgress.mockResolvedValue({});
@@ -222,7 +228,7 @@ beforeEach(() => {
   m.terminalAttach.mockImplementation(async (sessionId) => {
     const info = rust.find((s) => s.id === sessionId);
     if (!info) throw new RavenError("not_found", "no such session");
-    return { ...info, attach: 1, markSecret: "0f3c" };
+    return { ...info, attach: 1, markSecret: "0f3c", blank: false };
   });
   m.terminalResize.mockResolvedValue(null);
   m.terminalWrite.mockResolvedValue(null);
@@ -808,6 +814,30 @@ describe("key routing while a pane has focus (FR-18, design spec §3.2, RAV-88)"
     await user.click(paneInput()!);
     expect(paneInput()).toHaveFocus();
     expect(view()).not.toHaveAttribute("data-keyboard-focus");
+  });
+});
+
+describe("Clear history on lock (RAV-83)", () => {
+  const toggle = () => within(panel()!).getByRole("button", { name: "Clear history on lock" });
+  const pressed = (on: boolean) => waitFor(() => expect(toggle()).toHaveAttribute("aria-pressed", String(on)));
+
+  it("shows each engagement's own setting, and a click turns it off and on for that engagement alone", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    await pressed(true);
+    await go("/e/e2");
+    await pressed(false);
+    await go("/e/e1/h/h1");
+    await pressed(true);
+    await user.click(toggle());
+    await pressed(false);
+    expect(m.engagementSetClearTerminalOnLock).toHaveBeenLastCalledWith("e1", false);
+    await user.click(toggle());
+    await pressed(true);
+    expect(clearOnLock).toEqual({ e1: true, e2: false });
+    expect(m.engagementSetCapture).not.toHaveBeenCalled();
   });
 });
 

@@ -14,7 +14,7 @@ import { reportError } from "../../../lib/lockSignal";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { Collapse, IconButton, Toggle } from "../../../ui/index";
 import { TabMarker } from "../../../ui/TabMarker";
-import { setCaptureOn } from "../../capture/terminalCapture";
+import { setCaptureOn, setClearTerminalOnLock } from "../../capture/terminalCapture";
 import { useEngagement } from "../../engagements/queries";
 import { useTargetStore } from "../../workspace/useTargetStore";
 import { ResizeEdge } from "../ResizeEdge/ResizeEdge";
@@ -72,14 +72,18 @@ function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElemen
 }
 
 /**
- * Capture to engagement (design spec §2.3, RAV-130): the engagement's own setting, turned over by a click or ⌘⇧C.
- * Each press turns over what the toggle shows, which is what was last asked for until the vault has it, and the
- * calls go one at a time in that order, so quick presses each count. A failed call shows the stored setting again.
- * `on` is null until the engagement loads.
+ * One of the engagement's own on/off settings shown in the header: Capture to engagement (design spec §2.3, RAV-130),
+ * turned over by a click or ⌘⇧C, and Clear history on lock (RAV-83), by a click. Each press turns over what the toggle
+ * shows, which is what was last asked for until the vault has it, and the calls go one at a time in that order, so
+ * quick presses each count. A failed call shows the stored setting again. `on` is null until the engagement loads.
  */
-function useCaptureToggle(engagementId: string) {
+function useEngagementToggle(
+  engagementId: string,
+  setting: "captureOn" | "clearTerminalOnLock",
+  save: (qc: ReturnType<typeof useQueryClient>, engagementId: string, on: boolean) => Promise<void>,
+) {
   const qc = useQueryClient();
-  const stored = useEngagement(engagementId).data?.captureOn ?? null;
+  const stored = useEngagement(engagementId).data?.[setting] ?? null;
   // What the last press asked for, while its call is out: state to draw it, a ref so a second press before the
   // redraw turns over the first press's value.
   const [asked, setAsked] = useState<{ engagementId: string; on: boolean } | null>(null);
@@ -97,7 +101,7 @@ function useCaptureToggle(engagementId: string) {
     const c = calls.current;
     c.out++;
     c.chain = c.chain
-      .then(() => setCaptureOn(qc, engagementId, on))
+      .then(() => save(qc, engagementId, on))
       .catch((e: unknown) => {
         reportError(e);
         ask(null);
@@ -117,8 +121,8 @@ function useCaptureToggle(engagementId: string) {
  * running in Rust, and the pane reattaches when it comes back.
  *
  * Shown with no session yet, it opens one pinned to the Target, as a terminal panel does. Showing focuses the pane;
- * hiding with focus inside gives focus back to what had it before the pane. Capture to engagement shows and changes
- * the engagement's own setting. Split pane shows another session beside the main pane (`SplitPane`); the pane that
+ * hiding with focus inside gives focus back to what had it before the pane. Capture to engagement and Clear history on
+ * lock show and change the engagement's own settings. Split pane shows another session beside the main pane (`SplitPane`); the pane that
  * last had focus is the store's `focused`, which ^` focuses and Screenshot and Send to terminal act on. Screenshot
  * waits for v2: it is in place, disabled.
  */
@@ -129,8 +133,9 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const focusRequest = useTerminalPanelStore((s) => s.focusRequest);
   const splitWidth = useTerminalPanelStore((s) => s.splitWidth);
   const { sessions, selected, split, focused, loaded, error } = useEngagementSessions(engagementId);
-  const capture = useCaptureToggle(engagementId);
+  const capture = useEngagementToggle(engagementId, "captureOn", setCaptureOn);
   const toggleCapture = capture.toggle;
+  const clearOnLock = useEngagementToggle(engagementId, "clearTerminalOnLock", setClearTerminalOnLock);
   const panelRef = useRef<HTMLElement>(null);
   const viewRef = useRef<TerminalHandle>(null);
   const splitViewRef = useRef<TerminalHandle>(null);
@@ -279,6 +284,10 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
               keys={SHORTCUTS.captureToEngagement}
             >
               Capture to engagement
+            </Toggle>
+            {/* On, every lock also wipes this engagement's sessions' scrollback, as Lock and clear does (RAV-83). */}
+            <Toggle on={clearOnLock.on ?? false} onChange={clearOnLock.toggle} disabled={clearOnLock.on === null}>
+              Clear history on lock
             </Toggle>
             <IconButton icon={Camera} label="Screenshot pane" shortcut={SHORTCUTS.screenshotPane} disabled />
             <SplitMenu

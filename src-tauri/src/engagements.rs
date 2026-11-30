@@ -6,9 +6,20 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-const COLS: &str = "id, name, kind, client, sub_label, scope_cidrs, domain, starts_at, ends_at, \
-                    timebox_start, timebox_minutes, status, created_at, updated_at, last_activity_at, last_ran_on, msf_host_id, \
-                    timebox_paused_ms, timebox_paused_at, COALESCE(capture_on, 1)";
+/// Whether an engagement row clears terminal history on every lock, as SQL: its own setting, or else its kind's
+/// default (only client work clears). The one place that default is written; migration 0024 backfilled the same.
+macro_rules! clears_on_lock {
+    () => {
+        "COALESCE(clear_terminal_on_lock, kind = 'client')"
+    };
+}
+
+const COLS: &str = concat!(
+    "id, name, kind, client, sub_label, scope_cidrs, domain, starts_at, ends_at, ",
+    "timebox_start, timebox_minutes, status, created_at, updated_at, last_activity_at, last_ran_on, msf_host_id, ",
+    "timebox_paused_ms, timebox_paused_at, COALESCE(capture_on, 1), ",
+    clears_on_lock!()
+);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,6 +48,9 @@ pub struct Engagement {
     pub timebox_paused_at: Option<i64>,
     /// Capture (terminal spec §7): finished terminal commands are filed as Log entries. On by default.
     pub capture_on: bool,
+    /// Every lock also wipes the scrollback of this engagement's terminal sessions (terminal spec §6, SR-5 and SR-7).
+    /// On by default for client engagements, off for exam sims and labs.
+    pub clear_terminal_on_lock: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -134,6 +148,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Engagement> {
         timebox_paused_ms: r.get(17)?,
         timebox_paused_at: r.get(18)?,
         capture_on: r.get(19)?,
+        clear_terminal_on_lock: r.get(20)?,
     })
 }
 
@@ -165,6 +180,8 @@ pub fn create(conn: &Connection, input: EngagementInput) -> AppResult<Engagement
             i.domain, i.starts_at, i.ends_at, i.timebox_start, i.timebox_minutes, now
         ],
     )?;
+    // Its kind's default, set now so a later change of kind doesn't change it.
+    tx.execute(concat!("UPDATE engagements SET clear_terminal_on_lock = ", clears_on_lock!(), " WHERE id = ?1"), params![id])?;
     crate::hosts::sync_scope(&tx, &id, &i.scope_cidrs)?;
     tx.commit()?;
     get(conn, &id)
@@ -208,6 +225,21 @@ pub fn set_msf_host(conn: &Connection, id: &str, host_id: Option<&str>) -> AppRe
     check_scope(conn, id, host_id)?;
     conn.execute("UPDATE engagements SET msf_host_id = ?2, updated_at = ?3 WHERE id = ?1", params![id, host_id, now_ms()])?;
     get(conn, id)
+}
+
+/// Turns "Clear terminal history on every lock" on or off for the engagement (terminal spec §6, SR-5 and SR-7).
+pub fn set_clear_terminal_on_lock(conn: &Connection, id: &str, on: bool) -> AppResult<Engagement> {
+    if conn.execute("UPDATE engagements SET clear_terminal_on_lock = ?2, updated_at = ?3 WHERE id = ?1", params![id, on, now_ms()])? == 0 {
+        return Err(AppError::NotFound);
+    }
+    get(conn, id)
+}
+
+/// The engagements set to clear terminal history on every lock: whose sessions a lock wipes.
+pub fn clearing_on_lock(conn: &Connection) -> AppResult<Vec<String>> {
+    let mut stmt = conn.prepare(concat!("SELECT id FROM engagements WHERE ", clears_on_lock!(), " = 1"))?;
+    let ids = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(ids)
 }
 
 /// Turns Capture on or off for the engagement (terminal spec §7).
@@ -506,6 +538,34 @@ mod tests {
         let j = serde_json::to_value(&e).unwrap();
         assert_eq!(j["scopeCidrs"][0], "10.0.0.0/24");
         assert!(j.get("subLabel").is_some() && j.get("lastActivityAt").is_some());
+    }
+
+    #[test]
+    fn clear_on_lock_defaults_by_kind_and_survives_an_update() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let client = create(c, input("Acme", "client")).unwrap();
+        let exam = create(c, input("OSCP A", "exam-sim")).unwrap();
+        let lab = create(c, input("Forge", "lab")).unwrap();
+        assert!(client.clear_terminal_on_lock);
+        assert!(!exam.clear_terminal_on_lock);
+        assert!(!lab.clear_terminal_on_lock);
+        assert_eq!(clearing_on_lock(c).unwrap(), [client.id.clone()]);
+
+        assert!(set_clear_terminal_on_lock(c, &lab.id, true).unwrap().clear_terminal_on_lock);
+        assert!(!set_clear_terminal_on_lock(c, &client.id, false).unwrap().clear_terminal_on_lock);
+        assert!(!update(c, &client.id, input("Acme", "client")).unwrap().clear_terminal_on_lock, "an edit keeps the setting");
+        assert_eq!(clearing_on_lock(c).unwrap(), [lab.id.clone()]);
+        assert!(matches!(set_clear_terminal_on_lock(c, "nope", true), Err(AppError::NotFound)));
+        // NULL reads as the kind's default.
+        c.execute("UPDATE engagements SET clear_terminal_on_lock = NULL WHERE id IN (?1, ?2)", [&client.id, &exam.id]).unwrap();
+        assert!(get(c, &client.id).unwrap().clear_terminal_on_lock);
+        assert!(!get(c, &exam.id).unwrap().clear_terminal_on_lock);
+        let mut ids = clearing_on_lock(c).unwrap();
+        ids.sort();
+        let mut want = vec![client.id, lab.id];
+        want.sort();
+        assert_eq!(ids, want);
     }
 
     #[test]

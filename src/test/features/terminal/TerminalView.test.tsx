@@ -152,7 +152,7 @@ const h = vi.hoisted(() => {
       terminalAttach: vi.fn(async (id: string, out: Output) => {
         state.calls.push(`attach ${id}`);
         state.outputs.push(out);
-        return { id, attach: 1, markSecret: "0f3c" };
+        return { id, attach: 1, markSecret: "0f3c", blank: false };
       }),
       terminalWrite: vi.fn<(id: string, bytes: Uint8Array) => Promise<null>>(async () => null),
       terminalResize: vi.fn(async (id: string, cols: number, rows: number) => {
@@ -399,6 +399,20 @@ describe("TerminalView", () => {
     expect(error).toBeInstanceOf(RavenError);
     expect(error.code).toBe("not_found");
     expect(call).toBe("attach");
+  });
+
+  it("says so when a lock's wipe left the session no screen, until its output shows again (RAV-83)", async () => {
+    api.terminalAttach.mockImplementationOnce(async (id: string, out: Output) => {
+      calls.push(`attach ${id}`);
+      outputs.push(out);
+      return { id, attach: 1, markSecret: "0f3c", blank: true };
+    });
+    await mount("s1");
+    const notice = "Raven couldn't redraw this terminal. Output from here on will show.";
+    expect(await screen.findByRole("status")).toHaveTextContent(notice);
+    act(() => outputs[0](new Uint8Array(bytes("new output"))));
+    await waitFor(() => expect(screen.queryByText(notice)).not.toBeInTheDocument());
+    expect(terms[0].written.map((b) => [...b])).toEqual([bytes("new output")]);
   });
 
   it("ends the pane when a write finds the session gone, and sends nothing more", async () => {
@@ -762,7 +776,7 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
   });
 
   it("holds output until the attach says which marks are Raven's, then draws it in order", async () => {
-    let release!: (v: { id: string; attach: number; markSecret: string }) => void;
+    let release!: (v: { id: string; attach: number; markSecret: string; blank: boolean }) => void;
     api.terminalAttach.mockImplementationOnce(async (_id: string, out: Output) => {
       outputs.push(out);
       out(enc("\x1bcredraw"));
@@ -772,7 +786,7 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     await mount();
     act(() => outputs[0](enc("live")));
     expect(terms[0].written).toHaveLength(0);
-    await act(async () => release({ id: "s1", attach: 1, markSecret: "0f3c" }));
+    await act(async () => release({ id: "s1", attach: 1, markSecret: "0f3c", blank: false }));
     expect(terms[0].written.map((b) => new TextDecoder().decode(b))).toEqual(["\x1bcredraw", "live"]);
   });
 
@@ -949,7 +963,7 @@ describe("TerminalView paste (Send to terminal, design spec §2.2, RAV-89)", () 
     let attach!: () => void;
     api.terminalAttach.mockImplementationOnce((id: string, out: Output) => new Promise((r) => {
       outputs.push(out);
-      attach = () => r({ id, attach: 1, markSecret: "0f3c" });
+      attach = () => r({ id, attach: 1, markSecret: "0f3c", blank: false });
     }));
     const ref = createRef<TerminalHandle>();
     await mount("s1", { ref });

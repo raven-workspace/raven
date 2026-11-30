@@ -180,3 +180,9 @@ export async function setCaptureOn(qc: QueryClient, engagementId: string, on: bo
   await api.engagementSetCapture(engagementId, on);
   await storeChanged(qc, { entity: "engagement", id: engagementId, change: "updated" });
 }
+
+/** Turns "Clear terminal history on every lock" on or off for the engagement (terminal spec §6, SR-5 and SR-7). */
+export async function setClearTerminalOnLock(qc: QueryClient, engagementId: string, on: boolean): Promise<void> {
+  await api.engagementSetClearTerminalOnLock(engagementId, on);
+  await storeChanged(qc, { entity: "engagement", id: engagementId, change: "updated" });
+}

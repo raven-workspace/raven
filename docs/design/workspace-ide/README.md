@@ -37,6 +37,7 @@ The owner has changed these after the hand-off. **They win over the specs and th
 | §2.2 Host page, Header | The details run's gap is 8 | 16 (`--space-lg`) between the details. The OS icon and its label keep their 4. | RAV-101 |
 | §2.2 Host page, Facts | Nothing; the app gave each fact group's toggle a "Fold / Open {title}" tooltip (RAV-22) | No tooltip on the toggles, in either shell: the label is on screen. Services' `S` is listed in the Shortcuts popover instead. See `DESIGN.md`: no tooltip on a control whose label is already visible. | RAV-101 |
 | §3.2 When the terminal has focus | Every key without ⌘ goes to the shell, except ⌃\` and ⌃⇧\` | Every key without ⌘ goes to the shell, except ⌃\`, ⌃⇧\` and ⌃⇧M (Maximize terminal). Most shells read ⌃⇧M as Ctrl+M (Enter), so the shell loses nothing. | RAV-134 |
+| §1.2 Rail, App group | Lock is an IconButton ("Lock · ⌘L") that locks on a click, and nothing more | Lock still locks on a click, and gains a context menu (right-click, the keyboard's menu key or ⇧F10) of two items: "Lock" with ⌘L, and "Lock and clear" with ⌥⌘L (Ctrl+Alt+Shift+L on Linux), which also wipes every terminal session's scrollback. Lock and clear is amber on hover and focus, as a destructive menu item is. | RAV-83 |
 
 ## How to use it for UI work
 

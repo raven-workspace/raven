@@ -735,6 +735,7 @@ const base = {
   vaultCreate: async () => null,
   vaultUnlock: async () => ({ migratedFrom: 0, migratedTo: 0, dailyBackup: null, dailyBackupError: null }),
   vaultLock: async () => null,
+  vaultLockAndClear: async () => null,
 
   settingsGet: async () => clone(db.settings),
   // No tun0 unless the page asks for one (`?tun0=10.10.14.7`), so the status bar's LHOST shows as set by default.
@@ -807,6 +808,8 @@ const base = {
     const e: (typeof db.engagements)[number] = {
       ...cleanEngagement(input), id: nid("e"), status: "active", createdAt: now(), updatedAt: now(), lastActivityAt: null, lastRanOn: null,
       msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true,
+      // engagements.rs `clears_on_lock!`: only client work.
+      clearTerminalOnLock: input.kind === "client",
     };
     db.engagements.push(e);
     syncScope(e.id, e.scopeCidrs);
@@ -833,6 +836,8 @@ const base = {
     return clone(assign(find(db.engagements, engagementId), { msfHostId: hostId }, { updatedAt: now() }));
   },
   engagementSetCapture: async (id: string, on: boolean) => clone(assign(find(db.engagements, id), { captureOn: on }, { updatedAt: now() })),
+  engagementSetClearTerminalOnLock: async (id: string, on: boolean) =>
+    clone(assign(find(db.engagements, id), { clearTerminalOnLock: on }, { updatedAt: now() })),
   engagementSetTimeboxPaused: async (id: string, paused: boolean) => {
     const e = find(db.engagements, id);
     const t = now();

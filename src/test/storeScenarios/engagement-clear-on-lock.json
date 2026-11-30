@@ -1,0 +1,13 @@
+{
+  "name": "Clearing terminal history on every lock is on for a new client engagement, off for an exam sim or lab, turns on and off, and an edit keeps it",
+  "steps": [
+    { "do": "engagementCreate", "args": [{ "name": "Acme", "kind": "client", "client": "Acme Ltd" }], "as": "client", "expect": { "clearTerminalOnLock": true } },
+    { "do": "engagementCreate", "args": [{ "name": "OSCP A", "kind": "exam-sim" }], "as": "exam", "expect": { "clearTerminalOnLock": false } },
+    { "do": "engagementCreate", "args": [{ "name": "Forge lab", "kind": "lab" }], "as": "lab", "expect": { "clearTerminalOnLock": false } },
+    { "do": "engagementSetClearTerminalOnLock", "args": ["$exam", true], "expect": { "id": "$exam", "clearTerminalOnLock": true } },
+    { "do": "engagementSetClearTerminalOnLock", "args": ["$client", false], "expect": { "id": "$client", "clearTerminalOnLock": false } },
+    { "do": "engagementUpdate", "args": ["$client", { "name": "Acme, renamed", "kind": "client", "client": "Acme Ltd" }], "expect": { "clearTerminalOnLock": false } },
+    { "do": "engagementGet", "args": ["$exam"], "expect": { "name": "OSCP A", "clearTerminalOnLock": true } },
+    { "do": "engagementSetClearTerminalOnLock", "args": ["no-such-engagement", true], "error": { "code": "not_found" } }
+  ]
+}

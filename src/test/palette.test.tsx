@@ -9,6 +9,7 @@ import type { FieldManualSnapshot } from "../engines/fieldManual/merge";
 import { parseNote, type ManualNote } from "../engines/manual";
 import { examScope } from "../engines/exam";
 import { searchPalette } from "../features/palette/search";
+import { SHORTCUTS } from "../lib/shortcuts";
 import { setImported } from "../engines/library/store";
 import type { LibraryCommand } from "../engines/library/types";
 import { useCredPickStore } from "../features/checklist/credPick";
@@ -29,7 +30,7 @@ const m = vi.mocked(api, true);
 const E1: Engagement = {
   id: "e1", name: "Lab A", kind: "lab", client: null, subLabel: null, scopeCidrs: ["10.10.10.0/24"],
   domain: null, startsAt: null, endsAt: null, timeboxStart: null, timeboxMinutes: null, status: "active",
-  createdAt: 1, updatedAt: 1, lastActivityAt: null, lastRanOn: null, msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true,
+  createdAt: 1, updatedAt: 1, lastActivityAt: null, lastRanOn: null, msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true, clearTerminalOnLock: false,
 };
 const H1: Host = {
   id: "h1", engagementId: "e1", name: "dc01", ip: "10.10.10.5", os: "windows", boardColumn: "information-gathering", boardManual: false,
@@ -151,6 +152,27 @@ describe("⌘K palette", () => {
     await user.keyboard("{Enter}");
     await vi.waitFor(async () => expect(await navigator.clipboard.readText()).toBe("zzprobe {TARGET_IP} from 10.10.14.9"));
     expect(m.logCreate).not.toHaveBeenCalled();
+  });
+
+  it("lists Lock and clear, with its key, only for a query naming it, and Enter locks and clears (RAV-83)", async () => {
+    const ctx = { library: [], cards: [], generators: [] };
+    expect(searchPalette("", ctx).actions).toEqual([]);
+    expect(searchPalette("lock", ctx).actions).toEqual([{ type: "action", id: "lock-and-clear", title: "Lock and clear", keys: SHORTCUTS.lockAndClear }]);
+    expect(searchPalette("clear history", ctx).actions).toHaveLength(1);
+    expect(searchPalette("zzprobe", ctx).actions).toEqual([]);
+
+    const user = userEvent.setup();
+    m.vaultLockAndClear.mockResolvedValue(null);
+    mount("/");
+    await screen.findByText("Lab A");
+    await user.keyboard(cmdK);
+    await user.type(await screen.findByRole("combobox", { name: "Search" }), "lock and clear");
+    const row = await screen.findByRole("option", { name: /Lock and clear/ });
+    expect(row).toHaveTextContent("⌥⌘L");
+    await user.keyboard("{Enter}");
+    await vi.waitFor(() => expect(m.vaultLockAndClear).toHaveBeenCalledTimes(1));
+    expect(m.vaultLock).not.toHaveBeenCalled();
+    expect(await screen.findByLabelText("Password")).toBeInTheDocument();
   });
 
   it("hovering another row keeps the clicked row selected and its fill fields reachable", async () => {

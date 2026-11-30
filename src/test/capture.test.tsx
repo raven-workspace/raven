@@ -33,7 +33,7 @@ const E1: Engagement = {
   createdAt: 1,
   updatedAt: 1,
   lastActivityAt: null,
-  lastRanOn: "Kali (VM)", msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true,
+  lastRanOn: "Kali (VM)", msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true, clearTerminalOnLock: false,
 };
 
 function host(over: Partial<Host> & Pick<Host, "id" | "name">): Host {

@@ -45,6 +45,8 @@ import "./VaultGate.scss";
 interface VaultContextValue {
   /** Locks the vault now (same path as ⌘L and the idle timer). */
   lock: () => void;
+  /** Lock and clear (⌥⌘L): locks as `lock` does, and wipes every terminal session's scrollback (RAV-83). */
+  lockAndClear: () => void;
   /** The backend already locked (e.g. after a restore): only move the UI. */
   markLocked: () => void;
 }
@@ -54,6 +56,11 @@ const VaultContext = createContext<VaultContextValue | null>(null);
 /** The vault's lock, or nothing outside VaultGate (a shell rendered on its own, as in a unit test). */
 export function useVaultLock(): (() => void) | null {
   return useContext(VaultContext)?.lock ?? null;
+}
+
+/** Lock and clear, or nothing outside VaultGate. */
+export function useVaultLockAndClear(): (() => void) | null {
+  return useContext(VaultContext)?.lockAndClear ?? null;
 }
 
 export function useVault(): VaultContextValue {
@@ -77,6 +84,7 @@ const EVERYWHERE: Hint[] = [
   { keys: "P", label: "Payloads", priority: 1 },
   { keys: SHORTCUTS.search, label: "search", priority: 1 },
   { keys: SHORTCUTS.lock, label: "lock", priority: 1 },
+  { keys: SHORTCUTS.lockAndClear, label: "lock and clear", priority: 1 },
 ];
 
 /**
@@ -167,9 +175,15 @@ export function VaultGate({ children, chrome = "title-bar" }: { children: ReactN
     return () => setNotesQueryClient(null);
   }, [qc]);
 
-  const lockBackend = useCallback(async function run(notesSaved?: Promise<void>): Promise<void> {
+  /**
+   * `clear`: Lock and clear, which also wipes every terminal session's scrollback. It is retried until that call itself
+   * succeeds, even once the vault reads locked: a vault some other path locked hasn't been cleared. Every retry stops
+   * once the user has unlocked again, so a lock never lands on a vault the user opened.
+   */
+  const lockBackend = useCallback(async function run(notesSaved?: Promise<void>, clear = false, since?: number): Promise<void> {
     clearTimeout(retryTimer.current);
-    let gen = sessionGeneration();
+    // A retry carries the generation its lock began in, so an unlock since then stops it.
+    let gen = since ?? sessionGeneration();
     if (notesSaved) {
       // Field notes and report pages are saved before the backend locks. If a save failed the text is
       // dropped anyway (see markLocked); a failed save must not keep the vault open.
@@ -188,22 +202,26 @@ export function VaultGate({ children, chrome = "title-bar" }: { children: ReactN
       setLockRetrying(false);
       if (gen === sessionGeneration()) qc.clear();
     };
+    // The user unlocked since this lock began: the vault is as they left it, and no retry may lock it again.
+    const unlocked = () => gen !== sessionGeneration();
     for (let i = 0; i < 3; i++) {
+      if (unlocked()) return;
       try {
-        await api.vaultLock();
+        await (clear ? api.vaultLockAndClear() : api.vaultLock());
         locked();
         return;
       } catch {
         // retry
       }
     }
-    const st = await api.vaultStatus().catch(() => null);
+    const st = clear ? null : await api.vaultStatus().catch(() => null);
     if (st && !st.unlocked) {
       locked();
       return;
     }
+    if (unlocked()) return;
     setLockRetrying(true);
-    retryTimer.current = setTimeout(() => void run(), LOCK_RETRY_MS);
+    retryTimer.current = setTimeout(() => void run(undefined, clear, gen), LOCK_RETRY_MS);
   }, [qc]);
 
   // The lock's reverse sweep: the cipher field closes in over a frozen copy of the app (see frozenCopy).
@@ -228,7 +246,7 @@ export function VaultGate({ children, chrome = "title-bar" }: { children: ReactN
     return () => clearTimeout(t);
   }, [closing, endClose]);
 
-  const lock = useCallback(() => {
+  const lockWith = useCallback((clear: boolean) => {
     // The UI locks at once, never leaving data on screen; the backend lock is
     // retried until the backend confirms it. Only a frozen, inert picture of the screen stays for the reverse
     // sweep to close over, auto-lock included (owner call: macOS locks with the display, so after wake the Mac's
@@ -242,15 +260,17 @@ export function VaultGate({ children, chrome = "title-bar" }: { children: ReactN
     const reportsSaved = hasPendingReports() ? flushReports() : undefined;
     const saved = notesSaved && reportsSaved ? Promise.all([notesSaved, reportsSaved]).then(() => undefined) : (notesSaved ?? reportsSaved);
     markLocked();
-    void lockBackend(saved);
+    void lockBackend(saved, clear);
     if (copy) {
       frozen.current = copy;
       setClosing(true);
     }
   }, [markLocked, lockBackend, sweeping]);
+  const lock = useCallback(() => lockWith(false), [lockWith]);
+  const lockAndClear = useCallback(() => lockWith(true), [lockWith]);
 
   const settings = useSettings(unlocked);
-  useAutoLock(settings.data?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES, { enabled: unlocked, onLock: lock });
+  useAutoLock(settings.data?.autoLockMinutes ?? DEFAULT_AUTO_LOCK_MINUTES, { enabled: unlocked, onLock: lock, onLockAndClear: lockAndClear });
 
   // ⌘K: the palette, from anywhere while unlocked (capture phase, like ⌘L). Never over another dialog.
   useEffect(() => {
@@ -300,7 +320,7 @@ export function VaultGate({ children, chrome = "title-bar" }: { children: ReactN
     return () => clearTimeout(t);
   }, [notice]);
 
-  const ctx = useMemo(() => ({ lock, markLocked }), [lock, markLocked]);
+  const ctx = useMemo(() => ({ lock, lockAndClear, markLocked }), [lock, lockAndClear, markLocked]);
 
   // The lock screen's ciphertext field. It outlives the unlock form by one sweep, which reveals the app.
   const cipherRef = useRef<CipherHandle>(null);

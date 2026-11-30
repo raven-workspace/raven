@@ -7,23 +7,30 @@
 //! output, filtered (SR-2), to the webview in batches; a reader moves the PTY's bytes onto its channel; a reaper
 //! waits for the shell to exit; and a short-lived one writes the history preload into its pipe. Writes and resizes
 //! go straight to the PTY.
+//!
+//! Wipes (SR-5 and SR-7, RAV-83): a session's `Screen`, its scrollback with it, is dropped on its own thread, where its
+//! allocator zeroises what it held (`memory`), when the session closes, when Raven quits (`shutdown`) and on a wipe
+//! (`wipe`: Lock and clear, or a lock in an engagement set to clear on every lock). A wipe gives the session a fresh,
+//! empty screen and leaves the shell running.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use portable_pty::MasterPty;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use super::output_filter::OutputFilter;
 use super::prompts;
 use super::shell::{self, SessionEnv, ShellKind};
 use super::signed_marks::{SessionSecret, SignedMark, SignedMarkKind, SignedMarks};
+use super::memory::MemoryUse;
 use super::{Cursor, Pin, PinnedText, Screen, Size, TerminalError, TerminalResult, pty};
 
 /// Output is held this long after its first byte, then sent as one message (spec: every 5–16 ms).
@@ -32,6 +39,8 @@ pub const BATCH_INTERVAL: Duration = Duration::from_millis(8);
 const BATCH_MAX_BYTES: usize = 256 * 1024;
 /// After the shell exits, how long to wait for the rest of its output.
 const EXIT_DRAIN: Duration = Duration::from_millis(200);
+/// How long a wipe or quit waits for each session thread to drop its screen.
+const WIPE_WAIT: Duration = Duration::from_secs(5);
 /// A caught shell's command held back for Enters typed ahead (`Nested`) is filed once output has been quiet this long
 /// at its last prompt, so quitting Raven doesn't lose it; a typed-ahead command still to come is then filed on its own.
 const HELD_QUIET: Duration = Duration::from_secs(1);
@@ -97,11 +106,18 @@ pub struct Attached {
     /// mark; with it, the pane keeps only the marks Raven printed, so any number of forged ones can't crowd out a real
     /// one (RAV-130). It goes to the webview only, never into the session's environment or onto the screen.
     pub mark_secret: String,
+    /// The session has no screen: a wipe dropped the old one and no fresh one could be built yet (RAV-83). The shell
+    /// runs on; the pane shows a notice instead of a redraw, and output from the next screen on.
+    pub blank: bool,
 }
 
 impl std::fmt::Debug for Attached {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Attached").field("info", &self.info).field("attach", &self.attach).finish_non_exhaustive()
+        f.debug_struct("Attached")
+            .field("info", &self.info)
+            .field("attach", &self.attach)
+            .field("blank", &self.blank)
+            .finish_non_exhaustive()
     }
 }
 
@@ -182,6 +198,17 @@ pub struct ShellConfig {
     pub env_overrides: Vec<(OsString, OsString)>,
     /// Scrollback each session keeps. Tests make it small, to trim it quickly.
     pub scrollback_max_bytes: usize,
+    /// Faults tests set off; the app never does.
+    pub faults: Faults,
+}
+
+/// Faults a test sets off in sessions, to see Raven survive them. The app runs with none (`Faults::default`).
+#[derive(Debug, Clone, Default)]
+pub struct Faults {
+    /// While true, no screen can be built, as when memory runs out or libghostty-vt fails.
+    pub fresh_screens_fail: Arc<AtomicBool>,
+    /// A session thread takes this long over each wipe, as one busy or stuck would.
+    pub wipe_delay: Duration,
 }
 
 impl ShellConfig {
@@ -192,6 +219,7 @@ impl ShellConfig {
             integration_dir,
             env_overrides: Vec::new(),
             scrollback_max_bytes: super::SCROLLBACK_MAX_BYTES,
+            faults: Faults::default(),
         }
     }
 }
@@ -200,10 +228,13 @@ enum Message {
     Output(Vec<u8>),
     Eof,
     Exited(Option<i32>),
-    Attach(Box<dyn OutputSink>, u64),
+    /// Attach a renderer; the reply says whether the session has no screen to redraw (`Attached::blank`).
+    Attach(Box<dyn OutputSink>, u64, Sender<bool>),
     Resize(Size),
-    PlainText(Sender<String>),
+    PlainText(Sender<Zeroizing<String>>),
     ActiveRows(Sender<Vec<String>>),
+    /// Drop the screen and start a fresh one.
+    Wipe,
     Close,
 }
 
@@ -221,14 +252,25 @@ struct Session {
     enters: Arc<AtomicU64>,
     /// Counts the bytes typed into it (`SessionThread::keys`).
     keys: Arc<AtomicU64>,
+    /// What its screen's allocator holds: it reads 0 once the screen is dropped.
+    memory: Arc<Mutex<Arc<MemoryUse>>>,
+    /// Closes once the session thread has stopped and dropped its screen.
+    done: Receiver<()>,
 }
 
 impl Session {
-    /// Hang up the shell and stop the session thread. The session must already be out of the map.
-    fn end(self) {
+    /// Hang up the shell and stop the session thread. The session must already be out of the map. Returns what tells
+    /// when the thread has dropped its screen.
+    fn end(self) -> Receiver<()> {
         hang_up(self.pid);
         let _ = self.to_thread.send(Message::Close);
+        self.done
     }
+}
+
+/// Wait until a session thread has stopped, or `WIPE_WAIT` is up.
+fn wait_done(done: &Receiver<()>, until: Instant) {
+    let _ = done.recv_timeout(until.saturating_duration_since(Instant::now()));
 }
 
 type Sessions = Arc<Mutex<HashMap<SessionId, Session>>>;
@@ -308,6 +350,8 @@ impl SessionManager {
         // The session thread makes the Screen first: a libghostty-vt terminal stays on the thread that made it.
         let (to_thread, from_outside) = mpsc::channel();
         let (ready_tx, ready_rx) = mpsc::channel();
+        let (done_tx, done) = mpsc::channel::<()>();
+        let memory: Arc<Mutex<Arc<MemoryUse>>> = Arc::default();
         let kept_secret = secret.clone();
         let enters = Arc::new(AtomicU64::new(0));
         let keys = Arc::new(AtomicU64::new(0));
@@ -321,9 +365,13 @@ impl SessionManager {
             let events = Arc::clone(&self.events);
             let size = request.size;
             let scrollback = self.config.scrollback_max_bytes;
+            let faults = self.config.faults.clone();
+            let memory = Arc::clone(&memory);
             std::thread::Builder::new()
                 .name("raven-session".into())
                 .spawn(move || {
+                    // Dropped when this closure ends, after `run` has dropped the screen: what `done` waits for.
+                    let _done = done_tx;
                     let screen = match Screen::with_scrollback(size.cols(), size.rows(), scrollback) {
                         Ok(screen) => screen,
                         Err(error) => {
@@ -331,14 +379,19 @@ impl SessionManager {
                             return;
                         }
                     };
+                    *locked(&memory) = screen.memory();
                     let _ = ready_tx.send(Ok(()));
                     let marks = SignedMarks::new(secret);
                     run(SessionThread {
                         info,
-                        screen,
+                        open: OpenCommand::default(),
+                        screen: ScreenSlot(Some(screen)),
+                        size,
+                        scrollback,
+                        faults,
+                        memory,
                         marks,
                         filter: OutputFilter::new(),
-                        open: OpenCommand::default(),
                         enters,
                         keys,
                         sink: Some(sink),
@@ -417,6 +470,8 @@ impl SessionManager {
                 secret: kept_secret,
                 enters,
                 keys,
+                memory,
+                done,
             },
         );
         Ok(info)
@@ -439,11 +494,17 @@ impl SessionManager {
     /// previous sink, from a webview that reloaded, gets nothing more. Returns the attach's number, which the
     /// `Shown` offsets of commands finished from then on name.
     pub fn attach(&self, session_id: &SessionId, sink: Box<dyn OutputSink>) -> TerminalResult<Attached> {
-        let sessions = locked(&self.sessions);
-        let session = sessions.get(session_id).ok_or(TerminalError::NoSession)?;
-        let attach = self.next_attach.fetch_add(1, Ordering::Relaxed);
-        session.to_thread.send(Message::Attach(sink, attach)).map_err(|_| TerminalError::NoSession)?;
-        Ok(Attached { info: session.info.clone(), attach, mark_secret: session.secret.as_str().to_owned() })
+        let (reply, blank) = mpsc::channel();
+        let attached = {
+            let sessions = locked(&self.sessions);
+            let session = sessions.get(session_id).ok_or(TerminalError::NoSession)?;
+            let attach = self.next_attach.fetch_add(1, Ordering::Relaxed);
+            session.to_thread.send(Message::Attach(sink, attach, reply)).map_err(|_| TerminalError::NoSession)?;
+            Attached { info: session.info.clone(), attach, mark_secret: session.secret.as_str().to_owned(), blank: false }
+        };
+        // The session thread says whether it had a screen to redraw. One that doesn't answer in time is taken to have
+        // one: the pane then waits for output, as it would for a redraw.
+        Ok(Attached { blank: blank.recv_timeout(WIPE_WAIT).unwrap_or(false), ..attached })
     }
 
     /// Type `bytes` into the session's shell.
@@ -471,14 +532,43 @@ impl SessionManager {
         Ok(())
     }
 
-    /// End the session: hang up its shell and drop its state.
+    /// End the session: hang up its shell and drop its state. Its screen is dropped, and zeroised, on its own thread
+    /// a moment later.
     pub fn close(&self, session_id: &SessionId) -> TerminalResult<()> {
-        locked(&self.sessions).remove(session_id).ok_or(TerminalError::NoSession)?.end();
+        drop(locked(&self.sessions).remove(session_id).ok_or(TerminalError::NoSession)?.end());
         Ok(())
     }
 
-    /// The session's screen and scrollback as plain text, read from libghostty-vt.
-    pub fn plain_text(&self, session_id: &SessionId) -> TerminalResult<String> {
+    /// Give every session `which` picks a fresh, empty screen, its old screen and scrollback dropped and zeroised on
+    /// its own thread; the shells keep running. One whose fresh screen can't be built keeps none for now: its shell
+    /// runs on behind a blank pane. Queues each wipe once and doesn't wait for it: everything asked of a session after
+    /// this, a reattaching pane's redraw included, comes after its wipe on the same channel, so the old output can't
+    /// come back however late the wipe is. Returns how many sessions it was queued for.
+    pub fn wipe(&self, which: impl Fn(&SessionInfo) -> bool) -> usize {
+        let sessions = locked(&self.sessions);
+        sessions.values().filter(|session| which(&session.info)).filter(|session| session.to_thread.send(Message::Wipe).is_ok()).count()
+    }
+
+    /// End every session, as Raven quits: each shell is hung up and its screen dropped, and zeroised, on its own
+    /// thread. Waits for them (or `WIPE_WAIT`), since the process is about to exit.
+    pub fn shutdown(&self) {
+        let ended: Vec<Receiver<()>> = locked(&self.sessions).drain().map(|(_, session)| session.end()).collect();
+        let until = Instant::now() + WIPE_WAIT;
+        for done in &ended {
+            wait_done(done, until);
+        }
+    }
+
+    /// What the session's screen holds in memory now, through its allocator (`memory`): 0 once a wipe or close has
+    /// dropped it. For tests and diagnostics; it reads no screen content.
+    pub fn memory(&self, session_id: &SessionId) -> TerminalResult<Arc<MemoryUse>> {
+        let sessions = locked(&self.sessions);
+        let session = sessions.get(session_id).ok_or(TerminalError::NoSession)?;
+        Ok(Arc::clone(&locked(&session.memory)))
+    }
+
+    /// The session's screen and scrollback as plain text, read from libghostty-vt. Zeroised when dropped.
+    pub fn plain_text(&self, session_id: &SessionId) -> TerminalResult<Zeroizing<String>> {
         self.read_screen(session_id, Message::PlainText)
     }
 
@@ -502,9 +592,7 @@ impl SessionManager {
 
 impl Drop for SessionManager {
     fn drop(&mut self) {
-        for (_, session) in locked(&self.sessions).drain() {
-            session.end();
-        }
+        self.shutdown();
     }
 }
 
@@ -525,15 +613,96 @@ fn hang_up(pid: u32) {
     }
 }
 
+/// A session's screen, or none: after a wipe that couldn't build a fresh one (RAV-83). With none, every read is an
+/// error and output fed to it goes nowhere, so the session thread's readers need no case of their own.
+struct ScreenSlot(Option<Screen>);
+
+impl ScreenSlot {
+    fn is_empty(&self) -> bool {
+        self.0.is_none()
+    }
+
+    fn get(&self) -> TerminalResult<&Screen> {
+        self.0.as_ref().ok_or(TerminalError::NoScreen)
+    }
+
+    fn feed(&mut self, bytes: &[u8]) {
+        if let Some(screen) = &mut self.0 {
+            screen.feed(bytes);
+        }
+    }
+
+    fn take_marks(&mut self) -> Vec<super::Mark> {
+        self.0.as_mut().map(Screen::take_marks).unwrap_or_default()
+    }
+
+    fn resize(&mut self, cols: u16, rows: u16) -> TerminalResult<()> {
+        self.0.as_mut().ok_or(TerminalError::NoScreen)?.resize(cols, rows)
+    }
+
+    fn cursor(&self) -> TerminalResult<Cursor> {
+        self.get()?.cursor()
+    }
+
+    fn text_between(&self, start: Cursor, end: Cursor) -> TerminalResult<String> {
+        self.get()?.text_between(start, end)
+    }
+
+    fn pin(&self, at: Cursor) -> TerminalResult<Pin> {
+        self.get()?.pin(at)
+    }
+
+    fn text_from(&self, start: &Pin, end: Cursor) -> TerminalResult<PinnedText> {
+        self.get()?.text_from(start, end)
+    }
+
+    fn row_of(&self, pin: &Pin) -> TerminalResult<Option<u32>> {
+        self.get()?.row_of(pin)
+    }
+
+    fn is_alternate(&self) -> TerminalResult<bool> {
+        self.get()?.is_alternate()
+    }
+
+    fn is_wrapped(&self, row: u32) -> TerminalResult<bool> {
+        self.get()?.is_wrapped(row)
+    }
+
+    fn lines(&self, from: u32, to: u32) -> TerminalResult<Vec<prompts::Line>> {
+        self.get()?.lines(from, to)
+    }
+
+    fn vt_snapshot(&self) -> TerminalResult<Zeroizing<Vec<u8>>> {
+        self.get()?.vt_snapshot()
+    }
+
+    fn plain_text(&self) -> TerminalResult<Zeroizing<String>> {
+        self.get()?.plain_text()
+    }
+
+    fn active_rows(&self) -> TerminalResult<Vec<String>> {
+        self.get()?.active_rows()
+    }
+}
+
 struct SessionThread {
     info: SessionInfo,
-    screen: Screen,
+    /// The command its signed marks have started and not yet ended. Before `screen`: its pins belong to the screen's
+    /// terminal, so they must be dropped first.
+    open: OpenCommand,
+    screen: ScreenSlot,
+    /// The screen's size, as last set: what a fresh screen is made at.
+    size: Size,
+    /// The scrollback a fresh screen keeps.
+    scrollback: usize,
+    /// `ShellConfig::faults`.
+    faults: Faults,
+    /// Where `Session::memory` reads the screen's allocator from: changed when a wipe makes a fresh screen.
+    memory: Arc<Mutex<Arc<MemoryUse>>>,
     /// Reads the marks Raven's own integration printed from the same bytes the screen is fed.
     marks: SignedMarks,
     /// What of those bytes the renderer may see (SR-2).
     filter: OutputFilter,
-    /// The command its signed marks have started and not yet ended.
-    open: OpenCommand,
     /// How many times Enter has been typed into the shell: what lets a caught shell's prompt end a command (`Nested`).
     enters: Arc<AtomicU64>,
     /// How many bytes have been typed into it: what tells a reprinted prompt from a typed-ahead command's (`Nested`).
@@ -563,6 +732,8 @@ struct OpenCommand {
     output_shown: Option<(u64, u64)>,
     /// The commands a caught shell runs inside its output, split by prompt.
     nested: Option<Nested>,
+    /// A wipe dropped the screen while it ran: its output starts after the wipe, and is filed as cut short.
+    wiped: bool,
 }
 
 /// A caught shell inside the open command's output (terminal spec §7, RAV-85). OSC 133 marks come only from Raven's
@@ -699,16 +870,7 @@ impl SessionThread {
                 // Like a position, a pin only fails on a broken screen: the command then goes unfiled.
                 self.open.output = self.screen.pin(at).ok().map(|start| (command, start));
                 self.open.output_shown = shown;
-                self.open.nested = self.screen.pin(Cursor { row: at.row, col: 0 }).ok().map(|scan| Nested {
-                    scan,
-                    in_long_line: false,
-                    prompt: None,
-                    held: None,
-                    left_unspent: 0,
-                    cursor_row: None,
-                    scanned: self.typed(),
-                    outer_end: None,
-                });
+                self.open.nested = self.new_nested(at.row);
             }
             SignedMarkKind::CommandEnd { exit_code } => {
                 // Taking the pin releases it once the output is read.
@@ -727,7 +889,7 @@ impl SessionThread {
                     prompt: std::mem::take(&mut self.open.prompt),
                     command,
                     output: output.text,
-                    output_cut_short: output.cut_short,
+                    output_cut_short: output.cut_short || std::mem::take(&mut self.open.wiped),
                     exit_code: Some(exit_code),
                     // A start shown to an earlier renderer is in this one's redraw, which has no marks.
                     shown: shown.map(|(attach, output_end)| Shown {
@@ -743,6 +905,81 @@ impl SessionThread {
 }
 
 impl SessionThread {
+    /// A fresh caught-shell scan of the open command's output, from the start of screen row `row`.
+    fn new_nested(&self, row: u32) -> Option<Nested> {
+        self.screen.pin(Cursor { row, col: 0 }).ok().map(|scan| Nested {
+            scan,
+            in_long_line: false,
+            prompt: None,
+            held: None,
+            left_unspent: 0,
+            cursor_row: None,
+            scanned: self.typed(),
+            outer_end: None,
+        })
+    }
+
+    /// Drop the screen, and with it the scrollback, for a fresh, empty one of the same size (SR-5, RAV-83). The old
+    /// one goes on this thread, the only one its terminal may be used from, and its allocator zeroises what it held.
+    ///
+    /// Capture carries on: a caught shell's command held back is filed first, as it would be once output went quiet.
+    /// A command still running keeps running and is filed when it ends, with only what it prints after the wipe, as
+    /// cut short. Commands a caught shell inside it had started are lost with the screen.
+    ///
+    /// No fresh screen could be built (out of memory, a libghostty-vt error): the old one goes all the same, and the
+    /// session keeps no screen until `rebuild` makes one. Its shell runs on (a wipe never ends one); a command running
+    /// is lost with the screen.
+    fn wipe(&mut self) {
+        self.release_held();
+        if !self.faults.wipe_delay.is_zero() {
+            std::thread::sleep(self.faults.wipe_delay);
+        }
+        let fresh = self.build_screen();
+        let running = self.open.output.take().map(|(command, _)| command);
+        let prompt = std::mem::take(&mut self.open.prompt);
+        let output_shown = self.open.output_shown.take();
+        // The pins first: they belong to the old screen's terminal.
+        self.open = OpenCommand::default();
+        self.set_screen(fresh);
+        if let Some(command) = running
+            && !self.screen.is_empty()
+        {
+            let top = Cursor { row: 0, col: 0 };
+            self.open = OpenCommand {
+                prompt,
+                output: self.screen.pin(top).ok().map(|start| (command, start)),
+                output_shown,
+                nested: self.new_nested(0),
+                wiped: true,
+                ..OpenCommand::default()
+            };
+        }
+    }
+
+    /// A fresh, empty screen at the session's size, or `None` when one can't be built.
+    fn build_screen(&self) -> Option<Screen> {
+        if self.faults.fresh_screens_fail.load(Ordering::Relaxed) {
+            return None;
+        }
+        Screen::with_scrollback(self.size.cols(), self.size.rows(), self.scrollback).ok()
+    }
+
+    /// Put `screen` in the slot, dropping, and so zeroising, whatever was there.
+    fn set_screen(&mut self, screen: Option<Screen>) {
+        *locked(&self.memory) = screen.as_ref().map_or_else(Arc::default, Screen::memory);
+        drop(std::mem::replace(&mut self.screen.0, screen));
+    }
+
+    /// With no screen, try to build one: output from then on shows and is captured again.
+    fn rebuild(&mut self) {
+        if self.screen.is_empty() {
+            let fresh = self.build_screen();
+            if fresh.is_some() {
+                self.set_screen(fresh);
+            }
+        }
+    }
+
     /// Read what the open command printed since the last scan for a caught shell's prompts, and file each nested
     /// command the next prompt ends. `cursor_line`: the cursor's own line is read too, as output has gone quiet.
     /// Nothing is read while a full-screen program has the alternate screen up.
@@ -980,6 +1217,11 @@ fn run(mut session: SessionThread) {
         };
         match message {
             Ok(Message::Output(bytes)) => {
+                session.rebuild();
+                // With no screen yet, output can't be shown or captured: it goes nowhere.
+                if session.screen.is_empty() {
+                    continue;
+                }
                 session.feed(&bytes, &mut pending);
                 batch_started.get_or_insert_with(Instant::now);
                 quiet_since = session.open.nested.is_some().then(Instant::now);
@@ -987,10 +1229,19 @@ fn run(mut session: SessionThread) {
             }
             Ok(Message::Eof) => eof = true,
             Ok(Message::Exited(code)) => exit = Some((code, Instant::now())),
-            Ok(Message::Attach(mut sink, attach)) => {
+            Ok(Message::Attach(mut sink, attach, blank)) => {
                 // The redraw already holds whatever was waiting to go out.
                 pending.clear();
                 batch_started = None;
+                session.rebuild();
+                if session.screen.is_empty() {
+                    // Nothing to redraw: the pane shows a notice, and output from the next screen on.
+                    let _ = blank.send(true);
+                    session.sink = Some(sink);
+                    session.stream = Some((attach, 0));
+                    continue;
+                }
+                let _ = blank.send(false);
                 // libghostty-vt redraws what it was fed, links, titles and the rest: the redraw is filtered too.
                 let snapshot = OutputFilter::filter_all(&session.screen.vt_snapshot().unwrap_or_default());
                 if sink.send(snapshot) {
@@ -999,6 +1250,7 @@ fn run(mut session: SessionThread) {
                 }
             }
             Ok(Message::Resize(size)) => {
+                session.size = size;
                 let _ = session.screen.resize(size.cols(), size.rows());
             }
             Ok(Message::PlainText(reply)) => {
@@ -1006,6 +1258,18 @@ fn run(mut session: SessionThread) {
             }
             Ok(Message::ActiveRows(reply)) => {
                 let _ = reply.send(session.screen.active_rows().unwrap_or_default());
+            }
+            Ok(Message::Wipe) => {
+                // Output still waiting to go out came from the old screen: it goes with it. So does the renderer: a
+                // wipe comes with a lock, which drops the webview's panes, and they reattach, redrawn from the fresh
+                // screen, on unlock.
+                pending.clear();
+                session.sink = None;
+                session.stream = None;
+                batch_started = None;
+                quiet_since = None;
+                held_since = None;
+                session.wipe();
             }
             Ok(Message::Close) | Err(RecvTimeoutError::Disconnected) => {
                 session.release_held();

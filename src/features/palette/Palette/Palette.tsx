@@ -23,20 +23,28 @@ import type { GeneratorId } from "../../../engines/payloads/types";
 import { usePayloadsStore } from "../../payloads/usePayloadsStore";
 import { useManualNotes } from "../../manual/useManualNotes";
 import { manualSearchPath } from "../../manual/searchPath";
-import { capGroups, searchPalette, withoutSecrets, type EngagementItem, type PaletteResult } from "../search";
+import { capGroups, searchPalette, withoutSecrets, type EngagementItem, type PaletteActionId, type PaletteResult } from "../search";
 import { usePaletteStore } from "../usePaletteStore";
 import type { SuggestContext } from "../suggest";
 import { RavenError } from "../../../types/errors";
 import "./Palette.scss";
-import { matches, SHORTCUTS } from "../../../lib/shortcuts";
+import { keyLabel, matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { useReferenceBase } from "../../workspace/referenceBase";
+import { useVaultLockAndClear } from "../../vault/VaultGate/VaultGate";
 
 const MAX_RESULTS = 30;
 
 type PaletteRow = ResultRow & { result: PaletteResult };
 const paletteRow = (result: PaletteResult): PaletteRow => ({
   result, id: `palette-${result.type}-${result.id}`, title: result.title,
-  tag: result.type === "command" ? result.command.tool : result.type === "item" ? result.item.kind : result.type === "more" ? "" : result.type === "manual" ? result.line : result.type,
+  tag:
+    result.type === "command" ? result.command.tool
+    : result.type === "item" ? result.item.kind
+    : result.type === "more" ? ""
+    : result.type === "manual" ? result.line
+    // An action's own key, as its tooltip would show it.
+    : result.type === "action" ? keyLabel(result.keys)
+    : result.type,
   mono: result.type === "command",
   // A Manual hit's matching line goes under its title, so the title stays whole.
   stack: result.type === "manual",
@@ -65,6 +73,9 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
   const [status, setStatus] = useState<string>();
   const searchRef = useRef<HTMLInputElement>(null);
   const fieldEls = useRef(new Map<string, HTMLInputElement>());
+  const lockAndClear = useVaultLockAndClear();
+  // What each app action does, by its id.
+  const actions: Record<PaletteActionId, (() => void) | null> = { "lock-and-clear": lockAndClear };
 
   const items = useMemo<EngagementItem[]>(() => {
     if (!engagementId) return [];
@@ -94,6 +105,8 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
   const rowGroups = useMemo<ResultGroup<PaletteRow>[]>(() => {
     const arsenal = capGroups(found.groups, MAX_RESULTS).map((g) => ({ key: g.category, label: g.label, rows: g.hits.map(paletteRow) }));
     const out: ResultGroup<PaletteRow>[] = [
+      // App actions first: there are few, and only a query naming one lists it.
+      ...(found.actions.length > 0 ? [{ key: "actions", label: "Actions", rows: found.actions.map(paletteRow) }] : []),
       ...found.lookups.map((g) => ({ key: g.key, lead: { code: g.code, text: g.text }, rows: g.results.map(paletteRow) })),
       ...arsenal,
     ];
@@ -128,6 +141,12 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
 
   const run = async (log: boolean) => {
     setStatus(undefined);
+    if (current?.type === "action") {
+      // Lock and clear locks the app, which closes the palette with it.
+      onClose({ handOff: true });
+      actions[current.id]?.();
+      return;
+    }
     if (current?.type === "item") {
       void navigate(current.item.kind === "host" ? `/e/${engagementId}/h/${current.item.id}` : `/e/${engagementId}/s/${current.item.kind === "credential" ? "credentials" : "log"}`);
       onClose();
@@ -182,7 +201,7 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
       // The dialog's focus trap would otherwise see Tab leave its last field and loop back to the top.
       e.stopPropagation();
       firstUnfilled()?.focus();
-    } else if (e.key === "ArrowRight" && e.currentTarget.selectionStart === e.currentTarget.value.length && current?.type !== "item" && current?.type !== "more" && current?.type !== "manual") {
+    } else if (e.key === "ArrowRight" && e.currentTarget.selectionStart === e.currentTarget.value.length && current?.type !== "item" && current?.type !== "more" && current?.type !== "manual" && current?.type !== "action") {
       // Goes in: a card opens in the Arsenal drawer, a command at its block, or alone when it has no card; a lookup
       // command opens its note at its row (the answer card). Never a no-op.
       if (!current) return;
@@ -232,18 +251,19 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
 
   const hasUnfilled = filled?.tokens.some((n) => filled.auto[n]?.unresolved && !overrides[n]) ?? false;
   const onManual = current?.type === "manual";
+  const onAction = current?.type === "action";
   const onLookup = current?.type === "command" && "lookup" in current;
   const hints = useMemo<Hint[]>(
     () => [
-      { keys: "↵", label: onManual ? "open note" : "copy", priority: 1 },
-      // A Manual row opens its note: nothing to log, no card to go into.
-      ...(onManual ? [] : [{ keys: SHORTCUTS.copyAndLog, label: host ? "copy and log" : "log (no host)", priority: 2 }]),
+      { keys: "↵", label: onAction ? "run" : onManual ? "open note" : "copy", priority: 1 },
+      // A Manual row opens its note, and an action runs: nothing to log, no card to go into.
+      ...(onManual || onAction ? [] : [{ keys: SHORTCUTS.copyAndLog, label: host ? "copy and log" : "log (no host)", priority: 2 }]),
       ...(engagementId ? [{ keys: "⌥H", label: "host", priority: 3 }, { keys: "⌥C", label: "credential", priority: 3 }] : []),
-      ...(onManual ? [] : [{ keys: "→", label: onLookup ? "open in Manual" : "in card", priority: 4 }]),
+      ...(onManual || onAction ? [] : [{ keys: "→", label: onLookup ? "open in Manual" : "in card", priority: 4 }]),
       // ⇥ jumps only to a value still missing; with every value filled Tab moves on to the host picker, so no hint.
       ...(hasUnfilled ? [{ keys: "⇥", label: "edit a value", priority: 5 }] : []),
     ],
-    [engagementId, host, hasUnfilled, onManual, onLookup],
+    [engagementId, host, hasUnfilled, onManual, onLookup, onAction],
   );
   return (
     <div data-hint-surface="" className="palette" onKeyDown={onKey} onKeyDownCapture={onKeyCapture}>

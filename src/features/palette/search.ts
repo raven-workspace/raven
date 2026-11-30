@@ -7,6 +7,7 @@ import { lookupCommands } from "../../engines/manual/commands";
 import { plain, type LookupRow } from "../../engines/manual/lookup";
 import { searchLookups, searchManual } from "../../engines/manual/search";
 import { escapeRegExp } from "../../engines/regex";
+import { SHORTCUTS, type Shortcut } from "../../lib/shortcuts";
 
 /** Something in the open engagement the palette can jump to. Credential items carry a label only, never a secret. */
 export interface EngagementItem {
@@ -39,8 +40,17 @@ export interface LookupGroup {
   results: LookupHit[];
 }
 
+/** The app actions ⌘K runs, found by name or by `text`, each with its key (RAV-83). The palette runs each by its id. */
+export const PALETTE_ACTIONS = [
+  { id: "lock-and-clear", title: "Lock and clear", text: "vault terminal scrollback history wipe", keys: SHORTCUTS.lockAndClear },
+] as const;
+
+export type PaletteActionId = (typeof PALETTE_ACTIONS)[number]["id"];
+
 export type PaletteResult =
   | ArsenalHit
+  /** An app action, such as Lock and clear. */
+  | { type: "action"; id: PaletteActionId; title: string; keys: Shortcut }
   | LookupHit
   | { type: "item"; id: string; title: string; item: EngagementItem }
   /** A Manual note: `line` is its matching line, `anchor` the section it sits in. */
@@ -120,9 +130,11 @@ function lookupGroups(query: string, ctx: PaletteContext): LookupGroup[] {
  */
 export function searchPalette(
   query: string, ctx: PaletteContext,
-): { lookups: LookupGroup[]; groups: ArsenalGroup[]; items: PaletteResult[]; manual: PaletteResult[] } {
+): { actions: PaletteResult[]; lookups: LookupGroup[]; groups: ArsenalGroup[]; items: PaletteResult[]; manual: PaletteResult[] } {
   const groups = searchArsenal(query, ctx);
   const q = wordsOf(query);
+  // Only for a query: an empty palette lists what it always has.
+  const actions = q.length === 0 ? [] : PALETTE_ACTIONS.filter((a) => matches(q, a.title, a.text)).map<PaletteResult>((a) => ({ type: "action", id: a.id, title: a.title, keys: a.keys }));
   const items = (ctx.engagementItems ?? [])
     .filter((it) => matches(q, it.title, it.text))
     .sort((a, b) => ITEM_RANK[a.kind] - ITEM_RANK[b.kind])
@@ -130,5 +142,5 @@ export function searchPalette(
   const manual = searchManual(query, ctx.notes ?? [], MANUAL_MAX).map<PaletteResult>((h) => ({
     type: "manual", id: h.noteId, title: h.title, noteId: h.noteId, line: h.line, ...(h.anchor ? { anchor: h.anchor } : {}),
   }));
-  return { lookups: lookupGroups(query, ctx), groups, items, manual };
+  return { actions, lookups: lookupGroups(query, ctx), groups, items, manual };
 }

@@ -8,13 +8,15 @@ const CHECK_MS = 10_000;
 const ACTIVITY_EVENTS = ["keydown", "pointerdown", "pointermove", "wheel"] as const;
 
 interface Options {
-  /** Only counts down (and handles ⌘L) while true. */
+  /** Only counts down (and handles ⌘L and ⌥⌘L) while true. */
   enabled: boolean;
   onLock: () => void;
+  /** ⌥⌘L: Lock and clear (RAV-83). */
+  onLockAndClear?: () => void;
 }
 
 /**
- * Locks after `minutes` without keyboard or pointer input; ⌘L locks immediately.
+ * Locks after `minutes` without keyboard or pointer input; ⌘L locks immediately, and ⌥⌘L locks and clears.
  * While `enabled` is false there is no timer and no listener.
  *
  * Idle time is measured with the wall clock (`Date.now()`), not a single long timer:
@@ -22,10 +24,12 @@ interface Options {
  * laptop closed overnight must still lock on wake. The check runs every CHECK_MS and
  * again whenever the window becomes visible or gains focus.
  */
-export function useAutoLock(minutes: number, { enabled, onLock }: Options) {
+export function useAutoLock(minutes: number, { enabled, onLock, onLockAndClear }: Options) {
   const onLockRef = useRef(onLock);
+  const onLockAndClearRef = useRef(onLockAndClear);
   useEffect(() => {
     onLockRef.current = onLock;
+    onLockAndClearRef.current = onLockAndClear;
   });
 
   useEffect(() => {
@@ -34,10 +38,12 @@ export function useAutoLock(minutes: number, { enabled, onLock }: Options) {
     const ms = clamped * 60_000;
     let lastActivity = Date.now();
     let locked = false;
-    const lockNow = () => {
+    const lockNow = (clear = false) => {
       if (locked) return;
       locked = true;
-      onLockRef.current();
+      const andClear = clear ? onLockAndClearRef.current : undefined;
+      if (andClear) andClear();
+      else onLockRef.current();
     };
     const check = () => {
       if (Date.now() - lastActivity >= ms) lockNow();
@@ -51,6 +57,11 @@ export function useAutoLock(minutes: number, { enabled, onLock }: Options) {
       if (matches(SHORTCUTS.lock, e)) {
         e.preventDefault();
         lockNow();
+        return;
+      }
+      if (onLockAndClearRef.current && matches(SHORTCUTS.lockAndClear, e)) {
+        e.preventDefault();
+        lockNow(true);
         return;
       }
       touch();
