@@ -731,7 +731,7 @@ fn a_caught_shell_files_each_command_by_prompt(r: &Rig) {
     r.run(&session, "sudo -l");
     let first = filed(r, 1);
     assert_eq!((first[0].prompt.as_str(), first[0].command.as_str()), ("www-data@forge:/var/www$", "id"));
-    assert!(first[0].output.starts_with("uid="), "{:?}", first[0].output);
+    assert!(without_setpgid_noise(&first[0].output).starts_with("uid="), "{:?}", first[0].output);
     assert_eq!(first[0].exit_code, None);
     wait_caught_prompt(r, &session, 3);
     r.run(&session, "cat proof.txt");
