@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cx } from "../../../lib/cx";
 import { Link, useParams } from "react-router";
 import { ChipSet, Chip, CommandBlock, useSurfaceShortcuts, type Hint } from "../../../ui/index";
-import { keyLabel, SHORTCUTS } from "../../../lib/shortcuts";
+import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { sectionPath } from "../../engagements/sections/sections";
 import { copyKey } from "../../commands/copyCommand";
 import type { FilledCommand } from "../../commands/filledCommand";
@@ -21,8 +21,10 @@ const noCred = () => {};
  * focuses it first (`focusToken` / `focusCred`; a surface with no such field passes nothing and the hint still shows).
  * Where there is a terminal panel (the workspace shell), each block also has Send to terminal, which types the text Copy
  * would copy into the focused pane, without Enter (design spec §2.2). Its ⌘↵ is listed under the Shortcuts button while
- * the list is on screen. A multi-line command for a shell with bracketed paste off is held back once: the block's note
- * warns that each line would run as it arrives, and a second Send of the same command sends it anyway (RAV-157).
+ * the list is on screen. Send goes through the same copy guard: a command with an unresolved token is held back once
+ * and focuses it, as Copy does (RAV-156); a multi-line command for a shell with bracketed paste off is held back once
+ * more, the block's note warning that each line would run as it arrives (RAV-157). A second Send of the same command
+ * sends it anyway, ⌘↵ included from the field the guard focused.
  */
 export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, guard: shared, guardAs, repeatKey }: {
   commands: FilledCommand[];
@@ -49,15 +51,48 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
 
   const engagementId = useParams().id;
   const sendToTerminal = useSendToTerminal();
-  // The Send held back (RAV-157): which block, the command it held, and its note. A Copy, or a Send that goes, drops it.
-  const [heldSend, setHeldSend] = useState<{ id: string; text: string; hint: string } | null>(null);
-  const heldFor = (c: FilledCommand) => (heldSend && heldSend.id === c.id && heldSend.text === c.copied ? heldSend.hint : null);
-  const send = (to: NonNullable<typeof sendToTerminal>, c: FilledCommand) => {
-    const r = to(c.copied, { anyway: heldFor(c) !== null });
-    setHeldSend(r.held
-      ? { id: c.id, text: c.copied, hint: `${r.lines} lines, and this shell ${r.known ? "would" : "may"} run each as it arrives. Press ${keyLabel(SHORTCUTS.sendToTerminal)} again to send anyway` }
-      : null);
+  // The Send held back: which block, the command it held, its note, and the field or chip the guard sent focus to (null
+  // when focus stayed in the block or went nowhere). It shows only while the guard's arm is still this Send's: a Copy
+  // from any control sharing the guard (Transfer's ⌘↵ copy and log), or a Send that goes, spends it and the note goes.
+  const [heldSend, setHeldSend] = useState<{ id: string; text: string; hint: string; at: Element | null } | null>(null);
+  const isHeld = (c: FilledCommand) => heldSend !== null && heldSend.id === c.id && heldSend.text === c.copied && guard.sendHeld(c);
+  const heldFor = (c: FilledCommand) => (heldSend && isHeld(c) ? heldSend.hint : null);
+  const items = useRef(new Map<string, HTMLLIElement>());
+  /** The field or chip focus is in, when it is outside block `id` (a real focus target, never the page's body). */
+  const focusedOutside = (id: string): Element | null => {
+    const a = document.activeElement;
+    return a && a !== document.body && !items.current.get(id)?.contains(a) ? a : null;
   };
+  /**
+   * Send goes through the copy guard (RAV-156): an unfilled token holds it back once and takes focus to its field, then
+   * a multi-line command for a shell that may run each line as it arrives holds it back once more (RAV-157).
+   */
+  const send = (to: NonNullable<typeof sendToTerminal>, c: FilledCommand) => {
+    const lines = to.hold(c.copied);
+    const warning = lines
+      ? { warn: `${lines.lines} lines, and this shell ${lines.known ? "would" : "may"} run each as it arrives`, warnKey: `lines|${c.copied}` }
+      : undefined;
+    // The field an earlier hold-back of this Send focused, while focus is still there: a later hold-back (the lines)
+    // moves focus nowhere, so ⌘↵ there stays this Send's next press.
+    const was = heldSend && isHeld(c) && heldSend.at?.contains(document.activeElement) ? heldSend.at : null;
+    const r = guard.send(c, { warning }, () => to.type(c.copied));
+    setHeldSend(r ? { id: c.id, text: c.copied, hint: r.hint, at: (r.focus ? focusedOutside(c.id) : null) ?? was } : null);
+  };
+  // ⌘↵ in the field or chip a held-back Send took focus to is that Send's next press (the hint names ⌘↵), ahead of the
+  // page's own ⌘↵ there (Transfer's copy and log). Anywhere else, ⌘↵ is not this Send's.
+  const heldAt = heldSend?.at ?? null;
+  const heldCmd = heldSend ? commands.find((c) => isHeld(c)) : undefined;
+  useEffect(() => {
+    if (!heldAt || !heldCmd || !sendToTerminal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || !matches(SHORTCUTS.sendToTerminal, e) || !heldAt.contains(document.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      send(sendToTerminal, heldCmd);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
   useSurfaceShortcuts("Command blocks", SEND_HINTS, sendToTerminal !== null && commands.length > 0);
 
   const copy = (c: FilledCommand, button: HTMLElement) => {
@@ -80,7 +115,14 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
         const note = held ?? guarded;
         const warn = held !== null || guard.hint !== null || c.unresolved.length > 0;
         return (
-          <li key={c.id} className="command-list__item">
+          <li
+            key={c.id}
+            ref={(el) => {
+              if (el) items.current.set(c.id, el);
+              else items.current.delete(c.id);
+            }}
+            className="command-list__item"
+          >
             <div className="command-list__head">
               <span data-testid="command-desc" className={strongTitles ? "command-list__desc command-list__desc--strong" : "command-list__desc"}>{c.title}</span>
               {note && <span role="status" className={cx("command-list__status", warn && "command-list__status--warn")}>{note}</span>}
