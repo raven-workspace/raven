@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use raven_lib::terminal::memory::MemoryUse;
 use raven_lib::terminal::{SCROLLBACK_MAX_BYTES, Screen, Size};
 use raven_lib::terminal::session::{
-    CaptureSink, Faults, FinishedCommand, HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
+    CaptureSink, Faults, FinishedCommand, HistorySink, OnRead, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
     SessionManager, ShellConfig, SpawnRequest,
 };
 
@@ -731,14 +731,13 @@ fn a_caught_shell_files_each_command_by_prompt(r: &Rig) {
     r.run(&session, "sudo -l");
     let first = filed(r, 1);
     assert_eq!((first[0].prompt.as_str(), first[0].command.as_str()), ("www-data@forge:/var/www$", "id"));
-    assert!(first[0].output.starts_with("uid="), "{:?}", first[0].output);
+    assert!(without_setpgid_noise(&first[0].output).starts_with("uid="), "{:?}", first[0].output);
     assert_eq!(first[0].exit_code, None);
     wait_caught_prompt(r, &session, 3);
     r.run(&session, "cat proof.txt");
     wait_caught_prompt(r, &session, 4);
     r.run(&session, "exit");
     filed(r, 5);
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all().into_iter().skip(1).map(|b| FinishedCommand { output: without_setpgid_noise(&b.output), ..b }).collect::<Vec<_>>();
     let summary: Vec<(&str, &str, &str, Option<i32>)> =
         finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), b.output.as_str(), b.exit_code)).collect();
@@ -807,7 +806,6 @@ fn caught_session_at(r: &Rig, prompt: &str, steps: &[&[u8]]) -> (Vec<(String, St
         assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
         std::thread::sleep(Duration::from_millis(20));
     }
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     r.manager.close(&session.id).unwrap();
     let outer = without_setpgid_noise(&finished.iter().find(|b| b.exit_code.is_some()).unwrap().output);
@@ -1004,7 +1002,6 @@ fn a_caught_shell_splits_at_a_bare_root_prompt_waiting_for_input() {
     r.run(&session, "exit");
     r.wait_prompt(&session);
     filed(&r, 8);
-    std::thread::sleep(Duration::from_millis(200));
     let finished: Vec<FinishedCommand> = r.finished.all().into_iter().filter(|b| b.exit_code.is_none()).collect();
     r.manager.close(&session.id).unwrap();
     let nested: Vec<(&str, &str, String)> =
@@ -1050,7 +1047,6 @@ fn a_caught_shell_with_only_bare_prompts_files_its_commands_on_the_outer_command
     r.run(&session, "exit");
     r.wait_prompt(&session);
     filed(&r, 4);
-    std::thread::sleep(Duration::from_millis(200));
     let finished: Vec<FinishedCommand> = r.finished.all().into_iter().filter(|b| b.exit_code.is_none()).collect();
     r.manager.close(&session.id).unwrap();
     let nested: Vec<(&str, &str, String)> =
@@ -1111,7 +1107,6 @@ fn a_caught_shell_keeps_tab_tabs_list_in_the_command_before() {
     r.run(&session, "exit");
     r.wait_prompt(&session);
     filed(&r, 4);
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     r.manager.close(&session.id).unwrap();
     let nested: Vec<(&str, &str)> =
@@ -1175,7 +1170,6 @@ fn a_caught_shell_keeps_commands_typed_ahead_in_the_first_ones_output() {
     r.run(&session, "exit");
     r.wait_prompt(&session);
     filed(&r, 4);
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     r.manager.close(&session.id).unwrap();
     let nested: Vec<(String, String)> =
@@ -1223,7 +1217,6 @@ fn typed_ahead(r: &Rig, ahead: &[u8], prompts: usize, leave: bool) -> Vec<(Strin
         assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
         std::thread::sleep(Duration::from_millis(20));
     }
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     r.manager.close(&session.id).unwrap();
     finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect()
@@ -1246,6 +1239,119 @@ fn a_caught_shell_files_type_ahead_that_ends_with_exit() {
     let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
     assert_eq!(commands, ["echo one", "exit"], "{nested:#?}");
     assert!(nested[0].1.starts_with("one\n") && nested[0].1.ends_with("echo two\ntwo"), "{:?}", nested[0].1);
+}
+
+/// A loaded machine, as a CI runner can be: output is read from the PTY `read_delay` after the last read, so in fewer,
+/// bigger reads, and the session thread wakes `quiet_delay` late once output goes quiet.
+fn loaded(read_delay: u64, quiet_delay: u64) -> Faults {
+    Faults {
+        read_delay: Duration::from_millis(read_delay),
+        quiet_delay: Duration::from_millis(quiet_delay),
+        ..Faults::default()
+    }
+}
+
+/// On a loaded machine, each command typed as soon as its prompt shows is filed on its own: keys typed once a prompt is
+/// on the screen are typed at it, though the session thread reads the line it waits on only after they are typed and
+/// before their echo comes (RAV-191).
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_each_command_typed_at_its_prompt() {
+    let faults = loaded(500, 200);
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
+    let (nested, _) = caught_session(&r, &[b"echo id\r", b"echo whoami\r"]);
+    assert_eq!(nested, pairs(&[("echo id", "id"), ("echo whoami", "whoami"), ("exit", "exit")]));
+}
+
+/// Type-ahead slower than `HELD_QUIET`, on a loaded machine: a prompt printed and finished within one read follows the
+/// Enters typed before that read, and the second of quiet during `sleep 1.5` files the first command though the
+/// session thread wakes for it only once `two` has come (RAV-191).
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_type_ahead_slower_than_a_second_command_by_command() {
+    let faults = loaded(150, 800);
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
+    let nested = typed_ahead(&r, b"echo one\rsleep 1.5; echo two\recho three\r", 3, true);
+    assert_eq!(nested, pairs(&[("echo one", "one"), ("sleep 1.5; echo two", "two"), ("echo three", "three"), ("exit", "exit")]));
+}
+
+/// `exit` typed ahead at a caught shell, then a key typed once a read carrying `after` has been read from the PTY and
+/// before the session thread gets it, or with the commands, for `None`. Reads come `read_delay` ms apart, so a slow
+/// read can carry the last prompt and the outer command's end together. Returns the commands filed from the caught
+/// shell, with their output.
+fn exit_typed_ahead_then_a_key(read_delay: u64, after: Option<&'static [u8]>) -> Vec<(String, String)> {
+    // Armed once the commands are typed: the first read after that carrying `after` waits there for the key.
+    let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (read, at_read) = std::sync::mpsc::channel::<()>();
+    let (typed, key_typed) = std::sync::mpsc::channel::<()>();
+    let key_typed = Mutex::new(key_typed);
+    let hook_armed = Arc::clone(&armed);
+    let on_read = OnRead(Arc::new(move |bytes: &[u8]| {
+        let Some(after) = after else { return };
+        if hook_armed.load(std::sync::atomic::Ordering::SeqCst)
+            && bytes.windows(after.len()).any(|w| w == after)
+            && read.send(()).is_ok()
+        {
+            hook_armed.store(false, std::sync::atomic::Ordering::SeqCst);
+            let _ = key_typed.lock().unwrap().recv_timeout(Duration::from_secs(15));
+        }
+    }));
+    let faults = Faults { on_read: Some(on_read), ..loaded(read_delay, 0) };
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
+    caught_shell_folder(&r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, &caught_shell(FORGE_PROMPT));
+    wait_caught_prompt(&r, &session, 1);
+    if after.is_none() {
+        r.manager.write(&session.id, b"echo one\rexit\rl").unwrap();
+    } else {
+        armed.store(true, std::sync::atomic::Ordering::SeqCst);
+        r.manager.write(&session.id, b"echo one\rexit\r").unwrap();
+        at_read.recv_timeout(Duration::from_secs(15)).expect("the read the key waits for");
+        r.manager.write(&session.id, b"l").unwrap();
+        typed.send(()).unwrap();
+    }
+    let start = Instant::now();
+    while !r.finished.all().iter().any(|b| b.exit_code.is_some()) {
+        assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let finished = r.finished.all();
+    r.manager.close(&session.id).unwrap();
+    finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect()
+}
+
+/// The signed mark that ends a command (`133;D`), as it is read from the PTY.
+const END_MARK: &[u8] = b"133;D;";
+
+/// `exit` typed ahead, then a key typed at the outer shell's prompt: `exit` is filed all the same, whenever the key
+/// comes, before or after the last prompt or the outer command's end is read, and whether those two come in one read
+/// or two. Only Ctrl-C typed once the last prompt showed means the caught shell was left without it (RAV-191).
+#[test]
+fn a_caught_shell_files_type_ahead_that_ends_with_exit_and_a_key_typed_with_it() {
+    assert_eq!(exit_typed_ahead_then_a_key(0, None), pairs(&[("echo one", "one"), ("exit", "exit")]));
+}
+
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_type_ahead_that_ends_with_exit_and_a_key_typed_once_its_last_prompt_is_read()
+{
+    let prompt: &'static [u8] = FORGE_PROMPT.as_bytes();
+    let nested = exit_typed_ahead_then_a_key(0, Some(prompt));
+    // The terminal can echo the key around the `exit` the caught shell prints as it ends: it is on the screen there.
+    let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(commands, ["echo one", "exit"], "{nested:#?}");
+    assert!(nested[0].1 == "one" && nested[1].1.contains("exit"), "{nested:#?}");
+}
+
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_type_ahead_that_ends_with_exit_and_a_key_typed_once_its_end_is_read() {
+    assert_eq!(exit_typed_ahead_then_a_key(0, Some(END_MARK)), pairs(&[("echo one", "one"), ("exit", "exit")]));
+}
+
+/// Read slowly, the last prompt and the outer command's end come in one read, and the key is typed after it.
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_type_ahead_that_ends_with_exit_and_a_key_typed_once_one_read_carries_its_last_prompt_and_end()
+{
+    assert_eq!(exit_typed_ahead_then_a_key(400, Some(END_MARK)), pairs(&[("echo one", "one"), ("exit", "exit")]));
 }
 
 /// The command line that asks for a password in these tests: `read` stands in for `sudo`'s prompt, and the step after
@@ -1277,6 +1383,19 @@ fn a_caught_shell_files_a_passwords_command_before_exit() {
 #[test]
 fn a_caught_shell_left_with_ctrl_c_files_a_passwords_command() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    left_with_ctrl_c_files_a_passwords_command(&r);
+}
+
+/// The same on a loaded machine, where the `^C` and the prompt after the caught shell come in one read: Ctrl-C typed
+/// at the last prompt still leaves the password's Enter nothing to run (RAV-191).
+#[test]
+fn a_caught_shell_left_with_ctrl_c_on_a_loaded_machine_files_a_passwords_command() {
+    let faults = loaded(300, 0);
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
+    left_with_ctrl_c_files_a_passwords_command(&r);
+}
+
+fn left_with_ctrl_c_files_a_passwords_command(r: &Rig) {
     let script = "while printf 'www-data@forge:/var/www$ '; read -r line; do printf 'password: '; read -r pw; echo \"ran $line\"; done";
     std::fs::write(r.folder.join("caught.sh"), script).unwrap();
     let (session, _out) = r.spawn(Some(forge()));
@@ -1295,7 +1414,6 @@ fn a_caught_shell_left_with_ctrl_c_files_a_passwords_command() {
         assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
         std::thread::sleep(Duration::from_millis(20));
     }
-    std::thread::sleep(Duration::from_millis(200));
     let summary: Vec<(String, String)> = r.finished.all().into_iter().map(|b| (b.command, b.output)).collect();
     assert_eq!(summary, pairs(&[("sudo -l", "password: secret\nran sudo -l"), ("sh caught.sh", "")]));
     r.manager.close(&session.id).unwrap();
@@ -1306,17 +1424,30 @@ fn a_caught_shell_left_with_ctrl_c_files_a_passwords_command() {
 #[test]
 fn a_caught_shell_files_a_passwords_command_when_the_session_closes() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
-    caught_shell_folder(&r);
+    files_a_passwords_command_when_the_session_closes(&r);
+}
+
+/// The same on a loaded machine, closed before the session thread has read the prompt waiting on the cursor's line:
+/// closing reads it, so the command it ends is filed (RAV-191).
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_a_passwords_command_when_the_session_closes() {
+    let faults = loaded(0, 800);
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
+    files_a_passwords_command_when_the_session_closes(&r);
+}
+
+fn files_a_passwords_command_when_the_session_closes(r: &Rig) {
+    caught_shell_folder(r);
     let (session, _out) = r.spawn(None);
     r.wait_prompt(&session);
     r.run(&session, &caught_shell(FORGE_PROMPT));
-    wait_caught_prompt(&r, &session, 1);
+    wait_caught_prompt(r, &session, 1);
     r.manager.write(&session.id, b"read -r -p 'password: ' pw; echo ok\r").unwrap();
     r.wait_for(&session, "the password prompt", |text| text.trim_end().ends_with("password:"));
     r.manager.write(&session.id, b"secret\r").unwrap();
-    wait_caught_prompt(&r, &session, 2);
+    wait_caught_prompt(r, &session, 2);
     r.manager.close(&session.id).unwrap();
-    let finished = filed(&r, 1);
+    let finished = filed(r, 1);
     let summary: Vec<(&str, &str)> = finished.iter().map(|b| (b.command.as_str(), b.output.as_str())).collect();
     assert_eq!(summary, [("read -r -p 'password: ' pw; echo ok", "password: secret\nok")]);
 }
@@ -1346,7 +1477,6 @@ fn a_caught_shell_files_nothing_for_an_enter_before_its_first_prompt() {
     wait_caught_prompt(&r, &session, 2);
     r.run(&session, "exit");
     filed(&r, 3);
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     let commands: Vec<&str> = finished.iter().map(|b| b.command.as_str()).collect();
     assert_eq!(commands[..2], ["echo one", "exit"]);
@@ -1375,7 +1505,6 @@ fn a_caught_shell_left_with_ctrl_c_files_no_ctrl_c_command() {
         assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
         std::thread::sleep(Duration::from_millis(20));
     }
-    std::thread::sleep(Duration::from_millis(200));
     let summary: Vec<(String, String)> = r.finished.all().into_iter().map(|b| (b.command, b.output)).collect();
     assert_eq!(summary, pairs(&[("id", "ran id"), ("sh caught.sh", "connected")]));
     r.manager.close(&session.id).unwrap();
@@ -1399,7 +1528,6 @@ fn a_caught_powershell_files_each_command_by_prompt() {
     r.wait_for(&session, "the third", ps(3));
     r.run(&session, "exit");
     filed(&r, 4);
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     let summary: Vec<(&str, &str, &str)> =
         finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), b.output.as_str())).collect();
@@ -1423,7 +1551,6 @@ fn a_transcript_printed_with_nothing_typed_stays_one_command() {
     r.wait_prompt(&session);
     r.run(&session, "cat transcript.txt");
     let finished = filed(&r, 1);
-    std::thread::sleep(Duration::from_millis(200));
     assert_eq!(r.finished.all().len(), 1);
     assert_eq!((finished[0].command.as_str(), finished[0].output.as_str()), ("cat transcript.txt", transcript.trim_end()));
     r.manager.close(&session.id).unwrap();
