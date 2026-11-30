@@ -246,7 +246,7 @@ beforeEach(() => {
   h.proposed = { cols: 120, rows: 30 };
   h.finished = [];
   useCaptureStore.getState().reset();
-  useCaptureNoticeStore.setState({ undone: [] });
+  useCaptureNoticeStore.setState({ undone: [], dismissed: {} });
   vi.clearAllMocks();
   undo.undoCaptured.mockImplementation(async (_qc, _engagementId, entryId) => useCaptureStore.getState().undone(entryId));
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
@@ -631,7 +631,7 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     return { start, end };
   }
 
-  it("marks each output row of a command Capture filed and shows the notice under the output", async () => {
+  it("marks each output row of a command Capture filed and floats the notice over the output", async () => {
     await live();
     const shown = runs(3, 5);
     finish(7, shown);
@@ -640,8 +640,76 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     expect(marked()).toEqual([3, 4, 5]);
     const notice = screen.getByRole("status");
     expect(notice).toHaveClass("terminal-view__notice");
+    expect(notice.parentElement).toHaveClass("terminal-view__float");
     expect(notice).toHaveTextContent("3 services updated on zzweb01");
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+  });
+
+  it("never resizes the session as the notice shows and goes (RAV-141)", async () => {
+    const user = userEvent.setup();
+    await live();
+    const resizes = calls.filter((c) => c.startsWith("resize"));
+    const size = { cols: terms[0].cols, rows: terms[0].rows };
+    /** A layout pass: the pane's observer refits the grid to whatever room the screen has. */
+    const layout = () => act(() => observed.forEach((f) => f()));
+    finish(7, runs(1, 2));
+    record(7);
+    layout();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    layout();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls.filter((c) => c.startsWith("resize"))).toEqual(resizes);
+    expect({ cols: terms[0].cols, rows: terms[0].rows }).toEqual(size);
+  });
+
+  it("the first key typed into the pane takes the notice away, and the key still reaches the shell", async () => {
+    setOs("mac");
+    await live();
+    finish(7, runs(1, 2));
+    record(7);
+    const key = (init: KeyboardEventInit) => new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+    // A lone modifier, a copy and Raven's own chords type nothing into the pane: the notice stays.
+    for (const init of [{ key: "Shift", shiftKey: true }, { key: "c", metaKey: true }, { key: "C", metaKey: true, shiftKey: true }]) {
+      act(() => void terms[0].keyHandler!(key(init)));
+      expect(screen.getByRole("status"), JSON.stringify(init)).toBeInTheDocument();
+    }
+    let toXterm = false;
+    act(() => void (toXterm = terms[0].keyHandler!(key({ key: "l" }))));
+    expect(toXterm).toBe(true);
+    act(() => terms[0].data.forEach((f) => f("l")));
+    await waitFor(() => expect(api.terminalWrite.mock.calls.map(([id, b]) => [id, new TextDecoder().decode(b)])).toEqual([["s1", "l"]]));
+    expect(screen.queryByRole("status")).toBeNull();
+    // Dismissed, not undone: the entry and its marks stay.
+    expect(undo.undoCaptured).not.toHaveBeenCalled();
+    expect(marked()).toEqual([1, 2]);
+  });
+
+  it("X dismisses the notice without a key to the shell, keeps the entry, and gives the pane focus", async () => {
+    const user = userEvent.setup();
+    await live();
+    finish(7, runs(1, 2));
+    record(7);
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(undo.undoCaptured).not.toHaveBeenCalled();
+    expect(marked()).toEqual([1, 2]);
+    expect(terms[0].focus).toHaveBeenCalled();
+    expect(api.terminalWrite).not.toHaveBeenCalled();
+  });
+
+  it("a dismissed notice stays gone when the pane remounts, and the next filed command shows its own", async () => {
+    const user = userEvent.setup();
+    const view = await live();
+    finish(7, runs(1, 2));
+    record(7);
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    view.unmount();
+    await mount();
+    expect(screen.queryByRole("status")).toBeNull();
+    record(8);
+    expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
   it("pairs a command whose finish arrives before its bytes", async () => {
@@ -692,6 +760,7 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     await waitFor(() => expect(marked()).toEqual([1, 2]));
     expect(screen.queryByRole("status")).toBeNull();
     expect(terms[0].focus).toHaveBeenCalled();
+    expect(api.terminalWrite).not.toHaveBeenCalled();
   });
 
   it("a failed Undo keeps the notice and the marks", async () => {

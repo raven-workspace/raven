@@ -1,11 +1,11 @@
 @use "@/styles/abstracts" as *;
 
-// The capture notice (design spec §2.3): a bordered chip of Check, what was captured, then Undo. It holds its own
-// width, up to the pane's, and the text truncates past that.
+// The capture notice (design spec §2.3): a bordered chip of Check, what was captured, Undo, then X. It holds its own
+// width, up to its owner's, and the text truncates past that.
 @layer features {
   .capture-notice {
     display: grid;
-    grid-template-columns: 16px minmax(0, 1fr) max-content;
+    grid-template-columns: 16px minmax(0, 1fr) max-content max-content;
     align-items: center;
     gap: var(--space-sm);
     justify-self: start;

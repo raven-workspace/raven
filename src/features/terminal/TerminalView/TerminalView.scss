@@ -4,11 +4,12 @@
 // (the terminal panel's main pane has 12). xterm.js sizes its own grid inside, so the screen only needs a definite box.
 // The captured-line marks sit 8px left of the rows, so an owner that wants them seen leaves the view a left padding
 // (the panel gives it the pane's 16): the view clips at its padding edge, not at the rows.
-// Under the screen, the capture notice, then the ended notice; both rows are empty until there is one.
+// Over the screen's bottom-left corner float the capture notice and "Copied", so neither takes rows from the session;
+// under the screen, the ended notice, whose row is empty until there is one.
 @layer features {
   .terminal-view {
     display: grid;
-    grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
     height: 100%;
     min-width: 0;
     min-height: 0;
@@ -20,28 +21,43 @@
     grid-area: 1 / 1;
     min-width: 0;
     min-height: 0;
-    // xterm.js stacks its own layers; they stay inside the screen, under the copied notice.
+    // xterm.js stacks its own layers; they stay inside the screen, under the floating notices.
     isolation: isolate;
   }
 
-  // "Copied <url>" after a link click (RAV-125), built like the terminal's capture notice (design spec §2.3). It sits
-  // over the output's bottom-left corner and lets clicks through. Positioned, so it paints above the isolated screen.
-  .terminal-view__copied {
+  // What floats over the output's bottom-left corner: the capture notice (design spec §2.3, RAV-141), then "Copied"
+  // under it while it shows. Over the screen, not beside it, so neither ever resizes the session. Positioned, so it
+  // paints above the isolated screen; it lets clicks through to the output but for the notice's own buttons.
+  .terminal-view__float {
     position: relative;
     grid-area: 1 / 1;
     align-self: end;
     justify-self: start;
     display: grid;
+    justify-items: start;
+    gap: var(--space-sm);
+    min-width: 0;
+    max-width: calc(100% - 2 * var(--space-sm));
+    margin: var(--space-sm);
+    pointer-events: none;
+  }
+
+  .terminal-view .terminal-view__notice {
+    pointer-events: auto;
+  }
+
+  // "Copied <url>" after a link click (RAV-125), built like the capture notice. It lets clicks through.
+  .terminal-view__copied {
+    display: grid;
     grid-template-columns: 16px minmax(0, 1fr);
     align-items: center;
     gap: var(--space-sm);
-    max-width: calc(100% - 2 * var(--space-sm));
-    margin: var(--space-sm);
+    max-width: 100%;
+    margin: 0;
     padding: var(--space-xs) var(--space-md);
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
     background: var(--surface);
-    pointer-events: none;
     @include type(meta);
     color: var(--muted-2);
   }
@@ -52,19 +68,12 @@
   // Positioned, so it paints above the isolated screen even while the grid is still refitting to leave it room.
   .terminal-view__ended {
     position: relative;
-    grid-area: 3 / 1;
+    grid-area: 2 / 1;
     margin: 0;
     padding-top: var(--space-xs);
     @include type(meta);
     @include truncate;
     color: var(--warn);
-  }
-
-  // The capture notice (design spec §2.3), inline after the output: the screen gives up the rows it takes, so it never
-  // covers the prompt. The spec's 8px above it; the pane's own padding is below.
-  .terminal-view .terminal-view__notice {
-    grid-area: 2 / 1;
-    margin-top: var(--space-sm);
   }
 
   // The captured-line mark (design spec §2.3): a 2px accent bar 8px left of the row, inset 4px top and bottom. xterm.js
