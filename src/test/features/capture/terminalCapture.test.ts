@@ -6,10 +6,17 @@ import { fakeTerminal, type FakeFinished } from "../../../audit/fakeTerminal";
 import { drainCaptured, OUTPUT_CUT_SHORT, setCaptureOn, undoCaptured } from "../../../features/capture/terminalCapture";
 import { filedAs, useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
 import { useSaveSummaryStore } from "../../../features/capture/useSaveSummaryStore";
+import { EXTRACTION_FAILED } from "../../../features/log/entryChange";
+import { interpretEntry } from "../../../features/capture/extraction";
 import { RavenError } from "../../../types/errors";
 import { fake, resetFake } from "../../support/fakeStore";
 
 vi.mock("../../../lib/api", () => import("../../../audit/fakeApi"));
+// The real interpreters, with a seam to make one throw as a parser bug would.
+vi.mock("../../../features/capture/extraction", async (actual) => {
+  const real = await actual<typeof import("../../../features/capture/extraction")>();
+  return { ...real, interpretEntry: vi.fn(real.interpretEntry) };
+});
 
 const NMAP = [
   "Starting Nmap 7.94",
@@ -217,9 +224,9 @@ describe("Capture", () => {
   it("finishes the interpreters when a reload falls between saving the entry and filing what it proves", async () => {
     const { eng, forge, session } = await seed();
     const id = fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
-    // The entry is saved; the webview reloads before the store files what its output proves, and before the ack.
+    // The entry is saved; the webview reloads before the store files what its output proves. The failed filing keeps
+    // the command unacknowledged, as the reload would.
     vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
-    vi.spyOn(fake, "terminalFinishedAck").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
     await drainCaptured(qc);
     const [entry] = await fake.logList(eng.id);
     expect(await fake.servicesList(forge.id)).toEqual([]);
@@ -249,7 +256,6 @@ describe("Capture", () => {
     const { eng, forge, session } = await seed();
     fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
     vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
-    vi.spyOn(fake, "terminalFinishedAck").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
     await drainCaptured(qc);
     await setCaptureOn(qc, eng.id, false);
     await drainCaptured(qc);
@@ -262,7 +268,6 @@ describe("Capture", () => {
     const scan = NMAP.replace("192.0.2.20", "192.0.2.30");
     fakeTerminal.finish(session.id, { command: "nmap -p- 192.0.2.30", output: scan });
     vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
-    vi.spyOn(fake, "terminalFinishedAck").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
     await drainCaptured(qc);
     const made = (await fake.hostsList(eng.id)).find((h) => h.ip === "192.0.2.30")!;
     expect(await fake.servicesList(made.id)).toEqual([]);
@@ -304,6 +309,100 @@ describe("Capture", () => {
     await drainCaptured(qc);
     expect(await fake.logList(eng.id)).toHaveLength(1);
     expect(fakeTerminal.pending()).toEqual([]);
+  });
+
+  // RAV-155: the entry is saved, then the store can't file what its output proves.
+  it.each(["locked", "io"] as const)("keeps a command whose saved entry's filing failed with `%s`, and records nothing", async (code) => {
+    const { eng, forge, session } = await seed();
+    const id = fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    const ack = vi.spyOn(fake, "terminalFinishedAck");
+    vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError(code, "can't file"));
+    await drainCaptured(qc);
+    const [entry] = await fake.logList(eng.id);
+    expect(entry).toBeDefined();
+    expect(await fake.logInterpreted(entry!.id)).toBe(false);
+    expect(await fake.servicesList(forge.id)).toEqual([]);
+    expect(ack).not.toHaveBeenCalled();
+    expect(fakeTerminal.pending().map((c) => c.id)).toEqual([id]);
+    expect(useCaptureStore.getState().events).toEqual([]);
+  });
+
+  it("files a kept command's proof on the next drain, on the entry already saved, and acknowledges it then", async () => {
+    const { eng, forge, session } = await seed();
+    const id = fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("locked", "The vault is locked"));
+    await drainCaptured(qc);
+    const [entry] = await fake.logList(eng.id);
+
+    // The unlock drains again.
+    const create = vi.spyOn(fake, "logCreate");
+    await drainCaptured(qc);
+    expect(create).not.toHaveBeenCalled();
+    expect((await fake.logList(eng.id)).map((e) => e.id)).toEqual([entry!.id]);
+    expect(await fake.logInterpreted(entry!.id)).toBe(true);
+    expect((await fake.servicesList(forge.id)).map((s) => s.port).sort((a, b) => a - b)).toEqual([22, 80, 445]);
+    expect(fakeTerminal.pending()).toEqual([]);
+    const [event] = useCaptureStore.getState().events;
+    expect(event).toMatchObject({ commandId: id, outcome: "filed", entryId: entry!.id, hostIds: [forge.id], error: null });
+    expect(event!.outcome === "filed" && event!.summary?.counts.join(" ")).toMatch(/3 services/);
+  });
+
+  it("keeps the commands after a kept one waiting, in order", async () => {
+    const { eng, session } = await seed();
+    fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    fakeTerminal.finish(session.id, { command: "id", output: "uid=1000(kali)" });
+    fakeTerminal.finish(session.id, { command: "hostname", output: "kali" });
+    vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("locked", "The vault is locked"));
+    await drainCaptured(qc);
+    expect(fakeTerminal.pending().map((c) => c.command)).toEqual(["nmap -p- $RHOST", "id", "hostname"]);
+    expect(await fake.logList(eng.id)).toHaveLength(1);
+    expect(useCaptureStore.getState().events).toEqual([]);
+
+    await drainCaptured(qc);
+    expect(fakeTerminal.pending()).toEqual([]);
+    expect(await fake.logList(eng.id)).toHaveLength(3);
+    expect(useCaptureStore.getState().events.map((e) => e.outcome)).toEqual(["filed", "filed", "filed"]);
+  });
+
+  it("acknowledges a command whose interpreters threw (not the store), so the queue doesn't stall behind it", async () => {
+    const { eng, session } = await seed();
+    const id = fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    fakeTerminal.finish(session.id, { command: "id", output: "uid=1000(kali)" });
+    vi.mocked(interpretEntry).mockImplementationOnce(() => {
+      throw new TypeError("Cannot read properties of undefined (reading 'port')");
+    });
+    await drainCaptured(qc);
+    const log = await fake.logList(eng.id);
+    expect(log).toHaveLength(2);
+    expect(fakeTerminal.pending()).toEqual([]);
+    expect(useCaptureStore.getState().events.map((e) => e.outcome)).toEqual(["filed", "filed"]);
+    expect(useCaptureStore.getState().events[0]).toMatchObject({ commandId: id, outcome: "filed", error: EXTRACTION_FAILED });
+  });
+
+  it("acknowledges a saved entry whose filing failed for good, with the error", async () => {
+    const { eng, session } = await seed();
+    const id = fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("validation", "refused"));
+    await drainCaptured(qc);
+    const [entry] = await fake.logList(eng.id);
+    expect(fakeTerminal.pending()).toEqual([]);
+    expect(useCaptureStore.getState().events).toEqual([
+      expect.objectContaining({ commandId: id, outcome: "filed", entryId: entry!.id, error: EXTRACTION_FAILED }),
+    ]);
+  });
+
+  it("acknowledges a command whose proof was filed when a step after it fails, with the error", async () => {
+    const { eng, forge, session } = await seed();
+    const id = fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    vi.spyOn(fake, "extractionFinish").mockRejectedValueOnce(new RavenError("locked", "The vault is locked"));
+    await drainCaptured(qc);
+    const [entry] = await fake.logList(eng.id);
+    expect(await fake.logInterpreted(entry!.id)).toBe(true);
+    expect((await fake.servicesList(forge.id)).map((s) => s.port).sort((a, b) => a - b)).toEqual([22, 80, 445]);
+    expect(fakeTerminal.pending()).toEqual([]);
+    expect(useCaptureStore.getState().events).toEqual([
+      expect.objectContaining({ commandId: id, outcome: "filed", entryId: entry!.id, error: EXTRACTION_FAILED }),
+    ]);
   });
 
   it("after Undo, a new run of the same command is filed again", async () => {

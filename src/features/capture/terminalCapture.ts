@@ -28,15 +28,23 @@ export type CaptureOutcome =
   | { outcome: "filed"; entryId: string; hostIds: string[]; summary: ExtractionSummary | null; error: string | null }
   /** Not filed: Capture is off for the engagement, or the skip list caught it. */
   | { outcome: "skipped"; reason: CaptureSkip | "off" }
-  /** Not filed: the save failed before the entry existed. `code` says whether a retry could work. */
+  /** Not filed: the save failed before the entry existed, or after it but before its interpreters finished.
+   *  `code` says whether a retry could work. */
   | { outcome: "failed"; code: ErrorCode; error: string };
+
+/**
+ * Failures no retry can mend: the engagement or a host is gone, or the store refused the entry. A command that fails
+ * so is acknowledged, and recorded as failed; any other failure (a lock, an I/O error) leaves it waiting.
+ */
+const FINAL_FAILURES: readonly ErrorCode[] = ["not_found", "validation", "conflict"];
 
 /**
  * Files one finished command, unless Capture is off for its engagement or the skip list catches it. Its host comes
  * from the log entry tab's attribution, where `$RHOST` names the session's pinned host; the pin is never a fallback.
  * A command is filed once: the entry keeps the command's key, and a command already in the Log (its save outlived a
  * reload before the ack) is reported as filed again, without a second entry. Its interpreters run again only when
- * the reload cut them off before they finished, so what its output proves is filed once (RAV-142).
+ * a reload, a lock or another failure a retry can mend cut them off before they finished, so what its output proves
+ * is filed once (RAV-142, RAV-155).
  */
 export async function fileCaptured(qc: QueryClient, command: CapturedCommand): Promise<CaptureOutcome> {
   try {
@@ -97,8 +105,11 @@ export async function fileCaptured(qc: QueryClient, command: CapturedCommand): P
           });
       return { outcome: "filed", entryId: entry.id, hostIds: entry.hostIds, summary, error: null };
     } catch (e) {
-      // Saved, but a step after it failed: the entry stays, and so does what it filed.
       if (e instanceof EntryChangeError) {
+        // Saved, but its interpreters didn't finish, and a retry could finish them: the command waits, and the next
+        // drain finds the entry by its key and runs them on it (RAV-155).
+        if (e.unfinished && !FINAL_FAILURES.includes(e.code)) return { outcome: "failed", code: e.code, error: e.message };
+        // Saved, but a step after it failed: the entry stays, and so does what it filed.
         const saved = await api.logList(engagement.id).then((log) => log.find((x) => x.id === e.entryId)).catch(() => undefined);
         return { outcome: "filed", entryId: e.entryId, hostIds: saved?.hostIds ?? edits.hostIds, summary: e.summary, error: e.message };
       }
@@ -110,12 +121,6 @@ export async function fileCaptured(qc: QueryClient, command: CapturedCommand): P
     return { outcome: "failed", code: error.code, error: error.message };
   }
 }
-
-/**
- * Failures no retry can mend: the engagement or a host is gone, or the store refused the entry. A command that fails
- * so is acknowledged, and recorded as failed; any other failure (a lock, an I/O error) leaves it waiting.
- */
-const FINAL_FAILURES: readonly ErrorCode[] = ["not_found", "validation", "conflict"];
 
 /** Drains are one at a time, so two wakes never file a command twice or out of order. */
 let draining: Promise<void> = Promise.resolve();
