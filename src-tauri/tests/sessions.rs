@@ -893,6 +893,50 @@ fn a_caught_shell_spends_a_passwords_enter_with_its_command() {
     assert_eq!(nested[1].1, "saved session");
 }
 
+/// Type a caught shell's commands ahead in one write, wait for `prompts` more prompts, then leave it with `exit`.
+/// Returns the commands filed from it, oldest first, with their output.
+fn typed_ahead(r: &Rig, ahead: &[u8], prompts: usize, leave: bool) -> Vec<(String, String)> {
+    caught_shell_folder(r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, &caught_shell(FORGE_PROMPT));
+    wait_caught_prompt(r, &session, 1);
+    r.manager.write(&session.id, ahead).unwrap();
+    if leave {
+        wait_caught_prompt(r, &session, 1 + prompts);
+        r.run(&session, "exit");
+    }
+    r.wait_prompt(&session);
+    let start = Instant::now();
+    while !r.finished.all().iter().any(|b| b.exit_code.is_some()) {
+        assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let finished = r.finished.all();
+    r.manager.close(&session.id).unwrap();
+    finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect()
+}
+
+/// Type-ahead slower than `HELD_QUIET`: the first command is filed once output goes quiet, so quitting Raven can't
+/// lose it, and each command typed ahead after it is then filed on its own. None is dropped.
+#[test]
+fn a_caught_shell_files_type_ahead_slower_than_a_second_command_by_command() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let nested = typed_ahead(&r, b"echo one\rsleep 1.5; echo two\recho three\r", 3, true);
+    assert_eq!(nested, pairs(&[("echo one", "one"), ("sleep 1.5; echo two", "two"), ("echo three", "three"), ("exit", "exit")]));
+}
+
+/// `exit` typed ahead too: the caught shell ends before the held command's Enters are spent, and both are filed.
+#[test]
+fn a_caught_shell_files_type_ahead_that_ends_with_exit() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let nested = typed_ahead(&r, b"echo one\recho two\rexit\r", 2, false);
+    let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(commands, ["echo one", "exit"], "{nested:#?}");
+    assert!(nested[0].1.starts_with("one\n") && nested[0].1.ends_with("echo two\ntwo"), "{:?}", nested[0].1);
+}
+
 /// The command line that asks for a password in these tests: `read` stands in for `sudo`'s prompt, and the step after
 /// it types the password once it asks.
 const PASSWORD_STEP: &[u8] = b"read -r -p 'password: ' pw; echo ok\r|password:?";
