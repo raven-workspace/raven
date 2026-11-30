@@ -435,7 +435,8 @@ export function ReportEditor({
               {title}
             </h1>
           )}
-          <div ref={mount} className="report-page-doc" />
+          {/* Where the editor's own keys apply: ⌘⇧S is strikethrough in here, Screenshot pane elsewhere (shortcuts.ts). */}
+          <div ref={mount} className="report-page-doc" data-report-editor="" />
           <BlockHandle />
           <TableHandles />
         </div>
