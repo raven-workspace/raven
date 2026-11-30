@@ -21,14 +21,13 @@ describe("loadFonts: the app mounts once its fonts are in", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("asks for Instrument Sans at the type roles' weights, JetBrains Mono and its arrows", () => {
+  it("asks for Jost at the type roles' weights and Ioskeley Mono Term", () => {
     const { fonts, load } = fakeFonts();
     void loadFonts(fonts);
     expect(load.mock.calls).toEqual([
-      ["400 1em 'Instrument Sans Variable'", "a"],
-      ["600 1em 'Instrument Sans Variable'", "a"],
-      ["400 1em 'JetBrains Mono Variable'", "a"],
-      ["400 1em 'JetBrains Mono Variable'", "→"],
+      ["400 1em 'Jost'", "a"],
+      ["600 1em 'Jost'", "a"],
+      ["400 1em 'Ioskeley Mono Term'", "a"],
     ]);
   });
 

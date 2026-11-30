@@ -15,8 +15,8 @@
   /* Code tokens: ink tones only (house style), strings and values a step lighter. */
   --page-string: #3d4a2c;
   --page-token: #2c3a52;
-  --page-sans: "Instrument Sans Variable", system-ui, sans-serif;
-  --page-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --page-sans: "Jost", system-ui, sans-serif;
+  --page-mono: "Ioskeley Mono Term", ui-monospace, monospace;
 
   position: relative;
   display: grid;
@@ -129,7 +129,7 @@
   font-family: var(--page-mono);
   font-size: 13px;
   line-height: 19px;
-  /* JetBrains Mono would draw "=>" as an arrow and "!=" as a sign: code must show the characters typed. */
+  /* A coding font may draw "=>" as an arrow and "!=" as a sign: code must show the characters typed. */
   font-variant-ligatures: none;
 }
 

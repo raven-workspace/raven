@@ -145,9 +145,9 @@ export const EXPORT_TEMPLATE = `
       grid(columns: (1fr, auto), rv-footer, [#counter(page).display() of #counter(page).final().first()])
     }
   })
-#set text(font: "Instrument Sans", size: 10pt, fill: ink, lang: "en", hyphenate: false)
+#set text(font: "Jost*", size: 10pt, fill: ink, lang: "en", hyphenate: false)
 #set par(leading: 0.62em, spacing: 0.9em, justify: false)
-#show raw: set text(font: "JetBrains Mono", size: 8pt, ligatures: false, features: ("calt": 0))
+#show raw: set text(font: "IoskeleyMonoTerm Nerd Font Mono", size: 8pt, ligatures: false, features: ("calt": 0))
 #show heading: set text(weight: 600)
 #show heading: set block(sticky: true)
 #show heading.where(level: 1): it => { pagebreak(weak: true); set text(size: 20pt); block(above: 0pt, below: 14pt, sticky: true, it) }
@@ -159,7 +159,7 @@ export const EXPORT_TEMPLATE = `
 #show link: set text(fill: ink)
 #show link: underline
 #let rv-number(n) = text(fill: muted, weight: 500)[#n#h(0.6em)]
-#let rv-inline-code(body) = box(fill: code-bg, inset: (x: 2pt), outset: (y: 2pt), radius: 2pt, text(font: "JetBrains Mono", size: 8.5pt, ligatures: false, features: ("calt": 0), body))
+#let rv-inline-code(body) = box(fill: code-bg, inset: (x: 2pt), outset: (y: 2pt), radius: 2pt, text(font: "IoskeleyMonoTerm Nerd Font Mono", size: 8.5pt, ligatures: false, features: ("calt": 0), body))
 // A run with no space longer than the panel holds (a base64 payload, a URL) breaks at the panel's edge rather than
 // running off the page: every PDF reader copies a wrapped line as two lines anyway, so nothing is lost but the clip.
 #let rv-wrap(s, per) = s.split("\n").map(line => line.split(" ").map(word => {

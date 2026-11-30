@@ -55,8 +55,8 @@
   /* The workspace frame's corners only (design §1.1); the conventions test keeps it there. */
   --radius-frame: 16px;
 
-  --font-ui: "Instrument Sans Variable", "Instrument Sans Fallback", -apple-system, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --font-ui: "Jost", "Jost Fallback", -apple-system, system-ui, sans-serif;
+  --font-mono: "Ioskeley Mono Term", ui-monospace, monospace;
 
   --text-title: 20px;
   --text-title--line-height: 28px;
@@ -81,12 +81,12 @@
   --text-label--font-weight: 600;
 }
 
-/* Metric-compatible stand-in while Instrument Sans loads: Arial scaled to its widths and vertical metrics, so swapping fonts does not reflow text. */
+/* Metric-compatible stand-in while Jost loads: Arial scaled to its widths and vertical metrics, so swapping fonts does not reflow text. */
 @font-face {
-  font-family: "Instrument Sans Fallback";
+  font-family: "Jost Fallback";
   src: local("Arial");
-  size-adjust: 101.7%;
-  ascent-override: 95.4%;
-  descent-override: 24.6%;
+  size-adjust: 95.9%;
+  ascent-override: 111.5%;
+  descent-override: 39.1%;
   line-gap-override: 0%;
 }

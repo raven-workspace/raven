@@ -25,7 +25,7 @@ accepted = [
   # File-level copyleft, compatible with the AGPL. Tauri needs it: cssparser, selectors and
   # dtoa-short (through tauri-utils) and option-ext (through dirs). Raven doesn't modify them.
   "MPL-2.0",
-  # Fonts: Instrument Sans and JetBrains Mono, from npm and in src-tauri/fonts.
+  # Fonts: Jost and Ioskeley Mono Term, in src/assets/fonts and src-tauri/fonts.
   "OFL-1.1",
 ]
 

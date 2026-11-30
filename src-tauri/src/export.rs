@@ -26,16 +26,16 @@ pub const UPLOAD_LIMIT_BYTES: u64 = 200 * 1024 * 1024;
 
 /// The house fonts (src-tauri/fonts/README.md).
 const FONTS: &[&[u8]] = &[
-    include_bytes!("../fonts/InstrumentSans-Regular.ttf"),
-    include_bytes!("../fonts/InstrumentSans-RegularItalic.ttf"),
-    include_bytes!("../fonts/InstrumentSans-Medium.ttf"),
-    include_bytes!("../fonts/InstrumentSans-SemiBold.ttf"),
-    include_bytes!("../fonts/InstrumentSans-SemiBoldItalic.ttf"),
-    include_bytes!("../fonts/InstrumentSans-Bold.ttf"),
-    include_bytes!("../fonts/InstrumentSans-BoldItalic.ttf"),
-    include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
-    include_bytes!("../fonts/JetBrainsMono-Bold.ttf"),
-    include_bytes!("../fonts/JetBrainsMono-Italic.ttf"),
+    include_bytes!("../fonts/Jost-400-Book.ttf"),
+    include_bytes!("../fonts/Jost-400-BookItalic.ttf"),
+    include_bytes!("../fonts/Jost-500-Medium.ttf"),
+    include_bytes!("../fonts/Jost-600-Semi.ttf"),
+    include_bytes!("../fonts/Jost-600-SemiItalic.ttf"),
+    include_bytes!("../fonts/Jost-700-Bold.ttf"),
+    include_bytes!("../fonts/Jost-700-BoldItalic.ttf"),
+    include_bytes!("../fonts/IoskeleyMonoTerm-Regular.ttf"),
+    include_bytes!("../fonts/IoskeleyMonoTerm-Bold.ttf"),
+    include_bytes!("../fonts/IoskeleyMonoTerm-Italic.ttf"),
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -218,8 +218,8 @@ mod tests {
     #[test]
     fn compiles_text_code_and_a_screenshot_with_the_house_fonts() {
         let source = r#"
-#set text(font: "Instrument Sans")
-#show raw: set text(font: "JetBrains Mono")
+#set text(font: "Jost*")
+#show raw: set text(font: "IoskeleyMonoTerm Nerd Font Mono")
 = Heading
 Some text and #raw("code -> as typed").
 #figure(image("img/a1"), caption: [A screenshot])
@@ -229,8 +229,10 @@ Some text and #raw("code -> as typed").
         assert_eq!(pages, 1);
         // The fonts are embedded (subset) under their own names.
         let text = String::from_utf8_lossy(&pdf);
-        assert!(text.contains("InstrumentSans"), "Instrument Sans embedded");
-        assert!(text.contains("JetBrainsMono"), "JetBrains Mono embedded");
+        assert!(text.contains("Jost-Book"), "Jost embedded");
+        // The heading's bold comes from Jost's own Bold file: the static files make one family.
+        assert!(text.contains("Jost-Bold"), "Jost Bold embedded");
+        assert!(text.contains("IoskeleyMonoTermNFM"), "Ioskeley Mono Term embedded");
     }
 
     #[test]

@@ -3,7 +3,7 @@ import type { RawIssue } from "../types";
 /**
  * In-page static UX checks (hierarchy, spacing, targets, noise, motion).
  * Passed to `page.evaluate`, so it must stay a single self-contained function:
- * no imports, no outer-scope references. Raven's font is JetBrains Mono, so
+ * no imports, no outer-scope references. Raven's mono font is Ioskeley Mono Term (600-unit cells), so
  * 1ch = 0.6 x font-size. "Viewport" means the first 900px of height.
  */
 export function collectUxIssues(): RawIssue[] {
