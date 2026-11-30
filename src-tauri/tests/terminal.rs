@@ -284,29 +284,96 @@ fn osc_52_reaches_no_clipboard_because_raven_registers_no_clipboard_or_query_han
     assert_eq!(text.trim_end(), "beforeafter");
 }
 
-/// How many OSC 4 sets a redraw holds, and the redraw as text.
-fn palette_sets(screen: &Screen) -> (usize, String) {
-    let redraw = String::from_utf8_lossy(&screen.vt_snapshot().unwrap()).into_owned();
-    (redraw.matches("\x1b]4;").count(), redraw)
+/// Each colour a redraw sets with OSC 4, as `rgb:rr/gg/bb` by palette index, in the order it sets them.
+fn redraw_palette(redraw: &[u8]) -> Vec<(usize, String)> {
+    let redraw = String::from_utf8_lossy(redraw);
+    redraw
+        .split("\x1b]4;")
+        .skip(1)
+        .map(|set| {
+            let set = set.split(['\x07', '\x1b']).next().unwrap();
+            let (index, colour) = set.split_once(';').unwrap();
+            (index.parse().unwrap(), colour.to_owned())
+        })
+        .collect()
+}
+
+/// `#rrggbb` as OSC 4 writes it.
+fn osc_colour(hex: &str) -> String {
+    format!("rgb:{}/{}/{}", &hex[1..3], &hex[3..5], &hex[5..7])
+}
+
+/// The 256 colours the pane draws without a redraw: design spec §2.4's 16, then xterm.js's cube and greys.
+fn theme_palette() -> Vec<(usize, String)> {
+    let cube = [0x00u8, 0x5f, 0x87, 0xaf, 0xd7, 0xff];
+    let mut colours: Vec<String> = raven_lib::terminal::palette::ANSI.iter().map(|(_, hex)| osc_colour(hex)).collect();
+    for i in 0..216 {
+        colours.push(format!("rgb:{:02x}/{:02x}/{:02x}", cube[i / 36], cube[i / 6 % 6], cube[i % 6]));
+    }
+    for i in 0..24u8 {
+        let level = 8 + 10 * i;
+        colours.push(format!("rgb:{level:02x}/{level:02x}/{level:02x}"));
+    }
+    colours.into_iter().enumerate().collect()
 }
 
 #[test]
-fn a_redraw_leaves_the_palette_to_ravens_theme_and_restores_only_what_a_program_changed() {
-    // libghostty-vt's default palette is Ghostty's, not Raven's theme (RAV-149): a redraw of a screen no program
-    // recoloured resets the renderer's palette to its own theme and sets no colour.
+fn libghostty_vts_own_default_palette_is_ghosttys_not_ravens_theme() {
+    // The bug RAV-149 fixes: a terminal left with libghostty-vt's default redraws with Ghostty's colours.
+    let terminal = libghostty_vt::Terminal::new(80, 24).unwrap();
+    let mut formatter = libghostty_vt::fmt::Formatter::new(&terminal).unwrap();
+    formatter
+        .set_format(libghostty_vt::fmt::Format::Vt)
+        .unwrap()
+        .set_extras(libghostty_vt::fmt::Extras::ALL)
+        .unwrap();
+    let sets = redraw_palette(&formatter.format_alloc(None).unwrap());
+    assert_eq!(sets[1], (1, "rgb:cc/66/66".to_owned()), "Ghostty's red");
+    assert_eq!(sets[2], (2, "rgb:b5/bd/68".to_owned()), "Ghostty's green");
+}
+
+#[test]
+fn a_redraw_sets_design_spec_2_4s_palette() {
     let mut screen = Screen::new(80, 24).unwrap();
     screen.feed(b"\x1b[31mred\x1b[0m\r\n");
-    let (sets, redraw) = palette_sets(&screen);
-    assert!(redraw.starts_with("\x1bc\x1b]104\x1b\\"), "redraw began {:?}", &redraw[..redraw.len().min(16)]);
-    assert_eq!(sets, 0, "redraw was {redraw:?}");
+    assert_eq!(redraw_palette(&screen.vt_snapshot().unwrap()), theme_palette());
+}
 
-    // A colour a program set survives the redraw, and only that one is sent.
-    screen.feed(b"\x1b]4;1;rgb:12/34/56\x1b\\");
-    let (sets, redraw) = palette_sets(&screen);
-    assert_eq!(sets, 1, "redraw was {redraw:?}");
-    assert!(redraw.contains("\x1b]4;1;rgb:12/34/56\x1b\\"), "redraw was {redraw:?}");
+#[test]
+fn a_colour_a_program_sets_survives_a_redraw_even_one_equal_to_ghosttys() {
+    let mut screen = Screen::new(80, 24).unwrap();
+    // A colour of the program's own, and one that is Ghostty's default green.
+    screen.feed(b"\x1b]4;1;rgb:12/34/56\x1b\\\x1b]4;2;rgb:b5/bd/68\x07\x1b]4;200;rgb:01/02/03\x07");
+    let mut expected = theme_palette();
+    expected[1].1 = "rgb:12/34/56".to_owned();
+    expected[2].1 = "rgb:b5/bd/68".to_owned();
+    expected[200].1 = "rgb:01/02/03".to_owned();
+    assert_eq!(redraw_palette(&screen.vt_snapshot().unwrap()), expected);
 
-    // Once the program resets it, the redraw goes back to the theme.
-    screen.feed(b"\x1b]104;1\x1b\\");
-    assert_eq!(palette_sets(&screen).0, 0);
+    // Once the program resets one, the redraw sets the theme's colour again.
+    screen.feed(b"\x1b]104;1\x07");
+    expected[1] = theme_palette()[1].clone();
+    assert_eq!(redraw_palette(&screen.vt_snapshot().unwrap()), expected);
+}
+
+#[test]
+fn rusts_palette_is_terminal_options_ts_palette() {
+    // The renderer's theme and libghostty-vt's default are one list kept in two languages: they must not drift.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/features/terminal/terminalOptions.ts");
+    let source = std::fs::read_to_string(path).unwrap();
+    let theme = &source[source.find("export const TERMINAL_THEME").unwrap()..];
+    let theme = &theme[..theme.find("} as const").unwrap()];
+    let ansi: Vec<(&str, &str)> = theme
+        .lines()
+        .filter_map(|line| {
+            let (key, rest) = line.trim().split_once(": \"")?;
+            Some((key, rest.split('"').next()?))
+        })
+        .filter(|(key, _)| raven_lib::terminal::palette::ANSI.iter().any(|(name, _)| name == key))
+        .collect();
+    let mut rust = raven_lib::terminal::palette::ANSI.to_vec();
+    let mut ts = ansi.clone();
+    rust.sort_unstable();
+    ts.sort_unstable();
+    assert_eq!(rust, ts, "src-tauri/src/terminal/palette.rs and terminalOptions.ts list different ANSI colours");
 }
