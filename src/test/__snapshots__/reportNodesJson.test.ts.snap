@@ -6,6 +6,12 @@ exports[`report builders' JSON (characterization) > buildPlainTarget: every targ
 "
 `;
 
+exports[`report builders' JSON (characterization) > buildPlainTarget: every target of e-client 1`] = `
+"
+]
+"
+`;
+
 exports[`report builders' JSON (characterization) > buildPlainTarget: every target of e-exam 1`] = `
 "
 {"type":"heading","attrs":{"level":1,"source":"facts:h-exam-lnx","gen":"6902dac7"},"content":[{"type":"text","text":"lnx02 (10.10.30.21)"}]}
@@ -935,6 +941,22 @@ doc ["type","content"] null
 `;
 
 exports[`report builders' JSON (characterization) > plainTable: every kind for e-board 1`] = `
+"
+{"type":"paragraph","attrs":{"hint":"No findings recorded yet","source":"table:findings"}}
+]
+{"type":"paragraph","attrs":{"hint":"No targets in the report yet","source":"table:scope-table"}}
+]
+{"type":"paragraph","attrs":{"hint":"Services you tested that led nowhere appear here as you log them","source":"table:tested"}}
+]
+{"type":"paragraph","attrs":{"hint":"No clean-up items recorded","source":"table:cleanup"}}
+]
+{"type":"paragraph","attrs":{"hint":"References from your findings appear here","source":"table:references"}}
+]
+]
+"
+`;
+
+exports[`report builders' JSON (characterization) > plainTable: every kind for e-client 1`] = `
 "
 {"type":"paragraph","attrs":{"hint":"No findings recorded yet","source":"table:findings"}}
 ]
