@@ -846,6 +846,38 @@ fn a_caught_shell_prompt_reprinted_after_ctrl_c_takes_the_old_ones_place() {
     assert_eq!(nested, pairs(&[("echo first", "first"), ("echo second", "second"), ("exit", "exit")]));
 }
 
+/// Commands typed ahead of their prompts, all three before the first prompt is printed, are kept in the first one's
+/// output in order, not split and not dropped (RAV-162). The next command typed at a prompt of its own splits as usual.
+#[test]
+fn a_caught_shell_keeps_commands_typed_ahead_in_the_first_ones_output() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, &caught_shell(FORGE_PROMPT));
+    wait_caught_prompt(&r, &session, 1);
+    // The shell is still answering the first when the other two are typed.
+    r.manager.write(&session.id, b"sleep 0.5; echo one\recho two\recho three\r").unwrap();
+    wait_caught_prompt(&r, &session, 4);
+    r.run(&session, "echo after");
+    wait_caught_prompt(&r, &session, 5);
+    r.run(&session, "exit");
+    r.wait_prompt(&session);
+    filed(&r, 4);
+    std::thread::sleep(Duration::from_millis(200));
+    let finished = r.finished.all();
+    r.manager.close(&session.id).unwrap();
+    let nested: Vec<(String, String)> =
+        finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect();
+    let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(commands, ["sleep 0.5; echo one", "echo after", "exit"], "{nested:#?}");
+    let output = &nested[0].1;
+    let at = |text: &str| output.find(text).unwrap_or_else(|| panic!("{text:?} missing from {output:?}"));
+    assert!(at("one\n") < at("echo two") && at("echo two") < at("two\n") && at("two\n") < at("echo three"), "{output:?}");
+    assert!(output.trim_end().ends_with("three"), "{output:?}");
+    assert_eq!(nested[1].1, "after");
+}
+
 /// The extra Enters a command takes (a password) are spent with it: a later command that prints prompts, with
 /// nothing typed while it runs, files none of them. Its own output stops at the first.
 #[test]

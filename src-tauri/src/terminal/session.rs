@@ -564,6 +564,13 @@ struct OpenCommand {
 /// password, `vim`) are spent with it. Complete lines are read as they arrive; the cursor's line, where a prompt waits
 /// for input, only once output has gone quiet, so a line still printing is never taken for a prompt.
 ///
+/// Commands typed ahead of their prompts (`id`, `whoami`, `hostname`, all typed while a slow shell still answers) are
+/// kept in the first one's output, not split (RAV-162). The prompt that ends a command, printed after more than the
+/// one Enter that ran it, holds that command back with the extra Enters still unspent: each prompt that then comes with
+/// no new Enter spends one and runs the held command on to it. It is filed once they are spent, or when an Enter is
+/// typed at the latest prompt, or the outer command ends. A `sudo` password's Enter is unspent too, so its command
+/// waits until the next one is typed, and its output is the same.
+///
 /// When the outer command ends, the last nested command is filed if Enter was typed at its prompt, and the outer
 /// command keeps only the output before the first nested prompt, so nothing is filed twice.
 struct Nested {
@@ -574,6 +581,8 @@ struct Nested {
     in_long_line: bool,
     /// The prompt the open nested command was typed at.
     prompt: Option<OpenPrompt>,
+    /// A command ended with Enters typed ahead still unspent, held back so the commands they ran join its output.
+    held: Option<HeldCommand>,
     /// The row the cursor was last seen on, and the Enters typed by then: how many had been typed when a prompt on
     /// that row was printed, before its own Enter.
     cursor_row: Option<(Pin, u64)>,
@@ -587,6 +596,13 @@ struct Nested {
 struct OpenPrompt {
     at: Pin,
     enters: u64,
+}
+
+/// A nested command held back until the Enters typed ahead of its prompts are spent: where its prompt line starts,
+/// and how many are left. It runs to the open prompt.
+struct HeldCommand {
+    at: Pin,
+    unspent: u64,
 }
 
 /// A line this many rows long is never a prompt: the scan skips it instead of reading it again on every read, which
@@ -661,6 +677,7 @@ impl SessionThread {
                     scan,
                     in_long_line: false,
                     prompt: None,
+                    held: None,
                     cursor_row: None,
                     scanned_enters: self.enters.load(Ordering::Relaxed),
                     outer_end: None,
@@ -760,6 +777,13 @@ impl SessionThread {
             };
             self.nested_prompt(nested, row, typed_before);
         }
+        // Enter typed at the latest prompt: the next one ends it, so a held command runs no further.
+        if let Some(open) = &nested.prompt
+            && enters > open.enters
+        {
+            let end = self.line_start(&open.at);
+            self.file_held(nested, end);
+        }
         // Next time, from the cursor's line, or the Kali header above it, still waiting for its prompt line.
         let next = match &lines[..complete] {
             _ if long => cursor.row,
@@ -789,17 +813,44 @@ impl SessionThread {
     /// A caught shell's prompt starts on screen row `row`, printed when `enters` Enters had been typed. If Enter was
     /// typed after the open nested command's prompt appeared and before this one, this one ends it; if not, this one is
     /// the same prompt printed again and takes its place. A prompt read again changes nothing.
+    ///
+    /// The command it ends is held back if more than one Enter was typed for it; a prompt with no new Enter spends one
+    /// of a held command's extra Enters instead, and runs it on to here.
     fn nested_prompt(&mut self, nested: &mut Nested, row: u32, enters: u64) {
         if let Some(open) = nested.prompt.take() {
             if self.screen.row_of(&open.at).ok().flatten().is_some_and(|open_row| row <= open_row) {
                 nested.prompt = Some(open);
                 return;
             }
+            let end = Cursor { row, col: 0 };
             if enters > open.enters {
-                self.file_nested(nested, open.at, Cursor { row, col: 0 });
+                let open_start = self.line_start(&open.at);
+                self.file_held(nested, open_start);
+                match enters - open.enters - 1 {
+                    0 => self.file_nested(nested, open.at, end),
+                    unspent => nested.held = Some(HeldCommand { at: open.at, unspent }),
+                }
+            } else if let Some(held) = &mut nested.held {
+                held.unspent -= 1;
+                if held.unspent == 0 {
+                    self.file_held(nested, end);
+                }
             }
         }
         nested.prompt = self.screen.pin(Cursor { row, col: 0 }).ok().map(|at| OpenPrompt { at, enters });
+    }
+
+    /// Where the line `at` is on starts: the screen's first row once it was trimmed away, so a held command before it
+    /// is filed with nothing left, marked cut short.
+    fn line_start(&self, at: &Pin) -> Cursor {
+        Cursor { row: self.screen.row_of(at).ok().flatten().unwrap_or(0), col: 0 }
+    }
+
+    /// File the held command, if there is one, running up to `end`.
+    fn file_held(&mut self, nested: &mut Nested, end: Cursor) {
+        if let Some(held) = nested.held.take() {
+            self.file_nested(nested, held.at, end);
+        }
     }
 
     /// File a nested command, from its prompt line `at` up to `end`. The first one filed marks where the outer
@@ -820,14 +871,18 @@ impl SessionThread {
     }
 
     /// The outer command ended at the cursor: file its caught shell's last command if Enter was typed at its prompt
-    /// (not when the shell was left with Ctrl-C), and say where the outer command's own output ends.
+    /// (not when the shell was left with Ctrl-C), and say where the outer command's own output ends. A held command
+    /// runs to that last prompt.
     fn end_nested(&mut self, mut nested: Nested) -> NestedEnd {
         let enters = self.enters.load(Ordering::Relaxed);
-        if let Some(open) = nested.prompt.take()
-            && enters > open.enters
-            && let Ok(at) = self.screen.cursor()
-        {
-            self.file_nested(&mut nested, open.at, at);
+        if let Some(open) = nested.prompt.take() {
+            let open_start = self.line_start(&open.at);
+            self.file_held(&mut nested, open_start);
+            if enters > open.enters
+                && let Ok(at) = self.screen.cursor()
+            {
+                self.file_nested(&mut nested, open.at, at);
+            }
         }
         match nested.outer_end.map(|end| self.screen.row_of(&end).ok().flatten()) {
             None => NestedEnd::NoCaughtShell,
