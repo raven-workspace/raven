@@ -86,6 +86,8 @@ Sessions never write a history file, so typed credentials never reach `~/.zsh_hi
 - A new session's history is preloaded through an inherited pipe (zsh `fc -R /dev/fd/N`, bash `history -r`), so it exists only in the shell's memory. First come this engagement's commands, then the user's own `~/.zsh_history` / `~/.bash_history`, read-only.
 - Two sessions open at once don't share history live. A command typed in one appears in sessions opened after it.
 
+"Sessions never write a history file" covers the session's own shell, not shells started inside it (RAV-111). A `zsh`, `bash`, `exec zsh` or `sudo -s` run in a session is an ordinary shell the owner chose to start: it reads the user's rc files, may write `~/.zsh_history` or `~/.bash_history`, and its command lines don't reach the vault.
+
 This loosens FR-11's "the Log is the only record of terminal work": command lines now have a second, encrypted record. Output still has only the Log.
 
 ## 6. Security
