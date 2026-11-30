@@ -912,6 +912,41 @@ fn a_caught_shell_from_a_listener_says_which_address_connected() {
     ));
 }
 
+/// A wipe keeps where the caught shell is, and never reads the caught shell's own output for a listener's peer: a
+/// listener that printed none (`nc -lnp`, no `-v`) gets none from a log line `cat` prints after the wipe, before the
+/// caught shell's next prompt (RAV-165).
+#[test]
+fn a_wipe_keeps_where_a_caught_shell_is_and_never_reads_its_output_for_a_peer() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    std::fs::write(r.folder.join("pivot.log"), "Connection received on 192.0.2.9 41234\n").unwrap();
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    let outer = caught_shell(FORGE_PROMPT);
+    r.run(&session, &outer);
+    wait_caught_prompt(&r, &session, 1);
+    r.run(&session, "echo hi");
+    wait_caught_prompt(&r, &session, 2);
+    filed(&r, 1);
+    assert_eq!(r.manager.wipe(|_| true), 1);
+    // Its prompt went with the wipe, so the log line comes before the caught shell's first prompt on the new screen.
+    r.run(&session, "cat pivot.log; PS1='bash-5.1$ '");
+    r.wait_for(&session, "the bash prompt after the wipe", |text| text.trim_end().ends_with("bash-5.1$"));
+    r.run(&session, "echo id");
+    r.wait_for(&session, "the next bash prompt", |text| text.trim_end().ends_with("bash-5.1$") && text.matches("bash-5.1$").count() >= 3);
+    r.run(&session, "exit");
+    r.wait_prompt(&session);
+    let finished = filed(&r, 4);
+    r.manager.close(&session.id).unwrap();
+    let id = finished.iter().find(|b| b.command == "echo id").expect("echo id is filed after the wipe");
+    let caught = id.caught_shell.as_ref().unwrap();
+    assert_eq!((caught.prompt_host.as_deref(), caught.outer_command.as_str(), caught.peer.as_deref()), (
+        Some("www-data@forge"),
+        outer.as_str(),
+        None
+    ));
+}
+
 fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
     list.iter().map(|(c, o)| (c.to_string(), o.to_string())).collect()
 }
