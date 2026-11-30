@@ -179,8 +179,12 @@ test("a document that scrolls fails the run; one that fits passes", async ({ pag
   expect(gateFailures(fits).filter((f) => f.startsWith("document-scroll "))).toEqual([]);
 });
 
-/** A frame as Raven builds one (DESIGN.md, Scrolling): html and body can't scroll, a chrome bar and status bar round the tab content. */
-const ravenFrame = (contentRow: string, content: string) =>
+/**
+ * A frame with no clipping of its own, whose content row is given: html and body are overflow: hidden as in Raven, a
+ * chrome bar and status bar round the tab content. Raven's own frame also clips (overflow: hidden, minmax rows), so
+ * overflow inside it never reaches body; whether the audit should catch that is RAV-186.
+ */
+const unclippedFrame = (contentRow: string, content: string) =>
   `<style>html,body{height:100%;overflow:hidden}</style>` +
   `<div style="display:grid;height:100%;grid-template-rows:38px ${contentRow} 36px">` +
   `<header>Chrome bar</header><main style="${content}"><div style="height:2000px">Tab content</div></main>` +
@@ -189,10 +193,10 @@ const ravenFrame = (contentRow: string, content: string) =>
 test("a frame pushed past the window fails even when the window can't scroll; content scrolling inside passes", async ({ page }) => {
   // Tab content that doesn't scroll itself grows its row and pushes the status bar off the window. html and body's
   // overflow: hidden hide that, and leave the document measuring the window.
-  const pushed = await gateRun(page, ravenFrame("auto", ""));
+  const pushed = await gateRun(page, unclippedFrame("auto", ""));
   expect(gateFailures(pushed).some((f) => f.startsWith("document-scroll "))).toBe(true);
   // Tab content that scrolls inside itself keeps the frame to the window.
-  const held = await gateRun(page, ravenFrame("minmax(0, 1fr)", "min-height:0;overflow:auto"));
+  const held = await gateRun(page, unclippedFrame("minmax(0, 1fr)", "min-height:0;overflow:auto"));
   expect(gateFailures(held).filter((f) => f.startsWith("document-scroll ") || f.startsWith("page-overflow "))).toEqual([]);
 });
 

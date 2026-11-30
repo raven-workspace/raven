@@ -92,7 +92,7 @@ export function collectLayoutIssues(): RawIssue[] {
     add("page-overflow", null, `scrollWidth ${de.scrollWidth} > innerWidth ${window.innerWidth}`, "html");
   }
 
-  // document-scroll: the window itself never scrolls and the frame never overflows it (DESIGN.md, Scrolling); Raven
+  // document-scroll: the window itself never scrolls and the frame never overflows it (.impeccable/design-full.md, Scrolling); Raven
   // scrolls inside its own panes. Catches what page-overflow can't, e.g. absolutely placed children escaping a pane's
   // scroller and growing the document. Raven's html and body are both overflow: hidden, which makes body clip its own
   // overflow: the document then measures the window whatever the frame does, so body is measured too.
