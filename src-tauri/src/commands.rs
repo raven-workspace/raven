@@ -134,16 +134,13 @@ async fn lock_vault(app: AppHandle, clear_all: bool) -> AppResult<()> {
             Err(_) => Some(Vec::new()),
         };
         v.lock();
-        // Still holding the vault, so an unlock can't come between the lock and the wipe and attach to a screen that
-        // should have gone.
-        // A wipe that didn't finish is an error, though the vault is locked: Lock and clear is tried again.
+        // Queued while still holding the vault, so a reattach after unlock comes after them on each session's channel.
+        // Once the vault has locked, the lock has succeeded: the wipes are queued, never waited on or tried again.
         #[cfg(feature = "terminal")]
-        return crate::terminal::ipc::wipe_sessions(&handle, clearing.as_deref());
+        crate::terminal::ipc::wipe_sessions(&handle, clearing.as_deref());
         #[cfg(not(feature = "terminal"))]
-        {
-            let _ = (handle, clearing);
-            Ok(())
-        }
+        let _ = (handle, clearing);
+        Ok(())
     })
     .await
 }

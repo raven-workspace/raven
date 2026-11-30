@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use raven_lib::terminal::memory::MemoryUse;
 use raven_lib::terminal::{SCROLLBACK_MAX_BYTES, Screen, Size};
 use raven_lib::terminal::session::{
-    CaptureSink, FinishedCommand, HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
+    CaptureSink, Faults, FinishedCommand, HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
     SessionManager, ShellConfig, SpawnRequest,
 };
 
@@ -98,11 +98,11 @@ fn rig(shell: &str, files: &[(&str, &str)]) -> Rig {
 
 /// A manager like `rig`'s whose sessions keep `scrollback_max_bytes` of scrollback.
 fn rig_keeping(shell: &str, files: &[(&str, &str)], scrollback_max_bytes: usize) -> Rig {
-    rig_with(shell, files, scrollback_max_bytes, false)
+    rig_with(shell, files, scrollback_max_bytes, Faults::default())
 }
 
-/// A manager like `rig_keeping`'s, whose wipes can't make a fresh screen when `fresh_screens_fail`.
-fn rig_with(shell: &str, files: &[(&str, &str)], scrollback_max_bytes: usize, fresh_screens_fail: bool) -> Rig {
+/// A manager like `rig_keeping`'s, with `faults` set off in its sessions.
+fn rig_with(shell: &str, files: &[(&str, &str)], scrollback_max_bytes: usize, faults: Faults) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     // macOS temp folders sit behind a symlink; the shell's $PWD shows the real path.
     let root = dir.path().canonicalize().unwrap();
@@ -124,7 +124,7 @@ fn rig_with(shell: &str, files: &[(&str, &str)], scrollback_max_bytes: usize, fr
             (OsString::from("ZDOTDIR"), home.clone().into_os_string()),
         ],
         scrollback_max_bytes,
-        fresh_screens_fail,
+        faults,
     };
     let manager = SessionManager::new(config, history.clone(), finished.clone(), exits.clone());
     Rig { _dir: dir, home, folder, manager, history, finished, exits }
@@ -1304,10 +1304,11 @@ fn a_wipe_leaves_nothing_to_replay_and_the_shell_takes_input() {
     let old = r.manager.memory(&session.id).unwrap();
     assert!(old.blocks() > 0, "the screen allocates through Raven's allocator");
 
-    assert_eq!(r.manager.wipe(|_| true), Ok(1));
-    // The wipe waited for the old screen to go: everything it held is freed, and zeroised on the way.
-    assert_eq!((old.bytes(), old.blocks()), (0, 0));
+    assert_eq!(r.manager.wipe(|_| true), 1);
+    // Reads come after the wipe on the session's channel: the old output is gone from them.
     assert!(!r.text(&session).contains("secret-42"));
+    // Everything the old screen held is freed, and zeroised on the way.
+    wait_freed(&old, "the wiped screen");
     assert!(!redraw(&r, &session).contains("secret-42"), "a reattaching pane replays it");
 
     // The shell is still there, and takes input; no exit was reported.
@@ -1329,7 +1330,7 @@ fn a_wipe_of_one_engagement_leaves_the_others_sessions_alone() {
         r.run(session, "echo kept-$((1 + 1))");
         r.wait_for(session, "output", |text| text.contains("\nkept-2\n"));
     }
-    assert_eq!(r.manager.wipe(|info| info.engagement_id == "client"), Ok(1));
+    assert_eq!(r.manager.wipe(|info| info.engagement_id == "client"), 1);
     assert!(!r.text(&a).contains("kept-2"));
     assert!(r.text(&b).contains("\nkept-2\n"));
     assert!(redraw(&r, &b).contains("kept-2"), "the other engagement's lock replays as before");
@@ -1378,7 +1379,7 @@ fn a_command_running_through_a_wipe_is_filed_with_what_it_printed_after_as_cut_s
     r.wait_prompt(&session);
     r.run(&session, "echo before-the-wipe; until [ -e go ]; do sleep 0.05; done; echo after-the-wipe");
     r.wait_for(&session, "the first line", |text| text.contains("\nbefore-the-wipe"));
-    assert_eq!(r.manager.wipe(|_| true), Ok(1));
+    assert_eq!(r.manager.wipe(|_| true), 1);
     std::fs::write(r.folder.join("go"), "").unwrap();
     let finished = filed(&r, 1);
     assert_eq!(finished[0].command, "echo before-the-wipe; until [ -e go ]; do sleep 0.05; done; echo after-the-wipe");
@@ -1387,19 +1388,78 @@ fn a_command_running_through_a_wipe_is_filed_with_what_it_printed_after_as_cut_s
     r.manager.close(&session.id).unwrap();
 }
 
+/// Wait until the session's shell has printed `marker` to whatever renderer `out` is.
+fn wait_output(out: &Buffer, marker: &str) {
+    let start = Instant::now();
+    while !String::from_utf8_lossy(&out.messages().concat()).contains(marker) {
+        assert!(start.elapsed() < Duration::from_secs(15), "no {marker:?} reached the renderer");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
-fn a_wipe_that_cant_make_a_fresh_screen_still_drops_the_old_one_and_ends_the_session() {
-    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)], SCROLLBACK_MAX_BYTES, true);
+fn a_wipe_that_cant_build_a_fresh_screen_drops_the_old_one_and_keeps_the_shell() {
+    let faults = Faults::default();
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)], SCROLLBACK_MAX_BYTES, faults.clone());
     let (session, _out) = r.spawn(None);
     r.wait_prompt(&session);
     r.run(&session, "echo secret-$((40 + 2))");
     r.wait_for(&session, "output", |text| text.contains("\nsecret-42\n"));
     let old = r.manager.memory(&session.id).unwrap();
 
-    // Counted as wiped: its old output is gone, with the session.
-    assert_eq!(r.manager.wipe(|_| true), Ok(1));
-    assert_eq!((old.bytes(), old.blocks()), (0, 0), "the old screen outlived the wipe");
-    assert!(r.manager.list("e1").is_empty());
-    assert!(r.manager.attach(&session.id, Box::new(Buffer::default())).is_err(), "nothing left to replay");
-    assert_eq!(*r.exits.0.lock().unwrap(), [(session.id.clone(), None)], "the pane is told the session ended");
+    faults.fresh_screens_fail.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(r.manager.wipe(|_| true), 1);
+    // The pane that reattaches is told there's nothing to redraw, and gets nothing of the old output.
+    let pane = Buffer::default();
+    let attached = r.manager.attach(&session.id, Box::new(pane.clone())).unwrap();
+    assert!(attached.blank);
+    assert!(pane.messages().is_empty(), "something was redrawn");
+    wait_freed(&old, "the wiped screen");
+    assert!(r.manager.plain_text(&session.id).unwrap().is_empty(), "no screen, so nothing to read");
+
+    // The shell is alive: the session is listed, no exit was reported, and it takes input.
+    assert_eq!(r.manager.list("e1"), [session.clone()]);
+    assert!(r.exits.0.lock().unwrap().is_empty());
+    r.run(&session, "touch alive");
+    let start = Instant::now();
+    while !r.folder.join("alive").exists() {
+        assert!(start.elapsed() < Duration::from_secs(15), "the shell didn't run a command");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // Once a screen can be built, the next output builds one and shows: new output only.
+    faults.fresh_screens_fail.store(false, std::sync::atomic::Ordering::Relaxed);
+    r.run(&session, "echo back-$((1 + 1))");
+    wait_output(&pane, "back-2");
+    r.wait_for(&session, "the new screen's output", |text| text.contains("back-2"));
+    assert!(!r.text(&session).contains("secret-42"));
+    assert!(!String::from_utf8_lossy(&pane.messages().concat()).contains("secret-42"));
+    assert!(!r.manager.attach(&session.id, Box::new(Buffer::default())).unwrap().blank);
+    r.manager.close(&session.id).unwrap();
+}
+
+#[test]
+fn a_late_wipe_is_queued_once_and_a_pane_reattached_after_it_keeps_its_output() {
+    let faults = Faults { wipe_delay: Duration::from_secs(1), ..Faults::default() };
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)], SCROLLBACK_MAX_BYTES, faults);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "echo secret-$((40 + 2))");
+    r.wait_for(&session, "output", |text| text.contains("\nsecret-42\n"));
+
+    // The lock doesn't wait for the slow session.
+    let start = Instant::now();
+    assert_eq!(r.manager.wipe(|_| true), 1);
+    assert!(start.elapsed() < Duration::from_millis(500), "the wipe waited {:?}", start.elapsed());
+
+    // The unlock's reattach queues behind the wipe: its redraw is the fresh screen, and output keeps reaching it.
+    let pane = Buffer::default();
+    assert!(!r.manager.attach(&session.id, Box::new(pane.clone())).unwrap().blank);
+    assert!(!String::from_utf8_lossy(&pane.messages().concat()).contains("secret-42"));
+    r.run(&session, "echo after-$((2 + 2))");
+    wait_output(&pane, "after-4");
+    std::thread::sleep(Duration::from_millis(1200));
+    r.run(&session, "echo later-$((3 + 3))");
+    wait_output(&pane, "later-6");
+    r.manager.close(&session.id).unwrap();
 }

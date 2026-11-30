@@ -229,6 +229,25 @@ describe("vault gate", () => {
     expect(m.vaultLock).not.toHaveBeenCalled();
   });
 
+  it("a Lock and clear still retrying stops once the user unlocks: the vault is never locked under them (RAV-83)", async () => {
+    const user = userEvent.setup();
+    m.vaultStatus.mockResolvedValueOnce({ exists: true, unlocked: true }).mockResolvedValue({ exists: true, unlocked: false });
+    m.vaultLockAndClear.mockRejectedValue(new RavenError("io", "x"));
+    m.vaultUnlock.mockResolvedValue(unlockOk);
+    mount();
+    await screen.findByTestId("inside");
+    await user.keyboard("{Meta>}{Alt>}l{/Alt}{/Meta}");
+    expect(await screen.findByText("Couldn't lock fully, Raven is retrying")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Password"), "correct horse battery{Enter}");
+    await screen.findByTestId("inside");
+    const calls = m.vaultLockAndClear.mock.calls.length;
+    // Past the retry interval: no try after the unlock.
+    await new Promise((r) => setTimeout(r, 2500));
+    expect(m.vaultLockAndClear).toHaveBeenCalledTimes(calls);
+    expect(m.vaultLock).not.toHaveBeenCalled();
+    expect(screen.getByTestId("inside")).toBeInTheDocument();
+  }, 10_000);
+
   it("cmd+L closes the cipher field over an inert frozen copy, which then goes", async () => {
     const user = userEvent.setup();
     m.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });

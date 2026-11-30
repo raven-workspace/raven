@@ -47,7 +47,8 @@
   }
 
   // "This session has ended" (RAV-126): one line under the last output, in the warning amber, once a call finds the
-  // session gone. The screen above keeps its output and scrollback.
+  // session gone. The screen above keeps its output and scrollback. The same line says when a session has no screen
+  // to redraw after a lock's wipe (RAV-83), until its output shows again.
   // Positioned, so it paints above the isolated screen even while the grid is still refitting to leave it room.
   .terminal-view__ended {
     position: relative;

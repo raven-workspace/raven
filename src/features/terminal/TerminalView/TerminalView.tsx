@@ -140,6 +140,9 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   // The session this view found gone, if any. Keyed by id, so a view moved to another session starts live again.
   const [endedSession, setEndedSession] = useState<string | null>(null);
   const ended = endedSession === sessionId;
+  // The session this view found with no screen to redraw (RAV-83), until its output shows again.
+  const [blankSession, setBlankSession] = useState<string | null>(null);
+  const blank = blankSession === sessionId && !ended;
   // Whether the pane's focus arrived by keyboard (Tab, ^`): only then is its focus ring drawn (design spec §3.2).
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const undoneUpTo = useCaptureNoticeStore((s) => undoneUpToIn(s, sessionId));
@@ -326,6 +329,8 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
         // knowing that, the redraw's included. The reply comes as soon as the redraw is asked for.
         let held: Uint8Array[] | null = [];
         const draw = (bytes: Uint8Array) => {
+          // Output means the session has a screen again: the blank notice goes.
+          if (bytes.length > 0) setBlankSession(null);
           marks.received(bytes);
           term.write(bytes);
           emulators?.output();
@@ -337,6 +342,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
         });
         if (!disposed) {
           marks.attached(attached.attach, attached.markSecret);
+          if (attached.blank && held.length === 0) setBlankSession(sessionId);
           for (const bytes of held) draw(bytes);
         }
         held = null;
@@ -406,6 +412,11 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       {ended && (
         <p role="status" className="terminal-view__ended">
           This session has ended
+        </p>
+      )}
+      {blank && (
+        <p role="status" className="terminal-view__ended">
+          Raven couldn't redraw this terminal. Output from here on will show.
         </p>
       )}
       {copied && (

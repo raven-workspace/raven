@@ -177,11 +177,13 @@ export function VaultGate({ children, chrome = "title-bar" }: { children: ReactN
 
   /**
    * `clear`: Lock and clear, which also wipes every terminal session's scrollback. It is retried until that call itself
-   * succeeds, even once the vault reads locked: a vault some other path locked hasn't been cleared.
+   * succeeds, even once the vault reads locked: a vault some other path locked hasn't been cleared. Every retry stops
+   * once the user has unlocked again, so a lock never lands on a vault the user opened.
    */
-  const lockBackend = useCallback(async function run(notesSaved?: Promise<void>, clear = false): Promise<void> {
+  const lockBackend = useCallback(async function run(notesSaved?: Promise<void>, clear = false, since?: number): Promise<void> {
     clearTimeout(retryTimer.current);
-    let gen = sessionGeneration();
+    // A retry carries the generation its lock began in, so an unlock since then stops it.
+    let gen = since ?? sessionGeneration();
     if (notesSaved) {
       // Field notes and report pages are saved before the backend locks. If a save failed the text is
       // dropped anyway (see markLocked); a failed save must not keep the vault open.
@@ -200,7 +202,10 @@ export function VaultGate({ children, chrome = "title-bar" }: { children: ReactN
       setLockRetrying(false);
       if (gen === sessionGeneration()) qc.clear();
     };
+    // The user unlocked since this lock began: the vault is as they left it, and no retry may lock it again.
+    const unlocked = () => gen !== sessionGeneration();
     for (let i = 0; i < 3; i++) {
+      if (unlocked()) return;
       try {
         await (clear ? api.vaultLockAndClear() : api.vaultLock());
         locked();
@@ -214,8 +219,9 @@ export function VaultGate({ children, chrome = "title-bar" }: { children: ReactN
       locked();
       return;
     }
+    if (unlocked()) return;
     setLockRetrying(true);
-    retryTimer.current = setTimeout(() => void run(undefined, clear), LOCK_RETRY_MS);
+    retryTimer.current = setTimeout(() => void run(undefined, clear, gen), LOCK_RETRY_MS);
   }, [qc]);
 
   // The lock's reverse sweep: the cipher field closes in over a frozen copy of the app (see frozenCopy).

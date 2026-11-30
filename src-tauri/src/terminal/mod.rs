@@ -51,6 +51,8 @@ pub enum TerminalError {
     NoSession,
     #[error("a terminal needs at least one column and one row")]
     ZeroSize,
+    #[error("the session has no screen")]
+    NoScreen,
 }
 
 impl TerminalError {

@@ -171,7 +171,7 @@ export const fakeTerminal = {
     // As Rust's redraw: from a reset, then everything so far. Offsets count from after it.
     out(encoder.encode(`\x1bc${unmarked(session.screen)}`));
     session.stream = { attach: ++attachSeq, sent: 0 };
-    return { ...session.info, attach: session.stream.attach, markSecret: MARK_SECRET };
+    return { ...session.info, attach: session.stream.attach, markSecret: MARK_SECRET, blank: false };
   },
   write: (id: string, bytes: Uint8Array) => echo(get(id), bytes),
   resize: (id: string) => void get(id),

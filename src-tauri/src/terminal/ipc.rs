@@ -190,19 +190,15 @@ fn sessions(app: &AppHandle) -> tauri::State<'_, SessionManager> {
 }
 
 /// A lock's wipe (terminal spec §6, SR-5 and SR-7): the sessions of `engagements`, or every session for `None` (Lock
-/// and clear), get a fresh, empty screen, their scrollback dropped and zeroised. Their shells keep running. An error
-/// when a session didn't answer in time, so the lock reports it and Lock and clear is tried again.
-pub fn wipe_sessions(app: &AppHandle, engagements: Option<&[String]>) -> AppResult<()> {
-    let Some(sessions) = app.try_state::<SessionManager>() else { return Ok(()) };
-    let wiped = match engagements {
+/// and clear), get a fresh, empty screen, their scrollback dropped and zeroised. Their shells keep running. Each wipe is
+/// queued, not waited for: whatever reaches a session after the lock, a reattach after unlock included, comes after it.
+pub fn wipe_sessions(app: &AppHandle, engagements: Option<&[String]>) {
+    let Some(sessions) = app.try_state::<SessionManager>() else { return };
+    match engagements {
         None => sessions.wipe(|_| true),
-        Some([]) => Ok(0),
+        Some([]) => 0,
         Some(ids) => sessions.wipe(|info| ids.contains(&info.engagement_id)),
     };
-    match wiped {
-        Ok(_) => Ok(()),
-        Err(late) => Err(AppError::Io(format!("{late} terminal session(s) didn't clear in time"))),
-    }
 }
 
 /// Raven is quitting: end every session, its screen dropped and zeroised on its own thread first.

@@ -45,6 +45,11 @@ export interface AttachedSession extends SessionInfo {
   attach: number;
   /** The secret the session's own OSC 133 marks carry, so the pane keeps only those (RAV-130). */
   markSecret: string;
+  /**
+   * The session has no screen to redraw: a lock's wipe dropped it and no fresh one could be built yet (RAV-83). Its
+   * shell runs on; output shows again from the next screen.
+   */
+  blank: boolean;
 }
 
 /** Sent when a command finishes and waits for Capture (Rust `FinishedEvent`). */
