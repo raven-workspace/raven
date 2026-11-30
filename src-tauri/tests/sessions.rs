@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use raven_lib::terminal::memory::MemoryUse;
 use raven_lib::terminal::{SCROLLBACK_MAX_BYTES, Screen, Size};
 use raven_lib::terminal::session::{
-    CaptureSink, Faults, FinishedCommand, HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
+    CaptureSink, Faults, FinishedCommand, HistorySink, OnRead, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
     SessionManager, ShellConfig, SpawnRequest,
 };
 
@@ -1280,6 +1280,47 @@ fn a_caught_shell_on_a_loaded_machine_files_type_ahead_slower_than_a_second_comm
     assert_eq!(nested, pairs(&[("echo one", "one"), ("sleep 1.5; echo two", "two"), ("echo three", "three"), ("exit", "exit")]));
 }
 
+/// `exit` typed ahead, then a key typed at the outer shell's prompt after the caught shell's end was read but before
+/// a slow session thread got to it: `exit` is filed all the same, because only keys typed by that read count (RAV-191).
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_type_ahead_that_ends_with_exit_before_a_key_at_the_outer_prompt() {
+    // The outer command's end mark is read: the test types a key, and only then does the session thread get the read.
+    let (end_read, at_end) = std::sync::mpsc::channel::<()>();
+    let (typed, key_typed) = std::sync::mpsc::channel::<()>();
+    let key_typed = Mutex::new(key_typed);
+    let on_read = OnRead(Arc::new(move |bytes: &[u8]| {
+        if bytes.windows(6).any(|w| w == b"133;D;") && end_read.send(()).is_ok() {
+            let _ = locked_recv(&key_typed);
+        }
+    }));
+    let faults = Faults { on_read: Some(on_read), ..Faults::default() };
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
+    caught_shell_folder(&r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, &caught_shell(FORGE_PROMPT));
+    wait_caught_prompt(&r, &session, 1);
+    r.manager.write(&session.id, b"echo one\rexit\r").unwrap();
+    at_end.recv_timeout(Duration::from_secs(15)).expect("the outer command's end");
+    r.manager.write(&session.id, b"l").unwrap();
+    typed.send(()).unwrap();
+    let start = Instant::now();
+    while !r.finished.all().iter().any(|b| b.exit_code.is_some()) {
+        assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let finished = r.finished.all();
+    r.manager.close(&session.id).unwrap();
+    let nested: Vec<(String, String)> =
+        finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect();
+    assert_eq!(nested, pairs(&[("echo one", "one"), ("exit", "exit")]));
+}
+
+/// Wait, for up to 15 seconds, for what `rx` is sent.
+fn locked_recv(rx: &Mutex<std::sync::mpsc::Receiver<()>>) -> Result<(), std::sync::mpsc::RecvTimeoutError> {
+    rx.lock().unwrap().recv_timeout(Duration::from_secs(15))
+}
+
 /// The command line that asks for a password in these tests: `read` stands in for `sudo`'s prompt, and the step after
 /// it types the password once it asks.
 const PASSWORD_STEP: &[u8] = b"read -r -p 'password: ' pw; echo ok\r|password:?";
@@ -1351,17 +1392,30 @@ fn left_with_ctrl_c_files_a_passwords_command(r: &Rig) {
 #[test]
 fn a_caught_shell_files_a_passwords_command_when_the_session_closes() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
-    caught_shell_folder(&r);
+    files_a_passwords_command_when_the_session_closes(&r);
+}
+
+/// The same on a loaded machine, closed before the session thread has read the prompt waiting on the cursor's line:
+/// closing reads it, so the command it ends is filed (RAV-191).
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_a_passwords_command_when_the_session_closes() {
+    let faults = loaded(0, 800);
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
+    files_a_passwords_command_when_the_session_closes(&r);
+}
+
+fn files_a_passwords_command_when_the_session_closes(r: &Rig) {
+    caught_shell_folder(r);
     let (session, _out) = r.spawn(None);
     r.wait_prompt(&session);
     r.run(&session, &caught_shell(FORGE_PROMPT));
-    wait_caught_prompt(&r, &session, 1);
+    wait_caught_prompt(r, &session, 1);
     r.manager.write(&session.id, b"read -r -p 'password: ' pw; echo ok\r").unwrap();
     r.wait_for(&session, "the password prompt", |text| text.trim_end().ends_with("password:"));
     r.manager.write(&session.id, b"secret\r").unwrap();
-    wait_caught_prompt(&r, &session, 2);
+    wait_caught_prompt(r, &session, 2);
     r.manager.close(&session.id).unwrap();
-    let finished = filed(&r, 1);
+    let finished = filed(r, 1);
     let summary: Vec<(&str, &str)> = finished.iter().map(|b| (b.command.as_str(), b.output.as_str())).collect();
     assert_eq!(summary, [("read -r -p 'password: ' pw; echo ok", "password: secret\nok")]);
 }

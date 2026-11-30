@@ -241,6 +241,22 @@ pub struct Faults {
     pub read_delay: Duration,
     /// A session thread wakes this long after output has gone quiet, as one on a loaded machine would.
     pub quiet_delay: Duration,
+    /// Called with each read from the PTY once what had been typed by then is counted, before the session thread
+    /// gets it: what a test does there happens while a slow session thread has yet to get to that read.
+    pub on_read: Option<OnRead>,
+}
+
+/// `Faults::on_read`.
+#[derive(Clone)]
+pub struct OnRead(pub Arc<ReadHook>);
+
+/// What `OnRead` calls with each read.
+pub type ReadHook = dyn Fn(&[u8]) + Send + Sync;
+
+impl std::fmt::Debug for OnRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OnRead")
+    }
 }
 
 impl ShellConfig {
@@ -257,8 +273,8 @@ impl ShellConfig {
 }
 
 enum Message {
-    /// Output, and when it was read from the PTY.
-    Output(Vec<u8>, Instant),
+    /// Output, when it was read from the PTY, and what had been typed into the shell by then.
+    Output(Vec<u8>, Instant, Typed),
     Eof,
     Exited(Option<i32>),
     /// Attach a renderer; the reply says whether the session has no screen to redraw (`Attached::blank`).
@@ -427,6 +443,7 @@ impl SessionManager {
                         filter: OutputFilter::new(),
                         enters,
                         keys,
+                        read_typed: Typed::default(),
                         sink: Some(sink),
                         stream: None,
                         rx: from_outside,
@@ -463,6 +480,8 @@ impl SessionManager {
 
         let output = to_thread.clone();
         let read_delay = self.config.faults.read_delay;
+        let (typed_enters, typed_keys) = (Arc::clone(&enters), Arc::clone(&keys));
+        let on_read = self.config.faults.on_read.clone();
         std::thread::Builder::new()
             .name("raven-session-reader".into())
             .spawn(move || {
@@ -474,7 +493,15 @@ impl SessionManager {
                     match reader.read(&mut buf) {
                         Ok(0) => break,
                         Ok(n) => {
-                            if output.send(Message::Output(buf[..n].to_vec(), Instant::now())).is_err() {
+                            let read_at = Instant::now();
+                            let typed = Typed {
+                                enters: typed_enters.load(Ordering::Relaxed),
+                                keys: typed_keys.load(Ordering::Relaxed),
+                            };
+                            if let Some(OnRead(on_read)) = &on_read {
+                                on_read(&buf[..n]);
+                            }
+                            if output.send(Message::Output(buf[..n].to_vec(), read_at, typed)).is_err() {
                                 return;
                             }
                         }
@@ -744,6 +771,9 @@ struct SessionThread {
     enters: Arc<AtomicU64>,
     /// How many bytes have been typed into it: what tells a reprinted prompt from a typed-ahead command's (`Nested`).
     keys: Arc<AtomicU64>,
+    /// What had been typed into the shell when the output being fed was read from the PTY: keys typed after it, while
+    /// this thread was slow to get to it, came after everything in it.
+    read_typed: Typed,
     sink: Option<Box<dyn OutputSink>>,
     /// The attached renderer's number and how many bytes of filtered output it has been sent past its redraw
     /// (counting what waits in the batch). `None` for the spawn's own sink, or once the renderer is gone.
@@ -1250,13 +1280,21 @@ impl SessionThread {
         self.open.nested = Some(nested);
     }
 
+    /// The session is ending, and no more output comes: a prompt waiting on the cursor's line is read now, though a slow
+    /// session thread hasn't read it yet (RAV-191), and the held command, with whatever that prompt ended, is filed.
+    fn end_session(&mut self) {
+        self.scan_nested(true);
+        self.release_held();
+    }
+
     /// The outer command ended at the cursor: file its caught shell's last command if Enter was typed at its prompt
     /// (not when the shell was left with Ctrl-C), and say where the outer command's own output ends. A held command
     /// runs to that last prompt, and the last one is filed too if an Enter typed ahead ran it (`id⏎exit⏎`), unless
     /// keys were typed at it once it showed (a Ctrl-C), which leave no Enter typed ahead, whether or not a scan saw
-    /// them before the cursor left its line (RAV-191).
+    /// them before the cursor left its line (RAV-191). What was typed is counted as of when the outer command's end was
+    /// read, so keys typed at the outer prompt after it, before a slow session thread gets to it, count for nothing.
     fn end_nested(&mut self, mut nested: Nested) -> NestedEnd {
-        let now = self.typed();
+        let now = self.read_typed;
         if let Some(open) = nested.prompt.take() {
             let typed_ahead = now.keys == open.typed.keys
                 && (nested.left_unspent > 0 || nested.held.as_ref().is_some_and(|held| held.unspent > 0));
@@ -1307,7 +1345,7 @@ fn run(mut session: SessionThread) {
         // deadline has passed, and output waiting is read for the quiet before it first.
         let timed_out = matches!(message, Err(RecvTimeoutError::Timeout));
         match message {
-            Ok(Message::Output(bytes, read_at)) => {
+            Ok(Message::Output(bytes, read_at, typed)) => {
                 session.rebuild();
                 // With no screen yet, output can't be shown or captured: it goes nowhere.
                 if session.screen.is_empty() {
@@ -1322,6 +1360,7 @@ fn run(mut session: SessionThread) {
                 if held_since.is_some_and(|t| read_at.saturating_duration_since(t) >= HELD_QUIET) {
                     session.release_held();
                 }
+                session.read_typed = typed;
                 session.feed(&bytes, &mut pending);
                 batch_started.get_or_insert_with(Instant::now);
                 quiet_since = session.open.nested.is_some().then_some(read_at);
@@ -1373,7 +1412,7 @@ fn run(mut session: SessionThread) {
                 session.wipe();
             }
             Ok(Message::Close) | Err(RecvTimeoutError::Disconnected) => {
-                session.release_held();
+                session.end_session();
                 return;
             }
             Err(RecvTimeoutError::Timeout) => {}
@@ -1401,7 +1440,7 @@ fn run(mut session: SessionThread) {
         {
             flush(&mut session.sink, &mut pending);
             // The shell ended with a caught shell's command still held: it is filed, not lost.
-            session.release_held();
+            session.end_session();
             // Gone already if the session was closed: then nobody needs telling.
             let removed = locked(&session.sessions).remove(&session.info.id).is_some();
             if removed {
