@@ -164,7 +164,7 @@ export function EngagementChecklist() {
         <h3 className={labelClass}>Active Directory</h3>
         {AD_PLAYBOOKS.map((p) => (
           <PlaybookSection key={p.id} title={p.title} opensWhen={p.opensWhen} defaultOpen={opens[p.id]}>
-            {p.goals.map((g) => row(g))}
+            {p.goals.filter((g) => goalApplies(g, facts)).map((g) => row(g))}
           </PlaybookSection>
         ))}
       </div>

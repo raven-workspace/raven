@@ -197,6 +197,17 @@ describe('ticksForEntry (commands)', () => {
     expect(ticks('kerbrute userenum -d corp.local users.txt')).toEqual([]);
   });
 
+  it('a DC shell command ticks the DC proof goal in a lab and an exam sim, never in a client engagement', () => {
+    // The built-in DC proof commands carry no matcher; one from the Field Manual or a custom command can.
+    const psexec = BUILTIN_LIBRARY.find((c) => c.id === 'ad-da-psexec-dc')!;
+    const library = [...BUILTIN_LIBRARY, { ...psexec, match: { bins: ['impacket-psexec'] } }];
+    const run = (kind: Engagement['kind']) =>
+      pairs(ticksForEntry(entry('impacket-psexec -hashes :abc corp/admin@10.0.0.1'), { ...ctxFor(engagement({ kind })), library }));
+    expect(run('lab')).toContain('lab:e-ad-da-proof');
+    expect(run('exam-sim')).toContain('lab:e-ad-da-proof');
+    expect(run('client').filter((p) => p.endsWith(':e-ad-da-proof'))).toEqual([]);
+  });
+
   it('setup goals tick on any engagement line', () => {
     expect(pairs(ticks('sudo ntpdate 10.0.0.1'))).toEqual(['lab:e-setup-clock']);
     expect(pairs(ticks('nxc smb 10.0.0.0/24 --generate-hosts-file hosts'))).toEqual(['lab:e-setup-hosts']);
