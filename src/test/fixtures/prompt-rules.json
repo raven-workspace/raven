@@ -9,6 +9,20 @@
     { "line": "www-data@forge:/var/www$id", "prompt": null },
     { "line": "www-data@forge /var/www$ id", "prompt": null },
     { "line": "user@host", "prompt": null },
+    { "line": "[apache@web html]$ id", "prompt": { "shell": "apache@web", "command": "id" } },
+    { "line": "[apache@web html]$", "prompt": { "shell": "apache@web", "command": "" } },
+    { "line": "[root@db01.corp.lan ~]# cat /root/proof.txt", "prompt": { "shell": "root@db01.corp.lan", "command": "cat /root/proof.txt" } },
+    { "line": "[bob@web My Documents]$ ls", "prompt": { "shell": "bob@web", "command": "ls" } },
+    { "line": "[apache@web html]$id", "prompt": null },
+    { "line": "[apache@web]$ id", "prompt": null },
+    { "line": "[INFO] user@host path]$ id", "prompt": null },
+    { "line": "log: [apache@web html]$ id", "prompt": null },
+    { "line": "bash-5.1$ id", "prompt": { "shell": "bash", "command": "id" } },
+    { "line": "bash-4.2$", "prompt": { "shell": "bash", "command": "" } },
+    { "line": "bash-5.1# whoami", "prompt": { "shell": "bash", "command": "whoami", "root": true } },
+    { "line": "bash-5$ id", "prompt": null },
+    { "line": "bash-5.1$id", "prompt": null },
+    { "line": "the shell showed bash-5.1$ id", "prompt": null },
     { "line": "PS C:\\> whoami", "prompt": { "shell": "powershell", "command": "whoami" } },
     { "line": "PS C:\\>", "prompt": { "shell": "powershell", "command": "" } },
     { "line": "PS C:\\Users\\carol>type proof.txt", "prompt": { "shell": "powershell", "command": "type proof.txt" } },
@@ -51,6 +65,24 @@
         { "command": "sudo -l", "output": "User www-data may run the following commands on forge:\n    (root) NOPASSWD: /usr/bin/find", "shell": "www-data@forge" },
         { "command": "cat /root/proof.txt", "output": "0123456789abcdef0123456789abcdef", "shell": "www-data@forge" },
         { "command": "exit", "output": "", "shell": "www-data@forge" }
+      ]
+    },
+    {
+      "name": "a caught Red Hat shell",
+      "text": "[apache@web html]$ id\nuid=48(apache) gid=48(apache) groups=48(apache)\n[apache@web html]$ sudo -l\nUser apache may run the following commands on web:\n    (root) NOPASSWD: /usr/bin/vim\n[apache@web html]$ exit",
+      "blocks": [
+        { "command": "id", "output": "uid=48(apache) gid=48(apache) groups=48(apache)", "shell": "apache@web" },
+        { "command": "sudo -l", "output": "User apache may run the following commands on web:\n    (root) NOPASSWD: /usr/bin/vim", "shell": "apache@web" },
+        { "command": "exit", "output": "", "shell": "apache@web" }
+      ]
+    },
+    {
+      "name": "bash's fallback prompt",
+      "text": "bash-5.1$ id\nuid=995(svc) gid=995(svc) groups=995(svc)\nbash-5.1$ whoami\nsvc\nbash-5.1$ grep -n 'bash-5.1$ id' notes.txt\n3:the shell showed bash-5.1$ id",
+      "blocks": [
+        { "command": "id", "output": "uid=995(svc) gid=995(svc) groups=995(svc)", "shell": "bash" },
+        { "command": "whoami", "output": "svc", "shell": "bash" },
+        { "command": "grep -n 'bash-5.1$ id' notes.txt", "output": "3:the shell showed bash-5.1$ id", "shell": "bash" }
       ]
     },
     {

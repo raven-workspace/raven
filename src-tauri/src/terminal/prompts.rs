@@ -12,7 +12,7 @@ pub struct DetectedPrompt {
     pub shell: String,
     /// What follows the prompt, trimmed; empty for a prompt waiting for input.
     pub command: String,
-    /// A bare `#` prompt (or Kali's `└─#`): a root shell whose prompt names no user.
+    /// A `#` prompt that names no user (bare `#`, Kali's `└─#`, bash's `bash-5.1#`): a root shell.
     pub root: bool,
 }
 
@@ -37,6 +37,11 @@ fn is_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
+/// `[\w.-]`: a character of a user or host name in a prompt.
+fn is_name_char(c: char) -> bool {
+    is_word(c) || c == '.' || c == '-'
+}
+
 /// What follows `[ \t]+` at the start of `rest`, or `""` for nothing at all: the tail of `[$#](?:[ \t]+(.*))?$`.
 fn spaced_tail(rest: &str) -> Option<&str> {
     if rest.is_empty() {
@@ -55,7 +60,7 @@ fn after_first_gt(rest: &str) -> Option<&str> {
 
 /// `^([\w.-]+@[\w.-]+):[^$#]*[$#](?:[ \t]+(.*))?$`: the `user@host` and what follows the prompt.
 fn user_host_prompt(line: &str) -> Option<(&str, &str)> {
-    let name = |s: &str| s.find(|c: char| !(is_word(c) || c == '.' || c == '-')).unwrap_or(s.len());
+    let name = |s: &str| s.find(|c: char| !is_name_char(c)).unwrap_or(s.len());
     let user = name(line);
     if user == 0 || !line[user..].starts_with('@') {
         return None;
@@ -68,6 +73,38 @@ fn user_host_prompt(line: &str) -> Option<(&str, &str)> {
     let after_colon = &line[host + 1..];
     let sigil = after_colon.find(['$', '#'])?;
     Some((&line[..host], spaced_tail(&after_colon[sigil + 1..])?))
+}
+
+/// `^\[([\w.-]+@[\w.-]+) [^\]]+\][$#](?:[ \t]+(.*))?$`: Red Hat's default prompt (`[apache@web html]$`), its
+/// `user@host` and what follows the prompt.
+fn red_hat_prompt(line: &str) -> Option<(&str, &str)> {
+    let rest = line.strip_prefix('[')?;
+    let close = rest.find(']')?;
+    let (shell, path) = rest[..close].split_once(' ')?;
+    let (user, host) = shell.split_once('@')?;
+    let name = |s: &str| !s.is_empty() && s.chars().all(is_name_char);
+    if !name(user) || !name(host) || path.is_empty() {
+        return None;
+    }
+    let (command, _) = bare_prompt(&rest[close + 1..])?;
+    Some((shell, command))
+}
+
+/// `^bash-\d+\.\d+[$#](?:[ \t]+(.*))?$`: bash's built-in prompt when no rc file sets PS1 (`bash-5.1$`), root when
+/// it is `#`.
+fn bash_prompt(line: &str) -> Option<(&str, bool)> {
+    let rest = line.strip_prefix("bash-")?;
+    let digits = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    let major = digits(rest);
+    if major == 0 || !rest[major..].starts_with('.') {
+        return None;
+    }
+    let minor_start = major + 1;
+    let minor = minor_start + digits(&rest[minor_start..]);
+    if minor == minor_start {
+        return None;
+    }
+    bare_prompt(&rest[minor..])
 }
 
 /// `^[$#](?:[ \t]+(.*))?$`: a bare prompt, root when it is `#`.
@@ -107,6 +144,12 @@ pub fn detect_prompt(line: &str) -> Option<DetectedPrompt> {
     }
     if let Some((shell, command)) = user_host_prompt(line) {
         return Some(found(shell, command, false));
+    }
+    if let Some((shell, command)) = red_hat_prompt(line) {
+        return Some(found(shell, command, false));
+    }
+    if let Some((command, root)) = bash_prompt(line) {
+        return Some(found("bash", command, root));
     }
     if let Some((command, root)) = kali_prompt(line).or_else(|| bare_prompt(line)) {
         return Some(found("sh", command, root));
@@ -293,6 +336,14 @@ mod tests {
     fn only_distinctive_prompts_split_a_caught_shell() {
         let crontab = lines("www-data@forge:/var/www$ cat /etc/crontab\n# /etc/crontab: system-wide crontab\n$ not a prompt\nPS C:\\> whoami\n┌──(kali㉿kali)-[~]\n└─$ id");
         assert_eq!(distinctive_prompts(&crontab), [(0, 0), (3, 3), (4, 5)]);
+    }
+
+    #[test]
+    fn red_hat_and_bash_fallback_prompts_split_a_caught_shell_where_they_start_a_line() {
+        let red_hat = lines("[apache@web html]$ id\nuid=48(apache)\n[INFO] user@host path]$ id\n[apache@web html]$ sudo -l");
+        assert_eq!(distinctive_prompts(&red_hat), [(0, 0), (3, 3)]);
+        let fallback = lines("bash-5.1$ id\nuid=995(svc)\nthe shell showed bash-5.1$ id\nbash-5.1$ whoami");
+        assert_eq!(distinctive_prompts(&fallback), [(0, 0), (3, 3)]);
     }
 
     #[test]

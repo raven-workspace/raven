@@ -3,7 +3,7 @@ import type { CommandBlock } from '../../types/log'
 export interface DetectedPrompt {
   shell: string
   command: string
-  /** A bare `#` prompt (or Kali's `└─#`): a root shell whose prompt names no user. */
+  /** A `#` prompt that names no user (bare `#`, Kali's `└─#`, bash's `bash-5.1#`): a root shell. */
   root?: true
 }
 
@@ -17,7 +17,11 @@ const PROMPT_RULES: Array<[RegExp, PromptRule]> = [
   [/^PS [^>]*>[ \t]?(.*)$/, () => 'powershell'],
   [/^[A-Za-z]:\\[^>]*>(.*)$/, () => 'cmd'],
   [/^([\w.-]+@[\w.-]+):[^$#]*[$#](?:[ \t]+(.*))?$/, (m) => m[1]],
+  // Red Hat's default (`[\u@\h \W]\$`): `[apache@web html]$`.
+  [/^\[([\w.-]+@[\w.-]+) [^\]]+\][$#](?:[ \t]+(.*))?$/, (m) => m[1]],
 ]
+/** bash's built-in prompt when no rc file sets PS1 (`bash-5.1$`, `bash-4.2#`): distinctive, but names no host. */
+const BASH_PROMPT = /^bash-\d+\.\d+([$#])(?:[ \t]+(.*))?$/
 const BARE_PROMPT = /^[$#](?:[ \t]+(.*))?$/
 /** Second line of Kali's default zsh prompt: `└─$ cmd` (or `└─#` as root). */
 const KALI_PROMPT = /^└─[$#](?:[ \t]+(.*))?$/
@@ -35,6 +39,8 @@ export function detectPrompt(line: string): DetectedPrompt | null {
     const m = re.exec(line)
     if (m) return { shell: shellOf(m), command: (m[m.length - 1] ?? '').trim() }
   }
+  const bash = BASH_PROMPT.exec(line)
+  if (bash) return { shell: 'bash', command: (bash[2] ?? '').trim(), ...(bash[1] === '#' ? { root: true as const } : {}) }
   const kali = KALI_PROMPT.exec(line)
   if (kali) return { shell: 'sh', command: (kali[1] ?? '').trim(), ...(line.startsWith('└─#') ? { root: true as const } : {}) }
   const bare = BARE_PROMPT.exec(line)

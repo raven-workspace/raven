@@ -46,6 +46,8 @@ describe('a finished command as a block', () => {
   it('reads the host a prompt names', () => {
     expect(promptShell(KALI_PROMPT)).toBe('kali@kali');
     expect(promptShell('www-data@forge:/var/www$ ')).toBe('www-data@forge');
+    expect(promptShell('[apache@web html]$ ')).toBe('apache@web');
+    expect(promptShell('bash-5.1$ ')).toBeUndefined();
     expect(promptShell('❯ ')).toBeUndefined();
     expect(promptShell('')).toBeUndefined();
   });

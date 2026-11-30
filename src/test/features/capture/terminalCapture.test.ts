@@ -386,4 +386,35 @@ describe("Capture in a caught shell", () => {
       ["whoami", []],
     ]);
   });
+
+  it("files a Red Hat shell's commands on the host its `[user@host path]$` prompt names", async () => {
+    const { eng, forge } = await seed();
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    const prompt = "[apache@forge html]$";
+    await run(
+      loose.id,
+      caught("id", "uid=48(apache) gid=48(apache) groups=48(apache)", prompt),
+      caught("sudo -l", "User apache may run the following commands on forge:\n    (root) NOPASSWD: /usr/bin/vim", prompt),
+    );
+    const log = await fake.logList(eng.id);
+    expect(log.map((e) => [e.content.kind === "command" && e.content.blocks[0]!.command, e.hostIds, e.ranOn]).sort()).toEqual([
+      ["id", [forge.id], "forge"],
+      ["sudo -l", [forge.id], "forge"],
+    ]);
+  });
+
+  it("files a `bash-5.1$` shell's commands by the command line, as PowerShell's, since its prompt names no host", async () => {
+    const { eng, web } = await seed();
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    await run(
+      loose.id,
+      caught("id", "uid=995(svc) gid=995(svc) groups=995(svc)", "bash-5.1$"),
+      caught("curl http://192.0.2.21/", "<html>", "bash-5.1$"),
+    );
+    const log = await fake.logList(eng.id);
+    expect(log.map((e) => [e.content.kind === "command" && e.content.blocks[0]!.command, e.hostIds]).sort()).toEqual([
+      ["curl http://192.0.2.21/", [web.id]],
+      ["id", []],
+    ]);
+  });
 });

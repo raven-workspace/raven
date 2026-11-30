@@ -660,10 +660,15 @@ fn bash_a_resize_while_a_command_runs_leaves_its_output_whole() {
     a_resize_while_a_command_runs_leaves_its_output_whole(&r);
 }
 
-/// A caught shell, as `nc -lvnp` gives one: a bash with no Raven integration, so no marks, a prompt naming the target,
-/// and no job control, which a shell without a terminal of its own doesn't have. `sudo` is a stand-in that prints what
+/// The prompt a caught shell shows unless a test gives it another: Debian's, naming the target.
+const FORGE_PROMPT: &str = "www-data@forge:/var/www$";
+
+/// A caught shell, as `nc -lvnp` gives one: a bash with no Raven integration, so no marks, showing `prompt`, and no
+/// job control, which a shell without a terminal of its own doesn't have. `sudo` is a stand-in that prints what
 /// `sudo -l` would.
-const CAUGHT_SHELL: &str = "env -i BASH_SILENCE_DEPRECATION_WARNING=1 PATH=\"$PWD/bin:/usr/bin:/bin\" PS1='www-data@forge:/var/www$ ' bash --norc --noprofile +m -i";
+fn caught_shell(prompt: &str) -> String {
+    format!("env -i BASH_SILENCE_DEPRECATION_WARNING=1 PATH=\"$PWD/bin:/usr/bin:/bin\" PS1='{prompt} ' bash --norc --noprofile +m -i")
+}
 const PROOF: &str = "0123456789abcdef0123456789abcdef";
 
 fn caught_shell_folder(r: &Rig) {
@@ -684,9 +689,12 @@ fn without_setpgid_noise(output: &str) -> String {
 /// Wait for the caught shell's `count`th prompt to be the screen's last line. The command line that started it names
 /// the prompt once too.
 fn wait_caught_prompt(r: &Rig, session: &SessionInfo, count: usize) {
-    r.wait_for(session, "the caught shell's prompt", |text| {
-        text.trim_end().ends_with("www-data@forge:/var/www$") && text.matches("www-data@forge:/var/www$").count() > count
-    });
+    wait_caught_prompt_at(r, session, FORGE_PROMPT, count);
+}
+
+/// `wait_caught_prompt`, for a caught shell showing `prompt`.
+fn wait_caught_prompt_at(r: &Rig, session: &SessionInfo, prompt: &str, count: usize) {
+    r.wait_for(session, "the caught shell's prompt", |text| text.trim_end().ends_with(prompt) && text.matches(prompt).count() > count);
 }
 
 /// Inside a caught shell, each command is filed when the next prompt appears, with the prompt that names its host
@@ -695,7 +703,8 @@ fn a_caught_shell_files_each_command_by_prompt(r: &Rig) {
     caught_shell_folder(r);
     let (session, _out) = r.spawn(Some(forge()));
     r.wait_prompt(&session);
-    r.run(&session, &format!("echo listening on 4444; {CAUGHT_SHELL}"));
+    let caught = caught_shell(FORGE_PROMPT);
+    r.run(&session, &format!("echo listening on 4444; {caught}"));
     wait_caught_prompt(r, &session, 1);
     r.run(&session, "id");
     wait_caught_prompt(r, &session, 2);
@@ -724,7 +733,7 @@ fn a_caught_shell_files_each_command_by_prompt(r: &Rig) {
             ),
             ("www-data@forge:/var/www$", "cat proof.txt", PROOF, None),
             ("www-data@forge:/var/www$", "exit", "exit", None),
-            ("test$", &format!("echo listening on 4444; {CAUGHT_SHELL}") as &str, "listening on 4444", Some(0)),
+            ("test$", &format!("echo listening on 4444; {caught}") as &str, "listening on 4444", Some(0)),
         ]
     );
     assert!(finished.iter().all(|b| b.shown.is_none() || b.exit_code.is_some()), "a nested command has no marks");
@@ -748,11 +757,17 @@ fn bash_a_caught_shell_files_each_command_by_prompt() {
 /// waiting for a prompt. Returns the commands filed from the caught shell, oldest first, and the outer command's
 /// output.
 fn caught_session(r: &Rig, steps: &[&[u8]]) -> (Vec<(String, String)>, String) {
+    let (nested, outer) = caught_session_at(r, FORGE_PROMPT, steps);
+    (nested.into_iter().map(|(_, command, output)| (command, output)).collect(), outer)
+}
+
+/// `caught_session`, in a caught shell showing `prompt`, each command filed with the prompt it was typed at.
+fn caught_session_at(r: &Rig, prompt: &str, steps: &[&[u8]]) -> (Vec<(String, String, String)>, String) {
     caught_shell_folder(r);
     let (session, _out) = r.spawn(None);
     r.wait_prompt(&session);
-    r.run(&session, CAUGHT_SHELL);
-    wait_caught_prompt(r, &session, 1);
+    r.run(&session, &caught_shell(prompt));
+    wait_caught_prompt_at(r, &session, prompt, 1);
     let mut prompts = 1;
     for step in steps {
         if let Some(asked) = step.strip_suffix(b"?") {
@@ -763,7 +778,7 @@ fn caught_session(r: &Rig, steps: &[&[u8]]) -> (Vec<(String, String)>, String) {
         }
         r.manager.write(&session.id, step).unwrap();
         prompts += 1;
-        wait_caught_prompt(r, &session, prompts);
+        wait_caught_prompt_at(r, &session, prompt, prompts);
     }
     r.run(&session, "exit");
     r.wait_prompt(&session);
@@ -776,8 +791,35 @@ fn caught_session(r: &Rig, steps: &[&[u8]]) -> (Vec<(String, String)>, String) {
     let finished = r.finished.all();
     r.manager.close(&session.id).unwrap();
     let outer = without_setpgid_noise(&finished.iter().find(|b| b.exit_code.is_some()).unwrap().output);
-    let nested = finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect();
+    let nested =
+        finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.prompt, b.command, without_setpgid_noise(&b.output))).collect();
     (nested, outer)
+}
+
+/// Red Hat's default prompt splits a caught shell, and each command keeps the prompt that names its host (RAV-164).
+#[test]
+fn a_caught_shell_splits_at_red_hats_prompt() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let (nested, _) = caught_session_at(&r, "[apache@web html]$", &[b"echo id\r", b"sudo -l\r"]);
+    let prompt = "[apache@web html]$";
+    assert_eq!(nested, [
+        (prompt.into(), "echo id".into(), "id".into()),
+        (prompt.into(), "sudo -l".into(), "User www-data may run the following commands on forge:\n    (root) NOPASSWD: /usr/bin/find".into()),
+        (prompt.into(), "exit".into(), "exit".into()),
+    ]);
+}
+
+/// bash's own prompt, shown when no rc file sets PS1, splits a caught shell too, though it names no host (RAV-164).
+#[test]
+fn a_caught_shell_splits_at_bashs_fallback_prompt() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let (nested, _) = caught_session_at(&r, "bash-5.1$", &[b"echo id\r", b"echo whoami\r"]);
+    let prompt = "bash-5.1$";
+    assert_eq!(nested, [
+        (prompt.into(), "echo id".into(), "id".into()),
+        (prompt.into(), "echo whoami".into(), "whoami".into()),
+        (prompt.into(), "exit".into(), "exit".into()),
+    ]);
 }
 
 fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -837,7 +879,7 @@ fn a_caught_shell_files_nothing_for_an_enter_before_its_first_prompt() {
     let (session, _out) = r.spawn(None);
     r.wait_prompt(&session);
     // The shell waits for the wake-up Enter before its first prompt, as a quiet reverse shell seems to.
-    r.run(&session, &format!("read -r _; {CAUGHT_SHELL}"));
+    r.run(&session, &format!("read -r _; {}", caught_shell(FORGE_PROMPT)));
     r.run(&session, "");
     wait_caught_prompt(&r, &session, 1);
     r.run(&session, "echo one");
