@@ -263,8 +263,15 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
                     <Terminal size={16} aria-hidden />
                     <span className="terminal-panel__name">{label}</span>
                   </button>
-                  {/* Out of the Tab order, as the editor tabs' close buttons are, so the list is one stop. */}
-                  <IconButton icon={X} label={`Close ${label}`} tabIndex={-1} onClick={() => close(s.id)} />
+                  {/* Shown on the selected tab and on hover only, as VS Code does (RAV-131); out of the Tab order, as the
+                      editor tabs' close buttons are, so the list is one stop. */}
+                  <IconButton
+                    icon={X}
+                    label={`Close ${label}`}
+                    tabIndex={-1}
+                    className="terminal-panel__close"
+                    onClick={() => close(s.id)}
+                  />
                 </div>
               );
             })}

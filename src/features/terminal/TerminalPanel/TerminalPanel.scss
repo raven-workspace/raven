@@ -107,6 +107,22 @@
     }
   }
 
+  // The close button shows on the selected tab and on hover only (RAV-131, as VS Code does); at rest the other tabs show
+  // just icon and name, as the mockup draws them. Hidden, it keeps its column, so hovering a tab never moves the row.
+  .terminal-panel__close {
+    visibility: hidden;
+
+    .terminal-panel__tab[data-selected="true"] & {
+      visibility: visible;
+    }
+
+    @media (hover: hover) {
+      .terminal-panel__tab:hover & {
+        visibility: visible;
+      }
+    }
+  }
+
   .terminal-panel__name {
     @include truncate;
     max-width: 12rem;
