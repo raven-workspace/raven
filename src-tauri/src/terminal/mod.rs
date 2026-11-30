@@ -211,14 +211,32 @@ impl Screen {
         Ok(self.terminal.resize(cols, rows, 8, 16)?)
     }
 
-    /// The whole terminal as VT bytes that redraw it from a reset: scrollback, screen, styles, modes and the
-    /// cursor. What a renderer that reattaches is sent first (docs/adr/0003).
+    /// The whole terminal as VT bytes that redraw it from a reset: scrollback, screen, styles, modes, the
+    /// cursor, and the palette entries a program changed. What a renderer that reattaches is sent first
+    /// (docs/adr/0003).
+    ///
+    /// The palette itself stays the renderer's: libghostty-vt's default is Ghostty's, not Raven's terminal theme
+    /// (design spec §2.4), so the redraw resets the renderer to its own theme and sends, with OSC 4, only the
+    /// entries that differ from libghostty-vt's default (RAV-149).
     pub fn vt_snapshot(&self) -> TerminalResult<Vec<u8>> {
         let mut formatter = Formatter::new(&self.terminal)?;
-        formatter.set_format(Format::Vt)?.set_unwrap(false)?.set_trim(false)?.set_extras(Extras::ALL)?;
+        formatter
+            .set_format(Format::Vt)?
+            .set_unwrap(false)?
+            .set_trim(false)?
+            .set_extras(Extras::ALL.difference(Extras::PALETTE))?;
         let bytes = formatter.format_alloc(None)?;
-        // RIS first, so the renderer starts from nothing.
-        let mut out = b"\x1bc".to_vec();
+        // RIS first, so the renderer starts from nothing, then OSC 104, as RIS leaves xterm.js's palette alone.
+        let mut out = b"\x1bc\x1b]104\x1b\\".to_vec();
+        let current = self.terminal.color_palette()?;
+        let default = self.terminal.default_color_palette()?;
+        for (index, (now, was)) in current.0.iter().zip(default.0.iter()).enumerate() {
+            if now != was {
+                out.extend_from_slice(
+                    format!("\x1b]4;{index};rgb:{:02x}/{:02x}/{:02x}\x1b\\", now.r, now.g, now.b).as_bytes(),
+                );
+            }
+        }
         out.extend_from_slice(&bytes);
         Ok(out)
     }

@@ -283,3 +283,30 @@ fn osc_52_reaches_no_clipboard_because_raven_registers_no_clipboard_or_query_han
     let text = screen.plain_text().unwrap();
     assert_eq!(text.trim_end(), "beforeafter");
 }
+
+/// How many OSC 4 sets a redraw holds, and the redraw as text.
+fn palette_sets(screen: &Screen) -> (usize, String) {
+    let redraw = String::from_utf8_lossy(&screen.vt_snapshot().unwrap()).into_owned();
+    (redraw.matches("\x1b]4;").count(), redraw)
+}
+
+#[test]
+fn a_redraw_leaves_the_palette_to_ravens_theme_and_restores_only_what_a_program_changed() {
+    // libghostty-vt's default palette is Ghostty's, not Raven's theme (RAV-149): a redraw of a screen no program
+    // recoloured resets the renderer's palette to its own theme and sets no colour.
+    let mut screen = Screen::new(80, 24).unwrap();
+    screen.feed(b"\x1b[31mred\x1b[0m\r\n");
+    let (sets, redraw) = palette_sets(&screen);
+    assert!(redraw.starts_with("\x1bc\x1b]104\x1b\\"), "redraw began {:?}", &redraw[..redraw.len().min(16)]);
+    assert_eq!(sets, 0, "redraw was {redraw:?}");
+
+    // A colour a program set survives the redraw, and only that one is sent.
+    screen.feed(b"\x1b]4;1;rgb:12/34/56\x1b\\");
+    let (sets, redraw) = palette_sets(&screen);
+    assert_eq!(sets, 1, "redraw was {redraw:?}");
+    assert!(redraw.contains("\x1b]4;1;rgb:12/34/56\x1b\\"), "redraw was {redraw:?}");
+
+    // Once the program resets it, the redraw goes back to the theme.
+    screen.feed(b"\x1b]104;1\x1b\\");
+    assert_eq!(palette_sets(&screen).0, 0);
+}
