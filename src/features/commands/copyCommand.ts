@@ -169,5 +169,11 @@ export function createCommandCopy(clipboard: Clipboard) {
     armed = null;
   };
 
-  return { copy, send, reset };
+  /** Whether the arm is `action`'s hold-back of `cmd` in its current fill state: its next press of `action` goes on. */
+  const holds = (cmd: Pick<FilledCommand, "id" | "unresolved">, action: GuardedAction): boolean => {
+    const key = copyKey(cmd);
+    return armed?.action === action && armed.id === cmd.id && (armed.key === key || armed.key.startsWith(`${key}|`));
+  };
+
+  return { copy, send, reset, holds };
 }

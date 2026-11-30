@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cx } from "../../../lib/cx";
 import { Link, useParams } from "react-router";
 import { ChipSet, Chip, CommandBlock, useSurfaceShortcuts, type Hint } from "../../../ui/index";
@@ -52,9 +52,17 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
   const engagementId = useParams().id;
   const sendToTerminal = useSendToTerminal();
   // The Send held back: which block, the command it held, its note, and the field or chip the guard sent focus to (null
-  // when focus stayed in the block). A Copy, or a Send that goes, drops it.
+  // when focus stayed in the block or went nowhere). It shows only while the guard's arm is still this Send's: a Copy
+  // from any control sharing the guard (Transfer's ⌘↵ copy and log), or a Send that goes, spends it and the note goes.
   const [heldSend, setHeldSend] = useState<{ id: string; text: string; hint: string; at: Element | null } | null>(null);
-  const heldFor = (c: FilledCommand) => (heldSend && heldSend.id === c.id && heldSend.text === c.copied ? heldSend.hint : null);
+  const isHeld = (c: FilledCommand) => heldSend !== null && heldSend.id === c.id && heldSend.text === c.copied && guard.sendHeld(c);
+  const heldFor = (c: FilledCommand) => (heldSend && isHeld(c) ? heldSend.hint : null);
+  const items = useRef(new Map<string, HTMLLIElement>());
+  /** The field or chip focus is in, when it is outside block `id` (a real focus target, never the page's body). */
+  const focusedOutside = (id: string): Element | null => {
+    const a = document.activeElement;
+    return a && a !== document.body && !items.current.get(id)?.contains(a) ? a : null;
+  };
   /**
    * Send goes through the copy guard (RAV-156): an unfilled token holds it back once and takes focus to its field, then
    * a multi-line command for a shell that may run each line as it arrives holds it back once more (RAV-157).
@@ -64,13 +72,16 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
     const warning = lines
       ? { warn: `${lines.lines} lines, and this shell ${lines.known ? "would" : "may"} run each as it arrives`, warnKey: `lines|${c.copied}` }
       : undefined;
+    // The field an earlier hold-back of this Send focused, while focus is still there: a later hold-back (the lines)
+    // moves focus nowhere, so ⌘↵ there stays this Send's next press.
+    const was = heldSend && isHeld(c) && heldSend.at?.contains(document.activeElement) ? heldSend.at : null;
     const r = guard.send(c, { warning }, () => to.type(c.copied));
-    setHeldSend(r ? { id: c.id, text: c.copied, hint: r.hint, at: r.focus ? document.activeElement : null } : null);
+    setHeldSend(r ? { id: c.id, text: c.copied, hint: r.hint, at: (r.focus ? focusedOutside(c.id) : null) ?? was } : null);
   };
-  // ⌘↵ in the field or chip a held-back Send took focus to is that Send's second press (the hint names ⌘↵), ahead of the
-  // page's own ⌘↵ there (Transfer's copy and log).
+  // ⌘↵ in the field or chip a held-back Send took focus to is that Send's next press (the hint names ⌘↵), ahead of the
+  // page's own ⌘↵ there (Transfer's copy and log). Anywhere else, ⌘↵ is not this Send's.
   const heldAt = heldSend?.at ?? null;
-  const heldCmd = heldSend ? commands.find((c) => c.id === heldSend.id && c.copied === heldSend.text) : undefined;
+  const heldCmd = heldSend ? commands.find((c) => isHeld(c)) : undefined;
   useEffect(() => {
     if (!heldAt || !heldCmd || !sendToTerminal) return;
     const onKey = (e: KeyboardEvent) => {
@@ -104,7 +115,14 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
         const note = held ?? guarded;
         const warn = held !== null || guard.hint !== null || c.unresolved.length > 0;
         return (
-          <li key={c.id} className="command-list__item">
+          <li
+            key={c.id}
+            ref={(el) => {
+              if (el) items.current.set(c.id, el);
+              else items.current.delete(c.id);
+            }}
+            className="command-list__item"
+          >
             <div className="command-list__head">
               <span data-testid="command-desc" className={strongTitles ? "command-list__desc command-list__desc--strong" : "command-list__desc"}>{c.title}</span>
               {note && <span role="status" className={cx("command-list__status", warn && "command-list__status--warn")}>{note}</span>}

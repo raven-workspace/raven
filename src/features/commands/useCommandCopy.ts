@@ -1,5 +1,5 @@
 import { QueryClientContext } from "@tanstack/react-query";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useReducer, useRef, useState } from "react";
 import { copyPlain, copySecret } from "../../lib/clipboard";
 import { shortHostName } from "../../lib/hostName";
 import { keyLabel, SHORTCUTS } from "../../lib/shortcuts";
@@ -53,6 +53,8 @@ export function useCommandCopy({ to = NOWHERE, hostName: named, focusToken, focu
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [state, setState] = useState<{ key: string; hint: string | null; confirm: string | null } | null>(null);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // Re-renders after a copy that failed: it spent the arm without setting a note.
+  const [, armMoved] = useReducer((n: number) => n + 1, 0);
 
   const { host, engagement } = to;
   const hostName = named !== undefined ? named : host ? shortHostName(host.name) : null;
@@ -75,14 +77,21 @@ export function useCommandCopy({ to = NOWHERE, hostName: named, focusToken, focu
         }
         : null;
       clearTimeout(timer.current);
-      const r = await copier.current!.copy(cmd, {
-        ...rest, hostName, repeatKey, log: logTarget,
-        onCopied: ({ key, confirm, tone }) => {
-          setState({ key, hint: null, confirm });
-          onNote?.(confirm, tone);
-          timer.current = setTimeout(() => setState(null), CONFIRM_MS);
-        },
-      });
+      let r: Awaited<ReturnType<ReturnType<typeof createCommandCopy>["copy"]>>;
+      try {
+        r = await copier.current!.copy(cmd, {
+          ...rest, hostName, repeatKey, log: logTarget,
+          onCopied: ({ key, confirm, tone }) => {
+            setState({ key, hint: null, confirm });
+            onNote?.(confirm, tone);
+            timer.current = setTimeout(() => setState(null), CONFIRM_MS);
+          },
+        });
+      } catch (e) {
+        // A failed copy has still spent the arm: re-render, so no note (a held Send's included) outlives it.
+        armMoved();
+        throw e;
+      }
       if (r.outcome === "copied") return "copied";
       setState({ key: r.key, hint: r.hint, confirm: null });
       onNote?.(r.hint, "warn");
@@ -111,6 +120,12 @@ export function useCommandCopy({ to = NOWHERE, hostName: named, focusToken, focu
     [focusToken, focusCred],
   );
 
+  /**
+   * Whether a Send of `cmd` is held back now (its next Send goes on). Read at render: every change to the arm (a copy
+   * from any control sharing this guard, a send, a reset) also sets this hook's state, so the caller re-renders.
+   */
+  const sendHeld = (cmd: Pick<FilledCommand, "id" | "unresolved">) => copier.current?.holds(cmd, "send") ?? false;
+
   /** Drops the arm and the notes: the command in view changed, so a held-back copy no longer applies. */
   const reset = useCallback(() => {
     copier.current?.reset();
@@ -124,7 +139,7 @@ export function useCommandCopy({ to = NOWHERE, hostName: named, focusToken, focu
   /** The note (hint, else confirm) when it belongs to this command, else null. */
   const noteFor = (cmd: Pick<FilledCommand, "id" | "unresolved"> | null) => (cmd && forKey === copyKey(cmd) ? (hint ?? confirm) : null);
 
-  return { copy, send, reset, canLog, hint, confirm, forKey, noteFor };
+  return { copy, send, sendHeld, reset, canLog, hint, confirm, forKey, noteFor };
 }
 
 export type CommandCopy = ReturnType<typeof useCommandCopy>;
