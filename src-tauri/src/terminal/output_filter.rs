@@ -8,10 +8,10 @@
 //! It keeps an allow-list, not a block-list, so an OSC a later xterm.js learns is dropped until someone decides it is
 //! safe. It keeps OSC 133, the command marks the pane reads (RAV-107, RAV-123, RAV-130), byte for byte, so the offsets
 //! Rust gives for signed marks still point at them; and the colour OSCs that set or reset a colour, which only paint
-//! the pane, and which a redraw from libghostty-vt sends to restore its palette. A colour OSC that asks for a colour
-//! instead (a `?` in its text) is dropped, so the webview never answers a query (RAV-69). Everything else between the
-//! OSC's start and its end goes, the text a link wrapped staying as plain text: the pane still copies an http(s) URL
-//! it shows on a click (RAV-125).
+//! the pane, and which a redraw from libghostty-vt sends to restore its palette: Raven's theme, with any colour a
+//! program set (RAV-149). A colour OSC that asks for a colour instead (a `?` in its text) is dropped, so the webview
+//! never answers a query (RAV-69). Everything else between the OSC's start and its end goes, the text a link wrapped
+//! staying as plain text: the pane still copies an http(s) URL it shows on a click (RAV-125).
 //!
 //! It reads the stream as xterm.js's parser does, after decoding UTF-8 as xterm.js's `Utf8ToUtf32` does (`Utf8`
 //! below): a byte that decoder throws away, a stray continuation, a lead whose continuation is wrong, an overlong
@@ -44,8 +44,8 @@ const ALLOWED: &[u32] = &[4, 10, 11, 12, 104, 110, 111, 112, 133];
 /// The allowed OSCs that can be a query: held to their end, and dropped if their text asks for a colour.
 const QUERIES: &[u32] = &[4, 10, 11, 12];
 
-/// A colour OSC whose text grows past this is dropped. libghostty-vt's redraw sets each of the 256 colours in an OSC
-/// of its own, about 25 bytes; a program setting the whole palette in one takes about 5 KiB.
+/// A colour OSC whose text grows past this is dropped. libghostty-vt's redraw sets each of the 256 colours of Raven's
+/// palette in an OSC of its own, about 25 bytes; a program setting the whole palette in one takes about 5 KiB.
 pub const MAX_COLOUR_BYTES: usize = 16 * 1024;
 
 /// An OSC number this many digits long is none of `ALLOWED`: it is dropped without reading further.

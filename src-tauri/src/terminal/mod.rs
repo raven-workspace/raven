@@ -24,6 +24,7 @@ use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 pub mod capture;
 pub mod ipc;
 pub mod output_filter;
+pub mod palette;
 pub mod prompts;
 pub mod pty;
 pub mod session;
@@ -167,6 +168,8 @@ impl Screen {
     pub fn with_scrollback(cols: u16, rows: u16, max_bytes: usize) -> TerminalResult<Self> {
         let mut terminal = Terminal::new(cols, rows)?;
         terminal.set_scrollback_max_bytes(Some(max_bytes))?;
+        // Raven's theme, not Ghostty's, so a redraw's OSC 4 sets the colours the pane draws (RAV-149).
+        terminal.set_default_color_palette(Some(palette::raven_palette()))?;
         let marks = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&marks);
         terminal.on_semantic_prompt(move |term, event| {
@@ -211,8 +214,9 @@ impl Screen {
         Ok(self.terminal.resize(cols, rows, 8, 16)?)
     }
 
-    /// The whole terminal as VT bytes that redraw it from a reset: scrollback, screen, styles, modes and the
-    /// cursor. What a renderer that reattaches is sent first (docs/adr/0003).
+    /// The whole terminal as VT bytes that redraw it from a reset: the palette (Raven's theme, with any colour a
+    /// program set), scrollback, screen, styles, modes and the cursor. What a renderer that reattaches is sent first
+    /// (docs/adr/0003).
     pub fn vt_snapshot(&self) -> TerminalResult<Vec<u8>> {
         let mut formatter = Formatter::new(&self.terminal)?;
         formatter.set_format(Format::Vt)?.set_unwrap(false)?.set_trim(false)?.set_extras(Extras::ALL)?;

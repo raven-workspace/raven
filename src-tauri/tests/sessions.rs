@@ -265,6 +265,10 @@ fn a_reattached_renderer_is_redrawn_from_rust_and_gets_output_from_then_on() {
     r.run(&session, "echo before-reload");
     r.wait_for(&session, "output", |text| text.contains("\nbefore-reload\n"));
     r.wait_prompt(&session);
+    // A tool sets a colour of its own (RAV-149).
+    r.run(&session, "printf '\\033]4;3;rgb:01/02/03\\007'; echo recoloured");
+    r.wait_for(&session, "output", |text| text.contains("\nrecoloured\n"));
+    r.wait_prompt(&session);
 
     // The webview reloads: it lists the engagement's sessions and attaches a new channel.
     assert_eq!(r.manager.list("e1"), [session.clone()]);
@@ -280,6 +284,11 @@ fn a_reattached_renderer_is_redrawn_from_rust_and_gets_output_from_then_on() {
     let mut replay = Screen::new(100, 30).unwrap();
     replay.feed(&second.messages()[0]);
     assert!(replay.plain_text().unwrap().contains("\nbefore-reload\n"));
+    // Its palette is design spec §2.4's, not Ghostty's, with the tool's colour kept.
+    let redraw = String::from_utf8_lossy(&second.messages()[0]).into_owned();
+    assert!(redraw.contains("\x1b]4;1;rgb:f2/68/5c\x1b\\"), "no §2.4 red in the redraw");
+    assert!(redraw.contains("\x1b]4;3;rgb:01/02/03\x1b\\"), "the tool's colour was lost");
+    assert!(!redraw.contains("rgb:cc/66/66"), "Ghostty's red in the redraw");
 
     let before = first.messages().len();
     r.run(&session, "echo after-reload");

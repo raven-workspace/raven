@@ -3,7 +3,8 @@ import type { ITerminalOptions, ITheme } from "@xterm/xterm";
 /**
  * The session renderer's palette (design spec §2.4). Where a colour is one of Raven's tokens the token is named;
  * xterm.js needs concrete colours, so they are written out here and `terminalOptions.test.ts` holds them to
- * `src/styles/tokens.css`.
+ * `src/styles/tokens.css`. Rust gives the 16 ANSI colours to libghostty-vt as its default palette, so a redraw sets
+ * them (`src-tauri/src/terminal/palette.rs`, RAV-149); a Rust test fails if the two lists differ.
  *
  * Red is allowed here and nowhere else in Raven: tool output uses it to mean something (linPEAS's red-on-yellow is
  * what Raven's interpreter files). Green is kept apart from the accent, so tool output never reads as something Raven
