@@ -1675,6 +1675,34 @@ test("workspace terminal: a row is 20px tall, in WebKit too", async ({ page, pla
   });
 });
 
+// The capture notice floats over the pane (design §2.3, RAV-141): showing it and dismissing it leave the screen and the
+// session's rows as they were. Read with the real CSS, where a notice in a row of its own would take rows from the screen.
+test("workspace terminal: the capture notice never resizes the session", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/e/e-lab/h/h-web?workspace");
+  await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press("Control+Backquote");
+  const view = page.locator(".terminal-view");
+  await view.locator(".xterm").waitFor();
+  const size = () => view.evaluate((e) => ({
+    screen: e.querySelector(".terminal-view__screen")!.getBoundingClientRect().height,
+    rows: e.querySelector(".xterm-screen")!.getBoundingClientRect().height,
+  }));
+  const before = await size();
+  await page.keyboard.type("nmap -sC -sV -p- 10.10.20.15");
+  await page.keyboard.press("Enter");
+  const notice = view.locator(".capture-notice");
+  await notice.waitFor();
+  // Two frames: a resize observer refits on the next one.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await size(), "with the notice").toEqual(before);
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toHaveCount(0);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  expect(await size(), "dismissed").toEqual(before);
+});
+
 test("/__terminal: a row is 20px tall, in WebKit too", async ({ page, playwright, baseURL }) => {
   await inBothEngines(page, playwright, baseURL, async (p) => {
     await p.setViewportSize({ width: 1440, height: 900 });

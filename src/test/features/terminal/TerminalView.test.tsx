@@ -646,24 +646,6 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
   });
 
-  it("never resizes the session as the notice shows and goes (RAV-141)", async () => {
-    const user = userEvent.setup();
-    await live();
-    const resizes = calls.filter((c) => c.startsWith("resize"));
-    const size = { cols: terms[0].cols, rows: terms[0].rows };
-    /** A layout pass: the pane's observer refits the grid to whatever room the screen has. */
-    const layout = () => act(() => observed.forEach((f) => f()));
-    finish(7, runs(1, 2));
-    record(7);
-    layout();
-    expect(screen.getByRole("status")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Dismiss" }));
-    layout();
-    await new Promise((r) => setTimeout(r, 0));
-    expect(calls.filter((c) => c.startsWith("resize"))).toEqual(resizes);
-    expect({ cols: terms[0].cols, rows: terms[0].rows }).toEqual(size);
-  });
-
   it("the first key typed into the pane takes the notice away, and the key still reaches the shell", async () => {
     setOs("mac");
     await live();
@@ -671,7 +653,7 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     record(7);
     const key = (init: KeyboardEventInit) => new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
     // A lone modifier, a copy and Raven's own chords type nothing into the pane: the notice stays.
-    for (const init of [{ key: "Shift", shiftKey: true }, { key: "c", metaKey: true }, { key: "C", metaKey: true, shiftKey: true }]) {
+    for (const init of [{ key: "Shift", shiftKey: true }, { key: "AltGraph" }, { key: "Super" }, { key: "c", metaKey: true }, { key: "C", metaKey: true, shiftKey: true }]) {
       act(() => void terms[0].keyHandler!(key(init)));
       expect(screen.getByRole("status"), JSON.stringify(init)).toBeInTheDocument();
     }
