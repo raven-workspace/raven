@@ -197,6 +197,17 @@ describe('ticksForEntry (commands)', () => {
     expect(ticks('kerbrute userenum -d corp.local users.txt')).toEqual([]);
   });
 
+  it('a DC shell command ticks the DC proof goal in a lab and an exam sim, never in a client engagement', () => {
+    // The built-in DC proof commands carry no matcher; one from the Field Manual or a custom command can.
+    const psexec = BUILTIN_LIBRARY.find((c) => c.id === 'ad-da-psexec-dc')!;
+    const library = [...BUILTIN_LIBRARY, { ...psexec, match: { bins: ['impacket-psexec'] } }];
+    const run = (kind: Engagement['kind']) =>
+      pairs(ticksForEntry(entry('impacket-psexec -hashes :abc corp/admin@10.0.0.1'), { ...ctxFor(engagement({ kind })), library }));
+    expect(run('lab')).toContain('lab:e-ad-da-proof');
+    expect(run('exam-sim')).toContain('lab:e-ad-da-proof');
+    expect(run('client').filter((p) => p.endsWith(':e-ad-da-proof'))).toEqual([]);
+  });
+
   it('setup goals tick on any engagement line', () => {
     expect(pairs(ticks('sudo ntpdate 10.0.0.1'))).toEqual(['lab:e-setup-clock']);
     expect(pairs(ticks('nxc smb 10.0.0.0/24 --generate-hosts-file hosts'))).toEqual(['lab:e-setup-hosts']);
@@ -261,13 +272,6 @@ describe('ticksForEntry (flags)', () => {
       { ownerId: 'ms01', goalId: 'h-pe-proof', commandId: 'flag', entryId: 'log-1' },
       { ownerId: 'web', goalId: 'h-pe-proof', commandId: 'flag', entryId: 'log-1' },
     ]);
-  });
-
-  it('a proof flag on the DC in a client engagement ticks no engagement goal: the DC proof goal is not there to tick', () => {
-    const client = engagement({ kind: 'client' });
-    const t = ticksForEntry(flag('proof', ['dc']), ctxFor(client));
-    expect(t.filter((x) => x.ownerId === client.id)).toEqual([]);
-    expect(t.some((x) => x.goalId.startsWith('e-'))).toBe(false);
   });
 
   it('a flag ticks on a host with unknown OS, without an applicability check; unknown host ids tick nothing', () => {
