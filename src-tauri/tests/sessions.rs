@@ -1024,6 +1024,58 @@ fn a_caught_shell_splits_at_a_bare_root_prompt_waiting_for_input() {
     );
 }
 
+/// A caught shell whose only prompts are bare (`nc -lvnp` catching `sh -i`) splits at them too (RAV-161), and with no
+/// prompt naming a host, its commands carry what the outer command gives: here the address the listener printed.
+#[test]
+fn a_caught_shell_with_only_bare_prompts_files_its_commands_on_the_outer_commands_host() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    let outer = format!(
+        "echo 'listening on [any] 4444 ...'; echo 'connect to [192.0.2.200] from (UNKNOWN) [192.0.2.6] 41234'; {}",
+        caught_shell("$")
+    );
+    let at_bare = |shown: &'static str| move |text: &str| text.contains(shown) && text.trim_end().ends_with("\n$");
+    // As in the root-prompt test, each command is typed a moment after its bare prompt shows, as a person would.
+    let waited = || std::thread::sleep(Duration::from_millis(300));
+    r.run(&session, &outer);
+    r.wait_for(&session, "the bare prompt", |text| text.trim_end().ends_with("\n$"));
+    waited();
+    for (command, shown) in [("echo id", "\nid\n"), ("echo whoami", "\nwhoami\n")] {
+        r.run(&session, command);
+        r.wait_for(&session, command, at_bare(shown));
+        waited();
+    }
+    r.run(&session, "exit");
+    r.wait_prompt(&session);
+    filed(&r, 4);
+    std::thread::sleep(Duration::from_millis(200));
+    let finished: Vec<FinishedCommand> = r.finished.all().into_iter().filter(|b| b.exit_code.is_none()).collect();
+    r.manager.close(&session.id).unwrap();
+    let where_: Vec<(&str, &str, String, Option<&str>, Option<&str>, Option<&str>)> = finished
+        .iter()
+        .map(|b| {
+            let caught = b.caught_shell.as_ref();
+            (
+                b.prompt.as_str(),
+                b.command.as_str(),
+                without_setpgid_noise(&b.output),
+                caught.and_then(|c| c.prompt_host.as_deref()),
+                caught.map(|c| c.outer_command.as_str()),
+                caught.and_then(|c| c.peer.as_deref()),
+            )
+        })
+        .collect();
+    let outer = Some(outer.as_str());
+    let peer = Some("192.0.2.6");
+    assert_eq!(where_, [
+        ("$", "echo id", "id".into(), None, outer, peer),
+        ("$", "echo whoami", "whoami".into(), None, outer, peer),
+        ("$", "exit", "exit".into(), None, outer, peer),
+    ]);
+}
+
 /// A prompt printed again with no Enter (Ctrl-C at a half-typed line) takes the old one's place: the next command
 /// is read from the fresh prompt, never from `sudo -l^C`, and the half-typed line stays in the command before (RAV-168).
 #[test]

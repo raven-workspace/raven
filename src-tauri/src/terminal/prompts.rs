@@ -223,7 +223,8 @@ fn distinctive_prompts(lines: &[Line]) -> Vec<(u32, u32)> {
     prompts_in(lines).into_iter().filter(|p| p.1).map(|(row, _, line_row)| (row, line_row)).collect()
 }
 
-/// A bare prompt waiting for input: `$` or `#`, or Kali's `└─$` with no header above it, and nothing typed after it.
+/// A bare prompt waiting for input: `$` or `#`, or Kali's `└─$` or `└─#` with no header above it, and nothing typed
+/// after it.
 fn waiting_bare_prompt(line: &str) -> bool {
     detect_prompt(line).is_some_and(|p| p.shell == "sh" && p.command.is_empty())
 }
