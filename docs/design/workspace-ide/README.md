@@ -2,7 +2,7 @@
 
 > **This is the plan, not the app as it is.** These files show the IDE layout as designed. The app may not have caught up yet, or may have moved on. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code. The impeccable detector ignores this folder (`.impeccable/config.json`), so nothing here is checked as current UI.
 
-The design files for Raven Workspace's IDE-style layout, exported as-is from the design canvas "Raven Workspace IDE layout" (version `1795743078-4374`, 2026-11-27). The mockups mount Raven's real `src/ui` components, compiled from `raven-workspace/raven` at `develop@c1e8d09`.
+The design files for Raven Workspace's IDE-style layout, exported as-is from the design canvas "Raven Workspace IDE layout" (version `1795743078-4374`, 2026-11-27). The mockups mount Raven's real `src/ui` components, compiled from `raven-workspace/raven` at `develop@c1e8d09`. On 2026-11-30 the canvas took the Raven design system's type change (version `1796055822-9a36`): `raven-tokens.css`, `rendered/`, every key hint, Spec 2 §2.4's font and Spec 3's lede come from that export; see [Type](#type).
 
 ## What's here
 
@@ -26,6 +26,13 @@ The [owner overrides](#owner-overrides) win over all of these.
 2. **The `.dc.html` mockups give the structure.** Every component is named outright, and the layout is the real grid markup.
 3. **`rendered/` shows what it looks like.** Use it for the visual check: colour, type, spacing and copy.
 4. **The repo's `DESIGN.md` and `src/ui` still govern anything these files don't cover.**
+
+## Type
+
+- **UI: Jost.** **Code, key hints and the terminal: Ioskeley Mono Term** (the Nerd Font Mono build). Body stays 14px.
+- **Shift is written `󰜷`** (U+F0737, Ioskeley's Nerd Font bold up arrow), never ⇧. Only the mono font has it, so every key hint renders in `--font-mono`; in any other font it shows as an empty box. In the app, `SHIFT_GLYPH` in `src/lib/shortcuts.ts` draws it; definitions, code and docs still write ⇧, because nothing outside the app has the font.
+- The fonts the mockups embed are web subsets. The app bundles the full fonts (`src/assets/fonts/`, and for the exam PDF `src-tauri/fonts/`).
+- Spec 2 §2.4's terminal row keeps the repo's RAV-124 wording, 20px rows at `lineHeight` 20/17: xterm.js multiplies the glyph's height, and Ioskeley Mono Term's 13px glyph measures 17, as JetBrains Mono's did. The 2026-11-30 export says "lineHeight 20/13", the pre-RAV-124 text.
 
 ## Owner overrides
 

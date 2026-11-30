@@ -215,7 +215,7 @@
       },
       "code": {
         "displayName": "Code",
-        "purpose": "Commands, IPs, hashes, identifiers, timestamps, payloads (JetBrains Mono, ligatures off)."
+        "purpose": "Commands, IPs, hashes, identifiers, timestamps, payloads (Ioskeley Mono Term, ligatures off)."
       },
       "meta": {
         "displayName": "Meta",
@@ -302,7 +302,7 @@
       "refersTo": "button-primary",
       "description": "Accent text and hairline on black, never a filled block. Only a section's main add or a dialog's Save.",
       "html": "<button class=\"ds-btn ds-btn-primary\">Save</button>",
-      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-sm, 8px); height: 32px; padding: 0 var(--space-md, 12px); border: 1px solid; border-radius: var(--radius-sm, 6px); background: var(--bg, #000); font: 500 14px/20px var(--font-ui, 'Instrument Sans Variable', system-ui, sans-serif); white-space: nowrap; cursor: default; transition: color 100ms cubic-bezier(0.4,0,0.2,1), background-color 100ms cubic-bezier(0.4,0,0.2,1), border-color 100ms cubic-bezier(0.4,0,0.2,1); } .ds-btn:hover { background: var(--surface-hi, #111111); } .ds-btn:focus-visible { outline: 2px solid var(--accent, #c6ff00); outline-offset: 2px; } .ds-btn:disabled { border-color: var(--line, #1f1f1f); color: var(--faint, #8a8a8a); background: var(--bg, #000); cursor: not-allowed; } .ds-btn-primary { border-color: var(--accent, #c6ff00); color: var(--accent, #c6ff00); }"
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-sm, 8px); height: 32px; padding: 0 var(--space-md, 12px); border: 1px solid; border-radius: var(--radius-sm, 6px); background: var(--bg, #000); font: 500 14px/20px var(--font-ui, 'Jost', system-ui, sans-serif); white-space: nowrap; cursor: default; transition: color 100ms cubic-bezier(0.4,0,0.2,1), background-color 100ms cubic-bezier(0.4,0,0.2,1), border-color 100ms cubic-bezier(0.4,0,0.2,1); } .ds-btn:hover { background: var(--surface-hi, #111111); } .ds-btn:focus-visible { outline: 2px solid var(--accent, #c6ff00); outline-offset: 2px; } .ds-btn:disabled { border-color: var(--line, #1f1f1f); color: var(--faint, #8a8a8a); background: var(--bg, #000); cursor: not-allowed; } .ds-btn-primary { border-color: var(--accent, #c6ff00); color: var(--accent, #c6ff00); }"
     },
     {
       "name": "Ghost Button",
@@ -310,7 +310,7 @@
       "refersTo": "button",
       "description": "Every other action: neutral hairline at rest, brighter on hover.",
       "html": "<button class=\"ds-btn ds-btn-ghost\">Add host</button>",
-      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-sm, 8px); height: 32px; padding: 0 var(--space-md, 12px); border: 1px solid; border-radius: var(--radius-sm, 6px); background: var(--bg, #000); font: 500 14px/20px var(--font-ui, 'Instrument Sans Variable', system-ui, sans-serif); white-space: nowrap; cursor: default; transition: color 100ms cubic-bezier(0.4,0,0.2,1), background-color 100ms cubic-bezier(0.4,0,0.2,1), border-color 100ms cubic-bezier(0.4,0,0.2,1); } .ds-btn:hover { background: var(--surface-hi, #111111); } .ds-btn:focus-visible { outline: 2px solid var(--accent, #c6ff00); outline-offset: 2px; } .ds-btn:disabled { border-color: var(--line, #1f1f1f); color: var(--faint, #8a8a8a); background: var(--bg, #000); cursor: not-allowed; } .ds-btn-ghost { border-color: var(--line-2, #2a2a2a); color: var(--fg-2, #e8e8e8); } .ds-btn-ghost:hover { border-color: var(--line-strong, #3a3a3a); color: var(--fg, #fff); }"
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-sm, 8px); height: 32px; padding: 0 var(--space-md, 12px); border: 1px solid; border-radius: var(--radius-sm, 6px); background: var(--bg, #000); font: 500 14px/20px var(--font-ui, 'Jost', system-ui, sans-serif); white-space: nowrap; cursor: default; transition: color 100ms cubic-bezier(0.4,0,0.2,1), background-color 100ms cubic-bezier(0.4,0,0.2,1), border-color 100ms cubic-bezier(0.4,0,0.2,1); } .ds-btn:hover { background: var(--surface-hi, #111111); } .ds-btn:focus-visible { outline: 2px solid var(--accent, #c6ff00); outline-offset: 2px; } .ds-btn:disabled { border-color: var(--line, #1f1f1f); color: var(--faint, #8a8a8a); background: var(--bg, #000); cursor: not-allowed; } .ds-btn-ghost { border-color: var(--line-2, #2a2a2a); color: var(--fg-2, #e8e8e8); } .ds-btn-ghost:hover { border-color: var(--line-strong, #3a3a3a); color: var(--fg, #fff); }"
     },
     {
       "name": "Destructive Button",
@@ -318,7 +318,7 @@
       "refersTo": "button",
       "description": "Neutral at rest (one amber at rest per screen); warning amber on hover and keyboard focus. No red.",
       "html": "<button class=\"ds-btn ds-btn-quiet-danger\">Delete</button>",
-      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-sm, 8px); height: 32px; padding: 0 var(--space-md, 12px); border: 1px solid; border-radius: var(--radius-sm, 6px); background: var(--bg, #000); font: 500 14px/20px var(--font-ui, 'Instrument Sans Variable', system-ui, sans-serif); white-space: nowrap; cursor: default; transition: color 100ms cubic-bezier(0.4,0,0.2,1), background-color 100ms cubic-bezier(0.4,0,0.2,1), border-color 100ms cubic-bezier(0.4,0,0.2,1); } .ds-btn:hover { background: var(--surface-hi, #111111); } .ds-btn:focus-visible { outline: 2px solid var(--accent, #c6ff00); outline-offset: 2px; } .ds-btn:disabled { border-color: var(--line, #1f1f1f); color: var(--faint, #8a8a8a); background: var(--bg, #000); cursor: not-allowed; } .ds-btn-quiet-danger { border-color: var(--line-2, #2a2a2a); color: var(--fg-2, #e8e8e8); } .ds-btn-quiet-danger:hover, .ds-btn-quiet-danger:focus-visible { border-color: var(--warn, #e0a030); color: var(--warn, #e0a030); }"
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-sm, 8px); height: 32px; padding: 0 var(--space-md, 12px); border: 1px solid; border-radius: var(--radius-sm, 6px); background: var(--bg, #000); font: 500 14px/20px var(--font-ui, 'Jost', system-ui, sans-serif); white-space: nowrap; cursor: default; transition: color 100ms cubic-bezier(0.4,0,0.2,1), background-color 100ms cubic-bezier(0.4,0,0.2,1), border-color 100ms cubic-bezier(0.4,0,0.2,1); } .ds-btn:hover { background: var(--surface-hi, #111111); } .ds-btn:focus-visible { outline: 2px solid var(--accent, #c6ff00); outline-offset: 2px; } .ds-btn:disabled { border-color: var(--line, #1f1f1f); color: var(--faint, #8a8a8a); background: var(--bg, #000); cursor: not-allowed; } .ds-btn-quiet-danger { border-color: var(--line-2, #2a2a2a); color: var(--fg-2, #e8e8e8); } .ds-btn-quiet-danger:hover, .ds-btn-quiet-danger:focus-visible { border-color: var(--warn, #e0a030); color: var(--warn, #e0a030); }"
     },
     {
       "name": "Icon Button",
@@ -334,7 +334,7 @@
       "refersTo": "chip",
       "description": "22px pill on a strong hairline. Accent only for held access or confirmed facts; amber for dead, locked or errored.",
       "html": "<span class=\"ds-chip\">smb</span> <span class=\"ds-chip ds-chip-accent\">root</span> <span class=\"ds-chip ds-chip-warn\">locked</span>",
-      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 var(--space-sm, 8px); border: 1px solid var(--line-strong, #3a3a3a); border-radius: 9999px; color: var(--fg-2, #e8e8e8); font: 600 12px/16px var(--font-ui, 'Instrument Sans Variable', system-ui, sans-serif); white-space: nowrap; } .ds-chip-accent { border-color: var(--accent, #c6ff00); color: var(--accent, #c6ff00); } .ds-chip-warn { border-color: var(--warn, #e0a030); color: var(--warn, #e0a030); }"
+      "css": ".ds-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 var(--space-sm, 8px); border: 1px solid var(--line-strong, #3a3a3a); border-radius: 9999px; color: var(--fg-2, #e8e8e8); font: 600 12px/16px var(--font-ui, 'Jost', system-ui, sans-serif); white-space: nowrap; } .ds-chip-accent { border-color: var(--accent, #c6ff00); color: var(--accent, #c6ff00); } .ds-chip-warn { border-color: var(--warn, #e0a030); color: var(--warn, #e0a030); }"
     },
     {
       "name": "Key Cap",
@@ -342,7 +342,7 @@
       "refersTo": "kbd",
       "description": "One 20px mono key in the hint line. Never inside a bordered button.",
       "html": "<span class=\"ds-kbd\">⌘</span><span class=\"ds-kbd\">K</span> <span class=\"ds-hint\">search</span>",
-      "css": ".ds-kbd { display: inline-flex; align-items: center; justify-content: center; height: 20px; min-width: 20px; padding: 0 4px; margin-right: 4px; border: 1px solid var(--line-strong, #3a3a3a); border-radius: 4px; background: var(--surface, #0b0b0b); color: var(--fg-2, #e8e8e8); font: 400 12px/1 var(--font-mono, 'JetBrains Mono Variable', ui-monospace, monospace); } .ds-hint { color: var(--muted, #a8a8a8); font: 400 13px/18px var(--font-ui, 'Instrument Sans Variable', system-ui, sans-serif); }"
+      "css": ".ds-kbd { display: inline-flex; align-items: center; justify-content: center; height: 20px; min-width: 20px; padding: 0 4px; margin-right: 4px; border: 1px solid var(--line-strong, #3a3a3a); border-radius: 4px; background: var(--surface, #0b0b0b); color: var(--fg-2, #e8e8e8); font: 400 12px/1 var(--font-mono, 'Ioskeley Mono Term', ui-monospace, monospace); } .ds-hint { color: var(--muted, #a8a8a8); font: 400 13px/18px var(--font-ui, 'Jost', system-ui, sans-serif); }"
     },
     {
       "name": "Text Input",
@@ -350,7 +350,7 @@
       "refersTo": "input",
       "description": "Hairline on black, 32px. Brighter hairline on hover, accent focus ring, amber border when invalid.",
       "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Attacker IP</span><input class=\"ds-input ds-input-mono\" value=\"10.0.0.5\"></label>",
-      "css": ".ds-field { display: grid; gap: 8px; } .ds-field-label { color: var(--muted-2, #c4c4c4); font: 400 13px/18px var(--font-ui, 'Instrument Sans Variable', system-ui, sans-serif); } .ds-input { height: 32px; padding: 0 12px; border: 1px solid var(--line-2, #2a2a2a); border-radius: var(--radius-sm, 6px); background: var(--bg, #000); color: var(--fg, #fff); font: 400 14px/20px var(--font-ui, 'Instrument Sans Variable', system-ui, sans-serif); } .ds-input-mono { font: 400 13px/20px var(--font-mono, 'JetBrains Mono Variable', ui-monospace, monospace); } .ds-input:hover { border-color: var(--line-strong, #3a3a3a); } .ds-input:focus-visible { outline: 2px solid var(--accent, #c6ff00); outline-offset: 2px; } .ds-input[aria-invalid=true] { border-color: var(--warn, #e0a030); }"
+      "css": ".ds-field { display: grid; gap: 8px; } .ds-field-label { color: var(--muted-2, #c4c4c4); font: 400 13px/18px var(--font-ui, 'Jost', system-ui, sans-serif); } .ds-input { height: 32px; padding: 0 12px; border: 1px solid var(--line-2, #2a2a2a); border-radius: var(--radius-sm, 6px); background: var(--bg, #000); color: var(--fg, #fff); font: 400 14px/20px var(--font-ui, 'Jost', system-ui, sans-serif); } .ds-input-mono { font: 400 13px/20px var(--font-mono, 'Ioskeley Mono Term', ui-monospace, monospace); } .ds-input:hover { border-color: var(--line-strong, #3a3a3a); } .ds-input:focus-visible { outline: 2px solid var(--accent, #c6ff00); outline-offset: 2px; } .ds-input[aria-invalid=true] { border-color: var(--warn, #e0a030); }"
     },
     {
       "name": "Command Block",
@@ -358,7 +358,7 @@
       "refersTo": "command-block",
       "description": "A filled command on the surface tone with its Copy button; tokens never break inside themselves.",
       "html": "<div class=\"ds-cmd\"><span class=\"ds-cmd-label\">Scan all ports</span><div class=\"ds-cmd-box\"><code>nmap -p- --min-rate 5000 10.0.0.12</code><button class=\"ds-cmd-copy\" aria-label=\"Copy\">⧉</button></div></div>",
-      "css": ".ds-cmd { display: grid; gap: 4px; } .ds-cmd-label { color: var(--muted-2, #c4c4c4); font: 400 13px/18px var(--font-ui, 'Instrument Sans Variable', system-ui, sans-serif); } .ds-cmd-box { display: grid; grid-template-columns: minmax(0,1fr) 28px; align-items: start; gap: 8px; padding: 8px; border: 1px solid var(--line, #1f1f1f); border-radius: var(--radius-sm, 6px); background: var(--surface, #0b0b0b); } .ds-cmd-box code { color: var(--fg, #fff); font: 400 13px/20px var(--font-mono, 'JetBrains Mono Variable', ui-monospace, monospace); font-variant-ligatures: none; } .ds-cmd-copy { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-2, #e8e8e8); } .ds-cmd-copy:hover { background: var(--surface-hi, #111111); color: var(--fg, #fff); }"
+      "css": ".ds-cmd { display: grid; gap: 4px; } .ds-cmd-label { color: var(--muted-2, #c4c4c4); font: 400 13px/18px var(--font-ui, 'Jost', system-ui, sans-serif); } .ds-cmd-box { display: grid; grid-template-columns: minmax(0,1fr) 28px; align-items: start; gap: 8px; padding: 8px; border: 1px solid var(--line, #1f1f1f); border-radius: var(--radius-sm, 6px); background: var(--surface, #0b0b0b); } .ds-cmd-box code { color: var(--fg, #fff); font: 400 13px/20px var(--font-mono, 'Ioskeley Mono Term', ui-monospace, monospace); font-variant-ligatures: none; } .ds-cmd-copy { width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-2, #e8e8e8); } .ds-cmd-copy:hover { background: var(--surface-hi, #111111); color: var(--fg, #fff); }"
     },
     {
       "name": "Sidebar Item",
@@ -366,7 +366,7 @@
       "refersTo": "navigation",
       "description": "Icon, label and key number on a grid row. The current item is lit by one sliding marker: the raised surface and a 2px accent bar.",
       "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item\"><span class=\"ds-nav-ico\">▦</span><span>Board</span><span class=\"ds-nav-key\">1</span></a><a class=\"ds-nav-item ds-nav-current\" aria-current=\"page\"><span class=\"ds-nav-ico\">≡</span><span>Log</span><span class=\"ds-nav-key\">2</span></a></nav>",
-      "css": ".ds-nav { display: grid; gap: 4px; width: 220px; padding: 0 12px; background: var(--bg, #000); } .ds-nav-item { position: relative; display: grid; grid-template-columns: 16px minmax(0,1fr) auto; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: var(--radius-sm, 6px); color: var(--fg-2, #e8e8e8); font: 400 14px/20px var(--font-ui, 'Instrument Sans Variable', system-ui, sans-serif); text-decoration: none; cursor: default; } .ds-nav-item:hover { color: var(--fg, #fff); } .ds-nav-item:focus-visible { outline: 2px solid var(--accent, #c6ff00); outline-offset: 2px; } .ds-nav-current { background: var(--surface-hi, #111111); color: var(--fg, #fff); box-shadow: inset 2px 0 0 var(--accent, #c6ff00); } .ds-nav-key { color: var(--faint, #8a8a8a); font: 400 13px/18px var(--font-mono, 'JetBrains Mono Variable', ui-monospace, monospace); }"
+      "css": ".ds-nav { display: grid; gap: 4px; width: 220px; padding: 0 12px; background: var(--bg, #000); } .ds-nav-item { position: relative; display: grid; grid-template-columns: 16px minmax(0,1fr) auto; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: var(--radius-sm, 6px); color: var(--fg-2, #e8e8e8); font: 400 14px/20px var(--font-ui, 'Jost', system-ui, sans-serif); text-decoration: none; cursor: default; } .ds-nav-item:hover { color: var(--fg, #fff); } .ds-nav-item:focus-visible { outline: 2px solid var(--accent, #c6ff00); outline-offset: 2px; } .ds-nav-current { background: var(--surface-hi, #111111); color: var(--fg, #fff); box-shadow: inset 2px 0 0 var(--accent, #c6ff00); } .ds-nav-key { color: var(--faint, #8a8a8a); font: 400 13px/18px var(--font-mono, 'Ioskeley Mono Term', ui-monospace, monospace); }"
     }
   ],
   "narrative": {

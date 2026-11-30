@@ -15,7 +15,7 @@ Spec: docs/specs/credentials.md. Chosen sketch: [cred-matrix-dock.html](https://
 
 THESIS: One credential at a time. The matrix is the page; selecting a row docks everything about that credential below it. Refuses the category default of a long stack of tables, command lists and a second hash list that repeat each credential.
 
-OWN-WORLD: Ink, unchanged: true black, hairlines, one lime accent for held access and selection, amber only for dead or uncrackable. Instrument Sans for UI, JetBrains Mono for names, secrets and commands. The dock is the only raised surface (--surface, 8px radius).
+OWN-WORLD: Ink, unchanged: true black, hairlines, one lime accent for held access and selection, amber only for dead or uncrackable. Jost for UI, Ioskeley Mono Term for names, secrets and commands. The dock is the only raised surface (--surface, 8px radius).
 
 STORY: The owner scans the matrix for V and A, picks a credential, and the dock answers what it is, where it came from, where it works, and what to run next (test, shares, spray, roast, or crack). Inventory answers what we hold, grouped by kind.
 
