@@ -288,6 +288,18 @@ describe("engagement checklist", () => {
     expect(await screen.findByText("Note the start time, the Metasploit allowance and the proof rules")).toBeInTheDocument();
   });
 
+  it("Domain admin lists Capture proof on the DC in a lab, not in a client engagement; DCSync stays in both", async () => {
+    mount({ services: AD, hops: [hop()] });
+    await screen.findByRole("button", { name: /Domain admin/, expanded: true });
+    expect(document.querySelector('li[data-goal-id="e-ad-da-proof"]')).not.toBeNull();
+    cleanup();
+    mount({ services: AD, hops: [hop()], eng: { ...E1, kind: "client", client: "Contoso Ltd" } });
+    await screen.findByRole("button", { name: /Domain admin/, expanded: true });
+    expect(document.querySelector('li[data-goal-id="e-ad-da-dcsync"]')).not.toBeNull();
+    expect(document.querySelector('li[data-goal-id="e-ad-da-proof"]')).toBeNull();
+    expect(screen.queryByText("Capture proof on the DC")).not.toBeInTheDocument();
+  });
+
   it("lateral movement lists pivot steps behind each dual-homed host with filled commands", async () => {
     mount({ hosts: [{ ...H1, dualHomed: true }, { ...H2, dualHomed: true }] });
     const section = within(await screen.findByRole("region", { name: "Lateral movement" }));

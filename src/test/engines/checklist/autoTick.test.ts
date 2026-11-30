@@ -263,6 +263,13 @@ describe('ticksForEntry (flags)', () => {
     ]);
   });
 
+  it('a proof flag on the DC in a client engagement ticks no engagement goal: the DC proof goal is not there to tick', () => {
+    const client = engagement({ kind: 'client' });
+    const t = ticksForEntry(flag('proof', ['dc']), ctxFor(client));
+    expect(t.filter((x) => x.ownerId === client.id)).toEqual([]);
+    expect(t.some((x) => x.goalId.startsWith('e-'))).toBe(false);
+  });
+
   it('a flag ticks on a host with unknown OS, without an applicability check; unknown host ids tick nothing', () => {
     const unknownOs = host('x', 'X', '10.0.0.9', null);
     const ctx = { ...ctxFor(), hosts: [...hosts, unknownOs] };

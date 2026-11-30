@@ -323,6 +323,17 @@ describe('definitions', () => {
     expect(engagementGoals.find((g) => g.id === 'e-setup-clock')?.applies).toEqual({ domainJoined: true });
   });
 
+  it('labs and exam sims keep the DC proof goal; a client engagement leaves it out and keeps DCSync', () => {
+    const dc = host({ id: 'dc', adSetEffective: true });
+    const da = AD_PLAYBOOKS.find((p) => p.id === 'da')!.goals;
+    const daFor = (kind: 'exam-sim' | 'lab' | 'client') => da.filter((g) => goalApplies(g, engagementFacts({ kind }, [dc]))).map((g) => g.id);
+    expect(daFor('lab')).toEqual(['e-ad-da-dcsync', 'e-ad-da-proof']);
+    expect(daFor('exam-sim')).toEqual(['e-ad-da-dcsync', 'e-ad-da-proof']);
+    expect(daFor('client')).toEqual(['e-ad-da-dcsync']);
+    // One rule for every flag capture: the DC proof shares the host proof goals' applicability.
+    expect(da.find((g) => g.id === 'e-ad-da-proof')?.applies).toBe(HOST_GOALS.find((g) => g.id === 'h-orient-proof')?.applies);
+  });
+
   it('goalApplies treats goals without criteria as always applicable', () => {
     const h = host();
     const facts = hostFacts(h, null, [], new Map());

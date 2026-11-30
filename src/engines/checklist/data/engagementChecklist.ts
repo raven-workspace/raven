@@ -1,4 +1,5 @@
 import type { ChecklistGoal, PlaybookId } from '../types';
+import { FLAGGED } from './flagged';
 import { withPlaybook } from './playbookMap';
 
 const g = (stage: string, id: string, title: string, why: string, extra: Partial<ChecklistGoal> = {}): ChecklistGoal => ({
@@ -89,7 +90,7 @@ export const AD_PLAYBOOKS: { id: PlaybookId; title: string; opensWhen: string; g
     opensWhen: 'a credential has an admin result on the DC, or a hop to the DC is recorded',
     goals: [
       g(D, `${D}-dcsync`, 'DCSync the domain', 'Every domain hash, including krbtgt, in one command.'),
-      g(D, `${D}-proof`, 'Capture proof on the DC', 'The DC screenshot is the finish line for the AD set.'),
+      g(D, `${D}-proof`, 'Capture proof on the DC', 'The DC screenshot is the finish line for the AD set.', { applies: FLAGGED }),
     ],
   },
 ];

@@ -1,4 +1,5 @@
 import type { ChecklistGoal, ChecklistStage, GoalApplies } from '../types';
+import { FLAGGED } from './flagged';
 import { withPlaybook } from './playbookMap';
 
 const WEB: GoalApplies = { ports: [80, 443, 8000, 8080, 8443, 8888, 3000, 5000, 9000], services: ['http'] };
@@ -38,8 +39,6 @@ const BRUTE: GoalApplies = { ports: [21, 22, 445, 1433, 3389, 5985], services: [
 const SCANNED: GoalApplies = { ports: [] };
 const LIN: GoalApplies = { os: ['linux'] };
 const WIN: GoalApplies = { os: ['windows'] };
-/** The local.txt and proof.txt captures: labs and exam sims score in flags, a client engagement has none (RAV-102). */
-const FLAGGED: GoalApplies = { kinds: ['lab', 'exam-sim'] };
 
 const g = (
   stage: string,
