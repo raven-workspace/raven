@@ -9,6 +9,7 @@ import {
   KIND_LABEL,
   dateRange,
   formatDuration,
+  hasFlags,
   hasTimebox,
   relativeTime,
   scopeSummary,
@@ -67,7 +68,8 @@ function HostPips({ rooted, total }: { rooted: number; total: number }) {
 
 /**
  * An active engagement. Five rows, one per job, laid on the parent grid's subgrid so every card's rows line up:
- * name, what it is, when and where, progress, last activity.
+ * name, what it is, when and where, progress, last activity. Rooted and Flags are lab and exam-sim scores, so a client
+ * engagement's card leaves out the host pips and both stats, with nothing in their place (RAV-173).
  */
 export function ActiveCard({ engagement: e, now }: { engagement: Engagement; now: number }) {
   const scope = scopeSummary(e.scopeCidrs);
@@ -75,6 +77,7 @@ export function ActiveCard({ engagement: e, now }: { engagement: Engagement; now
   const progress = useProgress().data?.[e.id] ?? EMPTY_PROGRESS;
   const threads = useThreadCounts(e.id).total;
   const cleanup = useCleanupCounts().data?.[e.id] ?? 0;
+  const scored = hasFlags(e.kind);
   const dated = e.startsAt !== null || e.endsAt !== null;
   // Kind first, then who it's for and the sub-label: plain metadata, as on the engagement's own header.
   const about = [e.kind === "client" ? e.client : null, e.subLabel].filter((v): v is string => !!v);
@@ -113,15 +116,17 @@ export function ActiveCard({ engagement: e, now }: { engagement: Engagement; now
       )}
 
       <div className="active-card__progress">
-        <HostPips rooted={progress.hostsRooted} total={progress.hostsTotal} />
+        {scored && <HostPips rooted={progress.hostsRooted} total={progress.hostsTotal} />}
         <p className="active-card__stats">
           {progress.hostsTotal === 0 ? (
             <span className="active-card__no-hosts">No hosts yet</span>
           ) : (
-            <>
-              <Stat label="Rooted" value={`${progress.hostsRooted}/${progress.hostsTotal}`} />
-              <Stat label="Flags" value={`${progress.flagsFound}/${progress.flagsTotal}`} />
-            </>
+            scored && (
+              <>
+                <Stat label="Rooted" value={`${progress.hostsRooted}/${progress.hostsTotal}`} />
+                <Stat label="Flags" value={`${progress.flagsFound}/${progress.flagsTotal}`} />
+              </>
+            )
           )}
           {threads > 0 && <Stat label="Threads" value={String(threads)} />}
           {cleanup > 0 && <Stat label="Cleanup" value={String(cleanup)} />}

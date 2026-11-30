@@ -3,7 +3,7 @@ import { cx } from "../../../lib/cx";
 import type { Engagement } from "../../../types/engagement";
 import { labelClass } from "../../../ui/index";
 import { useProgress } from "../../hosts/queries";
-import { EMPTY_PROGRESS, KIND_LABEL, dateRange } from "../format";
+import { EMPTY_PROGRESS, KIND_LABEL, dateRange, hasFlags } from "../format";
 import "./PastTable.scss";
 
 /** Case-insensitive match on name and client. */
@@ -15,10 +15,13 @@ export function matchesSearch(e: Engagement, q: string): boolean {
 
 const COLS = ["Engagement", "Kind", "Dates", "Result", "Report"] as const;
 
-/** How it ended: hosts rooted and flags found, as on the active cards. Nothing to show without hosts. */
-function Result({ id }: { id: string }) {
-  const p = useProgress().data?.[id] ?? EMPTY_PROGRESS;
-  if (p.hostsTotal === 0) return <span className="past-table__none">—</span>;
+/**
+ * How it ended: hosts rooted and flags found, as on the active cards. Nothing to show without hosts, or for a client
+ * engagement, which isn't scored in rooted hosts and flags (RAV-173).
+ */
+function Result({ engagement: e }: { engagement: Engagement }) {
+  const p = useProgress().data?.[e.id] ?? EMPTY_PROGRESS;
+  if (p.hostsTotal === 0 || !hasFlags(e.kind)) return <span className="past-table__none">—</span>;
   return (
     <span className="past-table__result">
       {(
@@ -80,7 +83,7 @@ export function PastTable({ engagements, now }: { engagements: Engagement[]; now
             <td className="past-table__cell past-table__cell--muted">{KIND_LABEL[e.kind]}</td>
             <td className="past-table__cell past-table__cell--muted past-table__cell--dates">{dateRange(e.startsAt, e.endsAt, now)}</td>
             <td className="past-table__cell">
-              <Result id={e.id} />
+              <Result engagement={e} />
             </td>
             <td className="past-table__cell past-table__cell--none">—</td>
           </tr>

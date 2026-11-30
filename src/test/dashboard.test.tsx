@@ -127,6 +127,36 @@ describe("dashboard", () => {
     expect(within(screen.getByRole("row", { name: /Internal/ })).queryByText("Rooted")).not.toBeInTheDocument();
   });
 
+  it("a client engagement leaves out rooted and flags on its card and in the past table (RAV-173)", async () => {
+    m.engagementsProgress.mockResolvedValue({
+      e1: { hostsTotal: 3, hostsRooted: 1, flagsFound: 2, flagsTotal: 4 },
+      e4: { hostsTotal: 6, hostsRooted: 5, flagsFound: 1, flagsTotal: 12 },
+      e2: { hostsTotal: 2, hostsRooted: 2, flagsFound: 3, flagsTotal: 4 },
+      e3: { hostsTotal: 5, hostsRooted: 3, flagsFound: 2, flagsTotal: 10 },
+    });
+    const { container } = mount();
+    const active = await screen.findByRole("region", { name: "Active" });
+    // The exam sim keeps its score; the client card has hosts but shows neither stat, nor "No hosts yet".
+    expect(await within(active).findByText("1/3")).toBeInTheDocument();
+    expect(within(active).getAllByText("Rooted")).toHaveLength(1);
+    expect(within(active).getAllByText("Flags")).toHaveLength(1);
+    expect(within(active).queryByText("5/6")).not.toBeInTheDocument();
+    expect(within(active).queryByText("1/12")).not.toBeInTheDocument();
+    expect(within(active).queryByText("No hosts yet")).not.toBeInTheDocument();
+    // Pips only on the exam sim's card: its three hosts.
+    expect(container.querySelectorAll(".host-pips")).toHaveLength(1);
+    expect(container.querySelectorAll(".host-pips__pip")).toHaveLength(3);
+
+    // The past lab row keeps its numbers; the client row shows the table's empty mark.
+    const lab = screen.getByRole("row", { name: /Acme/ });
+    expect(within(lab).getByText("2/2")).toBeInTheDocument();
+    const client = screen.getByRole("row", { name: /Internal/ });
+    expect(within(client).queryByText("Rooted")).not.toBeInTheDocument();
+    expect(within(client).queryByText("3/5")).not.toBeInTheDocument();
+    expect(within(client).queryByText("0")).not.toBeInTheDocument();
+    expect(within(client).getAllByRole("cell")[3]).toHaveTextContent(/^—$/);
+  });
+
   it("lists active as cards and archived in past table", async () => {
     mount();
     const active = await screen.findByRole("region", { name: "Active" });

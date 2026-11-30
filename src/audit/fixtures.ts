@@ -24,6 +24,7 @@ export const AUDIT_IDS = {
   labEngagement: "e-lab",
   examEngagement: "e-exam",
   archivedEngagement: "e-old",
+  clientEngagement: "e-client",
   webHost: "h-web",
   dcHost: "h-dc01",
   fileHost: "h-fs01",
@@ -99,6 +100,14 @@ const engagements: Engagement[] = [
     timeboxStart: null, timeboxMinutes: null, status: "archived", createdAt: ago(45 * 24 * HOUR),
     updatedAt: ago(29 * 24 * HOUR), lastActivityAt: ago(30 * 24 * HOUR), lastRanOn: null, msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true, clearTerminalOnLock: true,
   },
+  // An active client engagement with hosts: its dashboard card leaves out Rooted, Flags and the host pips (RAV-173).
+  // Created before e-lab, so /arsenal and /payloads still default to e-lab when opened directly.
+  {
+    id: "e-client", name: "Fabrikam external assessment", kind: "client", client: "Fabrikam Inc", subLabel: null,
+    scopeCidrs: ["10.70.8.0/24"], domain: null, startsAt: ago(4 * 24 * HOUR), endsAt: AUDIT_NOW + 3 * 24 * HOUR,
+    timeboxStart: null, timeboxMinutes: null, status: "active", createdAt: ago(5 * 24 * HOUR),
+    updatedAt: ago(2 * HOUR), lastActivityAt: ago(2 * HOUR), lastRanOn: "Kali (VM)", msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true, clearTerminalOnLock: true,
+  },
   // Payloads: RFC 5737 addresses and example.test names only. Older than e-lab, so /arsenal and /payloads still
   // default to e-lab when opened directly.
   {
@@ -166,6 +175,8 @@ const hosts: Host[] = [
   // A long name, so the drawer's host chip is at its widest next to "Paste into Web shell ?cmd=".
   host("h-pay-iis", "e-pay", "intranet-gateway-iis-frontend-07.corp.example.test", "198.51.100.20", "windows", { boardColumn: "initial-foothold", access: "user" }),
   host("h-pay-pg", "e-pay", "pg01.example.test", "198.51.100.30", "linux"),
+  host("h-client-1", "e-client", "www.fabrikam.example", "10.70.8.20", "linux", { access: "user" }),
+  host("h-client-2", "e-client", "vpn.fabrikam.example", "10.70.8.30", "linux"),
   host("h-old-1", "e-old", "shop.contoso.example", "10.60.5.10", "linux", { boardColumn: "reporting", access: "root" }),
   // Board sweep: 20 hosts in information gathering; post-exploitation and reporting stay empty. Placed by hand
   // (boardManual), so the board's auto-sync leaves the lanes as written.
