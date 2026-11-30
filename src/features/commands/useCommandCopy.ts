@@ -2,9 +2,10 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { copyPlain, copySecret } from "../../lib/clipboard";
 import { shortHostName } from "../../lib/hostName";
+import { keyLabel, SHORTCUTS } from "../../lib/shortcuts";
 import type { Host } from "../../types/host";
 import { logCommand } from "../capture/logCommand";
-import { CONFIRM_MS, copyKey, createCommandCopy, type Clipboard, type CopyOptions, type LogTarget } from "./copyCommand";
+import { CONFIRM_MS, copyKey, createCommandCopy, type Clipboard, type CopyOptions, type CopyWarning, type HeldBack, type LogTarget } from "./copyCommand";
 import type { EngagementFillData } from "./fillData";
 import type { FilledCommand } from "./filledCommand";
 
@@ -31,7 +32,8 @@ export function copyTo({ d, host }: { d: EngagementFillData; host: Host | null |
  * The React side of command copying: one copier per surface, with its note state. `copy` holds back, copies and logs
  * through `createCommandCopy`; a held-back copy sends focus to `focusToken` (or `focusCred` for a secret token) and
  * shows `hint`; a copy shows `confirm` for `CONFIRM_MS`. `forKey` is the `copyKey` both notes belong to. `onNote` is
- * also told each note (a hold-back "warn", a clean copy "ok") for a surface that shows it elsewhere.
+ * also told each note (a hold-back "warn", a clean copy "ok") for a surface that shows it elsewhere. `send` runs Send to
+ * terminal through the same guard.
  */
 export function useCommandCopy({ to = NOWHERE, hostName: named, focusToken, focusCred, repeatKey = "↵", onNote }: {
   /** Where a copy can be logged; without it, copies are never logged. */
@@ -91,6 +93,24 @@ export function useCommandCopy({ to = NOWHERE, hostName: named, focusToken, focu
     [qc, host, engagement, hostName, repeatKey, onNote, focusToken, focusCred],
   );
 
+  /**
+   * Send to terminal through the same guard and arm as Copy (RAV-156): a held-back Send sends focus where a held-back
+   * Copy would and returns its hint (for the caller to show beside the block); otherwise `type` types the command. Any
+   * Send drops Copy's notes, since it has taken or spent the arm they were about.
+   */
+  const send = useCallback(
+    (cmd: FilledCommand, opts: { warning?: CopyWarning | undefined }, type: () => void): HeldBack | null => {
+      clearTimeout(timer.current);
+      setState(null);
+      const r = copier.current!.send(cmd, { ...opts, repeatKey: keyLabel(SHORTCUTS.sendToTerminal) }, type);
+      if (r.outcome === "sent") return null;
+      if (r.focus?.cred) focusCred?.();
+      else if (r.focus) focusToken?.(r.focus.token);
+      return r;
+    },
+    [focusToken, focusCred],
+  );
+
   /** Drops the arm and the notes: the command in view changed, so a held-back copy no longer applies. */
   const reset = useCallback(() => {
     copier.current?.reset();
@@ -104,7 +124,7 @@ export function useCommandCopy({ to = NOWHERE, hostName: named, focusToken, focu
   /** The note (hint, else confirm) when it belongs to this command, else null. */
   const noteFor = (cmd: Pick<FilledCommand, "id" | "unresolved"> | null) => (cmd && forKey === copyKey(cmd) ? (hint ?? confirm) : null);
 
-  return { copy, reset, canLog, hint, confirm, forKey, noteFor };
+  return { copy, send, reset, canLog, hint, confirm, forKey, noteFor };
 }
 
 export type CommandCopy = ReturnType<typeof useCommandCopy>;

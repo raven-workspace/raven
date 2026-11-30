@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cx } from "../../../lib/cx";
 import { Link, useParams } from "react-router";
 import { ChipSet, Chip, CommandBlock, useSurfaceShortcuts, type Hint } from "../../../ui/index";
-import { keyLabel, SHORTCUTS } from "../../../lib/shortcuts";
+import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { sectionPath } from "../../engagements/sections/sections";
 import { copyKey } from "../../commands/copyCommand";
 import type { FilledCommand } from "../../commands/filledCommand";
@@ -21,8 +21,10 @@ const noCred = () => {};
  * focuses it first (`focusToken` / `focusCred`; a surface with no such field passes nothing and the hint still shows).
  * Where there is a terminal panel (the workspace shell), each block also has Send to terminal, which types the text Copy
  * would copy into the focused pane, without Enter (design spec §2.2). Its ⌘↵ is listed under the Shortcuts button while
- * the list is on screen. A multi-line command for a shell with bracketed paste off is held back once: the block's note
- * warns that each line would run as it arrives, and a second Send of the same command sends it anyway (RAV-157).
+ * the list is on screen. Send goes through the same copy guard: a command with an unresolved token is held back once
+ * and focuses it, as Copy does (RAV-156); a multi-line command for a shell with bracketed paste off is held back once
+ * more, the block's note warning that each line would run as it arrives (RAV-157). A second Send of the same command
+ * sends it anyway, ⌘↵ included from the field the guard focused.
  */
 export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, guard: shared, guardAs, repeatKey }: {
   commands: FilledCommand[];
@@ -49,15 +51,37 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
 
   const engagementId = useParams().id;
   const sendToTerminal = useSendToTerminal();
-  // The Send held back (RAV-157): which block, the command it held, and its note. A Copy, or a Send that goes, drops it.
-  const [heldSend, setHeldSend] = useState<{ id: string; text: string; hint: string } | null>(null);
+  // The Send held back: which block, the command it held, its note, and the field or chip the guard sent focus to (null
+  // when focus stayed in the block). A Copy, or a Send that goes, drops it.
+  const [heldSend, setHeldSend] = useState<{ id: string; text: string; hint: string; at: Element | null } | null>(null);
   const heldFor = (c: FilledCommand) => (heldSend && heldSend.id === c.id && heldSend.text === c.copied ? heldSend.hint : null);
+  /**
+   * Send goes through the copy guard (RAV-156): an unfilled token holds it back once and takes focus to its field, then
+   * a multi-line command for a shell that may run each line as it arrives holds it back once more (RAV-157).
+   */
   const send = (to: NonNullable<typeof sendToTerminal>, c: FilledCommand) => {
-    const r = to(c.copied, { anyway: heldFor(c) !== null });
-    setHeldSend(r.held
-      ? { id: c.id, text: c.copied, hint: `${r.lines} lines, and this shell ${r.known ? "would" : "may"} run each as it arrives. Press ${keyLabel(SHORTCUTS.sendToTerminal)} again to send anyway` }
-      : null);
+    const lines = to.hold(c.copied);
+    const warning = lines
+      ? { warn: `${lines.lines} lines, and this shell ${lines.known ? "would" : "may"} run each as it arrives`, warnKey: `lines|${c.copied}` }
+      : undefined;
+    const r = guard.send(c, { warning }, () => to.type(c.copied));
+    setHeldSend(r ? { id: c.id, text: c.copied, hint: r.hint, at: r.focus ? document.activeElement : null } : null);
   };
+  // ⌘↵ in the field or chip a held-back Send took focus to is that Send's second press (the hint names ⌘↵), ahead of the
+  // page's own ⌘↵ there (Transfer's copy and log).
+  const heldAt = heldSend?.at ?? null;
+  const heldCmd = heldSend ? commands.find((c) => c.id === heldSend.id && c.copied === heldSend.text) : undefined;
+  useEffect(() => {
+    if (!heldAt || !heldCmd || !sendToTerminal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || !matches(SHORTCUTS.sendToTerminal, e) || !heldAt.contains(document.activeElement)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      send(sendToTerminal, heldCmd);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
   useSurfaceShortcuts("Command blocks", SEND_HINTS, sendToTerminal !== null && commands.length > 0);
 
   const copy = (c: FilledCommand, button: HTMLElement) => {

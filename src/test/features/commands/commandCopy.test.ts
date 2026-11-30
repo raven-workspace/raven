@@ -176,6 +176,62 @@ describe("the copy guard", () => {
   });
 });
 
+describe("Send to terminal through the copy guard (RAV-156)", () => {
+  const DC = commandText({ id: "dc", title: "Kerberoast", text: "GetUserSPNs.py corp.local/alice -dc-ip {DC_IP}", unresolved: ["DC_IP"] });
+
+  it("holds back a command with an unfilled token once, sending focus to its field; the second press types it", () => {
+    const { copier } = standIns();
+    const type = vi.fn();
+    expect(copier.send(DC, { repeatKey: "⌘↵" }, type)).toEqual({
+      outcome: "guarded", key: "dc|DC_IP", hint: "{DC_IP} not filled. Press ⌘↵ again to send anyway", focus: { token: "DC_IP", cred: false },
+    });
+    expect(type).not.toHaveBeenCalled();
+    expect(copier.send(DC, { repeatKey: "⌘↵" }, type)).toEqual({ outcome: "sent" });
+    expect(type).toHaveBeenCalledOnce();
+  });
+
+  it("types a filled command on the first press", () => {
+    const { copier } = standIns();
+    const type = vi.fn();
+    expect(copier.send(commandText({ id: "a", title: "A", text: "whoami" }), { repeatKey: "⌘↵" }, type)).toEqual({ outcome: "sent" });
+    expect(type).toHaveBeenCalledOnce();
+  });
+
+  it("holds back again once the fill changes, as Copy does", () => {
+    const { copier } = standIns();
+    const type = vi.fn();
+    const two = commandText({ id: "dc", title: "Kerberoast", text: "{USER} {DC_IP}", unresolved: ["USER", "DC_IP"] });
+    copier.send(two, { repeatKey: "⌘↵" }, type);
+    expect(copier.send(DC, { repeatKey: "⌘↵" }, type)).toMatchObject({ outcome: "guarded", hint: "{DC_IP} not filled. Press ⌘↵ again to send anyway" });
+    copier.reset();
+    expect(copier.send(DC, { repeatKey: "⌘↵" }, type).outcome).toBe("guarded");
+    expect(type).not.toHaveBeenCalled();
+  });
+
+  it("then holds back once for its warning, and the third press types it", () => {
+    const { copier } = standIns();
+    const type = vi.fn();
+    const warning = { warn: "2 lines, and this shell would run each as it arrives", warnKey: "lines" };
+    copier.send(DC, { repeatKey: "⌘↵", warning }, type);
+    expect(copier.send(DC, { repeatKey: "⌘↵", warning }, type)).toEqual({
+      outcome: "guarded", key: "dc|DC_IP", hint: "2 lines, and this shell would run each as it arrives. Press ⌘↵ again to send anyway", focus: null,
+    });
+    expect(copier.send(DC, { repeatKey: "⌘↵", warning }, type)).toEqual({ outcome: "sent" });
+    expect(type).toHaveBeenCalledOnce();
+  });
+
+  it("one action's hold-back never lets the other through: a held Copy holds Send back, and a held Send holds Copy back", async () => {
+    const { copier, clipboard } = standIns();
+    const type = vi.fn();
+    await copier.copy(DC, { hostName: null });
+    expect(copier.send(DC, { repeatKey: "⌘↵" }, type).outcome).toBe("guarded");
+    expect(type).not.toHaveBeenCalled();
+    expect((await copier.copy(DC, { hostName: null })).outcome).toBe("guarded");
+    expect(clipboard.writes).toEqual([]);
+    expect((await copier.copy(DC, { hostName: null })).outcome).toBe("copied");
+  });
+});
+
 describe("logging", () => {
   it("logs a command run from the attacker as run on your machine, with the text as typed", async () => {
     const { copier, log, logged } = standIns();

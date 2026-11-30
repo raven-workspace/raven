@@ -50,7 +50,11 @@ export const ranOn = (cmd: Pick<FilledCommand, "runFrom">, to: Pick<LogTarget, "
 /** How long a copy's confirm line stays (the Manual's status line clears after the same wait). */
 export const CONFIRM_MS = 2500;
 
-type Armed = { id: string; key: string };
+/** What a press does once the guard lets it through: Copy, or Send to terminal (design spec §2.2). */
+export type GuardedAction = "copy" | "send";
+
+/** The last held-back press: its command and fill state, and which action it held, so only that action goes next. */
+type Armed = { id: string; key: string; action: GuardedAction };
 
 export type GuardResult = { action: "copy" } | { action: "focus"; token: string };
 
@@ -58,7 +62,7 @@ export type GuardResult = { action: "copy" } | { action: "focus"; token: string 
  * A copy of a command that still has unresolved tokens is held back once (focus goes to the first one); the same
  * command with the same tokens unresolved copies on the next try.
  */
-export function guardCopy(cmd: Pick<FilledCommand, "id" | "unresolved">, armed: Armed | null): GuardResult {
+export function guardCopy(cmd: Pick<FilledCommand, "id" | "unresolved">, armed: Pick<Armed, "id" | "key"> | null): GuardResult {
   const first = cmd.unresolved[0];
   if (first === undefined) return { action: "copy" };
   if (armed && armed.id === cmd.id && armed.key === copyKey(cmd)) return { action: "copy" };
@@ -83,44 +87,54 @@ export interface CopyOptions {
   guardAs?: Pick<FilledCommand, "id" | "unresolved">;
 }
 
-export type CopyResult =
-  | {
-    outcome: "guarded"; key: string; hint: string;
-    /** Where focus goes: an unfilled token's field, or the credential chip for a secret token; null for a warning. */
-    focus: { token: string; cred: boolean } | null;
-  }
-  | { outcome: "copied"; key: string; confirm: string; tone: "ok" | "warn"; logged: boolean };
+/** A press held back: its hint, and where focus goes. */
+export type HeldBack = {
+  outcome: "guarded"; key: string; hint: string;
+  /** Where focus goes: an unfilled token's field, or the credential chip for a secret token; null for a warning. */
+  focus: { token: string; cred: boolean } | null;
+};
+
+export type CopyResult = HeldBack | { outcome: "copied"; key: string; confirm: string; tone: "ok" | "warn"; logged: boolean };
+
+export type SendResult = HeldBack | { outcome: "sent" };
 
 /**
- * One copier, holding the arm of its last held-back copy. `copy` runs the guard (unfilled tokens first, then the
+ * One copier, holding the arm of its last held-back press. `copy` runs the guard (unfilled tokens first, then the
  * warning; each holds the copy back once), writes the clipboard in its mode, then logs the typed text with its "ran on"
- * machine. A failed write or log rejects; the arm is already spent by then.
+ * machine. A failed write or log rejects; the arm is already spent by then. `send` runs the same guard for Send to
+ * terminal and then types the command; a press of one action never lets the other through.
  */
 export function createCommandCopy(clipboard: Clipboard) {
   let armed: Armed | null = null;
 
-  const copy = async (cmd: FilledCommand, opts: CopyOptions): Promise<CopyResult> => {
-    const as = opts.guardAs ?? cmd;
+  /** The guard: a held-back press arms the copier and says why; null lets the press through and spends the arm. */
+  const hold = (as: Pick<FilledCommand, "id" | "unresolved">, action: GuardedAction, repeat: string, w: CopyWarning | undefined): HeldBack | null => {
     const key = copyKey(as);
-    const repeat = opts.repeatKey ?? "↵";
+    const a = armed?.action === action ? armed : null;
     // A warning arm (`key|warnKey`) also means the unresolved step was already passed.
-    const a = armed;
     const r = guardCopy(as, a && a.key.startsWith(`${key}|`) ? { id: a.id, key } : a);
     if (r.action === "focus") {
-      armed = { id: as.id, key };
+      armed = { id: as.id, key, action };
       // Secret tokens come from the credential chip, not a fill field (USER and DOMAIN are fields when the credential does not supply them).
-      return { outcome: "guarded", key, hint: `{${r.token}} not filled. Press ${repeat} again to copy anyway`, focus: { token: r.token, cred: SECRET_TOKENS.has(r.token) } };
+      return { outcome: "guarded", key, hint: `{${r.token}} not filled. Press ${repeat} again to ${action} anyway`, focus: { token: r.token, cred: SECRET_TOKENS.has(r.token) } };
     }
     // Unresolved tokens are settled; a warning is a second, separate hold-back, armed on its own key.
-    const w = opts.warning;
     if (w) {
       const warnArm = `${key}|${w.warnKey ?? w.warn}`;
-      if (!(armed && armed.id === as.id && armed.key === warnArm)) {
-        armed = { id: as.id, key: warnArm };
-        return { outcome: "guarded", key, hint: `${w.warn}. Press ${repeat} again to copy anyway`, focus: null };
+      if (!(a && a.id === as.id && a.key === warnArm)) {
+        armed = { id: as.id, key: warnArm, action };
+        return { outcome: "guarded", key, hint: `${w.warn}. Press ${repeat} again to ${action} anyway`, focus: null };
       }
     }
     armed = null;
+    return null;
+  };
+
+  const copy = async (cmd: FilledCommand, opts: CopyOptions): Promise<CopyResult> => {
+    const as = opts.guardAs ?? cmd;
+    const key = copyKey(as);
+    const held = hold(as, "copy", opts.repeatKey ?? "↵", opts.warning);
+    if (held) return held;
     await clipboard[clipboardMode(cmd)](cmd.copied);
     const n = as.unresolved.length;
     const left = n > 0 ? `. ${n} placeholder${n === 1 ? "" : "s"} left` : "";
@@ -139,10 +153,21 @@ export function createCommandCopy(clipboard: Clipboard) {
     return { outcome: "copied", ...copied, logged: log !== null };
   };
 
+  /**
+   * Send to terminal through the copy guard (RAV-156): held back once while a token is unresolved, then once for the
+   * `warning` (a multi-line command the shell may run line by line, RAV-157), and otherwise `type` types the command.
+   */
+  const send = (cmd: FilledCommand, opts: { repeatKey: string; warning?: CopyWarning | undefined }, type: () => void): SendResult => {
+    const held = hold(cmd, "send", opts.repeatKey, opts.warning);
+    if (held) return held;
+    type();
+    return { outcome: "sent" };
+  };
+
   /** Drops the arm: the command in view changed, so a held-back copy no longer applies. */
   const reset = () => {
     armed = null;
   };
 
-  return { copy, reset };
+  return { copy, send, reset };
 }
