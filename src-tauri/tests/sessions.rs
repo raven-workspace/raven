@@ -1053,27 +1053,18 @@ fn a_caught_shell_with_only_bare_prompts_files_its_commands_on_the_outer_command
     std::thread::sleep(Duration::from_millis(200));
     let finished: Vec<FinishedCommand> = r.finished.all().into_iter().filter(|b| b.exit_code.is_none()).collect();
     r.manager.close(&session.id).unwrap();
-    let where_: Vec<(&str, &str, String, Option<&str>, Option<&str>, Option<&str>)> = finished
-        .iter()
-        .map(|b| {
-            let caught = b.caught_shell.as_ref();
-            (
-                b.prompt.as_str(),
-                b.command.as_str(),
-                without_setpgid_noise(&b.output),
-                caught.and_then(|c| c.prompt_host.as_deref()),
-                caught.map(|c| c.outer_command.as_str()),
-                caught.and_then(|c| c.peer.as_deref()),
-            )
-        })
-        .collect();
-    let outer = Some(outer.as_str());
-    let peer = Some("192.0.2.6");
-    assert_eq!(where_, [
-        ("$", "echo id", "id".into(), None, outer, peer),
-        ("$", "echo whoami", "whoami".into(), None, outer, peer),
-        ("$", "exit", "exit".into(), None, outer, peer),
-    ]);
+    let nested: Vec<(&str, &str, String)> =
+        finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), without_setpgid_noise(&b.output))).collect();
+    assert_eq!(nested, [("$", "echo id", "id".into()), ("$", "echo whoami", "whoami".into()), ("$", "exit", "exit".into())]);
+    for b in &finished {
+        let caught = b.caught_shell.as_ref().expect("a nested command says where its shell is");
+        assert_eq!(
+            (caught.prompt_host.as_deref(), caught.outer_command.as_str(), caught.peer.as_deref()),
+            (None, outer.as_str(), Some("192.0.2.6")),
+            "{}",
+            b.command
+        );
+    }
 }
 
 /// A prompt printed again with no Enter (Ctrl-C at a half-typed line) takes the old one's place: the next command
