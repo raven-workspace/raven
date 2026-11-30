@@ -101,14 +101,15 @@ const engagements: Engagement[] = [
     updatedAt: ago(29 * 24 * HOUR), lastActivityAt: ago(30 * 24 * HOUR), lastRanOn: null, msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true, clearTerminalOnLock: true,
   },
   // An active client engagement with hosts: its dashboard card leaves out Rooted, Flags and the host pips (RAV-173).
-  // Created before e-lab, so /arsenal and /payloads still default to e-lab when opened directly.
+  // Last active before e-lab, so /arsenal and /payloads still default to e-lab when opened directly (useFillScope picks
+  // the active engagement with the latest lastActivityAt).
   {
     id: "e-client", name: "Fabrikam external assessment", kind: "client", client: "Fabrikam Inc", subLabel: null,
     scopeCidrs: ["10.70.8.0/24"], domain: null, startsAt: ago(4 * 24 * HOUR), endsAt: AUDIT_NOW + 3 * 24 * HOUR,
     timeboxStart: null, timeboxMinutes: null, status: "active", createdAt: ago(5 * 24 * HOUR),
     updatedAt: ago(2 * HOUR), lastActivityAt: ago(2 * HOUR), lastRanOn: "Kali (VM)", msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true, clearTerminalOnLock: true,
   },
-  // Payloads: RFC 5737 addresses and example.test names only. Older than e-lab, so /arsenal and /payloads still
+  // Payloads: RFC 5737 addresses and example.test names only. Last active before e-lab, so /arsenal and /payloads still
   // default to e-lab when opened directly.
   {
     id: "e-pay", name: "Payloads drill", kind: "lab", client: null, subLabel: null,
