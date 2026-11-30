@@ -962,6 +962,68 @@ fn a_caught_shell_reads_hash_comments_as_output_not_prompts() {
     assert_eq!(nested, pairs(&[("cat crontab", crontab), ("echo after", "after"), ("exit", "exit")]));
 }
 
+/// A root shell with a bare `# ` prompt inside a caught shell, as `sudo sh` gives one (RAV-161): each command typed at
+/// its prompt is filed on its own, as the prompt waits on the cursor's line, while `# ` lines in output, a crontab's
+/// comments or one printed mid-output, split nothing. The commands carry the host the last host-naming prompt named.
+#[test]
+fn a_caught_shell_splits_at_a_bare_root_prompt_waiting_for_input() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    let crontab = "# /etc/crontab: system-wide crontab\nSHELL=/bin/sh\n# m h dom mon dow user command\n17 * * * * root cd / && run-parts /etc/cron.hourly";
+    std::fs::write(r.folder.join("crontab"), format!("{crontab}\n")).unwrap();
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    let outer = caught_shell(FORGE_PROMPT);
+    r.run(&session, &outer);
+    wait_caught_prompt(&r, &session, 1);
+    // A stand-in for `sudo sh`: a root shell whose prompt is a bare `# `.
+    let su = r.folder.join("bin").join("su");
+    std::fs::write(&su, format!("#!/bin/sh\nexec {}\n", caught_shell("#"))).unwrap();
+    std::fs::set_permissions(&su, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let root = "su";
+    let at_root = |shown: &'static str| move |text: &str| text.contains(shown) && text.trim_end().ends_with("\n#");
+    // A bare prompt counts only once output has gone quiet on it, waiting for input: so each command is typed a moment
+    // after its prompt shows, as a person would, not the instant the screen has it.
+    let waited = || std::thread::sleep(Duration::from_millis(300));
+    r.run(&session, root);
+    r.wait_for(&session, "the root prompt", |text| text.trim_end().ends_with("\n#"));
+    waited();
+    let mid_output = "printf 'a\\n# \\nb\\n'";
+    for (command, shown) in [
+        ("echo id", "\nid\n"),
+        ("cat crontab", "cron.hourly\n"),
+        (mid_output, "\nb\n"),
+        ("echo whoami", "\nwhoami\n"),
+    ] {
+        r.run(&session, command);
+        r.wait_for(&session, command, at_root(shown));
+        waited();
+    }
+    r.run(&session, "exit");
+    wait_caught_prompt(&r, &session, 2);
+    r.run(&session, "exit");
+    r.wait_prompt(&session);
+    filed(&r, 8);
+    std::thread::sleep(Duration::from_millis(200));
+    let finished: Vec<FinishedCommand> = r.finished.all().into_iter().filter(|b| b.exit_code.is_none()).collect();
+    r.manager.close(&session.id).unwrap();
+    let nested: Vec<(&str, &str, String)> =
+        finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), without_setpgid_noise(&b.output))).collect();
+    assert_eq!(nested, [
+        (FORGE_PROMPT, root, String::new()),
+        ("#", "echo id", "id".into()),
+        ("#", "cat crontab", crontab.into()),
+        ("#", mid_output, "a\n#\nb".into()),
+        ("#", "echo whoami", "whoami".into()),
+        ("#", "exit", "exit".into()),
+        (FORGE_PROMPT, "exit", "exit".into()),
+    ]);
+    assert!(
+        finished.iter().all(|b| b.caught_shell.as_ref().and_then(|c| c.prompt_host.as_deref()) == Some("www-data@forge")),
+        "{finished:#?}"
+    );
+}
+
 /// A prompt printed again with no Enter (Ctrl-C at a half-typed line) takes the old one's place: the next command
 /// is read from the fresh prompt, never from `sudo -l^C`, and the half-typed line stays in the command before (RAV-168).
 #[test]

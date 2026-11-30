@@ -217,11 +217,36 @@ pub fn prompt_rows(lines: &[Line], strong: &mut bool) -> Vec<u32> {
     prompts.into_iter().filter(|p| p.1 || *strong).map(|(row, ..)| row).collect()
 }
 
-/// The distinctive prompts among `lines`, which split a caught shell: the row each starts on, and the row of the line
-/// it was typed at (the next, for Kali's two-line prompt). A bare `$` or `#` never splits one, because output is full
-/// of lines like it (`# comment` in any config file `cat` prints).
-pub fn distinctive_prompts(lines: &[Line]) -> Vec<(u32, u32)> {
+/// The distinctive prompts among `lines`: the row each starts on, and the row of the line it was typed at (the next,
+/// for Kali's two-line prompt).
+fn distinctive_prompts(lines: &[Line]) -> Vec<(u32, u32)> {
     prompts_in(lines).into_iter().filter(|p| p.1).map(|(row, _, line_row)| (row, line_row)).collect()
+}
+
+/// A bare prompt waiting for input: `$` or `#`, or Kali's `└─$` with no header above it, and nothing typed after it.
+fn waiting_bare_prompt(line: &str) -> bool {
+    detect_prompt(line).is_some_and(|p| p.shell == "sh" && p.command.is_empty())
+}
+
+/// The prompts among `lines` that split a caught shell: the row each starts on, and the row of the line it was typed
+/// at (the next, for Kali's two-line prompt). `waiting`: the last line is the cursor's, read once output has gone
+/// quiet.
+///
+/// A distinctive prompt splits wherever it is. A bare `$` or `#` splits only as the cursor's line, waiting with nothing
+/// typed after it (RAV-161): output is full of lines like it (`# comment` in any config file `cat` prints), but output
+/// that has gone quiet on one is a shell waiting for input. So after `sudo sh`, each command typed at its `# ` is a
+/// command of its own, and a `# ` line output has moved past splits nothing. `splitPaste` counts bare prompts its own
+/// way, as pasted text has no cursor (`prompt_rows`).
+pub fn caught_shell_prompts(lines: &[Line], waiting: bool) -> Vec<(u32, u32)> {
+    let mut found = distinctive_prompts(lines);
+    if waiting
+        && let Some(last) = lines.last()
+        && found.last().is_none_or(|&(_, line_row)| line_row != last.row)
+        && waiting_bare_prompt(&last.text)
+    {
+        found.push((last.row, last.row));
+    }
+    found
 }
 
 /// The prompt part of a prompt line: the line without the command typed at it.
@@ -345,9 +370,35 @@ mod tests {
     }
 
     #[test]
-    fn only_distinctive_prompts_split_a_caught_shell() {
-        let crontab = lines("www-data@forge:/var/www$ cat /etc/crontab\n# /etc/crontab: system-wide crontab\n$ not a prompt\nPS C:\\> whoami\n┌──(kali㉿kali)-[~]\n└─$ id");
-        assert_eq!(distinctive_prompts(&crontab), [(0, 0), (3, 3), (4, 5)]);
+    fn only_distinctive_prompts_split_a_caught_shell_on_complete_lines() {
+        let crontab = lines("www-data@forge:/var/www$ cat /etc/crontab\n# /etc/crontab: system-wide crontab\n$ not a prompt\nPS C:\\> whoami\n┌──(kali㉿kali)-[~]\n└─$ id\n#");
+        assert_eq!(caught_shell_prompts(&crontab, false), [(0, 0), (3, 3), (4, 5)]);
+    }
+
+    #[test]
+    fn a_caught_shell_splits_where_the_caught_shell_cases_say() {
+        for case in rules()["caughtShell"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let lines = lines(case["text"].as_str().unwrap());
+            let got: Vec<Value> = caught_shell_prompts(&lines, case["cursorLine"] == true)
+                .into_iter()
+                .map(|(row, line_row)| serde_json::json!([row, line_row]))
+                .collect();
+            assert_eq!(&Value::Array(got), &case["prompts"], "{name}");
+        }
+    }
+
+    /// A transcript split as pasted text splits at the same prompts in a caught shell's complete lines, unless it is
+    /// marked `pasteOnly`: one that counts bare prompts, which a caught shell counts only on the cursor's line.
+    #[test]
+    fn transcripts_split_in_a_caught_shell_unless_marked_paste_only() {
+        for case in rules()["transcripts"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let lines = lines(case["text"].as_str().unwrap());
+            let pasted = prompt_rows(&lines, &mut false);
+            let caught: Vec<u32> = caught_shell_prompts(&lines, false).into_iter().map(|(row, _)| row).collect();
+            assert_eq!(pasted != caught, case["pasteOnly"] == true, "{name}: pasted {pasted:?}, caught {caught:?}");
+        }
     }
 
     #[test]
