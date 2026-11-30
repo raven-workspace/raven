@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { cx } from "../../../lib/cx";
 import { Link, useParams } from "react-router";
 import { ChipSet, Chip, CommandBlock, useSurfaceShortcuts, type Hint } from "../../../ui/index";
-import { SHORTCUTS } from "../../../lib/shortcuts";
+import { keyLabel, SHORTCUTS } from "../../../lib/shortcuts";
 import { sectionPath } from "../../engagements/sections/sections";
 import { copyKey } from "../../commands/copyCommand";
 import type { FilledCommand } from "../../commands/filledCommand";
@@ -20,7 +21,8 @@ const noCred = () => {};
  * focuses it first (`focusToken` / `focusCred`; a surface with no such field passes nothing and the hint still shows).
  * Where there is a terminal panel (the workspace shell), each block also has Send to terminal, which types the text Copy
  * would copy into the focused pane, without Enter (design spec §2.2). Its ⌘↵ is listed under the Shortcuts button while
- * the list is on screen.
+ * the list is on screen. A multi-line command for a shell with bracketed paste off is held back once: the block's note
+ * warns that each line would run as it arrives, and a second Send of the same command sends it anyway (RAV-157).
  */
 export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, guard: shared, guardAs, repeatKey }: {
   commands: FilledCommand[];
@@ -47,10 +49,20 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
 
   const engagementId = useParams().id;
   const sendToTerminal = useSendToTerminal();
+  // The Send held back (RAV-157): which block, the command it held, and its note. A Copy, or a Send that goes, drops it.
+  const [heldSend, setHeldSend] = useState<{ id: string; text: string; hint: string } | null>(null);
+  const heldFor = (c: FilledCommand) => (heldSend && heldSend.id === c.id && heldSend.text === c.copied ? heldSend.hint : null);
+  const send = (to: NonNullable<typeof sendToTerminal>, c: FilledCommand) => {
+    const r = to(c.copied, { anyway: heldFor(c) !== null });
+    setHeldSend(r.held
+      ? { id: c.id, text: c.copied, hint: `${r.lines} lines, and this shell ${r.known ? "would" : "may"} run each as it arrives. Press ${keyLabel(SHORTCUTS.sendToTerminal)} again to send anyway` }
+      : null);
+  };
   useSurfaceShortcuts("Command blocks", SEND_HINTS, sendToTerminal !== null && commands.length > 0);
 
   const copy = (c: FilledCommand, button: HTMLElement) => {
     setPressed(c.id);
+    setHeldSend(null);
     return guard.copy(c, guardAs ? { guardAs } : {}).then((r) => {
       // Held back with no field or chip to take focus here: the Copy button keeps it, so Enter is the second press.
       const a = document.activeElement;
@@ -61,50 +73,53 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
 
   return (
     <ul className="command-list">
-      {commands.map((c) => (
-        <li key={c.id} className="command-list__item">
-          <div className="command-list__head">
-            <span data-testid="command-desc" className={strongTitles ? "command-list__desc command-list__desc--strong" : "command-list__desc"}>{c.title}</span>
-            {guard.forKey === copyKey(guardAs ?? c) && (!guardAs || statusId === c.id) && (guard.hint || guard.confirm) && (
-              <span role="status" className={guard.hint || c.unresolved.length > 0 ? "command-list__status command-list__status--warn" : "command-list__status"}>
-                {guard.hint ?? guard.confirm}
-              </span>
+      {commands.map((c) => {
+        // The block's note: a held-back Send's, else the copy guard's when it belongs here. Both hold-backs warn.
+        const held = heldFor(c);
+        const guarded = guard.forKey === copyKey(guardAs ?? c) && (!guardAs || statusId === c.id) ? (guard.hint ?? guard.confirm) : null;
+        const note = held ?? guarded;
+        const warn = held !== null || guard.hint !== null || c.unresolved.length > 0;
+        return (
+          <li key={c.id} className="command-list__item">
+            <div className="command-list__head">
+              <span data-testid="command-desc" className={strongTitles ? "command-list__desc command-list__desc--strong" : "command-list__desc"}>{c.title}</span>
+              {note && <span role="status" className={cx("command-list__status", warn && "command-list__status--warn")}>{note}</span>}
+            </div>
+            <div data-testid="command-block">
+              <CommandBlock
+                text={c.shown}
+                tokens={c.tokens ?? []}
+                name={c.title}
+                copyLabel={`Copy command: ${c.title}`}
+                onCopyAction={(button) => copy(c, button)}
+                {...(sendToTerminal ? { onSend: () => send(sendToTerminal, c), sendLabel: `Send to terminal: ${c.title}` } : {})}
+              />
+            </div>
+            {(c.msfMarker || c.viaTunnel || c.portClash || (c.dcByName && !hideDcNote)) && (
+              <ChipSet>
+                {c.dcByName && !hideDcNote && <Chip title="No Kerberos/LDAP seen: the DC was picked by its host name">DC (by name)</Chip>}
+                {c.msfMarker && <Chip>uses your one Metasploit host</Chip>}
+                {c.portClash && (
+                  <Chip variant="warn" title={`A listener on ${c.portClash.port} is already in the log; a second reverse shell on it will clash`}>
+                    port {c.portClash.port} already has a listener; try {c.portClash.suggested}
+                  </Chip>
+                )}
+                {c.viaTunnel && (() => {
+                  const label = c.viaTunnel.down ? `via tunnel on ${c.viaTunnel.viaHostName} (down)` : `via tunnel on ${c.viaTunnel.viaHostName}`;
+                  const variant = c.viaTunnel.down ? "warn" : "default";
+                  // Outside an engagement there is no Network to open: the note stays a plain chip.
+                  if (!engagementId) return <Chip variant={variant}>{label}</Chip>;
+                  return (
+                    <Link to={sectionPath(engagementId, "network")} state={{ hostId: c.viaTunnel.viaHostId }} className="command-list__tunnel-link">
+                      <Chip variant={variant}>{label}</Chip>
+                    </Link>
+                  );
+                })()}
+              </ChipSet>
             )}
-          </div>
-          <div data-testid="command-block">
-            <CommandBlock
-              text={c.shown}
-              tokens={c.tokens ?? []}
-              name={c.title}
-              copyLabel={`Copy command: ${c.title}`}
-              onCopyAction={(button) => copy(c, button)}
-              {...(sendToTerminal ? { onSend: () => sendToTerminal(c.copied), sendLabel: `Send to terminal: ${c.title}` } : {})}
-            />
-          </div>
-          {(c.msfMarker || c.viaTunnel || c.portClash || (c.dcByName && !hideDcNote)) && (
-            <ChipSet>
-              {c.dcByName && !hideDcNote && <Chip title="No Kerberos/LDAP seen: the DC was picked by its host name">DC (by name)</Chip>}
-              {c.msfMarker && <Chip>uses your one Metasploit host</Chip>}
-              {c.portClash && (
-                <Chip variant="warn" title={`A listener on ${c.portClash.port} is already in the log; a second reverse shell on it will clash`}>
-                  port {c.portClash.port} already has a listener; try {c.portClash.suggested}
-                </Chip>
-              )}
-              {c.viaTunnel && (() => {
-                const label = c.viaTunnel.down ? `via tunnel on ${c.viaTunnel.viaHostName} (down)` : `via tunnel on ${c.viaTunnel.viaHostName}`;
-                const variant = c.viaTunnel.down ? "warn" : "default";
-                // Outside an engagement there is no Network to open: the note stays a plain chip.
-                if (!engagementId) return <Chip variant={variant}>{label}</Chip>;
-                return (
-                  <Link to={sectionPath(engagementId, "network")} state={{ hostId: c.viaTunnel.viaHostId }} className="command-list__tunnel-link">
-                    <Chip variant={variant}>{label}</Chip>
-                  </Link>
-                );
-              })()}
-            </ChipSet>
-          )}
-        </li>
-      ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
