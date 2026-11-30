@@ -1248,6 +1248,38 @@ fn a_caught_shell_files_type_ahead_that_ends_with_exit() {
     assert!(nested[0].1.starts_with("one\n") && nested[0].1.ends_with("echo two\ntwo"), "{:?}", nested[0].1);
 }
 
+/// A loaded machine, as a CI runner can be: output is read from the PTY `read_delay` after the last read, so in fewer,
+/// bigger reads, and the session thread wakes `quiet_delay` late once output goes quiet.
+fn loaded(read_delay: u64, quiet_delay: u64) -> Faults {
+    Faults {
+        read_delay: Duration::from_millis(read_delay),
+        quiet_delay: Duration::from_millis(quiet_delay),
+        ..Faults::default()
+    }
+}
+
+/// On a loaded machine, each command typed as soon as its prompt shows is filed on its own: keys typed once a prompt is
+/// on the screen are typed at it, though the session thread reads the line it waits on only after they are typed and
+/// before their echo comes (RAV-191).
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_each_command_typed_at_its_prompt() {
+    let faults = loaded(500, 200);
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
+    let (nested, _) = caught_session(&r, &[b"echo id\r", b"echo whoami\r"]);
+    assert_eq!(nested, pairs(&[("echo id", "id"), ("echo whoami", "whoami"), ("exit", "exit")]));
+}
+
+/// Type-ahead slower than `HELD_QUIET`, on a loaded machine: a prompt printed and finished within one read follows the
+/// Enters typed before that read, and the second of quiet during `sleep 1.5` files the first command though the
+/// session thread wakes for it only once `two` has come (RAV-191).
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_type_ahead_slower_than_a_second_command_by_command() {
+    let faults = loaded(150, 800);
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
+    let nested = typed_ahead(&r, b"echo one\rsleep 1.5; echo two\recho three\r", 3, true);
+    assert_eq!(nested, pairs(&[("echo one", "one"), ("sleep 1.5; echo two", "two"), ("echo three", "three"), ("exit", "exit")]));
+}
+
 /// The command line that asks for a password in these tests: `read` stands in for `sudo`'s prompt, and the step after
 /// it types the password once it asks.
 const PASSWORD_STEP: &[u8] = b"read -r -p 'password: ' pw; echo ok\r|password:?";
@@ -1277,6 +1309,19 @@ fn a_caught_shell_files_a_passwords_command_before_exit() {
 #[test]
 fn a_caught_shell_left_with_ctrl_c_files_a_passwords_command() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    left_with_ctrl_c_files_a_passwords_command(&r);
+}
+
+/// The same on a loaded machine, where the `^C` and the prompt after the caught shell come in one read: Ctrl-C typed
+/// at the last prompt still leaves the password's Enter nothing to run (RAV-191).
+#[test]
+fn a_caught_shell_left_with_ctrl_c_on_a_loaded_machine_files_a_passwords_command() {
+    let faults = loaded(300, 0);
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
+    left_with_ctrl_c_files_a_passwords_command(&r);
+}
+
+fn left_with_ctrl_c_files_a_passwords_command(r: &Rig) {
     let script = "while printf 'www-data@forge:/var/www$ '; read -r line; do printf 'password: '; read -r pw; echo \"ran $line\"; done";
     std::fs::write(r.folder.join("caught.sh"), script).unwrap();
     let (session, _out) = r.spawn(Some(forge()));

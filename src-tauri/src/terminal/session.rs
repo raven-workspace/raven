@@ -236,6 +236,11 @@ pub struct Faults {
     pub fresh_screens_fail: Arc<AtomicBool>,
     /// A session thread takes this long over each wipe, as one busy or stuck would.
     pub wipe_delay: Duration,
+    /// The shell's output is read from the PTY this long after the last read, as on a loaded machine: it comes in
+    /// fewer, bigger reads.
+    pub read_delay: Duration,
+    /// A session thread wakes this long after output has gone quiet, as one on a loaded machine would.
+    pub quiet_delay: Duration,
 }
 
 impl ShellConfig {
@@ -252,7 +257,8 @@ impl ShellConfig {
 }
 
 enum Message {
-    Output(Vec<u8>),
+    /// Output, and when it was read from the PTY.
+    Output(Vec<u8>, Instant),
     Eof,
     Exited(Option<i32>),
     /// Attach a renderer; the reply says whether the session has no screen to redraw (`Attached::blank`).
@@ -456,15 +462,19 @@ impl SessionManager {
         };
 
         let output = to_thread.clone();
+        let read_delay = self.config.faults.read_delay;
         std::thread::Builder::new()
             .name("raven-session-reader".into())
             .spawn(move || {
                 let mut buf = vec![0u8; 64 * 1024];
                 loop {
+                    if !read_delay.is_zero() {
+                        std::thread::sleep(read_delay);
+                    }
                     match reader.read(&mut buf) {
                         Ok(0) => break,
                         Ok(n) => {
-                            if output.send(Message::Output(buf[..n].to_vec())).is_err() {
+                            if output.send(Message::Output(buf[..n].to_vec(), Instant::now())).is_err() {
                                 return;
                             }
                         }
@@ -804,11 +814,9 @@ struct Nested {
     /// The Enters typed ahead that a held command filed on quiet left unspent: each files a typed-ahead command of its
     /// own.
     left_unspent: u64,
-    /// The row the cursor was last seen on, and what was typed by then: what had been typed when a prompt on that row
-    /// was printed, before its own Enter.
-    cursor_row: Option<(Pin, Typed)>,
-    /// What was typed by the last scan: what a prompt printed and finished within one read had been typed after.
-    scanned: Typed,
+    /// The cursor's line when last seen, and what had been typed when the first text was printed on it: when a prompt
+    /// there was printed, before its own Enter.
+    cursor_line: Option<CursorLine>,
     /// Where the outer command's own output ends: the first nested command's prompt, once one is filed.
     outer_end: Option<Pin>,
     /// Where the caught shell is, so far: what its commands are filed on when their prompts name no host. It
@@ -817,6 +825,16 @@ struct Nested {
     /// The outer command's own output, up to the first prompt, has been read for a listener's peer. Outlives a wipe
     /// too, so the caught shell's own output is never read for one.
     outer_read: bool,
+}
+
+/// The line the cursor is on, as a scan last saw it.
+struct CursorLine {
+    /// Where the line starts.
+    at: Pin,
+    /// What had been typed when its first text was printed, or when the cursor reached it, while it is still blank.
+    typed: Typed,
+    /// Nothing has been printed on it yet: the next scan that finds text there notes what had been typed by then.
+    blank: bool,
 }
 
 /// A caught shell's prompt: where its line starts, and what had been typed when it was printed.
@@ -953,8 +971,7 @@ impl SessionThread {
             prompt: None,
             held: None,
             left_unspent: 0,
-            cursor_row: None,
-            scanned: self.typed(),
+            cursor_line: None,
             outer_end: None,
             shell,
             outer_read,
@@ -1049,7 +1066,7 @@ impl SessionThread {
             }
             if from == cursor.row {
                 nested.scan = self.screen.pin(Cursor { row: from, col: 0 })?;
-                return self.note_cursor_row(nested, cursor, now);
+                return self.note_cursor_line(nested, cursor, cursor.row, now);
             }
             from += 1;
             nested.in_long_line = false;
@@ -1069,9 +1086,10 @@ impl SessionThread {
         if cursor_line && !long {
             lines.extend(self.screen.lines(start, cursor.row + 1)?.into_iter().take(1));
         }
-        let seen_row = match &nested.cursor_row {
-            Some((pin, seen)) => self.screen.row_of(pin)?.map(|row| (row, *seen)),
-            None => None,
+        // The cursor's line when last seen, if text had been printed on it by then.
+        let seen_line = match &nested.cursor_line {
+            Some(line) if !line.blank => self.screen.row_of(&line.at)?.map(|row| (row, line.typed)),
+            _ => None,
         };
         let found = prompts::caught_shell_prompts(&lines, lines.len() > complete);
         // A listener says where the shell connected from before the shell's first prompt: only the outer command's own
@@ -1083,14 +1101,15 @@ impl SessionThread {
             nested.outer_read = nested.shell.peer.is_some() || !found.is_empty();
         }
         for (row, line_row) in found {
-            // A prompt was printed when its line was the cursor's, or within this read, after the last scan. On the
-            // cursor's line it waits for input, so no Enter typed yet is for it.
-            let printed = match seen_row {
+            // A prompt was printed as the first text on the cursor's line when a scan last saw it, or within this read.
+            // Keys typed after that scan and before this read were typed before it showed, so ahead of it. Keys typed
+            // after it are for it even while their echo hasn't come yet, as when the cursor's line is read only once
+            // output goes quiet (RAV-191).
+            let printed = match seen_line {
                 Some((seen, at)) if seen == line_row => at,
-                _ => nested.scanned,
+                _ => now,
             };
-            let typed_before = if line_row >= start { Typed { enters: now.enters, ..printed } } else { printed };
-            self.nested_prompt(nested, row, typed_before);
+            self.nested_prompt(nested, row, printed);
         }
         // Something typed at the latest prompt, still the cursor's line: it is the owner's now, so no Enter typed ahead
         // is left for the prompts to come. A held command still waits, for a reprint (Ctrl-C, Tab-Tab) may follow. Once
@@ -1114,7 +1133,7 @@ impl SessionThread {
         if next != scanned {
             nested.scan = self.screen.pin(Cursor { row: next, col: 0 })?;
         }
-        self.note_cursor_row(nested, cursor, now)
+        self.note_cursor_line(nested, cursor, start, now)
     }
 
     /// What has been typed into the shell so far.
@@ -1122,15 +1141,24 @@ impl SessionThread {
         Typed { enters: self.enters.load(Ordering::Relaxed), keys: self.keys.load(Ordering::Relaxed) }
     }
 
-    /// Note what had been typed when the cursor reached its row, if it has moved since the last scan.
-    fn note_cursor_row(&self, nested: &mut Nested, cursor: Cursor, now: Typed) -> TerminalResult<()> {
-        nested.scanned = now;
-        let noted = match &nested.cursor_row {
-            Some((pin, _)) => self.screen.row_of(pin)?,
+    /// Note what had been typed when the first text was printed on the cursor's line, starting on row `start`: when the
+    /// cursor reaches a line, or, if it is blank then, once text is printed on it. So a prompt printed on a line the
+    /// cursor reached earlier is read as printed after the keys typed in between, not before them.
+    fn note_cursor_line(&self, nested: &mut Nested, cursor: Cursor, start: u32, now: Typed) -> TerminalResult<()> {
+        let blank = cursor.row == start && cursor.col == 0;
+        let noted = match &nested.cursor_line {
+            Some(line) => self.screen.row_of(&line.at)?.map(|row| (row, line.blank)),
             None => None,
         };
-        if noted != Some(cursor.row) {
-            nested.cursor_row = Some((self.screen.pin(Cursor { row: cursor.row, col: 0 })?, now));
+        match noted {
+            Some((row, true)) if row == start && !blank => {
+                if let Some(line) = &mut nested.cursor_line {
+                    line.typed = now;
+                    line.blank = false;
+                }
+            }
+            Some((row, _)) if row == start => {}
+            _ => nested.cursor_line = Some(CursorLine { at: self.screen.pin(Cursor { row: start, col: 0 })?, typed: now, blank }),
         }
         Ok(())
     }
@@ -1224,14 +1252,17 @@ impl SessionThread {
 
     /// The outer command ended at the cursor: file its caught shell's last command if Enter was typed at its prompt
     /// (not when the shell was left with Ctrl-C), and say where the outer command's own output ends. A held command
-    /// runs to that last prompt, and the last one is filed too if an Enter typed ahead ran it (`id⏎exit⏎`).
+    /// runs to that last prompt, and the last one is filed too if an Enter typed ahead ran it (`id⏎exit⏎`), unless
+    /// keys were typed at it once it showed (a Ctrl-C), which leave no Enter typed ahead, whether or not a scan saw
+    /// them before the cursor left its line (RAV-191).
     fn end_nested(&mut self, mut nested: Nested) -> NestedEnd {
-        let enters = self.enters.load(Ordering::Relaxed);
+        let now = self.typed();
         if let Some(open) = nested.prompt.take() {
-            let typed_ahead = nested.left_unspent > 0 || nested.held.as_ref().is_some_and(|held| held.unspent > 0);
+            let typed_ahead = now.keys == open.typed.keys
+                && (nested.left_unspent > 0 || nested.held.as_ref().is_some_and(|held| held.unspent > 0));
             let open_start = self.line_start(&open.at);
             self.file_held(&mut nested, open_start);
-            if (enters > open.typed.enters || typed_ahead)
+            if (now.enters > open.typed.enters || typed_ahead)
                 && let Ok(at) = self.screen.cursor()
             {
                 self.file_nested(&mut nested, open.at, at);
@@ -1256,30 +1287,46 @@ fn run(mut session: SessionThread) {
     // When output last arrived while a caught shell's command is held back (`Nested`): quiet for `HELD_QUIET`, it is
     // filed.
     let mut held_since: Option<Instant> = None;
+    // When the last output was read from the PTY.
+    let mut last_read = Instant::now();
+    let late = session.faults.quiet_delay;
     loop {
         let now = Instant::now();
         let deadlines = [
             batch_started.map(|t| t + BATCH_INTERVAL),
             exit.map(|(_, t)| t + EXIT_DRAIN),
-            quiet_since.map(|t| t + BATCH_INTERVAL),
-            held_since.map(|t| t + HELD_QUIET),
+            quiet_since.map(|t| t + BATCH_INTERVAL + late),
+            held_since.map(|t| t + HELD_QUIET + late),
         ];
         let wait = deadlines.into_iter().flatten().min().map(|t| t.saturating_duration_since(now));
         let message = match wait {
             Some(wait) => session.rx.recv_timeout(wait),
             None => session.rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
+        // Nothing is waiting: quiet so far is quiet. Any other message comes back here at once, with no wait, if a
+        // deadline has passed, and output waiting is read for the quiet before it first.
+        let timed_out = matches!(message, Err(RecvTimeoutError::Timeout));
         match message {
-            Ok(Message::Output(bytes)) => {
+            Ok(Message::Output(bytes, read_at)) => {
                 session.rebuild();
                 // With no screen yet, output can't be shown or captured: it goes nowhere.
                 if session.screen.is_empty() {
                     continue;
                 }
+                // Quiet is timed by when output was read, not by when this thread got to it: one that wakes late, on a
+                // loaded machine, with more output already waiting, still reads what waited through the quiet before it
+                // (RAV-191).
+                if quiet_since.is_some_and(|t| read_at.saturating_duration_since(t) >= BATCH_INTERVAL) {
+                    session.scan_nested(true);
+                }
+                if held_since.is_some_and(|t| read_at.saturating_duration_since(t) >= HELD_QUIET) {
+                    session.release_held();
+                }
                 session.feed(&bytes, &mut pending);
                 batch_started.get_or_insert_with(Instant::now);
-                quiet_since = session.open.nested.is_some().then(Instant::now);
+                quiet_since = session.open.nested.is_some().then_some(read_at);
                 held_since = None;
+                last_read = read_at;
             }
             Ok(Message::Eof) => eof = true,
             Ok(Message::Exited(code)) => exit = Some((code, Instant::now())),
@@ -1332,15 +1379,15 @@ fn run(mut session: SessionThread) {
             Err(RecvTimeoutError::Timeout) => {}
         }
 
-        if quiet_since.is_some_and(|t| t.elapsed() >= BATCH_INTERVAL) {
+        if timed_out && quiet_since.is_some_and(|t| t.elapsed() >= BATCH_INTERVAL + late) {
             quiet_since = None;
             session.scan_nested(true);
         }
-        if held_since.is_some_and(|t| t.elapsed() >= HELD_QUIET) {
+        if timed_out && held_since.is_some_and(|t| t.elapsed() >= HELD_QUIET + late) {
             session.release_held();
         }
         // Counted from the last output, which the scans above may just have made a command held back for.
-        held_since = if session.holds_nested() { held_since.or(Some(Instant::now())) } else { None };
+        held_since = if session.holds_nested() { held_since.or(Some(last_read)) } else { None };
         let due = batch_started.is_some_and(|t| t.elapsed() >= BATCH_INTERVAL) || pending.len() >= BATCH_MAX_BYTES;
         if due || (exit.is_some() && eof) {
             flush(&mut session.sink, &mut pending);
