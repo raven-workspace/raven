@@ -855,6 +855,38 @@ fn a_caught_shell_prompt_reprinted_after_ctrl_c_takes_the_old_ones_place() {
     assert_eq!(nested, pairs(&[("echo first", "first"), ("echo second", "second"), ("exit", "exit")]));
 }
 
+/// Commands typed ahead of their prompts, all three before the first prompt is printed, are kept in the first one's
+/// output in order, not split and not dropped (RAV-162). The next command typed at a prompt of its own splits as usual.
+#[test]
+fn a_caught_shell_keeps_commands_typed_ahead_in_the_first_ones_output() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, &caught_shell(FORGE_PROMPT));
+    wait_caught_prompt(&r, &session, 1);
+    // The shell is still answering the first when the other two are typed.
+    r.manager.write(&session.id, b"sleep 0.5; echo one\recho two\recho three\r").unwrap();
+    wait_caught_prompt(&r, &session, 4);
+    r.run(&session, "echo after");
+    wait_caught_prompt(&r, &session, 5);
+    r.run(&session, "exit");
+    r.wait_prompt(&session);
+    filed(&r, 4);
+    std::thread::sleep(Duration::from_millis(200));
+    let finished = r.finished.all();
+    r.manager.close(&session.id).unwrap();
+    let nested: Vec<(String, String)> =
+        finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect();
+    let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(commands, ["sleep 0.5; echo one", "echo after", "exit"], "{nested:#?}");
+    let output = &nested[0].1;
+    let at = |text: &str| output.find(text).unwrap_or_else(|| panic!("{text:?} missing from {output:?}"));
+    assert!(at("one\n") < at("echo two") && at("echo two") < at("two\n") && at("two\n") < at("echo three"), "{output:?}");
+    assert!(output.trim_end().ends_with("three"), "{output:?}");
+    assert_eq!(nested[1].1, "after");
+}
+
 /// The extra Enters a command takes (a password) are spent with it: a later command that prints prompts, with
 /// nothing typed while it runs, files none of them. Its own output stops at the first.
 #[test]
@@ -868,6 +900,123 @@ fn a_caught_shell_spends_a_passwords_enter_with_its_command() {
     let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
     assert_eq!(commands, ["read -r -p 'password: ' pw; echo ok", "cat transcript.txt", "echo after", "exit"]);
     assert_eq!(nested[1].1, "saved session");
+}
+
+/// Type a caught shell's commands ahead in one write, wait for `prompts` more prompts, then leave it with `exit`.
+/// Returns the commands filed from it, oldest first, with their output.
+fn typed_ahead(r: &Rig, ahead: &[u8], prompts: usize, leave: bool) -> Vec<(String, String)> {
+    caught_shell_folder(r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, &caught_shell(FORGE_PROMPT));
+    wait_caught_prompt(r, &session, 1);
+    r.manager.write(&session.id, ahead).unwrap();
+    if leave {
+        wait_caught_prompt(r, &session, 1 + prompts);
+        r.run(&session, "exit");
+    }
+    r.wait_prompt(&session);
+    let start = Instant::now();
+    while !r.finished.all().iter().any(|b| b.exit_code.is_some()) {
+        assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let finished = r.finished.all();
+    r.manager.close(&session.id).unwrap();
+    finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect()
+}
+
+/// Type-ahead slower than `HELD_QUIET`: the first command is filed once output goes quiet, so quitting Raven can't
+/// lose it, and each command typed ahead after it is then filed on its own. None is dropped.
+#[test]
+fn a_caught_shell_files_type_ahead_slower_than_a_second_command_by_command() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let nested = typed_ahead(&r, b"echo one\rsleep 1.5; echo two\recho three\r", 3, true);
+    assert_eq!(nested, pairs(&[("echo one", "one"), ("sleep 1.5; echo two", "two"), ("echo three", "three"), ("exit", "exit")]));
+}
+
+/// `exit` typed ahead too: the caught shell ends before the held command's Enters are spent, and both are filed.
+#[test]
+fn a_caught_shell_files_type_ahead_that_ends_with_exit() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let nested = typed_ahead(&r, b"echo one\recho two\rexit\r", 2, false);
+    let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(commands, ["echo one", "exit"], "{nested:#?}");
+    assert!(nested[0].1.starts_with("one\n") && nested[0].1.ends_with("echo two\ntwo"), "{:?}", nested[0].1);
+}
+
+/// The command line that asks for a password in these tests: `read` stands in for `sudo`'s prompt, and the step after
+/// it types the password once it asks.
+const PASSWORD_STEP: &[u8] = b"read -r -p 'password: ' pw; echo ok\r|password:?";
+
+/// A command that took a password, then Ctrl-C at the next prompt: the reprinted prompt follows keys typed at the old
+/// one, so it spends none of the password's Enter, and the command's output ends where it does without type-ahead
+/// (RAV-162).
+#[test]
+fn a_caught_shell_keeps_a_passwords_command_whole_through_a_ctrl_c_reprint() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let (nested, _) = caught_session(&r, &[PASSWORD_STEP, b"secret\r", b"find / -perm\x03", b"echo after\r"]);
+    let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(commands, ["read -r -p 'password: ' pw; echo ok", "echo after", "exit"], "{nested:#?}");
+    assert_eq!(nested[0].1, "password: secret\nok");
+}
+
+/// A command that took a password, then `exit`: it is filed with its own output, ending at the last prompt.
+#[test]
+fn a_caught_shell_files_a_passwords_command_before_exit() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let (nested, _) = caught_session(&r, &[PASSWORD_STEP, b"secret\r"]);
+    assert_eq!(nested, pairs(&[("read -r -p 'password: ' pw; echo ok", "password: secret\nok"), ("exit", "exit")]));
+}
+
+/// A command that took a password, then the caught shell left with Ctrl-C: it is filed with its own output, ending at
+/// the last prompt, and no `^C` command is.
+#[test]
+fn a_caught_shell_left_with_ctrl_c_files_a_passwords_command() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let script = "while printf 'www-data@forge:/var/www$ '; read -r line; do printf 'password: '; read -r pw; echo \"ran $line\"; done";
+    std::fs::write(r.folder.join("caught.sh"), script).unwrap();
+    let (session, _out) = r.spawn(Some(forge()));
+    r.wait_prompt(&session);
+    r.run(&session, "sh caught.sh");
+    let prompts = |n: usize| move |text: &str| text.trim_end().ends_with("www-data@forge:/var/www$") && text.matches("www-data@forge:").count() >= n;
+    r.wait_for(&session, "the caught shell's prompt", prompts(1));
+    r.run(&session, "sudo -l");
+    r.wait_for(&session, "the password prompt", |text| text.trim_end().ends_with("password:"));
+    r.run(&session, "secret");
+    r.wait_for(&session, "the next prompt", prompts(2));
+    r.manager.write(&session.id, b"\x03").unwrap();
+    r.wait_prompt(&session);
+    let start = Instant::now();
+    while !r.finished.all().iter().any(|b| b.exit_code.is_some()) {
+        assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let summary: Vec<(String, String)> = r.finished.all().into_iter().map(|b| (b.command, b.output)).collect();
+    assert_eq!(summary, pairs(&[("sudo -l", "password: secret\nran sudo -l"), ("sh caught.sh", "")]));
+    r.manager.close(&session.id).unwrap();
+}
+
+/// A command that took a password, then the terminal closed while still in the caught shell: the command is filed,
+/// not lost with the session.
+#[test]
+fn a_caught_shell_files_a_passwords_command_when_the_session_closes() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, &caught_shell(FORGE_PROMPT));
+    wait_caught_prompt(&r, &session, 1);
+    r.manager.write(&session.id, b"read -r -p 'password: ' pw; echo ok\r").unwrap();
+    r.wait_for(&session, "the password prompt", |text| text.trim_end().ends_with("password:"));
+    r.manager.write(&session.id, b"secret\r").unwrap();
+    wait_caught_prompt(&r, &session, 2);
+    r.manager.close(&session.id).unwrap();
+    let finished = filed(&r, 1);
+    let summary: Vec<(&str, &str)> = finished.iter().map(|b| (b.command.as_str(), b.output.as_str())).collect();
+    assert_eq!(summary, [("read -r -p 'password: ' pw; echo ok", "password: secret\nok")]);
 }
 
 /// A line far longer than any prompt, printed as one, is filed whole and doesn't hide the prompt after it.
