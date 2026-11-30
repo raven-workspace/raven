@@ -1535,8 +1535,9 @@ test("Report: dragging a screenshot's corner resizes it, and Full width puts it 
 // The workspace status bar (design §1.7): as it narrows, cells drop in the strip's order (Listeners, Cleanup, Threads,
 // Metasploit, then Flags and Rooted); LHOST and the timebox never drop. The exam sim has every cell but Threads.
 // Which cells fit at a given width follows the font, so each width checks the order, not a fixed list: the cells shown
-// are always the ones that outlast the rest. The bar only narrows here, and a narrowed bar that still fits keeps the
-// cells it has, so "fits" is the wait: a bar not yet refitted for its new width overflows.
+// are always the ones that outlast the rest, and no more were dropped than the room needs. The bar only narrows here,
+// and a narrowed bar that still fits keeps the cells it has, so "fits" is the wait: a bar not yet refitted for its new
+// width overflows.
 test("workspace status bar: cells drop in order, LHOST and the timebox never", async ({ page }) => {
   await page.setViewportSize({ width: 1100, height: 900 });
   await page.clock.install({ time: AUDIT_NOW });
@@ -1557,18 +1558,31 @@ test("workspace status bar: cells drop in order, LHOST and the timebox never", a
     await expect.poll(async () => { const r = await read(); return r.fits || r.shown.length === 1; }).toBe(true);
     return (await read()).shown;
   };
+  // Whether the bar had no room for the cell it dropped last: shown again, it overflows. The cell is put back and
+  // hidden in one task, so the bar never paints or refits in between. Null when nothing has dropped.
+  const noRoomForLastDrop = () => bar.locator(".status-bar__cells").evaluate((cells) => {
+    const hidden = [...cells.querySelectorAll<HTMLElement>("[data-drop]")].filter((e) => e.style.display === "none");
+    if (hidden.length === 0) return null;
+    const last = hidden.reduce((a, b) => (Number(b.dataset.drop) > Number(a.dataset.drop) ? b : a));
+    last.style.display = "";
+    const overflows = cells.scrollWidth > cells.clientWidth;
+    last.style.display = "none";
+    return overflows;
+  });
   // In the order they outlast each other: n cells shown must be the first n of these, in the bar's own order.
   const outlast = ["LHOST", "Rooted", "Flags", "Metasploit", "Cleanup", "Listeners"];
   const barOrder = ["LHOST", "Listeners", "Rooted", "Flags", "Metasploit", "Cleanup"];
   const expected = (n: number) => barOrder.filter((c) => outlast.slice(0, n).includes(c));
   const seen = [await settled()];
+  expect(await noRoomForLastDrop(), "1100px dropped a cell it had room for").not.toBe(false);
   for (const w of [1000, 900, 800, 700, 600, 470]) {
     await page.evaluate((w) => { document.querySelector<HTMLElement>("[data-slot=status-bar]")!.style.width = `${w}px`; }, w);
     seen.push(await settled());
+    expect(await noRoomForLastDrop(), `${w}px dropped a cell it had room for`).toBe(true);
     await expect(bar.getByRole("group", { name: "Timebox" })).toBeVisible();
   }
   for (const s of seen) expect(s).toEqual(expected(s.length));
-  // Narrower never shows more, and the run covers the drops from every engagement cell down to LHOST alone.
+  // Narrower never shows more; the run starts with every engagement cell and ends on LHOST alone.
   for (const [i, s] of seen.slice(1).entries()) expect(s.length).toBeLessThanOrEqual(seen[i]!.length);
   expect(seen[0]!.length).toBeGreaterThanOrEqual(5);
   expect(seen.at(-1)).toEqual(["LHOST"]);
