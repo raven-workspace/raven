@@ -1273,30 +1273,43 @@ fn a_caught_shell_on_a_loaded_machine_files_type_ahead_slower_than_a_second_comm
     assert_eq!(nested, pairs(&[("echo one", "one"), ("sleep 1.5; echo two", "two"), ("echo three", "three"), ("exit", "exit")]));
 }
 
-/// `exit` typed ahead, then a key typed at the outer shell's prompt after the caught shell's end was read but before
-/// a slow session thread got to it: `exit` is filed all the same, because only keys typed by that read count (RAV-191).
-#[test]
-fn a_caught_shell_on_a_loaded_machine_files_type_ahead_that_ends_with_exit_before_a_key_at_the_outer_prompt() {
-    // The outer command's end mark is read: the test types a key, and only then does the session thread get the read.
-    let (end_read, at_end) = std::sync::mpsc::channel::<()>();
+/// `exit` typed ahead at a caught shell, then a key typed once a read carrying `after` has been read from the PTY and
+/// before the session thread gets it, or with the commands, for `None`. Reads come `read_delay` ms apart, so a slow
+/// read can carry the last prompt and the outer command's end together. Returns the commands filed from the caught
+/// shell, with their output.
+fn exit_typed_ahead_then_a_key(read_delay: u64, after: Option<&'static [u8]>) -> Vec<(String, String)> {
+    // Armed once the commands are typed: the first read after that carrying `after` waits there for the key.
+    let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (read, at_read) = std::sync::mpsc::channel::<()>();
     let (typed, key_typed) = std::sync::mpsc::channel::<()>();
     let key_typed = Mutex::new(key_typed);
+    let hook_armed = Arc::clone(&armed);
     let on_read = OnRead(Arc::new(move |bytes: &[u8]| {
-        if bytes.windows(6).any(|w| w == b"133;D;") && end_read.send(()).is_ok() {
-            let _ = locked_recv(&key_typed);
+        let Some(after) = after else { return };
+        if hook_armed.load(std::sync::atomic::Ordering::SeqCst)
+            && bytes.windows(after.len()).any(|w| w == after)
+            && read.send(()).is_ok()
+        {
+            hook_armed.store(false, std::sync::atomic::Ordering::SeqCst);
+            let _ = key_typed.lock().unwrap().recv_timeout(Duration::from_secs(15));
         }
     }));
-    let faults = Faults { on_read: Some(on_read), ..Faults::default() };
+    let faults = Faults { on_read: Some(on_read), ..loaded(read_delay, 0) };
     let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
     caught_shell_folder(&r);
     let (session, _out) = r.spawn(None);
     r.wait_prompt(&session);
     r.run(&session, &caught_shell(FORGE_PROMPT));
     wait_caught_prompt(&r, &session, 1);
-    r.manager.write(&session.id, b"echo one\rexit\r").unwrap();
-    at_end.recv_timeout(Duration::from_secs(15)).expect("the outer command's end");
-    r.manager.write(&session.id, b"l").unwrap();
-    typed.send(()).unwrap();
+    if after.is_none() {
+        r.manager.write(&session.id, b"echo one\rexit\rl").unwrap();
+    } else {
+        armed.store(true, std::sync::atomic::Ordering::SeqCst);
+        r.manager.write(&session.id, b"echo one\rexit\r").unwrap();
+        at_read.recv_timeout(Duration::from_secs(15)).expect("the read the key waits for");
+        r.manager.write(&session.id, b"l").unwrap();
+        typed.send(()).unwrap();
+    }
     let start = Instant::now();
     while !r.finished.all().iter().any(|b| b.exit_code.is_some()) {
         assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
@@ -1304,14 +1317,41 @@ fn a_caught_shell_on_a_loaded_machine_files_type_ahead_that_ends_with_exit_befor
     }
     let finished = r.finished.all();
     r.manager.close(&session.id).unwrap();
-    let nested: Vec<(String, String)> =
-        finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect();
-    assert_eq!(nested, pairs(&[("echo one", "one"), ("exit", "exit")]));
+    finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect()
 }
 
-/// Wait, for up to 15 seconds, for what `rx` is sent.
-fn locked_recv(rx: &Mutex<std::sync::mpsc::Receiver<()>>) -> Result<(), std::sync::mpsc::RecvTimeoutError> {
-    rx.lock().unwrap().recv_timeout(Duration::from_secs(15))
+/// The signed mark that ends a command (`133;D`), as it is read from the PTY.
+const END_MARK: &[u8] = b"133;D;";
+
+/// `exit` typed ahead, then a key typed at the outer shell's prompt: `exit` is filed all the same, whenever the key
+/// comes, before or after the last prompt or the outer command's end is read, and whether those two come in one read
+/// or two. Only Ctrl-C typed once the last prompt showed means the caught shell was left without it (RAV-191).
+#[test]
+fn a_caught_shell_files_type_ahead_that_ends_with_exit_and_a_key_typed_with_it() {
+    assert_eq!(exit_typed_ahead_then_a_key(0, None), pairs(&[("echo one", "one"), ("exit", "exit")]));
+}
+
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_type_ahead_that_ends_with_exit_and_a_key_typed_once_its_last_prompt_is_read()
+{
+    let prompt: &'static [u8] = FORGE_PROMPT.as_bytes();
+    let nested = exit_typed_ahead_then_a_key(0, Some(prompt));
+    // The terminal can echo the key around the `exit` the caught shell prints as it ends: it is on the screen there.
+    let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(commands, ["echo one", "exit"], "{nested:#?}");
+    assert!(nested[0].1 == "one" && nested[1].1.contains("exit"), "{nested:#?}");
+}
+
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_type_ahead_that_ends_with_exit_and_a_key_typed_once_its_end_is_read() {
+    assert_eq!(exit_typed_ahead_then_a_key(0, Some(END_MARK)), pairs(&[("echo one", "one"), ("exit", "exit")]));
+}
+
+/// Read slowly, the last prompt and the outer command's end come in one read, and the key is typed after it.
+#[test]
+fn a_caught_shell_on_a_loaded_machine_files_type_ahead_that_ends_with_exit_and_a_key_typed_once_one_read_carries_its_last_prompt_and_end()
+{
+    assert_eq!(exit_typed_ahead_then_a_key(400, Some(END_MARK)), pairs(&[("echo one", "one"), ("exit", "exit")]));
 }
 
 /// The command line that asks for a password in these tests: `read` stands in for `sudo`'s prompt, and the step after

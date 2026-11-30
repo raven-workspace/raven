@@ -297,10 +297,8 @@ struct Session {
     seq: u64,
     /// What its integration signs marks with, for an attaching pane (`Attached::mark_secret`).
     secret: SessionSecret,
-    /// Counts the Enter presses typed into its shell (`SessionThread::enters`).
-    enters: Arc<AtomicU64>,
-    /// Counts the bytes typed into it (`SessionThread::keys`).
-    keys: Arc<AtomicU64>,
+    /// Counts what is typed into its shell (`SessionThread::typing`).
+    typing: Arc<Typing>,
     /// What its screen's allocator holds: it reads 0 once the screen is dropped.
     memory: Arc<Mutex<Arc<MemoryUse>>>,
     /// Closes once the session thread has stopped and dropped its screen.
@@ -402,11 +400,9 @@ impl SessionManager {
         let (done_tx, done) = mpsc::channel::<()>();
         let memory: Arc<Mutex<Arc<MemoryUse>>> = Arc::default();
         let kept_secret = secret.clone();
-        let enters = Arc::new(AtomicU64::new(0));
-        let keys = Arc::new(AtomicU64::new(0));
+        let typing = Arc::new(Typing::default());
         {
-            let enters = Arc::clone(&enters);
-            let keys = Arc::clone(&keys);
+            let typing = Arc::clone(&typing);
             let info = info.clone();
             let sessions = Arc::clone(&self.sessions);
             let history = Arc::clone(&self.history);
@@ -441,8 +437,7 @@ impl SessionManager {
                         memory,
                         marks,
                         filter: OutputFilter::new(),
-                        enters,
-                        keys,
+                        typing,
                         read_typed: Typed::default(),
                         sink: Some(sink),
                         stream: None,
@@ -480,7 +475,7 @@ impl SessionManager {
 
         let output = to_thread.clone();
         let read_delay = self.config.faults.read_delay;
-        let (typed_enters, typed_keys) = (Arc::clone(&enters), Arc::clone(&keys));
+        let read_typing = Arc::clone(&typing);
         let on_read = self.config.faults.on_read.clone();
         std::thread::Builder::new()
             .name("raven-session-reader".into())
@@ -494,10 +489,7 @@ impl SessionManager {
                         Ok(0) => break,
                         Ok(n) => {
                             let read_at = Instant::now();
-                            let typed = Typed {
-                                enters: typed_enters.load(Ordering::Relaxed),
-                                keys: typed_keys.load(Ordering::Relaxed),
-                            };
+                            let typed = read_typing.now();
                             if let Some(OnRead(on_read)) = &on_read {
                                 on_read(&buf[..n]);
                             }
@@ -532,8 +524,7 @@ impl SessionManager {
                 pid,
                 seq: self.next_seq.fetch_add(1, Ordering::Relaxed),
                 secret: kept_secret,
-                enters,
-                keys,
+                typing,
                 memory,
                 done,
             },
@@ -576,8 +567,7 @@ impl SessionManager {
         let writer = {
             let sessions = locked(&self.sessions);
             let session = sessions.get(session_id).ok_or(TerminalError::NoSession)?;
-            session.enters.fetch_add(enter_presses(bytes), Ordering::Relaxed);
-            session.keys.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+            session.typing.add(bytes);
             Arc::clone(&session.writer)
         };
         let mut writer = locked(&writer);
@@ -767,10 +757,9 @@ struct SessionThread {
     marks: SignedMarks,
     /// What of those bytes the renderer may see (SR-2).
     filter: OutputFilter,
-    /// How many times Enter has been typed into the shell: what lets a caught shell's prompt end a command (`Nested`).
-    enters: Arc<AtomicU64>,
-    /// How many bytes have been typed into it: what tells a reprinted prompt from a typed-ahead command's (`Nested`).
-    keys: Arc<AtomicU64>,
+    /// What has been typed into the shell: what lets a caught shell's prompt end a command, and tells a reprinted
+    /// prompt from a typed-ahead command's (`Nested`).
+    typing: Arc<Typing>,
     /// What had been typed into the shell when the output being fed was read from the PTY: keys typed after it, while
     /// this thread was slow to get to it, came after everything in it.
     read_typed: Typed,
@@ -873,11 +862,38 @@ struct OpenPrompt {
     typed: Typed,
 }
 
-/// How many Enters and bytes had been typed into the shell at some moment.
+/// How many Enters, bytes and Ctrl-Cs had been typed into the shell at some moment.
 #[derive(Clone, Copy, Default)]
 struct Typed {
     enters: u64,
     keys: u64,
+    interrupts: u64,
+}
+
+/// Counts what is typed into a shell, from `SessionManager::write`, for its session thread and PTY reader to read.
+#[derive(Default)]
+struct Typing {
+    enters: AtomicU64,
+    keys: AtomicU64,
+    interrupts: AtomicU64,
+}
+
+impl Typing {
+    /// Count `bytes`, about to be typed.
+    fn add(&self, bytes: &[u8]) {
+        self.enters.fetch_add(enter_presses(bytes), Ordering::Relaxed);
+        self.keys.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        self.interrupts.fetch_add(bytes.iter().filter(|&&b| b == 0x03).count() as u64, Ordering::Relaxed);
+    }
+
+    /// What has been typed so far.
+    fn now(&self) -> Typed {
+        Typed {
+            enters: self.enters.load(Ordering::Relaxed),
+            keys: self.keys.load(Ordering::Relaxed),
+            interrupts: self.interrupts.load(Ordering::Relaxed),
+        }
+    }
 }
 
 /// A nested command held back until the next prompt that splits: where its prompt line starts, and how many Enters
@@ -912,7 +928,7 @@ impl SessionThread {
         let mut fed = 0;
         for mark in marks {
             self.screen.feed(&bytes[fed..mark.end]);
-            self.scan_nested(false);
+            self.scan_nested(false, self.read_typed);
             // The filter passes OSC 133 as it is, so the signed mark's bytes are all out by its end.
             self.filter.filter_into(&bytes[fed..mark.end], out);
             fed = mark.end;
@@ -920,7 +936,7 @@ impl SessionThread {
             self.on_mark(mark, shown);
         }
         self.screen.feed(&bytes[fed..]);
-        self.scan_nested(false);
+        self.scan_nested(false, self.read_typed);
         self.filter.filter_into(&bytes[fed..], out);
         if let Some((_, sent)) = &mut self.stream {
             *sent += (out.len() - base) as u64;
@@ -1075,18 +1091,21 @@ impl SessionThread {
     /// Read what the open command printed since the last scan for a caught shell's prompts, and file each nested
     /// command the next prompt ends. `cursor_line`: the cursor's own line is read too, as output has gone quiet.
     /// Nothing is read while a full-screen program has the alternate screen up.
-    fn scan_nested(&mut self, cursor_line: bool) {
+    ///
+    /// `now` is what had been typed by the moment the screen is read as of: when the output just fed was read from the
+    /// PTY, or, read with none waiting, now. So every count compared here, and the one `end_nested` compares them with,
+    /// is taken at the same point in the output, however late this thread gets to it (RAV-191).
+    fn scan_nested(&mut self, cursor_line: bool, now: Typed) {
         let Some(mut nested) = self.open.nested.take() else { return };
         if !self.screen.is_alternate().unwrap_or(true) {
             // Positions only fail on a screen too broken to read: then nothing more is split.
-            let _ = self.scan_lines(&mut nested, cursor_line);
+            let _ = self.scan_lines(&mut nested, cursor_line, now);
         }
         self.open.nested = Some(nested);
     }
 
-    fn scan_lines(&mut self, nested: &mut Nested, cursor_line: bool) -> TerminalResult<()> {
+    fn scan_lines(&mut self, nested: &mut Nested, cursor_line: bool, now: Typed) -> TerminalResult<()> {
         let cursor = self.screen.cursor()?;
-        let now = self.typed();
         // The scan's start trimmed away: read what's left.
         let scanned = self.screen.row_of(&nested.scan)?.unwrap_or(0);
         let mut from = scanned;
@@ -1168,7 +1187,7 @@ impl SessionThread {
 
     /// What has been typed into the shell so far.
     fn typed(&self) -> Typed {
-        Typed { enters: self.enters.load(Ordering::Relaxed), keys: self.keys.load(Ordering::Relaxed) }
+        self.typing.now()
     }
 
     /// Note what had been typed when the first text was printed on the cursor's line, starting on row `start`: when the
@@ -1283,20 +1302,23 @@ impl SessionThread {
     /// The session is ending, and no more output comes: a prompt waiting on the cursor's line is read now, though a slow
     /// session thread hasn't read it yet (RAV-191), and the held command, with whatever that prompt ended, is filed.
     fn end_session(&mut self) {
-        self.scan_nested(true);
+        self.scan_nested(true, self.typed());
         self.release_held();
     }
 
     /// The outer command ended at the cursor: file its caught shell's last command if Enter was typed at its prompt
     /// (not when the shell was left with Ctrl-C), and say where the outer command's own output ends. A held command
     /// runs to that last prompt, and the last one is filed too if an Enter typed ahead ran it (`id⏎exit⏎`), unless
-    /// keys were typed at it once it showed (a Ctrl-C), which leave no Enter typed ahead, whether or not a scan saw
-    /// them before the cursor left its line (RAV-191). What was typed is counted as of when the outer command's end was
-    /// read, so keys typed at the outer prompt after it, before a slow session thread gets to it, count for nothing.
+    /// Ctrl-C was typed once it showed: then the shell was left with Ctrl-C, whatever the Enters left unspent, and
+    /// whether or not a scan saw the `^C` before the cursor left the prompt's line. Any other key typed since went to
+    /// the outer shell, or after the typed-ahead line in the shell's input, and changes nothing (RAV-191).
+    ///
+    /// Both counts are taken as of a read from the PTY: the prompt's when it was read, this one when the outer
+    /// command's end was, so keys typed after it, before a slow session thread gets to it, count for nothing.
     fn end_nested(&mut self, mut nested: Nested) -> NestedEnd {
         let now = self.read_typed;
         if let Some(open) = nested.prompt.take() {
-            let typed_ahead = now.keys == open.typed.keys
+            let typed_ahead = now.interrupts == open.typed.interrupts
                 && (nested.left_unspent > 0 || nested.held.as_ref().is_some_and(|held| held.unspent > 0));
             let open_start = self.line_start(&open.at);
             self.file_held(&mut nested, open_start);
@@ -1351,16 +1373,16 @@ fn run(mut session: SessionThread) {
                 if session.screen.is_empty() {
                     continue;
                 }
+                session.read_typed = typed;
                 // Quiet is timed by when output was read, not by when this thread got to it: one that wakes late, on a
                 // loaded machine, with more output already waiting, still reads what waited through the quiet before it
                 // (RAV-191).
                 if quiet_since.is_some_and(|t| read_at.saturating_duration_since(t) >= BATCH_INTERVAL) {
-                    session.scan_nested(true);
+                    session.scan_nested(true, typed);
                 }
                 if held_since.is_some_and(|t| read_at.saturating_duration_since(t) >= HELD_QUIET) {
                     session.release_held();
                 }
-                session.read_typed = typed;
                 session.feed(&bytes, &mut pending);
                 batch_started.get_or_insert_with(Instant::now);
                 quiet_since = session.open.nested.is_some().then_some(read_at);
@@ -1420,7 +1442,7 @@ fn run(mut session: SessionThread) {
 
         if timed_out && quiet_since.is_some_and(|t| t.elapsed() >= BATCH_INTERVAL + late) {
             quiet_since = None;
-            session.scan_nested(true);
+            session.scan_nested(true, session.typed());
         }
         if timed_out && held_since.is_some_and(|t| t.elapsed() >= HELD_QUIET + late) {
             session.release_held();
