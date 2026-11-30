@@ -66,7 +66,7 @@ Recorded in ADR 0003. **Rust owns each terminal; xterm.js only draws it.**
 
 ### 5.1 Sessions
 
-A **session** is one shell and its terminal state, owned by Rust and belonging to one engagement. Switching pages, tabs or engagements, hiding the panel or locking the vault never ends one; only closing it does. A webview reload reattaches to state Rust already holds.
+A **session** is one shell and its terminal state, owned by Rust and belonging to one engagement. Switching pages, tabs or engagements, hiding the panel or locking the vault never ends one; only closing it does, with the X its tab shows while selected or hovered, as VS Code does (RAV-131). Other tabs show only icon and label at rest, and the X stays out of the Tab order. A webview reload reattaches to state Rust already holds.
 
 - **Pinned host.** A session is pinned to the host that was Target when it opened, or to the engagement alone. The pin sets `$RHOST` and the tab label, and nothing else (Capture doesn't use it; see §7). Changing Target later doesn't retarget open sessions, so the shell's own `$RHOST` never goes stale.
 - **Environment.** Shells start in the **engagement folder** with `RHOST`, `LHOST` and `RAVEN_ENGAGEMENT` set (FR-3).

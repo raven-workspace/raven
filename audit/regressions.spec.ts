@@ -1675,6 +1675,41 @@ test("workspace terminal: a row is 20px tall, in WebKit too", async ({ page, pla
   });
 });
 
+// A terminal tab's close button (RAV-131): shown on the selected tab and on hover only, as VS Code does; at rest the
+// other tabs show just icon and label. Read with the real CSS: jsdom applies none. Hidden, the button keeps its column,
+// so hovering a tab never moves the row; clicking a revealed one ends that session and its tab goes.
+test("workspace terminal: a tab's close button shows on the selected tab and on hover only", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/e/e-lab/h/h-web?workspace");
+  await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press("Control+Backquote");
+  const panel = page.getByRole("region", { name: "Terminal" });
+  await panel.locator(".terminal-view .xterm").waitFor();
+  await panel.getByRole("button", { name: "New terminal" }).click();
+  const tabs = panel.locator(".terminal-panel__tab");
+  await expect(tabs).toHaveCount(2);
+  const [first, second] = [tabs.nth(0), tabs.nth(1)];
+  const close = (tab: Locator) => tab.getByRole("button", { name: /^Close / });
+  // The new one is selected; move the pointer off the tabs so neither is hovered.
+  await expect(second).toHaveAttribute("data-selected", "true");
+  await page.mouse.move(1, 1);
+  await expect(close(second)).toBeVisible();
+  await expect(close(first)).toBeHidden();
+  const rest = (await first.boundingBox())!;
+  await first.getByRole("tab").hover();
+  await expect(close(first)).toBeVisible();
+  expect(await first.boundingBox(), "hovering doesn't move the row").toEqual(rest);
+  await page.mouse.move(1, 1);
+  await expect(close(first)).toBeHidden();
+  // Hovered, the unselected tab's button closes it; the selected one stays.
+  await first.hover();
+  await close(first).click();
+  await expect(tabs).toHaveCount(1);
+  await expect(tabs.first()).toHaveAttribute("data-selected", "true");
+  await expect(close(tabs.first())).toBeVisible();
+});
+
 // The capture notice floats over the pane (design §2.3, RAV-141): showing it and dismissing it leave the screen and the
 // session's rows as they were. Read with the real CSS, where a notice in a row of its own would take rows from the screen.
 test("workspace terminal: the capture notice never resizes the session", async ({ page }) => {
