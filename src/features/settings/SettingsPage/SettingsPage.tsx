@@ -2,12 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { api } from "../../../lib/api";
 import type { BackupInfo } from "../../../types/backup";
-import type { DiskEncryption, Settings, SettingsPatch } from "../../../types/settings";
+import type { Settings, SettingsPatch } from "../../../types/settings";
 import { isValidOsid } from "../../../engines/report/meta";
 import { Button, Chip, Dialog, EmptyState, Field, Input, Panel, SETTINGS_COLUMN, Textarea, fieldLabelClass, queryState } from "../../../ui/index";
 import { AboutSection } from "../AboutSection/AboutSection";
 import { FieldManualSection } from "../FieldManualSection/FieldManualSection";
-import { settingsKey, useSettings } from "../queries";
+import { DISK_ENCRYPTION, settingsKey, useDiskEncryption, useSettings } from "../queries";
 import { RavenError } from "../../../types/errors";
 import "./SettingsPage.scss";
 
@@ -93,22 +93,9 @@ function TextSetting({
   );
 }
 
-/** What Settings says about each disk encryption result (RAV-118). Off and unknown warn; nothing is blocked. */
-export const DISK_ENCRYPTION: Record<DiskEncryption, { chip: string; warning: string | null }> = {
-  on: { chip: "On", warning: null },
-  off: {
-    chip: "Off",
-    warning: "Full-disk encryption is off. Files your tools write to engagement folders aren't protected if this disk is lost or copied.",
-  },
-  unknown: { chip: "Unknown", warning: "Raven couldn't check whether this disk is encrypted." },
-};
-
 /** FileVault on macOS, dm-crypt on Linux: the engagement folder is outside the vault, so only the disk protects it. */
 function DiskEncryptionSetting() {
-  // A local check: asking again right away would get the same answer.
-  const check = useQuery({ queryKey: ["disk-encryption"], queryFn: api.diskEncryption, retry: false });
-  // A check that failed outright couldn't tell either.
-  const state: DiskEncryption | null = check.isError ? "unknown" : (check.data ?? null);
+  const state = useDiskEncryption();
   const shown = state ? DISK_ENCRYPTION[state] : null;
   const labelId = useId();
   return (

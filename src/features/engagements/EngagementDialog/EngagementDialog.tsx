@@ -14,6 +14,7 @@ import {
   toDateTimeInput,
 } from "../format";
 import { engagementDeleted, engagementSaved } from "../queries";
+import { EngagementFolderRow } from "../EngagementFolderRow/EngagementFolderRow";
 import { RavenError } from "../../../types/errors";
 import "./EngagementDialog.scss";
 import { useEditorTabsStore } from "../../workspace/useEditorTabsStore";
@@ -339,6 +340,8 @@ function EngagementForm({ engagement, onClose }: { engagement: Engagement | unde
             <Input mono value={d.domain} onChange={(e) => set("domain", e.target.value)} placeholder="mock.exam" />
           </Field>
         </div>
+
+        {engagement && <EngagementFolderRow engagementId={engagement.id} />}
 
         {(errors.form || hidden) && <p className="engagement-dialog__error">{errors.form ?? hidden}</p>}
       </form>

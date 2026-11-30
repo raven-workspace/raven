@@ -51,7 +51,7 @@ import type { PayloadBuild } from "../types/payloadBuild";
 import type { ExportInput, ExportResult, Report, ReportNode, ReportPatch, ReportSection, SectionInput } from "../types/report";
 import type { Hop, HopInput, InterfaceDismissal, Tunnel, TunnelInput } from "../types/network";
 import type { Host, HostInput, BoardColumn } from "../types/host";
-import type { Engagement, EngagementInput, EngagementStatus } from "../types/engagement";
+import type { Engagement, EngagementFolder, EngagementInput, EngagementStatus } from "../types/engagement";
 import { RavenError } from "../types/errors";
 import type { DiskEncryption, Settings, SettingsPatch } from "../types/settings";
 import type { AttachedSession, CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
@@ -136,6 +136,8 @@ export const api = {
     call<Engagement>("engagement_set_msf_host", { engagementId, hostId }),
   engagementSetTimeboxPaused: (id: string, paused: boolean) =>
     call<Engagement>("engagement_set_timebox_paused", { id, paused }),
+  /** Where the engagement folder is, or will be before the first session (RAV-108). Reads only. */
+  engagementFolder: (id: string) => call<EngagementFolder>("engagement_folder", { id }),
   /** Turns Capture (terminal spec §7) on or off for the engagement. */
   engagementSetCapture: (id: string, on: boolean) => call<Engagement>("engagement_set_capture", { id, on }),
   engagementSetClearTerminalOnLock: (id: string, on: boolean) => call<Engagement>("engagement_set_clear_terminal_on_lock", { id, on }),

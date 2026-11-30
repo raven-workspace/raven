@@ -380,7 +380,7 @@ const FOLDER_ROOT: &str = "Raven";
 /// there; nothing is ever moved.
 const LEGACY_FOLDER_ROOT: &str = "Raven";
 
-fn home() -> AppResult<PathBuf> {
+pub fn home() -> AppResult<PathBuf> {
     std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
@@ -405,46 +405,71 @@ pub fn folder_roots() -> AppResult<Vec<PathBuf>> {
 
 /// The engagement folder: an ordinary, unencrypted directory where the engagement's sessions start (GLOSSARY).
 ///
-/// The first call picks `<root>/<slug of the engagement's name>`, adding `-2`, `-3`, … while that name is another
-/// engagement's in this vault or already on disk (another vault's, or a deleted engagement's left behind), and
-/// stores it on the engagement, so a later rename never moves it. Every call creates
-/// the directory if it is missing, readable only by its owner, and says whether it did: a folder just made still
-/// needs keeping out of backups (`folder_protection::protect`).
+/// The first call picks `<root>/<slug of the engagement's name>` (`pick`) and stores it on the engagement, so a later
+/// rename never moves it. Every call creates the directory if it is missing, readable only by its owner, and says
+/// whether it did: a folder just made still needs keeping out of backups (`folder_protection::protect`).
 pub fn folder(conn: &Connection, root: &Path, engagement_id: &str) -> AppResult<(PathBuf, bool)> {
+    let (folder, stored) = pick(conn, root, engagement_id)?;
+    if !stored {
+        conn.execute(
+            "UPDATE engagements SET folder = ?1 WHERE id = ?2",
+            params![folder.to_string_lossy(), engagement_id],
+        )?;
+    }
+    let created = create_private_dir(&folder)?;
+    Ok((folder, created))
+}
+
+/// The engagement folder as engagement settings show it (RAV-108). Changes nothing: before the first session there is
+/// no folder yet, so it is the one `folder` would pick now.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngagementFolder {
+    pub path: String,
+    /// `path` with the home folder written `~`.
+    pub display: String,
+    /// True until the engagement's first session stores the folder: `path` is where it will be.
+    pub planned: bool,
+}
+
+pub fn folder_info(conn: &Connection, root: &Path, home: &Path, engagement_id: &str) -> AppResult<EngagementFolder> {
+    let (path, stored) = pick(conn, root, engagement_id)?;
+    let display = match path.strip_prefix(home) {
+        Ok(rest) if home.is_absolute() => Path::new("~").join(rest).to_string_lossy().into_owned(),
+        _ => path.to_string_lossy().into_owned(),
+    };
+    Ok(EngagementFolder { path: path.to_string_lossy().into_owned(), display, planned: !stored })
+}
+
+/// The engagement's stored folder and `true`, or else the one it would get now and `false`:
+/// `<root>/<slug>`, adding `-2`, `-3`, … while that name is another engagement's in this vault or already on disk
+/// (another vault's, or a deleted engagement's left behind).
+fn pick(conn: &Connection, root: &Path, engagement_id: &str) -> AppResult<(PathBuf, bool)> {
     let row: Option<(String, Option<String>)> = conn
         .query_row("SELECT name, folder FROM engagements WHERE id = ?1", [engagement_id], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })
         .optional()?;
     let Some((name, folder)) = row else { return Err(AppError::NotFound) };
-    let folder = match folder {
-        Some(folder) => PathBuf::from(folder),
-        None => {
-            let base = slug(&name);
-            let mut n = 1;
-            let picked = loop {
-                let candidate = root.join(if n == 1 { base.clone() } else { format!("{base}-{n}") });
-                let taken: bool = conn.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM engagements WHERE folder = ?1 AND id <> ?2)",
-                    params![candidate.to_string_lossy(), engagement_id],
-                    |r| r.get(0),
-                )?;
-                // The root is shared by every vault (dev, overhaul, release), and a deleted engagement's folder stays:
-                // a folder on disk may hold another engagement's files.
-                if !taken && !candidate.exists() {
-                    break candidate;
-                }
-                n += 1;
-            };
-            conn.execute(
-                "UPDATE engagements SET folder = ?1 WHERE id = ?2",
-                params![picked.to_string_lossy(), engagement_id],
-            )?;
-            picked
+    if let Some(folder) = folder {
+        return Ok((PathBuf::from(folder), true));
+    }
+    let base = slug(&name);
+    let mut n = 1;
+    loop {
+        let candidate = root.join(if n == 1 { base.clone() } else { format!("{base}-{n}") });
+        let taken: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM engagements WHERE folder = ?1 AND id <> ?2)",
+            params![candidate.to_string_lossy(), engagement_id],
+            |r| r.get(0),
+        )?;
+        // The root is shared by every vault (dev, overhaul, release), and a deleted engagement's folder stays:
+        // a folder on disk may hold another engagement's files.
+        if !taken && !candidate.exists() {
+            return Ok((candidate, false));
         }
-    };
-    let created = create_private_dir(&folder)?;
-    Ok((folder, created))
+        n += 1;
+    }
 }
 
 /// Whether it made the directory.
@@ -971,6 +996,39 @@ mod tests {
         std::fs::remove_dir(&fa).unwrap();
         assert_eq!(folder(&c, root.path(), &a).unwrap(), (fa.clone(), true), "kept after a rename, and made again");
         assert!(fa.is_dir(), "created again when missing");
+    }
+
+    #[test]
+    fn settings_show_the_planned_folder_until_the_first_session_stores_it() {
+        let c = conn();
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("Raven");
+        let a = eng(&c, "Forge");
+        let planned = folder_info(&c, &root, home.path(), &a).unwrap();
+        assert_eq!(
+            planned,
+            EngagementFolder {
+                path: root.join("forge").to_string_lossy().into_owned(),
+                display: "~/Raven/forge".into(),
+                planned: true,
+            }
+        );
+        assert!(!root.exists(), "looking makes nothing");
+        let stored: Option<String> = c.query_row("SELECT folder FROM engagements WHERE id = ?1", [&a], |r| r.get(0)).unwrap();
+        assert_eq!(stored, None, "and stores nothing");
+
+        let (fa, _) = folder(&c, &root, &a).unwrap();
+        c.execute("UPDATE engagements SET name = 'Renamed' WHERE id = ?1", [&a]).unwrap();
+        let shown = folder_info(&c, &root, home.path(), &a).unwrap();
+        assert_eq!((shown.path, shown.planned), (fa.to_string_lossy().into_owned(), false), "the stored folder, through a rename");
+
+        // Planned the way `folder` picks: past a name another engagement holds.
+        let b = eng(&c, "forge");
+        assert_eq!(folder_info(&c, &root, home.path(), &b).unwrap().display, "~/Raven/forge-2");
+        // Outside home, the full path.
+        let elsewhere = tempfile::tempdir().unwrap();
+        let shown = folder_info(&c, elsewhere.path(), home.path(), &b).unwrap();
+        assert_eq!(shown.display, shown.path);
     }
 
     #[test]

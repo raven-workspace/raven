@@ -34,6 +34,7 @@ permissions = [
   "allow-engagement-set-timebox-paused",
   "allow-engagement-set-capture",
   "allow-engagement-set-clear-terminal-on-lock",
+  "allow-engagement-folder",
   "allow-hosts-list",
   "allow-host-create",
   "allow-host-update",

@@ -74,6 +74,8 @@ beforeEach(() => {
   m.vaultLock.mockResolvedValue(null);
   m.settingsGet.mockResolvedValue({ autoLockMinutes: 30, backupRetention: 14, machines: ["Kali (VM)", "Docker build", "Mac"], attackerIp: "", listenerPort: "", kaliUser: "kali", windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: false, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [] });
   m.backupsList.mockResolvedValue([]);
+  m.engagementFolder.mockResolvedValue({ path: "/Users/op/Raven.noindex/lab", display: "~/Raven.noindex/lab", planned: true });
+  m.diskEncryption.mockResolvedValue("on");
   m.engagementsProgress.mockResolvedValue({});
   m.hostsList.mockResolvedValue([]);
   m.hopsList.mockResolvedValue([]);

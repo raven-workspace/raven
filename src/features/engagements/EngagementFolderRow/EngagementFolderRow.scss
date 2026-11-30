@@ -1,0 +1,36 @@
+@use "@/styles/abstracts/index" as *;
+
+// The engagement folder in the Edit engagement dialog: label, path with Reveal, then its notes.
+@layer features {
+  .engagement-folder {
+    display: grid;
+    gap: var(--space-sm);
+  }
+
+  .engagement-folder__line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-md);
+    min-height: 2rem;
+  }
+
+  // Read-only: plain selectable text, wrapped anywhere so a long slug never widens the dialog.
+  .engagement-folder__path {
+    @include type(code);
+    color: var(--fg-2);
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  .engagement-folder__note {
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  .engagement-folder__warning,
+  .engagement-folder__error {
+    @include type(meta);
+    color: var(--warn);
+  }
+}
