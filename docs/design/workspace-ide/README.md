@@ -2,7 +2,7 @@
 
 > **This is the plan, not the app as it is.** These files show the IDE layout as designed. The app may not have caught up yet, or may have moved on. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code. The impeccable detector ignores this folder (`.impeccable/config.json`), so nothing here is checked as current UI.
 
-The design files for Raven Workspace's IDE-style layout, exported as-is from the design canvas "Raven Workspace IDE layout" (version `1795743078-4374`, 2026-11-27). The mockups mount Raven's real `src/ui` components, compiled from `raven-workspace/raven` at `develop@c1e8d09`.
+The design files for Raven Workspace's IDE-style layout, exported as-is from the design canvas "Raven Workspace IDE layout" (version `1795743078-4374`, 2026-11-27). The mockups mount Raven's real `src/ui` components, compiled from `raven-workspace/raven` at `develop@c1e8d09`. On 2026-11-30 the canvas took the Raven design system's type change (version `1796055822-9a36`): `raven-tokens.css`, `rendered/`, every key hint, Spec 2 §2.4's font and Spec 3's lede come from that export; see [Type](#type).
 
 ## What's here
 
@@ -27,6 +27,13 @@ The [owner overrides](#owner-overrides) win over all of these.
 3. **`rendered/` shows what it looks like.** Use it for the visual check: colour, type, spacing and copy.
 4. **The repo's `DESIGN.md` and `src/ui` still govern anything these files don't cover.**
 
+## Type
+
+- **UI: Jost.** **Code, key hints and the terminal: Ioskeley Mono Term.** Body stays 14px.
+- The specs and mockups write Shift as `󰜷` (U+F0737, the Nerd Font build's bold up arrow). The app draws Phosphor's `ArrowFatUp` instead: see the owner override below.
+- The fonts the mockups embed are web subsets. The app bundles the full Term build (`src/assets/fonts/`, and for the exam PDF `src-tauri/fonts/`), without Nerd Font icons.
+- Spec 2 §2.4's terminal row keeps the repo's RAV-124 wording, 20px rows with `lineHeight` over xterm.js's glyph height: Ioskeley Mono Term's 13px glyph measures 16, so it's 20/16. The 2026-11-30 export says "lineHeight 20/13", the pre-RAV-124 text.
+
 ## Owner overrides
 
 The owner has changed these after the hand-off. **They win over the specs and the mockups**: build to them, and don't put the spec's old values back.
@@ -38,6 +45,7 @@ The owner has changed these after the hand-off. **They win over the specs and th
 | §2.2 Host page, Facts | Nothing; the app gave each fact group's toggle a "Fold / Open {title}" tooltip (RAV-22) | No tooltip on the toggles, in either shell: the label is on screen. Services' `S` is listed in the Shortcuts popover instead. See `DESIGN.md`: no tooltip on a control whose label is already visible. | RAV-101 |
 | §3.2 When the terminal has focus | Every key without ⌘ goes to the shell, except ⌃\` and ⌃⇧\` | Every key without ⌘ goes to the shell, except ⌃\`, ⌃⇧\` and ⌃⇧M (Maximize terminal). Most shells read ⌃⇧M as Ctrl+M (Enter), so the shell loses nothing. | RAV-134 |
 | §1.2 Rail, App group | Lock is an IconButton ("Lock · ⌘L") that locks on a click, and nothing more | Lock still locks on a click, and gains a context menu (right-click, the keyboard's menu key or ⇧F10) of two items: "Lock" with ⌘L, and "Lock and clear" with ⌥⌘L (Ctrl+Alt+Shift+L on Linux), which also wipes every terminal session's scrollback. Lock and clear is amber on hover and focus, as a destructive menu item is. | RAV-83 |
+| §3 and every key hint (Spec 3's lede, the mockups) | Shift is written `󰜷` (U+F0737, Ioskeley Mono Term's Nerd Font bold up arrow), and every key hint is in `--font-mono` | Shift is Phosphor's `ArrowFatUp` (`KeyText` in `src/ui`), 1em square, read to screen readers as ⇧. Key hints stay in `--font-mono`, and the mono font is the Term build without Nerd Font icons, so no icon licences ship. Text that can't hold an icon (a native `title`, an `aria-label`) keeps ⇧. | RAV-184 |
 
 ## How to use it for UI work
 

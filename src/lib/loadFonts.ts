@@ -1,14 +1,13 @@
 /**
  * The bundled faces the UI lays text out in (DESIGN.md Typography), as `document.fonts.load` arguments: a font and the
- * text whose glyphs pick the file. Instrument Sans at the type roles' weights (400 and 600) and JetBrains Mono, from
- * their Latin files; both are variable, so one file covers every weight, and naming each role's weight keeps this right
- * if that changes. The last entry is JetBrains Mono's own arrows and box drawing (global.css), which key hints use.
+ * text whose glyphs pick the file. Jost at the type roles' weights (400 and 600): it is variable, so one file covers
+ * every weight, and naming each role's weight keeps this right if that changes. Ioskeley Mono Term at 400, the weight
+ * code, key hints and the terminal set; its other weights are separate files, read when text first uses them.
  */
 export const APP_FONTS: readonly (readonly [font: string, text: string])[] = [
-  ["400 1em 'Instrument Sans Variable'", "a"],
-  ["600 1em 'Instrument Sans Variable'", "a"],
-  ["400 1em 'JetBrains Mono Variable'", "a"],
-  ["400 1em 'JetBrains Mono Variable'", "→"],
+  ["400 1em 'Jost'", "a"],
+  ["600 1em 'Jost'", "a"],
+  ["400 1em 'Ioskeley Mono Term'", "a"],
 ];
 
 /** Long enough for files read from the app bundle, short enough that a broken one only delays the window a moment. */

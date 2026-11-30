@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { isDialogOpen, isTypingTarget, useKeydown, useNow } from "../../../lib/keys";
-import { keyLabel, matches, SHORTCUTS } from "../../../lib/shortcuts";
-import { Button, DASHBOARD_COLUMN, EmptyState, Input, Kbd, labelClass, queryState } from "../../../ui/index";
+import { matches, SHORTCUTS } from "../../../lib/shortcuts";
+import { Button, DASHBOARD_COLUMN, EmptyState, Input, Kbd, labelClass, queryState, KeyText } from "../../../ui/index";
 import { ActiveCard } from "../ActiveCard/ActiveCard";
 import { EngagementDialog } from "../EngagementDialog/EngagementDialog";
 import { PastTable, matchesSearch } from "../PastTable/PastTable";
@@ -36,7 +36,7 @@ export function Dashboard() {
       <header className="dashboard__head">
         <h1 className="dashboard__title">Engagements</h1>
         <Button variant="primary" onClick={() => setCreating(true)}>
-          New engagement <Kbd variant="inline" aria-hidden>{keyLabel(SHORTCUTS.newEngagement)}</Kbd>
+          New engagement <Kbd variant="inline" aria-hidden><KeyText keys={SHORTCUTS.newEngagement} /></Kbd>
         </Button>
       </header>
 

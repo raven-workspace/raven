@@ -17,43 +17,43 @@ colors:
   warn: "#e0a030"
 typography:
   title:
-    fontFamily: "Instrument Sans Variable, Instrument Sans Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "20px"
     fontWeight: 600
     lineHeight: "28px"
   heading:
-    fontFamily: "Instrument Sans Variable, Instrument Sans Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "15px"
     fontWeight: 600
     lineHeight: "22px"
   body:
-    fontFamily: "Instrument Sans Variable, Instrument Sans Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: "20px"
   code:
-    fontFamily: "JetBrains Mono Variable, ui-monospace, monospace"
+    fontFamily: "Ioskeley Mono Term, ui-monospace, monospace"
     fontSize: "13px"
     fontWeight: 400
     lineHeight: "20px"
   meta:
-    fontFamily: "Instrument Sans Variable, Instrument Sans Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "13px"
     fontWeight: 400
     lineHeight: "18px"
   label:
-    fontFamily: "Instrument Sans Variable, Instrument Sans Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "12px"
     fontWeight: 600
     lineHeight: "16px"
     letterSpacing: "0.08em"
   read-title:
-    fontFamily: "Instrument Sans Variable, Instrument Sans Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "24px"
     fontWeight: 600
     lineHeight: "32px"
   read:
-    fontFamily: "Instrument Sans Variable, Instrument Sans Fallback, -apple-system, system-ui, sans-serif"
+    fontFamily: "Jost, Ioskeley Mono Term Keys, Jost Fallback, -apple-system, system-ui, sans-serif"
     fontSize: "15px"
     fontWeight: 400
     lineHeight: "26px"
@@ -144,7 +144,7 @@ The Manual is the one reading surface, and it adds two reading roles that nothin
 | meta | 13 / 18 | 400 | UI | Helper text, secondary row lines, hint labels, warnings, empty-state text, field labels |
 | label | 12 / 16 | 600, uppercase, +0.08em | UI | Section labels only |
 
-**Fonts.** UI is Instrument Sans Variable and Mono is JetBrains Mono Variable, both bundled. While Instrument Sans loads, "Instrument Sans Fallback" stands in: local Arial scaled to Instrument Sans's widths and vertical metrics (`size-adjust` 101.7%, ascent 95.4%, descent 24.6%), so the swap doesn't reflow text. It isn't a separate typeface; never set it directly.
+**Fonts.** UI is Jost (variable, weight 100–900, upright and italic) and Mono is Ioskeley Mono Term, the Term build, so every glyph is one cell (400, 500, 600, 700 and italic), both bundled from `src/assets/fonts`. Mono sets code, data, every key hint and the terminal. While Jost loads, "Jost Fallback" stands in: local Arial scaled to Jost's widths and vertical metrics (`size-adjust` 95.9%, ascent 111.5%, descent 39.1%), so the swap doesn't reflow text. Jost has no key glyphs, so "Ioskeley Mono Term Keys" fills them in: the mono file, limited by `unicode-range` to the arrows and ⌃ ⌘ ⌥ ⇧ ⇥ ↵ ⌫ ⌦ ⎋, for a key that sits in a sentence. A key hint is still set wholly in mono, through `KeyText`. It isn't a separate typeface; never set it directly.
 
 ### Named Rules
 
@@ -220,7 +220,7 @@ Motion only explains a change: what opened, which tab is now selected. It is sho
 
 The lock screen (and the one-time setup screen, which shares it) is the one place Raven performs. It is sparse, seen once per session, and has nothing to compete with, so it is the single exception to "accent is meaning" and "no decorative motion". Nothing here sets a precedent for other views.
 
-- **Ciphertext field.** A canvas of faint hex pairs (`--line`, `--line-2`, rarely `--line-strong`) in JetBrains Mono, with a dithered clearing round the form. It decodes outward from the form once on entry (about 1s), then holds still.
+- **Ciphertext field.** A canvas of faint hex pairs (`--line`, `--line-2`, rarely `--line-strong`) in Ioskeley Mono Term, with a dithered clearing round the form. It decodes outward from the form once on entry (about 1s), then holds still.
 - **Wordmark.** The full-width wordmark is the screen's only wordmark (the title bar carries none here). Each letter cycles through cipher glyphs, then snaps to its shape.
 - **Pulse.** Each keystroke sends an accent ring out from the focused password field's centre. A wrong password sends a `--warn` ring and a small shake; a setup validation error sends the `--warn` ring.
 - **Sweep.** On unlock, and when setup creates the vault, an accent ring clears the field outward from the password field and reveals the app (about 400ms). It plays over the app and never delays it.
@@ -279,8 +279,8 @@ One `HintLine` component; feature code never builds hint strings.
 - Hints are separated by 24px of space: no middots, bullets or dividers.
 - A single line that never wraps. Each hint has a priority. When the container is too narrow, the lowest-priority hints drop out, and a final `?` hint opens the full list.
 - At most 5 hints visible. The primary action comes first and Esc/close last.
-- **Kbd:** 20px tall, at least 20px wide, 12px JetBrains Mono, `--fg-2` on `--surface`, with a `--line-strong` border.
-  - Modifier and arrow keys are symbols (⌘ ⌥ ⇧ ↵ ⇥ → ←).
+- **Kbd:** 20px tall, at least 20px wide, 12px Ioskeley Mono Term, `--fg-2` on `--surface`, with a `--line-strong` border.
+  - Modifier and arrow keys are symbols (⌘ ⌥ ⇧ ↵ ⇥ → ←). In a key hint, Shift is drawn as Phosphor's `ArrowFatUp` (`KeyText`, `src/ui`), 1em square, and read to screen readers as ⇧; the design spec's 󰜷 is overridden (RAV-184).
   - Named keys are words in Title case (`Esc`, `Tab`, `Space`).
   - A range is one cap: `⌥1–6`.
 - Shortcuts also live in the tooltips of the controls they trigger, so hint lines stay short.

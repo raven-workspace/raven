@@ -10,8 +10,8 @@ Generated from Cargo.lock, package-lock.json and third-party/built-in.json by
 
 1. Built into Raven: 10
 2. Rust crates: 573
-3. npm packages: 198
-4. Licence texts: 333
+3. npm packages: 196
+4. Licence texts: 331
 
 1. Built into Raven
 ===================
@@ -58,15 +58,15 @@ OpenSSL 3.6.3
     https://www.openssl.org
     SQLCipher's cryptography, compiled by openssl-src
 
-Instrument Sans static instances of the variable font
-    Licence: OFL-1.1. Text [325]
-    https://github.com/google/fonts/tree/main/ofl/instrumentsans
-    Embedded in the exam PDF
+Jost 3.7
+    Licence: OFL-1.1. Text [324]
+    https://github.com/indestructible-type/Jost
+    The interface font, and the exam PDF's text
 
-JetBrains Mono 2.304
+Ioskeley Mono Term 2.2.0
     Licence: OFL-1.1. Text [323]
-    https://github.com/JetBrains/JetBrainsMono
-    Embedded in the exam PDF
+    https://github.com/ahatem/IoskeleyMono
+    The code, key hint and terminal font, and the exam PDF's code
 
 2. Rust crates
 ==============
@@ -680,7 +680,7 @@ fnv 1.0.7
     https://github.com/servo/rust-fnv
 
 foldhash 0.2.0
-    Licence: Zlib. Text [332]
+    Licence: Zlib. Text [330]
     https://github.com/orlp/foldhash
 
 font-types 0.11.3
@@ -940,67 +940,67 @@ ico 0.6.0
     https://github.com/mdsteele/rust-ico
 
 icu_collator 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_collator_data 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_collections 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_locale 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_locale_core 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_locale_data 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_locale_fallback 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_locale_fallback_data 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_normalizer 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_normalizer_data 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_properties 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_properties_data 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_provider 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_provider_blob 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_segmenter 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 icu_segmenter_data 2.4.0
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 ident_case 1.0.1
@@ -1100,7 +1100,7 @@ kurbo 0.13.1
     https://github.com/linebender/kurbo
 
 libbz2-rs-sys 0.2.7
-    Licence: bzip2-1.0.6. Text [333]
+    Licence: bzip2-1.0.6. Text [331]
     https://github.com/trifectatechfoundation/libbzip2-rs
 
 libc 0.2.191
@@ -1144,7 +1144,7 @@ lipsum 0.9.1
     https://github.com/mgeisler/lipsum/
 
 litemap 0.8.3
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 lock_api 0.4.14
@@ -1408,7 +1408,7 @@ postcard 1.2.0
     https://github.com/jamesmunns/postcard
 
 potential_utf 0.1.6
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 powerfmt 0.2.1
@@ -1732,7 +1732,7 @@ slab 0.4.12
     https://github.com/tokio-rs/slab
 
 slotmap 1.1.1
-    Licence: Zlib. Text [331]
+    Licence: Zlib. Text [329]
     https://github.com/orlp/slotmap
 
 smallvec 1.16.4
@@ -1928,7 +1928,7 @@ tiny-skia-path 0.12.0
     https://github.com/linebender/tiny-skia/tree/master/path
 
 tinystr 0.8.5
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 tinyvec 1.13.3
@@ -2088,7 +2088,7 @@ unicode-ccc 0.4.0
     https://github.com/RazrFalcon/unicode-ccc
 
 unicode-ident 1.0.27
-    Licence: (MIT OR Apache-2.0) AND Unicode-3.0 (used under MIT AND Unicode-3.0). Text [272] [327]
+    Licence: (MIT OR Apache-2.0) AND Unicode-3.0 (used under MIT AND Unicode-3.0). Text [272] [325]
     https://github.com/dtolnay/unicode-ident
 
 unicode-math-class 0.1.0
@@ -2096,11 +2096,11 @@ unicode-math-class 0.1.0
     https://github.com/typst/unicode-math-class
 
 unicode-normalization 0.1.26
-    Licence: (MIT OR Apache-2.0) AND Unicode-3.0 (used under MIT AND Unicode-3.0). Text [95] [327]
+    Licence: (MIT OR Apache-2.0) AND Unicode-3.0 (used under MIT AND Unicode-3.0). Text [95] [325]
     https://github.com/unicode-rs/unicode-normalization
 
 unicode-properties 0.1.5
-    Licence: (MIT OR Apache-2.0) AND Unicode-3.0 (used under MIT AND Unicode-3.0). Text [95] [328]
+    Licence: (MIT OR Apache-2.0) AND Unicode-3.0 (used under MIT AND Unicode-3.0). Text [95] [326]
     https://github.com/unicode-rs/unicode-properties
 
 unicode-script 0.5.9
@@ -2252,7 +2252,7 @@ write16 1.0.0
     https://github.com/hsivonen/write16
 
 writeable 0.6.4
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 wry 0.57.1
@@ -2280,11 +2280,11 @@ yaml-rust 0.4.5
     https://github.com/chyh1990/yaml-rust
 
 yoke 0.8.4
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 yoke-derive 0.8.4
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 zbus 5.19.0
@@ -2312,11 +2312,11 @@ zerocopy-derive 0.8.63
     https://github.com/google/zerocopy
 
 zerofrom 0.1.8
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 zerofrom-derive 0.1.8
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 zeroize 1.9.1
@@ -2324,19 +2324,19 @@ zeroize 1.9.1
     https://github.com/RustCrypto/utils
 
 zerotrie 0.2.5
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 zerovec 0.11.9
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 zerovec-derive 0.11.7
-    Licence: Unicode-3.0. Text [329]
+    Licence: Unicode-3.0. Text [327]
     https://github.com/unicode-org/icu4x
 
 zlib-rs 0.6.8
-    Licence: Zlib. Text [330]
+    Licence: Zlib. Text [328]
     https://github.com/trifectatechfoundation/zlib-rs
 
 zmij 1.0.23
@@ -2393,14 +2393,6 @@ zvariant_utils 4.2.0
 @floating-ui/utils 0.2.12
     Licence: MIT. Text [235]
     https://github.com/floating-ui/floating-ui
-
-@fontsource-variable/instrument-sans 5.3.0
-    Licence: OFL-1.1. Text [326]
-    https://github.com/fontsource/font-files
-
-@fontsource-variable/jetbrains-mono 5.3.0
-    Licence: OFL-1.1. Text [324]
-    https://github.com/fontsource/font-files
 
 @lit-labs/ssr-dom-shim 1.6.0
     Licence: BSD-3-Clause. Text [19]
@@ -14714,7 +14706,10 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 [323] OFL-1.1
 ----------------------------------------------------------------------------------------------------
 
-Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+Copyright 2015-2026, Renzhi Li (aka. Belleve Invis, belleve@typeof.net).
+
+Ioskeley Mono 2.2.0 (https://github.com/ahatem/IoskeleyMono), the Term build, built on
+Iosevka 34.4.0 (https://github.com/be5invis/Iosevka).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -14812,105 +14807,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 [324] OFL-1.1
 ----------------------------------------------------------------------------------------------------
 
-Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
-
-This Font Software is licensed under the SIL Open Font License, Version 1.1.
-This license is copied below, and is also available with a FAQ at:
-http://scripts.sil.org/OFL
-
-
------------------------------------------------------------
-SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
------------------------------------------------------------
-
-PREAMBLE
-The goals of the Open Font License (OFL) are to stimulate worldwide
-development of collaborative font projects, to support the font creation
-efforts of academic and linguistic communities, and to provide a free and
-open framework in which fonts may be shared and improved in partnership
-with others.
-
-The OFL allows the licensed fonts to be used, studied, modified and
-redistributed freely as long as they are not sold by themselves. The
-fonts, including any derivative works, can be bundled, embedded,
-redistributed and/or sold with any software provided that any reserved
-names are not used by derivative works. The fonts and derivatives,
-however, cannot be released under any other type of license. The
-requirement for fonts to remain under this license does not apply
-to any document created using the fonts or their derivatives.
-
-DEFINITIONS
-"Font Software" refers to the set of files released by the Copyright
-Holder(s) under this license and clearly marked as such. This may
-include source files, build scripts and documentation.
-
-"Reserved Font Name" refers to any names specified as such after the
-copyright statement(s).
-
-"Original Version" refers to the collection of Font Software components as
-distributed by the Copyright Holder(s).
-
-"Modified Version" refers to any derivative made by adding to, deleting,
-or substituting -- in part or in whole -- any of the components of the
-Original Version, by changing formats or by porting the Font Software to a
-new environment.
-
-"Author" refers to any designer, engineer, programmer, technical
-writer or other person who contributed to the Font Software.
-
-PERMISSION & CONDITIONS
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of the Font Software, to use, study, copy, merge, embed, modify,
-redistribute, and sell modified and unmodified copies of the Font
-Software, subject to the following conditions:
-
-1) Neither the Font Software nor any of its individual components,
-in Original or Modified Versions, may be sold by itself.
-
-2) Original or Modified Versions of the Font Software may be bundled,
-redistributed and/or sold with any software, provided that each copy
-contains the above copyright notice and this license. These can be
-included either as stand-alone text files, human-readable headers or
-in the appropriate machine-readable metadata fields within text or
-binary files as long as those fields can be easily viewed by the user.
-
-3) No Modified Version of the Font Software may use the Reserved Font
-Name(s) unless explicit written permission is granted by the corresponding
-Copyright Holder. This restriction only applies to the primary font name as
-presented to the users.
-
-4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
-Software shall not be used to promote, endorse or advertise any
-Modified Version, except to acknowledge the contribution(s) of the
-Copyright Holder(s) and the Author(s) or with their explicit written
-permission.
-
-5) The Font Software, modified or unmodified, in part or in whole,
-must be distributed entirely under this license, and must not be
-distributed under any other license. The requirement for fonts to
-remain under this license does not apply to any document created
-using the Font Software.
-
-TERMINATION
-This license becomes null and void if any of the above conditions are
-not met.
-
-DISCLAIMER
-THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
-OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
-COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
-INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
-DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
-OTHER DEALINGS IN THE FONT SOFTWARE.
-
-----------------------------------------------------------------------------------------------------
-[325] OFL-1.1
-----------------------------------------------------------------------------------------------------
-
-Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
+Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -15005,105 +14902,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ----------------------------------------------------------------------------------------------------
-[326] OFL-1.1
-----------------------------------------------------------------------------------------------------
-
-Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans) InstrumentSans-Italic[wdth,wght].ttf: Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
-
-This Font Software is licensed under the SIL Open Font License, Version 1.1.
-This license is copied below, and is also available with a FAQ at:
-http://scripts.sil.org/OFL
-
-
------------------------------------------------------------
-SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
------------------------------------------------------------
-
-PREAMBLE
-The goals of the Open Font License (OFL) are to stimulate worldwide
-development of collaborative font projects, to support the font creation
-efforts of academic and linguistic communities, and to provide a free and
-open framework in which fonts may be shared and improved in partnership
-with others.
-
-The OFL allows the licensed fonts to be used, studied, modified and
-redistributed freely as long as they are not sold by themselves. The
-fonts, including any derivative works, can be bundled, embedded,
-redistributed and/or sold with any software provided that any reserved
-names are not used by derivative works. The fonts and derivatives,
-however, cannot be released under any other type of license. The
-requirement for fonts to remain under this license does not apply
-to any document created using the fonts or their derivatives.
-
-DEFINITIONS
-"Font Software" refers to the set of files released by the Copyright
-Holder(s) under this license and clearly marked as such. This may
-include source files, build scripts and documentation.
-
-"Reserved Font Name" refers to any names specified as such after the
-copyright statement(s).
-
-"Original Version" refers to the collection of Font Software components as
-distributed by the Copyright Holder(s).
-
-"Modified Version" refers to any derivative made by adding to, deleting,
-or substituting -- in part or in whole -- any of the components of the
-Original Version, by changing formats or by porting the Font Software to a
-new environment.
-
-"Author" refers to any designer, engineer, programmer, technical
-writer or other person who contributed to the Font Software.
-
-PERMISSION & CONDITIONS
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of the Font Software, to use, study, copy, merge, embed, modify,
-redistribute, and sell modified and unmodified copies of the Font
-Software, subject to the following conditions:
-
-1) Neither the Font Software nor any of its individual components,
-in Original or Modified Versions, may be sold by itself.
-
-2) Original or Modified Versions of the Font Software may be bundled,
-redistributed and/or sold with any software, provided that each copy
-contains the above copyright notice and this license. These can be
-included either as stand-alone text files, human-readable headers or
-in the appropriate machine-readable metadata fields within text or
-binary files as long as those fields can be easily viewed by the user.
-
-3) No Modified Version of the Font Software may use the Reserved Font
-Name(s) unless explicit written permission is granted by the corresponding
-Copyright Holder. This restriction only applies to the primary font name as
-presented to the users.
-
-4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
-Software shall not be used to promote, endorse or advertise any
-Modified Version, except to acknowledge the contribution(s) of the
-Copyright Holder(s) and the Author(s) or with their explicit written
-permission.
-
-5) The Font Software, modified or unmodified, in part or in whole,
-must be distributed entirely under this license, and must not be
-distributed under any other license. The requirement for fonts to
-remain under this license does not apply to any document created
-using the Font Software.
-
-TERMINATION
-This license becomes null and void if any of the above conditions are
-not met.
-
-DISCLAIMER
-THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
-OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
-COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
-INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
-DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
-OTHER DEALINGS IN THE FONT SOFTWARE.
-
-----------------------------------------------------------------------------------------------------
-[327] Unicode-3.0
+[325] Unicode-3.0
 ----------------------------------------------------------------------------------------------------
 
 UNICODE LICENSE V3
@@ -15147,7 +14946,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ----------------------------------------------------------------------------------------------------
-[328] Unicode-3.0
+[326] Unicode-3.0
 ----------------------------------------------------------------------------------------------------
 
 UNICODE LICENSE V3
@@ -15191,7 +14990,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ----------------------------------------------------------------------------------------------------
-[329] Unicode-3.0
+[327] Unicode-3.0
 ----------------------------------------------------------------------------------------------------
 
 UNICODE LICENSE V3
@@ -15242,7 +15041,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 ----------------------------------------------------------------------------------------------------
-[330] Zlib
+[328] Zlib
 ----------------------------------------------------------------------------------------------------
 
 (C) 2024 Trifecta Tech Foundation
@@ -15266,7 +15065,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 
 ----------------------------------------------------------------------------------------------------
-[331] Zlib
+[329] Zlib
 ----------------------------------------------------------------------------------------------------
 
 Copyright (c) 2021 Orson Peters <orsonpeters@gmail.com>
@@ -15290,7 +15089,7 @@ the following restrictions:
  3. This notice may not be removed or altered from any source distribution.
 
 ----------------------------------------------------------------------------------------------------
-[332] Zlib
+[330] Zlib
 ----------------------------------------------------------------------------------------------------
 
 Copyright (c) 2024 Orson Peters
@@ -15314,7 +15113,7 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 
 ----------------------------------------------------------------------------------------------------
-[333] bzip2-1.0.6
+[331] bzip2-1.0.6
 ----------------------------------------------------------------------------------------------------
 
 --------------------------------------------------------------------------

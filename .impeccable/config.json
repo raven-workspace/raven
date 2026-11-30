@@ -7,33 +7,33 @@
     "ignoreValues": [
       {
         "rule": "overused-font",
-        "value": "instrument sans",
+        "value": "jost",
         "createdAt": "2026-11-10T04:10:57.734Z",
-        "reason": "PRODUCT.md brand commitment pins Instrument Sans as the interface font"
+        "reason": "PRODUCT.md brand commitment pins Jost as the interface font"
       },
       {
         "rule": "design-system-font",
-        "value": "instrument sans",
+        "value": "jost",
         "createdAt": "2026-11-12T00:05:18.456Z",
-        "reason": "agent: DESIGN.md declares Instrument Sans Variable / JetBrains Mono Variable; static Google Fonts names in decision mocks are the same families"
+        "reason": "agent: DESIGN.md declares Jost / Ioskeley Mono Term"
       },
       {
         "rule": "design-system-font",
-        "value": "jetbrains mono",
+        "value": "ioskeley mono term",
         "createdAt": "2026-11-12T00:05:18.474Z",
-        "reason": "agent: DESIGN.md declares Instrument Sans Variable / JetBrains Mono Variable; static Google Fonts names in decision mocks are the same families"
+        "reason": "agent: DESIGN.md declares Jost / Ioskeley Mono Term"
       },
       {
         "rule": "design-system-font",
         "value": "sans\",system-ui,sans-serif",
         "createdAt": "2026-11-12T00:05:18.510Z",
-        "reason": "agent: DESIGN.md declares Instrument Sans Variable / JetBrains Mono Variable; static Google Fonts names in decision mocks are the same families"
+        "reason": "agent: DESIGN.md declares Jost / Ioskeley Mono Term; this is the tail of a font stack, not a family"
       },
       {
         "rule": "design-system-font",
-        "value": "instrument sans fallback",
+        "value": "jost fallback",
         "createdAt": "2026-11-23T18:21:05.235Z",
-        "reason": "agent: metric-adjusted @font-face stand-in (local Arial) for DESIGN.md's Instrument Sans while it loads; not a separate font choice"
+        "reason": "agent: metric-adjusted @font-face stand-in (local Arial) for DESIGN.md's Jost while it loads; not a separate font choice"
       },
       {
         "rule": "low-contrast",

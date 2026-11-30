@@ -4,7 +4,7 @@
 // title, heading, read-title and label). `code` is the monospace role: it also sets the family and turns ligatures off.
 $weighted-roles: (title, heading, read-title, label);
 
-// JetBrains Mono with ligatures off: `!=` drawn as one glyph misleads anyone retyping a command.
+// The mono face with ligatures off: `!=` drawn as one glyph misleads anyone retyping a command.
 @mixin mono {
   font-family: var(--font-mono);
   font-variant-ligatures: none;

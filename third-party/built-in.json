@@ -66,20 +66,20 @@
       "use": "SQLCipher's cryptography, compiled by openssl-src"
     },
     {
-      "name": "Instrument Sans",
-      "version": "static instances of the variable font",
-      "url": "https://github.com/google/fonts/tree/main/ofl/instrumentsans",
+      "name": "Jost",
+      "version": "3.7",
+      "url": "https://github.com/indestructible-type/Jost",
       "license": "OFL-1.1",
-      "files": ["src-tauri/fonts/InstrumentSans-OFL.txt"],
-      "use": "Embedded in the exam PDF"
+      "files": ["src-tauri/fonts/Jost-OFL.txt"],
+      "use": "The interface font, and the exam PDF's text"
     },
     {
-      "name": "JetBrains Mono",
-      "version": "2.304",
-      "url": "https://github.com/JetBrains/JetBrainsMono",
+      "name": "Ioskeley Mono Term",
+      "version": "2.2.0",
+      "url": "https://github.com/ahatem/IoskeleyMono",
       "license": "OFL-1.1",
-      "files": ["src-tauri/fonts/JetBrainsMono-OFL.txt"],
-      "use": "Embedded in the exam PDF"
+      "files": ["src-tauri/fonts/IoskeleyMono-OFL.txt"],
+      "use": "The code, key hint and terminal font, and the exam PDF's code"
     }
   ]
 }

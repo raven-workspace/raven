@@ -2,7 +2,8 @@
  * Every Raven shortcut, defined once with a key per OS (docs/specs/terminal.md §3). Handlers match key events with
  * `matches`, and tooltips, hint lines and the Shortcuts popover show `keyLabel`, so the two can't drift apart.
  *
- * A shortcut is written as macOS draws it ("⌘K", "⌘⇧C", "⌥⌘1", "^`", "A"). The Linux key follows from the rule:
+ * A shortcut is written as macOS draws it ("⌘K", "⌘⇧C", "⌥⌘1", "^`", "A"), with ⇧ for Shift; a key hint draws that ⇧
+ * as Phosphor's ArrowFatUp (KeyText, src/ui). The Linux key follows from the rule:
  * - outside a terminal pane, Ctrl replaces ⌘ (⌘K is Ctrl+K);
  * - inside a terminal pane, plain Ctrl belongs to the shell, so ⌘ becomes Ctrl+Shift (⌘C is Ctrl+Shift+C);
  * - a ⌘ chord that already has Shift becomes Ctrl+Alt in both (⌘⇧C is Ctrl+Alt+C);

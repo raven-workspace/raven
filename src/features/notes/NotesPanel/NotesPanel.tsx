@@ -1,8 +1,8 @@
 import { useEffect, useRef, type MouseEvent } from "react";
 import { isDialogOpen, isRavenEscape } from "../../../lib/keys";
-import { keyLabel, matches, SHORTCUTS } from "../../../lib/shortcuts";
+import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import type { Engagement } from "../../../types/engagement";
-import { BELOW_TITLE_BAR, Kbd, Toolbar, labelClass, useDrawerPresence } from "../../../ui/index";
+import { BELOW_TITLE_BAR, Kbd, Toolbar, labelClass, useDrawerPresence, KeyText } from "../../../ui/index";
 import { cx } from "../../../lib/cx";
 import { useHosts } from "../../hosts/queries";
 import { NoteEditor } from "../NoteEditor/NoteEditor";
@@ -143,7 +143,7 @@ function PanelBody({
               Engagement
             </Segment>
           </div>
-          <Kbd aria-hidden>{keyLabel(SHORTCUTS.notesScope)}</Kbd>
+          <Kbd aria-hidden><KeyText keys={SHORTCUTS.notesScope} /></Kbd>
         </Toolbar>
       </header>
       <NoteEditor target={target} textRef={textRef} className="notes-panel__editor" />

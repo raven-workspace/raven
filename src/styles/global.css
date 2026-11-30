@@ -5,18 +5,75 @@
 @import "./tokens.css";
 
 /*
- * JetBrains Mono's own arrows, box drawing, blocks and geometric shapes (U+2190–21FF, U+2500–25FF). The @fontsource
- * subsets leave them out, so they fell back to another font whose ▶ ◀ are wider than one cell and pushed text diagrams
- * out of line. Same family name, so it fills in only these code points; every glyph is one 600-unit cell. OFL 1.1
- * (src/assets/fonts/JetBrainsMono-OFL.txt), cut from the variable font with its weight axis.
+ * The bundled faces (DESIGN.md Typography), read from the app bundle: nothing comes from the network.
+ *
+ * Jost for the interface: one variable file per style, weight 100–900. OFL 1.1 (src/assets/fonts/Jost-OFL.txt).
+ *
+ * Ioskeley Mono Term for code, data, key hints and the terminal: the Term build, so every glyph is one cell, arrows and
+ * key symbols included, and text diagrams stay in line. Static weights, the ones Raven sets: 400, 500, 600, 700 for the
+ * terminal's bold, and a real italic for code comments. OFL 1.1 (src/assets/fonts/IoskeleyMono-OFL.txt).
  */
 @font-face {
-  font-family: "JetBrains Mono Variable";
+  font-family: "Jost";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 800;
-  src: url("../assets/fonts/jetbrains-mono-symbols.woff2") format("woff2-variations");
-  unicode-range: U+2190-21FF, U+2500-25FF;
+  font-weight: 100 900;
+  src: url("../assets/fonts/jost-upright.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Jost";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../assets/fonts/jost-italic.woff2") format("woff2");
+}
+/*
+ * Jost has no key glyphs. Where one sits in interface text (a copy guard's "Press ⌘↵ again"), these code points come
+ * from the mono face's file instead of whatever system font has them: ⌃ ⌘ ⌥ ⇧ ⇥ ↵ ⌫ ⌦ ⎋ and the arrows. A key hint
+ * itself is set wholly in --font-mono, through KeyText (src/ui), which draws Shift as an icon.
+ */
+@font-face {
+  font-family: "Ioskeley Mono Term Keys";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../assets/fonts/ioskeley-mono-term-regular.woff2") format("woff2");
+  unicode-range: U+2190-21FF, U+2303-2326, U+238B, U+2423;
+}
+@font-face {
+  font-family: "Ioskeley Mono Term";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("../assets/fonts/ioskeley-mono-term-regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Ioskeley Mono Term";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("../assets/fonts/ioskeley-mono-term-medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Ioskeley Mono Term";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url("../assets/fonts/ioskeley-mono-term-semibold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Ioskeley Mono Term";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url("../assets/fonts/ioskeley-mono-term-bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Ioskeley Mono Term";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400;
+  src: url("../assets/fonts/ioskeley-mono-term-italic.woff2") format("woff2");
 }
 
 /* Ink theme for highlight.js: muted greys, the accent only for keywords. */

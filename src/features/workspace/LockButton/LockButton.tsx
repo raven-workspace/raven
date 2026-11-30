@@ -1,8 +1,8 @@
 import { Lock } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
 import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { ariaKeys, keyLabel, SHORTCUTS, type Shortcut } from "../../../lib/shortcuts";
-import { IconButton } from "../../../ui/index";
+import { ariaKeys, SHORTCUTS, type Shortcut } from "../../../lib/shortcuts";
+import { IconButton, KeyText } from "../../../ui/index";
 import { MENU, MENU_ITEM, MENU_ITEM_DESTRUCTIVE, walkMenuItems } from "../../../ui/menu";
 import "./LockButton.scss";
 
@@ -30,7 +30,7 @@ export function LockButton({ onLock, onLockAndClear }: { onLock: () => void; onL
   const item = (label: string, keys: Shortcut, className: string, action: () => void) => (
     <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys(keys)} className={`${className} lock-button__item`} onClick={() => pick(action)}>
       <span>{label}</span>
-      <span className="lock-button__key">{keyLabel(keys)}</span>
+      <span className="lock-button__key"><KeyText keys={keys} /></span>
     </button>
   );
   return (

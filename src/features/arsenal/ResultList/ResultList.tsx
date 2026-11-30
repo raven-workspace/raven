@@ -1,5 +1,6 @@
 import type { HTMLAttributes, Ref } from "react";
-import { labelClass } from "../../../ui/index";
+import type { Keys } from "../../../lib/shortcuts";
+import { KeyText, labelClass } from "../../../ui/index";
 import { cx } from "../../../lib/cx";
 import "./ResultList.scss";
 
@@ -8,8 +9,10 @@ export interface ResultRow {
   id: string;
   title: string;
   tag: string;
-  /** The tag is a tool name. */
+  /** The tag is set in mono: a tool name or a key. */
   mono?: boolean;
+  /** The tag is this key, shown through KeyText (Shift drawn as an icon, read as ⇧); `tag` holds it as text. */
+  keys?: Keys;
   /** The tag goes on its own line under the title, so a narrow list keeps the whole title. */
   stack?: boolean;
 }
@@ -48,7 +51,7 @@ export function ResultList<R extends ResultRow>({ id, label, groups, selected, o
         className={cx("result-list__row", r.stack && "result-list__row--stack")}
       >
         <span className="result-list__title">{r.title}</span>
-        {r.tag && <span className={cx("result-list__tag", r.mono && "result-list__tag--mono", r.stack && "result-list__tag--stack")}>{r.tag}</span>}
+        {r.tag && <span className={cx("result-list__tag", r.mono && "result-list__tag--mono", r.stack && "result-list__tag--stack")}>{r.keys ? <KeyText keys={r.keys} /> : r.tag}</span>}
       </div>
     );
   };

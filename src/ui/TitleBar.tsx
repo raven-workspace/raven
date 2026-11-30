@@ -9,6 +9,7 @@ import { usePageShortcutsStore } from "./pageShortcuts";
 import { cx } from "../lib/cx";
 import { hasNativeTitleBar } from "../lib/platform";
 import { Kbd } from "./Kbd";
+import { KeyText } from "./KeyText";
 import { Tooltip } from "./Tooltip";
 import "./IconButton.scss";
 import "./TitleBar.scss";
@@ -85,7 +86,7 @@ export function TitleBarButton({
     >
       {Glyph && <Glyph size={16} weight="regular" aria-hidden />}
       {children}
-      <Kbd variant="inline" aria-hidden="true">{keyLabel(hint)}</Kbd>
+      <Kbd variant="inline" aria-hidden="true"><KeyText keys={hint} /></Kbd>
     </button>
   );
 }
@@ -106,7 +107,7 @@ export function TitleBarIconButton({
   onClick?: () => void;
 }) {
   return (
-    <Tooltip side="bottom" content={<span>{label}{shortcut && <span className="tooltip__key">{keyLabel(shortcut)}</span>}</span>}>
+    <Tooltip side="bottom" content={<span>{label}{shortcut && <span className="tooltip__key"><KeyText keys={shortcut} /></span>}</span>}>
       <button
         type="button"
         aria-label={label}

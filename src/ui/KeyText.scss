@@ -1,0 +1,30 @@
+@use "@/styles/abstracts" as *;
+
+@layer components {
+  // Inline, so a key reads as one run of text; relative, so the spoken copy never escapes a scroller.
+  .key-text {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  // Shift: 1em square, so it scales with the key's type. Wider than a 0.6em mono cell, so the arrow stays legible
+  // beside ⌘ in a 12px cap.
+  .key-text__shift {
+    width: 1em;
+    height: 1em;
+  }
+
+  // Screen readers only: ⇧, which they say as "shift".
+  .key-text__spoken {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border-width: 0;
+  }
+}

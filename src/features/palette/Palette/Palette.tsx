@@ -45,7 +45,9 @@ const paletteRow = (result: PaletteResult): PaletteRow => ({
     // An action's own key, as its tooltip would show it.
     : result.type === "action" ? keyLabel(result.keys)
     : result.type,
-  mono: result.type === "command",
+  // An action's key is a key hint: set in mono, through KeyText, which draws Shift as an icon.
+  mono: result.type === "command" || result.type === "action",
+  ...(result.type === "action" ? { keys: result.keys } : {}),
   // A Manual hit's matching line goes under its title, so the title stays whole.
   stack: result.type === "manual",
 });

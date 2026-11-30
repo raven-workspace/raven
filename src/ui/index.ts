@@ -9,6 +9,7 @@ export { Field, type FieldProps } from "./Field";
 export { Panel, type PanelProps } from "./Panel";
 export { Dialog, type DialogProps } from "./Dialog";
 export { Kbd, type KbdProps } from "./Kbd";
+export { KeyText } from "./KeyText";
 export { EmptyState, type EmptyStateProps } from "./EmptyState";
 export { DASHBOARD_COLUMN, SETTINGS_COLUMN, type PageColumn } from "./pageColumns";
 export { BELOW_TITLE_BAR, TitleBar, TitleBarButton, TitleBarGroup, TitleBarIconButton, TitleBarShortcuts, type TitleBarProps } from "./TitleBar";

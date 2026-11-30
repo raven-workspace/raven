@@ -15,7 +15,7 @@ function token(name: string): string {
 describe("terminal options (design spec §2.4)", () => {
   it("draws as the spec says", () => {
     expect(TERMINAL_OPTIONS).toMatchObject({
-      fontFamily: '"JetBrains Mono Variable", ui-monospace, monospace',
+      fontFamily: '"Ioskeley Mono Term", ui-monospace, monospace',
       fontSize: 13,
       cursorStyle: "block",
       cursorBlink: false,
@@ -25,9 +25,9 @@ describe("terminal options (design spec §2.4)", () => {
     });
   });
 
-  it("draws 20px rows over JetBrains Mono's 17px glyph (RAV-124)", () => {
+  it("draws 20px rows over Ioskeley Mono Term's 16px glyph (RAV-124)", () => {
     expect(TERMINAL_ROW_PX).toBe(20);
-    expect(TERMINAL_GLYPH_PX).toBe(17);
+    expect(TERMINAL_GLYPH_PX).toBe(16);
     // xterm.js's cell height is floor(device glyph height × lineHeight): whole rows at 1×, 2× and 3×, never a pixel short.
     for (const scale of [1, 2, 3]) {
       expect(Math.floor(TERMINAL_GLYPH_PX * scale * TERMINAL_OPTIONS.lineHeight) / scale, `at ${scale}×`).toBe(20);

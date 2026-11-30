@@ -326,6 +326,7 @@ describe("showing the keys", () => {
 
   it("and the macOS key on macOS, as drawn", () => {
     render(<HintUnit hint={{ keys: SHORTCUTS.redo, label: "redo", priority: 1 }} />);
-    expect(screen.getByText("⇧⌘Z")).toBeInTheDocument();
+    // Shift is drawn as an icon (KeyText); the text around it is the rest of the key.
+    expect(screen.getByText("⌘Z")).toBeInTheDocument();
   });
 });

@@ -54,7 +54,7 @@ export function CipherBackdrop({ ref, front, onClosed }: { ref?: Ref<CipherHandl
       if (m) field.layout(m.clear, m.origin, intro);
       laidOut = true;
     };
-    // The glyphs are JetBrains Mono: wait for it, or the intro starts in the fallback face.
+    // The glyphs are the mono face: wait for it, or the intro starts in the fallback face.
     const fonts = document.fonts?.load(field.fontSpec).catch(() => undefined) ?? Promise.resolve();
     const closeIn = onClosedRef.current;
     void fonts.then(() => {

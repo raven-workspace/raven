@@ -237,7 +237,7 @@
     overscroll-behavior: none;
   }
 
-  // No ligatures in code: JetBrains Mono draws `!=` as one glyph, which misleads anyone retyping a command.
+  // No ligatures in code: a coding font may draw `!=` as one glyph, which misleads anyone retyping a command.
   code,
   kbd,
   samp,

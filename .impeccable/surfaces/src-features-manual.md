@@ -15,7 +15,7 @@ Spec: docs/specs/manual.md. Chosen mock: [fm-notes-home.html](https://github.com
 
 THESIS: A reader, not a library. One note at a time, at full height, with the way back always one key away. Refuses the category default of a docs site (breadcrumbs, cards of articles, a search page) and of folding long notes into the Arsenal drawer.
 
-OWN-WORLD: Ink, unchanged: true black, hairlines, one lime accent for the current note, the current section and the current match; amber only for "No match in this note", unfilled placeholders and exam locks. Instrument Sans for prose at a 760px measure, JetBrains Mono for commands, codes and paths. No raised surfaces except command blocks.
+OWN-WORLD: Ink, unchanged: true black, hairlines, one lime accent for the current note, the current section and the current match; amber only for "No match in this note", unfilled placeholders and exam locks. Jost for prose at a 760px measure, Ioskeley Mono Term for commands, codes and paths. No raised surfaces except command blocks.
 
 STORY: The owner reads an error on Kali, presses ⌘K, types the phrase and lands on that row of the note with the match lit and a match bar above the note. Or presses M and is back where they stopped reading. Card links open the Arsenal drawer over the note; note links open in place and ⌘[ returns.
 

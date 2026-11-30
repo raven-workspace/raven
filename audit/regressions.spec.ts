@@ -1013,9 +1013,9 @@ test("payloads: the Other… port field opens under the Port chip and keeps the 
 // The Manual's five-column table: as a table its auto layout squeezed the code columns until every status code broke
 // mid-token. Now a table that can't fit its codes stacks each row as name/value lines; one that can stays a table.
 test("Manual: a wide table stacks when its codes don't fit, stays a table when they do, and no code breaks", async ({ page }) => {
-  // The pane is wider at 1024 (no outline column) than at 1280 (the outline appears at 1100px); at 1024 the table still
-  // stacks, as its means column would fall under its 14ch floor (it sat at ~12ch before the floor).
-  for (const [width, stacked] of [[900, true], [1024, true], [1280, true], [1440, false]] as const) {
+  // In Jost the table fits from 1024 up (the outline column appears at 1100px), its means column at or over its 14ch
+  // floor; in Instrument Sans, a little wider, it stacked at 1024 and 1280 too. At 900 it still can't fit its codes.
+  for (const [width, stacked] of [[900, true], [1024, false], [1280, false], [1440, false]] as const) {
     await open(page, `/manual/${AUDIT_NOTE_IDS.long}`, width);
     const pane = page.getByRole("region", { name: "Note" });
     const table = pane.locator("[id='table-1'] + div table");
