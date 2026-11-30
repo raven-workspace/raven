@@ -963,12 +963,93 @@ fn a_caught_shell_reads_hash_comments_as_output_not_prompts() {
 }
 
 /// A prompt printed again with no Enter (Ctrl-C at a half-typed line) takes the old one's place: the next command
-/// is read from the fresh prompt, never from `sudo -l^C`.
+/// is read from the fresh prompt, never from `sudo -l^C`, and the half-typed line stays in the command before (RAV-168).
 #[test]
 fn a_caught_shell_prompt_reprinted_after_ctrl_c_takes_the_old_ones_place() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
-    let (nested, _) = caught_session(&r, &[b"echo first\r", b"sudo -l\x03", b"echo second\r"]);
-    assert_eq!(nested, pairs(&[("echo first", "first"), ("echo second", "second"), ("exit", "exit")]));
+    let (nested, _) = caught_session(&r, &[b"echo first\r", HALF_TYPED_SUDO, b"\x03", b"echo second\r"]);
+    let nested: Vec<(String, String)> = nested.into_iter().map(|(c, o)| (c, without_echoed_ctrl_c(&o))).collect();
+    assert_eq!(nested, pairs(&[("echo first", &format!("first\n{FORGE_PROMPT} sudo -l")), ("echo second", "second"), ("exit", "exit")]));
+}
+
+/// `output` without the `^C` a shell's readline echoes for Ctrl-C: Kali's bash does, macOS's bash 3.2 doesn't.
+fn without_echoed_ctrl_c(output: &str) -> String {
+    output.replace("^C", "")
+}
+
+/// `sudo -l` typed at a caught shell's prompt, without Enter: the next step is typed once it shows, so a Ctrl-C after it
+/// reaches a line readline has already echoed rather than flushing the keys unread.
+const HALF_TYPED_SUDO: &[u8] = b"sudo -l|sudo -l?";
+
+/// Tab-Tab's completion list, and the prompt it reprints, stay in the command before; the command finished at the
+/// reprinted prompt is filed from it (RAV-168).
+#[test]
+fn a_caught_shell_keeps_tab_tabs_list_in_the_command_before() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    std::fs::write(r.folder.join("tab-one.txt"), "one\n").unwrap();
+    std::fs::write(r.folder.join("tab-two.txt"), "two\n").unwrap();
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, &caught_shell(FORGE_PROMPT));
+    wait_caught_prompt(&r, &session, 1);
+    r.run(&session, "echo first");
+    wait_caught_prompt(&r, &session, 2);
+    r.manager.write(&session.id, b"cat tab-").unwrap();
+    r.wait_for(&session, "the half-typed line", |text| text.trim_end().ends_with("cat tab-"));
+    r.manager.write(&session.id, b"\t\t").unwrap();
+    r.wait_for(&session, "the completion list and the reprinted prompt", |text| {
+        text.contains("tab-two.txt") && text.trim_end().ends_with(&format!("{FORGE_PROMPT} cat tab-"))
+    });
+    r.run(&session, "one.txt");
+    wait_caught_prompt(&r, &session, 4);
+    r.run(&session, "exit");
+    r.wait_prompt(&session);
+    filed(&r, 4);
+    std::thread::sleep(Duration::from_millis(200));
+    let finished = r.finished.all();
+    r.manager.close(&session.id).unwrap();
+    let nested: Vec<(&str, &str)> =
+        finished.iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command.as_str(), b.output.as_str())).collect();
+    let commands: Vec<&str> = nested.iter().map(|(c, _)| *c).collect();
+    assert_eq!(commands, ["echo first", "cat tab-one.txt", "exit"], "{nested:#?}");
+    let first = nested[0].1;
+    assert!(first.starts_with(&format!("first\n{FORGE_PROMPT} cat tab-\n")), "{first:?}");
+    assert!(first.contains("tab-one.txt") && first.contains("tab-two.txt"), "{first:?}");
+    assert_eq!(nested[1].1, "one");
+}
+
+/// A `cat` of a saved transcript in a caught shell is one command holding the whole transcript: its prompts split
+/// nothing, and none of it is dropped (RAV-168).
+#[test]
+fn a_caught_shell_keeps_a_transcript_whole() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let transcript = "saved session\nroot@forge:~# id\nuid=0(root)\nroot@forge:~# whoami\nroot";
+    std::fs::write(r.folder.join("transcript.txt"), format!("{transcript}\n")).unwrap();
+    let (nested, _) = caught_session(&r, &[b"cat transcript.txt\r", b"echo after\r"]);
+    assert_eq!(nested, pairs(&[("cat transcript.txt", transcript), ("echo after", "after"), ("exit", "exit")]));
+}
+
+/// The terminal closed while a command waits for what a reprint may add: it is filed, with the reprint's text, not lost
+/// with the session (RAV-168).
+#[test]
+fn a_caught_shell_files_a_command_waiting_after_a_reprint_when_the_session_closes() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, &caught_shell(FORGE_PROMPT));
+    wait_caught_prompt(&r, &session, 1);
+    r.run(&session, "echo first");
+    wait_caught_prompt(&r, &session, 2);
+    r.manager.write(&session.id, b"sudo -l").unwrap();
+    r.wait_for(&session, "the half-typed line", |text| text.trim_end().ends_with("sudo -l"));
+    r.manager.write(&session.id, b"\x03").unwrap();
+    wait_caught_prompt(&r, &session, 3);
+    r.manager.close(&session.id).unwrap();
+    let finished = filed(&r, 1);
+    let summary: Vec<(&str, String)> = finished.iter().map(|b| (b.command.as_str(), without_echoed_ctrl_c(&b.output))).collect();
+    assert_eq!(summary, [("echo first", format!("first\n{FORGE_PROMPT} sudo -l"))]);
 }
 
 /// Commands typed ahead of their prompts, all three before the first prompt is printed, are kept in the first one's
@@ -1004,7 +1085,7 @@ fn a_caught_shell_keeps_commands_typed_ahead_in_the_first_ones_output() {
 }
 
 /// The extra Enters a command takes (a password) are spent with it: a later command that prints prompts, with
-/// nothing typed while it runs, files none of them. Its own output stops at the first.
+/// nothing typed while it runs, files none of them, and keeps them all in its own output (RAV-168).
 #[test]
 fn a_caught_shell_spends_a_passwords_enter_with_its_command() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
@@ -1015,7 +1096,7 @@ fn a_caught_shell_spends_a_passwords_enter_with_its_command() {
         caught_session(&r, &[b"read -r -p 'password: ' pw; echo ok\r|password:?", b"secret\r", b"cat transcript.txt\r", b"echo after\r"]);
     let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
     assert_eq!(commands, ["read -r -p 'password: ' pw; echo ok", "cat transcript.txt", "echo after", "exit"]);
-    assert_eq!(nested[1].1, "saved session");
+    assert_eq!(nested[1].1, transcript);
 }
 
 /// Type a caught shell's commands ahead in one write, wait for `prompts` more prompts, then leave it with `exit`.
@@ -1067,15 +1148,15 @@ fn a_caught_shell_files_type_ahead_that_ends_with_exit() {
 const PASSWORD_STEP: &[u8] = b"read -r -p 'password: ' pw; echo ok\r|password:?";
 
 /// A command that took a password, then Ctrl-C at the next prompt: the reprinted prompt follows keys typed at the old
-/// one, so it spends none of the password's Enter, and the command's output ends where it does without type-ahead
-/// (RAV-162).
+/// one, so it spends none of the password's Enter (RAV-162), and the half-typed line stays in the command's output
+/// (RAV-168).
 #[test]
 fn a_caught_shell_keeps_a_passwords_command_whole_through_a_ctrl_c_reprint() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
-    let (nested, _) = caught_session(&r, &[PASSWORD_STEP, b"secret\r", b"find / -perm\x03", b"echo after\r"]);
+    let (nested, _) = caught_session(&r, &[PASSWORD_STEP, b"secret\r", HALF_TYPED_SUDO, b"\x03", b"echo after\r"]);
     let commands: Vec<&str> = nested.iter().map(|(c, _)| c.as_str()).collect();
     assert_eq!(commands, ["read -r -p 'password: ' pw; echo ok", "echo after", "exit"], "{nested:#?}");
-    assert_eq!(nested[0].1, "password: secret\nok");
+    assert_eq!(without_echoed_ctrl_c(&nested[0].1), format!("password: secret\nok\n{FORGE_PROMPT} sudo -l"));
 }
 
 /// A command that took a password, then `exit`: it is filed with its own output, ending at the last prompt.
