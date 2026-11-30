@@ -693,7 +693,7 @@ export const WORKSPACE_SCREENS: Screen[] = [
     },
   },
   {
-    id: "workspace-terminal-maximized", path: workspace(H), ready: "section[aria-label='Terminal'][data-maximized='true']", widths: [1440],
+    id: "workspace-terminal-maximized", path: workspace(H), ready: "section[aria-label='Terminal'][data-maximized='true']", widths: [1100, 1440],
     setup: async (page) => {
       await chromeReady(page);
       await focusBody(page);
@@ -708,13 +708,13 @@ export const WORKSPACE_SCREENS: Screen[] = [
   { id: "workspace-exam-host", path: workspace(EXAM_DC), ready: TIMEBOX, widths: [1100, 1440], setup: chromeReady },
   // The timebox's other states (design §1.6), and LHOST when tun0 differs from Settings.
   {
-    id: "workspace-timebox-paused", path: workspace(EXAM_DC), ready: ".status-bar >> role=button[name='Resume timebox']", widths: [1440],
+    id: "workspace-timebox-paused", path: workspace(EXAM_DC), ready: ".status-bar >> role=button[name='Resume timebox']", widths: [1100, 1440],
     setup: async (page) => { await chromeReady(page); await page.locator(".status-bar").getByRole("button", { name: "Pause timebox" }).click(); },
   },
   // The exam's timebox started 3h before AUDIT_NOW and runs 23h 45m.
-  { id: "workspace-timebox-over", path: workspace(EXAM_DC), ready: TIMEBOX, widths: [1440], time: AUDIT_NOW + 22 * HOUR, setup: chromeReady },
-  { id: "workspace-timebox-not-started", path: workspace(EXAM_DC), ready: TIMEBOX, widths: [1440], time: AUDIT_NOW - 4 * HOUR, setup: chromeReady },
-  { id: "workspace-lhost-tun0", path: `${workspace(EXAM_DC)}&tun0=10.10.14.7`, ready: ".status-bar >> role=button[name^='LHOST']", widths: [1440], setup: chromeReady },
+  { id: "workspace-timebox-over", path: workspace(EXAM_DC), ready: TIMEBOX, widths: [1100, 1440], time: AUDIT_NOW + 22 * HOUR, setup: chromeReady },
+  { id: "workspace-timebox-not-started", path: workspace(EXAM_DC), ready: TIMEBOX, widths: [1100, 1440], time: AUDIT_NOW - 4 * HOUR, setup: chromeReady },
+  { id: "workspace-lhost-tun0", path: `${workspace(EXAM_DC)}&tun0=10.10.14.7`, ready: ".status-bar >> role=button[name^='LHOST']", widths: [1100, 1440], setup: chromeReady },
 ];
 
 /** Every screen visual.spec runs: the old shell's, then the workspace shell's. */
