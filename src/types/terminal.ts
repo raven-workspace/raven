@@ -37,6 +37,21 @@ export interface CapturedCommand {
   outputCutShort: boolean;
   /** Null for a command a caught shell ran, split from its outer command's output by prompt (RAV-85). */
   exitCode: number | null;
+  /** Where the caught shell that ran it was (RAV-165); null for a command Raven's own shell ran. */
+  caughtShell: CaughtShell | null;
+}
+
+/**
+ * Where a caught shell is, as far as its output says (Rust `CaughtShell`): what Capture files a nested command on when
+ * its prompt (`bash-5.1$`, `PS C:\>`) and its command line name no host (terminal spec §7, RAV-165).
+ */
+export interface CaughtShell {
+  /** The `user@host` of the latest prompt in the caught shell that named one, the command's own included. */
+  promptHost: string | null;
+  /** The outer command line holding the caught shell (`ssh bob@10.10.11.20`, `nc -lvnp 4444`). */
+  outerCommand: string;
+  /** The address a listener printed when the shell connected, before its first prompt. */
+  peer: string | null;
 }
 
 /** What attaching to a session returns (Rust `Attached`): the session, and the attach's number. */

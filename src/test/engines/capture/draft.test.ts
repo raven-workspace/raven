@@ -48,6 +48,20 @@ describe('capture draft', () => {
     expect(d.ranOn).toBe('Kali (VM)');
   });
 
+  it("a caught shell's command at a prompt naming no host files on the shell's host, after its own line's", () => {
+    const srv12 = { id: 'h2', name: 'Srv12', ip: '10.10.61.144', column: 'information-gathering' as const };
+    const caughtShell = { promptHost: null, outerCommand: 'evil-winrm -i 10.10.61.143', peer: null };
+    const at = (command: string) =>
+      buildDraft({ ...base, hosts: [srv11, srv12], text: command, kind: 'command', blocks: [{ command, output: '' }], caughtShell }).hostIds;
+    expect(at('whoami')).toEqual(['h1']);
+    expect(at('Test-NetConnection 10.10.61.144 -Port 445')).toEqual(['h2']);
+  });
+
+  it('pasted text never takes a caught shell host: the same paste files as before', () => {
+    const d = buildDraft({ ...base, text: 'PS C:\\> whoami\nsrv11\\carol' });
+    expect(d.hostIds).toEqual([]);
+  });
+
   it('kali prompt sets ranOn to the kali machine', () => {
     const d = buildDraft({ ...base, text: 'kali@kali:~$ ls', lastRanOn: 'Mac' });
     expect(d.ranOn).toBe('Kali (VM)');

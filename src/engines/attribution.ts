@@ -73,6 +73,33 @@ export function namedHostsInLine(line: string, hosts: HostRef[], domain: string)
   return excludesHosts(line) ? [] : hostsNamedIn(segment, hosts, domain);
 }
 
+/** Where a caught shell is, as Rust read it from the shell's output (`CaughtShell`, src/types/terminal.ts). */
+export type CaughtShellWhereabouts = { promptHost: string | null; outerCommand: string; peer: string | null };
+
+/**
+ * The host a caught shell is on (terminal spec §7, RAV-165), which its commands at a prompt naming no host are filed
+ * on when their command line names none either. It is the host the latest host-naming prompt in the shell names; a
+ * prompt that names the Kali box, an ambiguous name or a host Raven doesn't know means none. With no such prompt, it is
+ * the one host the outer command line names (`ssh bob@10.10.11.20`, `evil-winrm -i 10.10.11.5`, with `$RHOST` naming
+ * the session's host), or, when that line names none (`nc -lvnp 4444`), the listener's peer. Null when nothing
+ * resolves to exactly one host.
+ */
+export function caughtShellHost(
+  shell: CaughtShellWhereabouts,
+  hosts: HostRef[],
+  domain: string,
+  sessionHost: HostRef | null | undefined,
+): HostRef | null {
+  if (shell.promptHost) {
+    const host = resolveOne(shell.promptHost, hosts, domain);
+    return host === 'none' ? null : host;
+  }
+  const named = namedHostsInLine(withRhost(shell.outerCommand, sessionHost), hosts, domain);
+  if (named.length > 0) return named.length === 1 ? named[0] : null;
+  const peer = shell.peer ? hostsNamedIn(shell.peer, hosts, domain) : [];
+  return peer.length === 1 ? peer[0] : null;
+}
+
 /**
  * The one host a shell label or `ranOn` names. null = attacker box (the word `kali` anywhere) or ambiguous;
  * 'none' = names nothing (a label then falls back to `ranOn`).

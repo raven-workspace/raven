@@ -842,6 +842,76 @@ fn a_caught_shell_splits_at_bashs_fallback_prompt() {
     ]);
 }
 
+/// Each nested command says where the caught shell is (RAV-165): the outer command, the latest prompt that named a
+/// host, the command's own included, and nothing printed by a listener here. A host-naming prompt moves it; `sudo -i`
+/// to a prompt that names none (`bash-5.1#`) leaves it on forge.
+#[test]
+fn a_caught_shell_carries_the_host_its_last_host_naming_prompt_named() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    let outer = caught_shell(FORGE_PROMPT);
+    r.run(&session, &outer);
+    wait_caught_prompt(&r, &session, 1);
+    r.run(&session, "PS1='bash-5.1# '");
+    let root = |n: usize| move |text: &str| text.trim_end().ends_with("bash-5.1#") && text.matches("bash-5.1#").count() > n;
+    r.wait_for(&session, "the root prompt", root(1));
+    r.run(&session, "echo id");
+    r.wait_for(&session, "the next root prompt", root(2));
+    r.run(&session, "exit");
+    r.wait_prompt(&session);
+    let finished = filed(&r, 4);
+    r.manager.close(&session.id).unwrap();
+    let where_: Vec<(&str, Option<&str>, Option<&str>, Option<&str>)> = finished
+        .iter()
+        .map(|b| {
+            let caught = b.caught_shell.as_ref();
+            (
+                b.command.as_str(),
+                caught.and_then(|c| c.prompt_host.as_deref()),
+                caught.map(|c| c.outer_command.as_str()),
+                caught.and_then(|c| c.peer.as_deref()),
+            )
+        })
+        .collect();
+    assert_eq!(where_, [
+        ("PS1='bash-5.1# '", Some("www-data@forge"), Some(outer.as_str()), None),
+        ("echo id", Some("www-data@forge"), Some(outer.as_str()), None),
+        ("exit", Some("www-data@forge"), Some(outer.as_str()), None),
+        (outer.as_str(), None, None, None),
+    ]);
+}
+
+/// A listener's caught shell, whose prompt names no host, says which address connected: what netcat printed before
+/// the shell's first prompt (RAV-165).
+#[test]
+fn a_caught_shell_from_a_listener_says_which_address_connected() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    let outer = format!(
+        "echo 'listening on [any] 4444 ...'; echo 'connect to [192.0.2.200] from (UNKNOWN) [192.0.2.6] 41234'; {}",
+        caught_shell("bash-5.1$")
+    );
+    r.run(&session, &outer);
+    wait_caught_prompt_at(&r, &session, "bash-5.1$", 1);
+    r.run(&session, "echo id");
+    wait_caught_prompt_at(&r, &session, "bash-5.1$", 2);
+    r.run(&session, "exit");
+    r.wait_prompt(&session);
+    let finished = filed(&r, 3);
+    r.manager.close(&session.id).unwrap();
+    let id = finished.iter().find(|b| b.command == "echo id").unwrap();
+    let caught = id.caught_shell.as_ref().expect("a nested command says where its shell is");
+    assert_eq!((caught.prompt_host.as_deref(), caught.outer_command.as_str(), caught.peer.as_deref()), (
+        None,
+        outer.as_str(),
+        Some("192.0.2.6")
+    ));
+}
+
 fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
     list.iter().map(|(c, o)| (c.to_string(), o.to_string())).collect()
 }

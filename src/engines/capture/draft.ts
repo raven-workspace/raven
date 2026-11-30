@@ -1,7 +1,17 @@
 import type { BoardColumn, HostOs } from '../../types/host';
 import type { CommandBlock, LogContent, LogKind } from '../../types/log';
 import type { ScanPort } from '../../types/service';
-import { HOST_IP, hostsNamedIn, isKaliLabel, namedHostsInLine, shellHost, withRhost, type HostRef } from '../attribution';
+import {
+  caughtShellHost,
+  HOST_IP,
+  hostsNamedIn,
+  isKaliLabel,
+  namedHostsInLine,
+  shellHost,
+  withRhost,
+  type CaughtShellWhereabouts,
+  type HostRef,
+} from '../attribution';
 import { detectOsFromScan } from '../parse/commandOutput';
 import { detectAndParseScan, parseMultiHostScan, type ParsedPort } from '../parse/scan';
 import { splitPaste } from '../parse/logPaste';
@@ -39,6 +49,11 @@ export type DraftInput = {
   blocks?: CommandBlock[];
   /** The host a terminal session is pinned to: a command naming `$RHOST` names it. Never a fallback. */
   sessionHost?: HostRef | null;
+  /**
+   * Where the caught shell that ran a terminal command was (RAV-165): the fallback for a block whose prompt and command
+   * line name no host. Absent for pasted text and Raven's own shell.
+   */
+  caughtShell?: CaughtShellWhereabouts | null;
 };
 
 function union(lists: HostRef[][]): HostRef[] {
@@ -140,9 +155,13 @@ export function buildDraft(input: DraftInput): CaptureDraft {
 
   if (kind === 'command') {
     const blocks: CommandBlock[] = input.blocks ?? splitPaste(text);
+    // Which host (terminal spec §7): the prompt's, else the command line's, else, in a caught shell, the shell's.
+    const caught = input.caughtShell ? caughtShellHost(input.caughtShell, hosts, domain, input.sessionHost) : null;
     const perBlock = blocks.map((b) => {
       const sh = shellHost(b.shell, undefined, hosts, domain);
-      return sh ? [sh] : namedHostsInLine(withRhost(b.command, input.sessionHost), hosts, domain);
+      if (sh) return [sh];
+      const named = namedHostsInLine(withRhost(b.command, input.sessionHost), hosts, domain);
+      return named.length === 0 && caught ? [caught] : named;
     });
     const attributed = union(perBlock);
 

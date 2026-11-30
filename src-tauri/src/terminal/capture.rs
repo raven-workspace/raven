@@ -12,7 +12,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 
-use super::session::{FinishedCommand, SessionId, SessionInfo};
+use super::session::{CaughtShell, FinishedCommand, SessionId, SessionInfo};
 
 /// A finished command waiting to be filed, with the session it ran in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -32,6 +32,9 @@ pub struct CapturedCommand {
     pub output_cut_short: bool,
     /// `None` for a command a caught shell ran: only Raven's own shell reports one.
     pub exit_code: Option<i32>,
+    /// Where the caught shell that ran it was, which Capture files it on when its prompt and command line name no
+    /// host (RAV-165); `None` for a command Raven's own shell ran.
+    pub caught_shell: Option<CaughtShell>,
 }
 
 /// Finished commands, oldest first, each numbered as it arrives.
@@ -64,6 +67,7 @@ impl CaptureQueue {
             output: finished.output.clone(),
             output_cut_short: finished.output_cut_short,
             exit_code: finished.exit_code,
+            caught_shell: finished.caught_shell.clone(),
         });
         id
     }
@@ -103,6 +107,7 @@ mod tests {
             output_cut_short: false,
             exit_code,
             shown: None,
+            caught_shell: None,
         }
     }
 
@@ -137,6 +142,23 @@ mod tests {
         assert_eq!(j["outputCutShort"], true);
         assert_eq!(j["exitCode"], serde_json::Value::Null, "a caught shell's command has no exit code");
         assert_eq!(j["key"], format!("{}:1", q.run));
+        assert_eq!(j["caughtShell"], serde_json::Value::Null, "Raven's own shell's command");
+    }
+
+    #[test]
+    fn a_caught_shells_command_says_where_the_shell_is() {
+        let q = CaptureQueue::default();
+        let caught_shell = CaughtShell {
+            prompt_host: None,
+            outer_command: "nc -lvnp 4444".into(),
+            peer: Some("10.10.11.6".into()),
+        };
+        q.push(&info("forge", None), &FinishedCommand { caught_shell: Some(caught_shell), ..finished("id", None) });
+        let j = serde_json::to_value(&q.pending()[0]).unwrap();
+        assert_eq!(
+            j["caughtShell"],
+            serde_json::json!({ "promptHost": null, "outerCommand": "nc -lvnp 4444", "peer": "10.10.11.6" })
+        );
     }
 
     #[test]
