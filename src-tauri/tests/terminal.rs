@@ -377,3 +377,26 @@ fn rusts_palette_is_terminal_options_ts_palette() {
     ts.sort_unstable();
     assert_eq!(rust, ts, "src-tauri/src/terminal/palette.rs and terminalOptions.ts list different ANSI colours");
 }
+
+/// The scrollback cap (`SCROLLBACK_MAX_BYTES`, SR-5) keeps at least the 1,000 lines the spec once promised of long
+/// tool output, `nmap -A` and linPEAS lines (linPEAS's in colour), up to the widest pane a 1440px window has: about
+/// 176 columns with the Explorer hidden. Measured at 2 MiB: 2,777 lines at 80 columns, 1,585 at 120 and 1,251 at 176;
+/// what a row costs depends on the width more than the text. `--nocapture` prints them.
+#[test]
+fn scrollback_cap_keeps_the_lines_the_spec_promises() {
+    let line = |i: usize| match i % 2 {
+        0 => format!("{:>5}/tcp open  http    Apache httpd 2.4.41 ((Ubuntu)) |_http-title: Site {i}\r\n", 1000 + i % 9000),
+        _ => format!("\x1b[1;31m[+]\x1b[0m \x1b[1;33m/usr/bin/pkexec\x1b[0m (Unknown SUID binary) -rwsr-xr-x 1 root root {i}\r\n"),
+    };
+    let output: String = (0..4000).map(line).collect();
+    for cols in [80u16, 120, 176] {
+        let mut screen = Screen::new(cols, 40).unwrap();
+        for chunk in output.as_bytes().chunks(64 * 1024) {
+            screen.feed(chunk);
+        }
+        let kept = screen.scrollback_rows().unwrap();
+        eprintln!("{cols} columns: {kept} lines kept");
+        assert!(kept >= 1000, "{cols} columns: only {kept} lines");
+        assert!(kept < 4000, "{cols} columns: nothing was trimmed, so this measured nothing");
+    }
+}

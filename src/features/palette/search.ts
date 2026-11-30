@@ -39,8 +39,17 @@ export interface LookupGroup {
   results: LookupHit[];
 }
 
+/** The app actions ⌘K runs, found by name or by `text` (RAV-83). */
+export const PALETTE_ACTIONS = [
+  { id: "lock-and-clear", title: "Lock and clear", text: "vault terminal scrollback history wipe" },
+] as const;
+
+export type PaletteActionId = (typeof PALETTE_ACTIONS)[number]["id"];
+
 export type PaletteResult =
   | ArsenalHit
+  /** An app action, such as Lock and clear. */
+  | { type: "action"; id: PaletteActionId; title: string }
   | LookupHit
   | { type: "item"; id: string; title: string; item: EngagementItem }
   /** A Manual note: `line` is its matching line, `anchor` the section it sits in. */
@@ -120,9 +129,11 @@ function lookupGroups(query: string, ctx: PaletteContext): LookupGroup[] {
  */
 export function searchPalette(
   query: string, ctx: PaletteContext,
-): { lookups: LookupGroup[]; groups: ArsenalGroup[]; items: PaletteResult[]; manual: PaletteResult[] } {
+): { actions: PaletteResult[]; lookups: LookupGroup[]; groups: ArsenalGroup[]; items: PaletteResult[]; manual: PaletteResult[] } {
   const groups = searchArsenal(query, ctx);
   const q = wordsOf(query);
+  // Only for a query: an empty palette lists what it always has.
+  const actions = q.length === 0 ? [] : PALETTE_ACTIONS.filter((a) => matches(q, a.title, a.text)).map<PaletteResult>((a) => ({ type: "action", id: a.id, title: a.title }));
   const items = (ctx.engagementItems ?? [])
     .filter((it) => matches(q, it.title, it.text))
     .sort((a, b) => ITEM_RANK[a.kind] - ITEM_RANK[b.kind])
@@ -130,5 +141,5 @@ export function searchPalette(
   const manual = searchManual(query, ctx.notes ?? [], MANUAL_MAX).map<PaletteResult>((h) => ({
     type: "manual", id: h.noteId, title: h.title, noteId: h.noteId, line: h.line, ...(h.anchor ? { anchor: h.anchor } : {}),
   }));
-  return { lookups: lookupGroups(query, ctx), groups, items, manual };
+  return { actions, lookups: lookupGroups(query, ctx), groups, items, manual };
 }

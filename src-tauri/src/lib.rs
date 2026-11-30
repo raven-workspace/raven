@@ -35,8 +35,28 @@ pub mod vault;
 use std::sync::Mutex;
 use tauri::Manager;
 
+/// Turn core dumps off for this process (RAV-83): a crash must not write the terminal's scrollback, or anything else
+/// Raven holds in memory, to disk. The pages holding terminal cells come from the OS unlocked (terminal spec §6,
+/// SR-5), so a dump is one place they could land. Only the soft limit: the hard one stays, so a shell Raven starts,
+/// which inherits the limit, can still raise it with `ulimit -c` for a tool of its own (0 is already the default soft
+/// limit on macOS and Kali). Lowering it always succeeds; a failure is only reported.
+pub fn no_core_dumps() {
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: getrlimit writes the struct it's given, and setrlimit reads it.
+    let set = unsafe {
+        libc::getrlimit(libc::RLIMIT_CORE, &mut limit) == 0 && {
+            limit.rlim_cur = 0;
+            libc::setrlimit(libc::RLIMIT_CORE, &limit) == 0
+        }
+    };
+    if !set {
+        eprintln!("raven: could not turn core dumps off: {}", std::io::Error::last_os_error());
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    no_core_dumps();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -70,6 +90,7 @@ pub fn run() {
             commands::vault_create,
             commands::vault_unlock,
             commands::vault_lock,
+            commands::vault_lock_and_clear,
             commands::settings_get,
             commands::tun0_address,
             commands::disk_encryption,
@@ -93,6 +114,7 @@ pub fn run() {
             commands::engagement_set_msf_host,
             commands::engagement_set_timebox_paused,
             commands::engagement_set_capture,
+            commands::engagement_set_clear_terminal_on_lock,
             commands::hosts_list,
             commands::host_create,
             commands::host_update,
@@ -222,12 +244,29 @@ pub fn run() {
             #[cfg(all(feature = "terminal", debug_assertions))]
             terminal::ipc::terminal_screen_rows,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, event| {
+            // Quitting wipes every session's scrollback (SR-5): each screen is dropped, and zeroised, on its session's
+            // own thread before the process goes.
+            if let tauri::RunEvent::Exit = event {
+                #[cfg(feature = "terminal")]
+                terminal::ipc::shutdown(_app);
+            }
+        });
 }
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn core_dumps_are_off_for_the_process() {
+        super::no_core_dumps();
+        let mut limit = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
+        // SAFETY: getrlimit writes the struct it's given.
+        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_CORE, &mut limit) }, 0);
+        assert_eq!(limit.rlim_cur, 0);
+    }
     /// SR-1 covers dev builds too: until the cutover the terminal runs only under `tauri dev`, so both policies
     /// must exist and neither may let scripts run inline or through eval. `script-src*` directives fall back to
     /// `default-src`, so all of them are checked. The dev server sends `devCsp` (see `src/engines/devServerCsp.ts`).

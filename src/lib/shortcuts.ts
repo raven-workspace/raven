@@ -233,6 +233,11 @@ export const SHORTCUTS = {
   /* Everywhere */
   search: shortcut("⌘K"),
   lock: shortcut("⌘L"),
+  /**
+   * Lock and clear (RAV-83): locks, and wipes every terminal session's scrollback. Set on Linux by hand: the rule's
+   * Ctrl+Alt+L is copy LHOST (⌘⇧L) there, and Xfce's lock-screen key on Kali.
+   */
+  lockAndClear: shortcut("⌥⌘L", { app: "Ctrl+Alt+Shift+L" }),
   /** Opens Settings (the workspace shell's rail). The report editor's own ⌘, (subscript) wins while it has focus. */
   settings: shortcut("⌘,"),
   toggleSidebar: shortcut("⌘B"),

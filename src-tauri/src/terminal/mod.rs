@@ -10,8 +10,10 @@
 use std::cell::RefCell;
 use std::io::Read;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use libghostty_vt::Terminal;
+use libghostty_vt::alloc::Allocator;
 use libghostty_vt::effect::SemanticPromptKind;
 use libghostty_vt::fmt::{Format, Formatter};
 use libghostty_vt::grid_ref::TrackedGridRef;
@@ -23,6 +25,7 @@ use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
 
 pub mod capture;
 pub mod ipc;
+pub mod memory;
 pub mod output_filter;
 pub mod palette;
 pub mod prompts;
@@ -31,8 +34,11 @@ pub mod session;
 pub mod shell;
 pub mod signed_marks;
 
-/// Scrollback kept per terminal. libghostty-vt's own default is 10,000 bytes, about one page.
-pub const SCROLLBACK_MAX_BYTES: usize = 10 * 1024 * 1024;
+/// Scrollback kept per terminal, in bytes of libghostty-vt's page memory (SR-5, RAV-83): what a lock keeps to replay
+/// on unlock, and so what a lock leaves in memory. 2 MiB keeps 2,777 lines of long tool output at 80 columns, 1,585 at
+/// 120 and 1,251 at 176, the widest pane at 1440px (`scrollback_cap_keeps_the_lines_the_spec_promises`).
+/// libghostty-vt's own default is 10,000 bytes, about one page.
+pub const SCROLLBACK_MAX_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum TerminalError {
@@ -152,10 +158,15 @@ pub struct SemanticRow {
     pub output: String,
 }
 
-/// A headless terminal: the state every Log entry and evidence text is read from.
+/// A headless terminal: the state every Log entry and evidence text is read from. What libghostty-vt allocates for it
+/// through an allocator comes from its own `LockedAllocator`, locked against swapping and zeroised on free (`memory`);
+/// dropping the screen frees all of it.
 pub struct Screen {
+    // Fields drop in this order: the terminal (with the callback holding `marks`) before the allocator it was made
+    // with. Every formatter and its output is dropped inside the method that made it.
     terminal: Terminal<'static, 'static>,
     marks: Rc<RefCell<Vec<Mark>>>,
+    alloc: memory::LockedAllocator,
 }
 
 impl Screen {
@@ -166,7 +177,10 @@ impl Screen {
     /// A screen that keeps `max_bytes` of scrollback instead of `SCROLLBACK_MAX_BYTES`: tests trim it without
     /// printing 10 MiB first.
     pub fn with_scrollback(cols: u16, rows: u16, max_bytes: usize) -> TerminalResult<Self> {
-        let mut terminal = Terminal::new(cols, rows)?;
+        let alloc = memory::LockedAllocator::new();
+        // SAFETY: the terminal is dropped before the allocator (`Screen`'s field order), and a failure here drops it
+        // first too.
+        let mut terminal = Terminal::new_in(unsafe { alloc.ghostty() }, cols, rows)?;
         terminal.set_scrollback_max_bytes(Some(max_bytes))?;
         // Raven's theme, not Ghostty's, so a redraw's OSC 4 sets the colours the pane draws (RAV-149).
         terminal.set_default_color_palette(Some(palette::raven_palette()))?;
@@ -190,7 +204,24 @@ impl Screen {
                 command: event.command().to_vec(),
             });
         })?;
-        Ok(Self { terminal, marks })
+        Ok(Self { terminal, marks, alloc })
+    }
+
+    /// This screen's allocator, for a formatter and its output.
+    fn allocator(&self) -> &'static Allocator<'static> {
+        // SAFETY: nothing made with it outlives the screen: formatters and their output are dropped inside the method
+        // that made them, and the terminal before the allocator.
+        unsafe { self.alloc.ghostty() }
+    }
+
+    /// A formatter over this screen, allocating from its allocator.
+    fn formatter(&self) -> TerminalResult<Formatter<'_, 'static, 'static>> {
+        Ok(Formatter::new_in(self.allocator(), &self.terminal)?)
+    }
+
+    /// What this screen's allocator holds now, readable after the screen is gone.
+    pub fn memory(&self) -> Arc<memory::MemoryUse> {
+        self.alloc.usage()
     }
 
     /// Feed bytes from the PTY.
@@ -208,6 +239,11 @@ impl Screen {
         std::mem::take(&mut *self.marks.borrow_mut())
     }
 
+    /// The screen's size in cells.
+    pub fn size(&self) -> TerminalResult<Size> {
+        Size::new(self.terminal.cols()?, self.terminal.rows()?)
+    }
+
     /// Change the screen's size, as the PTY's was changed.
     pub fn resize(&mut self, cols: u16, rows: u16) -> TerminalResult<()> {
         // The cell size only matters for pixel reports and images, which Raven doesn't answer.
@@ -218,9 +254,9 @@ impl Screen {
     /// program set), scrollback, screen, styles, modes and the cursor. What a renderer that reattaches is sent first
     /// (docs/adr/0003).
     pub fn vt_snapshot(&self) -> TerminalResult<Vec<u8>> {
-        let mut formatter = Formatter::new(&self.terminal)?;
+        let mut formatter = self.formatter()?;
         formatter.set_format(Format::Vt)?.set_unwrap(false)?.set_trim(false)?.set_extras(Extras::ALL)?;
-        let bytes = formatter.format_alloc(None)?;
+        let bytes = formatter.format_alloc(Some(self.allocator()))?;
         // RIS first, so the renderer starts from nothing.
         let mut out = b"\x1bc".to_vec();
         out.extend_from_slice(&bytes);
@@ -258,13 +294,13 @@ impl Screen {
         }
         let at = |c: Cursor| self.terminal.grid_ref(Point::Screen(Coordinate { x: c.col, y: c.row }));
         let selection = Selection::new(&self.terminal, at(start)?, at(last)?, false);
-        let mut formatter = Formatter::new(&self.terminal)?;
+        let mut formatter = self.formatter()?;
         formatter
             .set_format(Format::Plain)?
             .set_trim(true)?
             .set_unwrap(true)?
             .set_selection(Some(selection))?;
-        let bytes = formatter.format_alloc(None)?;
+        let bytes = formatter.format_alloc(Some(self.allocator()))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
@@ -330,9 +366,9 @@ impl Screen {
     /// The whole screen, scrollback included, as plain text: no ANSI, trailing spaces trimmed,
     /// soft-wrapped lines joined.
     pub fn plain_text(&self) -> TerminalResult<String> {
-        let mut formatter = Formatter::new(&self.terminal)?;
+        let mut formatter = self.formatter()?;
         formatter.set_format(Format::Plain)?.set_trim(true)?.set_unwrap(true)?;
-        let bytes = formatter.format_alloc(None)?;
+        let bytes = formatter.format_alloc(Some(self.allocator()))?;
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
@@ -343,13 +379,13 @@ impl Screen {
         let Some(selection) = self.terminal.select_output(cell)? else {
             return Ok(None);
         };
-        let mut formatter = Formatter::new(&self.terminal)?;
+        let mut formatter = self.formatter()?;
         formatter
             .set_format(Format::Plain)?
             .set_trim(true)?
             .set_unwrap(true)?
             .set_selection(Some(selection))?;
-        let bytes = formatter.format_alloc(None)?;
+        let bytes = formatter.format_alloc(Some(self.allocator()))?;
         Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
     }
 
@@ -449,4 +485,28 @@ pub fn run_to_exit(
     }
     let status = child.wait().map_err(TerminalError::pty)?;
     Ok((screen, status))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropping_a_screen_frees_everything_it_allocated_zeroised() {
+        let mut screen = Screen::new(80, 24).unwrap();
+        let memory = screen.memory();
+        memory::tests::watch_frees(b"hunter2-secret");
+        for i in 0..2000 {
+            screen.feed(format!("line {i} password=hunter2-secret\r\n").as_bytes());
+        }
+        // A redraw formats the whole scrollback, through the screen's allocator.
+        assert!(String::from_utf8_lossy(&screen.vt_snapshot().unwrap()).contains("hunter2-secret"));
+        assert!(screen.plain_text().unwrap().contains("line 1999 password=hunter2-secret"));
+        assert!(memory.blocks() > 0);
+        drop(screen);
+        let seen = memory::tests::stop_watching();
+        assert_eq!((memory.bytes(), memory.blocks()), (0, 0), "something the screen allocated outlived it");
+        assert!(seen.held_marker > 0, "the secret's copies went through the allocator");
+        assert_eq!(seen.not_zeroed, 0, "a block was freed without being zeroised");
+    }
 }

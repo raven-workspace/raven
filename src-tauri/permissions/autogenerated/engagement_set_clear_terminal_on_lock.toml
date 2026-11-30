@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-engagement-set-clear-terminal-on-lock"
+description = "Enables the engagement_set_clear_terminal_on_lock command without any pre-configured scope."
+commands.allow = ["engagement_set_clear_terminal_on_lock"]
+
+[[permission]]
+identifier = "deny-engagement-set-clear-terminal-on-lock"
+description = "Denies the engagement_set_clear_terminal_on_lock command without any pre-configured scope."
+commands.deny = ["engagement_set_clear_terminal_on_lock"]

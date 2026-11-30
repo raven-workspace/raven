@@ -27,6 +27,11 @@ export interface Engagement {
   timeboxPausedAt: number | null;
   /** Capture (terminal spec §7): finished terminal commands are filed as Log entries. On by default. */
   captureOn: boolean;
+  /**
+   * Every lock also wipes the scrollback of this engagement's terminal sessions (terminal spec §6, SR-5 and SR-7).
+   * On by default for client engagements, off for exam sims and labs.
+   */
+  clearTerminalOnLock: boolean;
 }
 
 /** Mirrors the Rust `EngagementInput` (create and full update). */

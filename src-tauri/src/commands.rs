@@ -109,10 +109,37 @@ pub async fn vault_unlock(app: AppHandle, password: String) -> AppResult<UnlockR
     with_vault(app, move |v| vault_unlock_inner(v, &password)).await
 }
 
+/// Lock the vault (⌘L, idle, the timebox). The terminal sessions of engagements set to clear terminal history on every
+/// lock are wiped too; every other session keeps its scrollback for the unlock to replay (terminal spec §6, SR-5).
 #[tauri::command]
 pub async fn vault_lock(app: AppHandle) -> AppResult<()> {
-    with_vault(app, |v| {
+    lock_vault(app, false).await
+}
+
+/// Lock and clear: lock the vault as `vault_lock` does, and wipe every terminal session's scrollback, in every
+/// engagement. The shells keep running (terminal spec §6, SR-7).
+#[tauri::command]
+pub async fn vault_lock_and_clear(app: AppHandle) -> AppResult<()> {
+    lock_vault(app, true).await
+}
+
+async fn lock_vault(app: AppHandle, clear_all: bool) -> AppResult<()> {
+    let handle = app.clone();
+    with_vault(app, move |v| {
+        // Whose sessions to wipe, read while the vault is still open: `None` is all of them. A vault already locked has
+        // nothing new to hide, and a failed read wipes them all rather than leave one that should have been.
+        let clearing = match v.conn() {
+            _ if clear_all => None,
+            Ok(conn) => engagements::clearing_on_lock(conn).ok(),
+            Err(_) => Some(Vec::new()),
+        };
         v.lock();
+        // Still holding the vault, so an unlock can't come between the lock and the wipe and attach to a screen that
+        // should have gone.
+        #[cfg(feature = "terminal")]
+        crate::terminal::ipc::wipe_sessions(&handle, clearing.as_deref());
+        #[cfg(not(feature = "terminal"))]
+        let _ = (handle, clearing);
         Ok(())
     })
     .await
@@ -260,6 +287,11 @@ pub async fn engagement_set_timebox_paused(app: AppHandle, id: String, paused: b
 #[tauri::command]
 pub async fn engagement_set_capture(app: AppHandle, id: String, on: bool) -> AppResult<Engagement> {
     with_vault(app, move |v| engagements::set_capture(v.conn()?, &id, on)).await
+}
+
+#[tauri::command]
+pub async fn engagement_set_clear_terminal_on_lock(app: AppHandle, id: String, on: bool) -> AppResult<Engagement> {
+    with_vault(app, move |v| engagements::set_clear_terminal_on_lock(v.conn()?, &id, on)).await
 }
 
 #[tauri::command]

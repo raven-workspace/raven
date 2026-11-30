@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use raven_lib::terminal::memory::MemoryUse;
 use raven_lib::terminal::{SCROLLBACK_MAX_BYTES, Screen, Size};
 use raven_lib::terminal::session::{
     CaptureSink, FinishedCommand, HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
@@ -125,9 +126,13 @@ fn rig_keeping(shell: &str, files: &[(&str, &str)], scrollback_max_bytes: usize)
 
 impl Rig {
     fn spawn(&self, host: Option<PinnedHost>) -> (SessionInfo, Buffer) {
+        self.spawn_in("e1", host)
+    }
+
+    fn spawn_in(&self, engagement_id: &str, host: Option<PinnedHost>) -> (SessionInfo, Buffer) {
         let out = Buffer::default();
         let request = SpawnRequest {
-            engagement_id: "e1".into(),
+            engagement_id: engagement_id.into(),
             engagement_name: "Forge".into(),
             host,
             lhost: Some("192.0.2.200".into()),
@@ -1257,4 +1262,121 @@ fn zsh_hostile_osc_never_reaches_the_webview() {
 fn bash_hostile_osc_never_reaches_the_webview() {
     let r = rig("bash", &[(".bash_profile", "export PS1='test$ '\n")]);
     hostile_osc_never_reaches_the_webview(&r);
+}
+
+/// Wait until `memory` reads nothing held: the screen it belonged to is dropped and all of it freed.
+fn wait_freed(memory: &MemoryUse, what: &str) {
+    let start = Instant::now();
+    while memory.bytes() != 0 || memory.blocks() != 0 {
+        assert!(start.elapsed() < Duration::from_secs(5), "{what}: {} bytes in {} blocks still held", memory.bytes(), memory.blocks());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// What a renderer attaching now is redrawn with, played into a fresh terminal.
+fn redraw(r: &Rig, session: &SessionInfo) -> String {
+    let out = Buffer::default();
+    r.manager.attach(&session.id, Box::new(out.clone())).unwrap();
+    let start = Instant::now();
+    while out.messages().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(5), "no redraw");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut replay = Screen::new(100, 30).unwrap();
+    replay.feed(&out.messages()[0]);
+    replay.plain_text().unwrap()
+}
+
+#[test]
+fn a_wipe_leaves_nothing_to_replay_and_the_shell_takes_input() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "echo secret-$((40 + 2))");
+    r.wait_for(&session, "output", |text| text.contains("\nsecret-42\n"));
+    r.wait_prompt(&session);
+    let old = r.manager.memory(&session.id).unwrap();
+    assert!(old.blocks() > 0, "the screen allocates through Raven's allocator");
+
+    assert_eq!(r.manager.wipe(|_| true), 1);
+    // The wipe waited for the old screen to go: everything it held is freed, and zeroised on the way.
+    assert_eq!((old.bytes(), old.blocks()), (0, 0));
+    assert!(!r.text(&session).contains("secret-42"));
+    assert!(!redraw(&r, &session).contains("secret-42"), "a reattaching pane replays it");
+
+    // The shell is still there, and takes input; no exit was reported.
+    r.run(&session, "echo after-the-wipe");
+    r.wait_for(&session, "output after the wipe", |text| text.contains("\nafter-the-wipe\n") || text.starts_with("after-the-wipe\n"));
+    assert!(!r.text(&session).contains("secret-42"));
+    assert_eq!(r.manager.list("e1"), [session.clone()]);
+    assert!(r.exits.0.lock().unwrap().is_empty());
+    r.manager.close(&session.id).unwrap();
+}
+
+#[test]
+fn a_wipe_of_one_engagement_leaves_the_others_sessions_alone() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
+    let (a, _) = r.spawn_in("client", None);
+    let (b, _) = r.spawn_in("exam", None);
+    for session in [&a, &b] {
+        r.wait_prompt(session);
+        r.run(session, "echo kept-$((1 + 1))");
+        r.wait_for(session, "output", |text| text.contains("\nkept-2\n"));
+    }
+    assert_eq!(r.manager.wipe(|info| info.engagement_id == "client"), 1);
+    assert!(!r.text(&a).contains("kept-2"));
+    assert!(r.text(&b).contains("\nkept-2\n"));
+    assert!(redraw(&r, &b).contains("kept-2"), "the other engagement's lock replays as before");
+    for session in [&a, &b] {
+        r.manager.close(&session.id).unwrap();
+    }
+}
+
+#[test]
+fn closing_a_session_drops_its_screen_and_frees_its_memory() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
+    let (session, _) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "seq 1 500");
+    r.wait_for(&session, "output", |text| text.contains("\n500\n"));
+    let memory = r.manager.memory(&session.id).unwrap();
+    assert!(memory.blocks() > 0);
+    r.manager.close(&session.id).unwrap();
+    wait_freed(&memory, "closed session");
+}
+
+#[test]
+fn quitting_ends_every_session_and_frees_their_memory_before_it_returns() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
+    let sessions = [r.spawn(None).0, r.spawn_in("e2", None).0];
+    let memory: Vec<_> = sessions
+        .iter()
+        .map(|session| {
+            r.wait_prompt(session);
+            r.run(session, "seq 1 200");
+            r.wait_for(session, "output", |text| text.contains("\n200\n"));
+            r.manager.memory(&session.id).unwrap()
+        })
+        .collect();
+    r.manager.shutdown();
+    for m in &memory {
+        assert_eq!((m.bytes(), m.blocks()), (0, 0), "shutdown returned before a screen was freed");
+    }
+    assert!(r.manager.list("e1").is_empty() && r.manager.list("e2").is_empty());
+}
+
+#[test]
+fn a_command_running_through_a_wipe_is_filed_with_what_it_printed_after_as_cut_short() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "echo before-the-wipe; until [ -e go ]; do sleep 0.05; done; echo after-the-wipe");
+    r.wait_for(&session, "the first line", |text| text.contains("\nbefore-the-wipe"));
+    assert_eq!(r.manager.wipe(|_| true), 1);
+    std::fs::write(r.folder.join("go"), "").unwrap();
+    let finished = filed(&r, 1);
+    assert_eq!(finished[0].command, "echo before-the-wipe; until [ -e go ]; do sleep 0.05; done; echo after-the-wipe");
+    assert_eq!(finished[0].output, "after-the-wipe");
+    assert!(finished[0].output_cut_short);
+    r.manager.close(&session.id).unwrap();
 }

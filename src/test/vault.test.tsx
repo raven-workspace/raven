@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   m.settingsGet.mockResolvedValue({ autoLockMinutes: 30, backupRetention: 14, machines: ["Kali (VM)", "Docker build", "Mac"], attackerIp: "", listenerPort: "", kaliUser: "kali", windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: false, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [] });
   m.vaultLock.mockResolvedValue(null);
+  m.vaultLockAndClear.mockResolvedValue(null);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -200,6 +201,32 @@ describe("vault gate", () => {
     expect(m.vaultLock).toHaveBeenCalled();
     expect(await screen.findByLabelText("Password")).toBeInTheDocument();
     expect(screen.queryByTestId("inside")).not.toBeInTheDocument();
+  });
+
+  it("⌥⌘L locks and clears: the UI locks as ⌘L does, and the backend wipes every session too (RAV-83)", async () => {
+    const user = userEvent.setup();
+    m.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
+    mount();
+    await screen.findByTestId("inside");
+    await user.keyboard("{Meta>}{Alt>}l{/Alt}{/Meta}");
+    expect(m.vaultLockAndClear).toHaveBeenCalledTimes(1);
+    expect(m.vaultLock).not.toHaveBeenCalled();
+    expect(await screen.findByLabelText("Password")).toBeInTheDocument();
+    expect(screen.queryByTestId("inside")).not.toBeInTheDocument();
+  });
+
+  it("Lock and clear keeps retrying until the wipe itself succeeds, even once the vault reads locked", async () => {
+    const user = userEvent.setup();
+    m.vaultStatus.mockResolvedValue({ exists: true, unlocked: false });
+    m.vaultStatus.mockResolvedValueOnce({ exists: true, unlocked: true });
+    m.vaultLockAndClear.mockRejectedValueOnce(new RavenError("io", "x")).mockRejectedValueOnce(new RavenError("io", "x"))
+      .mockRejectedValueOnce(new RavenError("io", "x")).mockResolvedValue(null);
+    mount();
+    await screen.findByTestId("inside");
+    await user.keyboard("{Meta>}{Alt>}l{/Alt}{/Meta}");
+    expect(await screen.findByLabelText("Password")).toBeInTheDocument();
+    await vi.waitFor(() => expect(m.vaultLockAndClear).toHaveBeenCalledTimes(4), { timeout: 4000 });
+    expect(m.vaultLock).not.toHaveBeenCalled();
   });
 
   it("cmd+L closes the cipher field over an inert frozen copy, which then goes", async () => {

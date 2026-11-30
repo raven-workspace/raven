@@ -93,6 +93,32 @@ describe("the Linux key map (terminal.md §3)", () => {
     expect(editorKey(SHORTCUTS.subscript)).toBe("Mod-,");
   });
 
+  it("Lock and clear is ⌥⌘L and Ctrl+Alt+Shift+L, a chord no other shortcut has on either OS, in or out of a pane", () => {
+    expect(shortcutLabel(SHORTCUTS.lockAndClear, "mac")).toBe("⌥⌘L");
+    expect(shortcutLabel(SHORTCUTS.lockAndClear, "linux")).toBe("Ctrl+Alt+Shift+L");
+    expect(shortcutLabel(SHORTCUTS.lockAndClear, "linux", "terminal")).toBe("Ctrl+Alt+Shift+L");
+    const others = ALL_SHORTCUTS.filter((sc) => sc !== SHORTCUTS.lockAndClear);
+    for (const os of ["mac", "linux"] as const) {
+      for (const scope of ["app", "terminal"] as const) {
+        const mine = JSON.stringify(chordFor(SHORTCUTS.lockAndClear, os, scope));
+        for (const sc of others) expect(JSON.stringify(chordFor(sc, os, scope)), `${sc.mac} on ${os} (${scope})`).not.toBe(mine);
+      }
+    }
+    // Ctrl+Alt+L, the rule's key for it, stays copy LHOST on Linux.
+    expect(shortcutLabel(SHORTCUTS.copyLhost, "linux")).toBe("Ctrl+Alt+L");
+    const ctrlAltL = { key: "l", code: "KeyL", metaKey: false, ctrlKey: true, altKey: true, shiftKey: false };
+    expect(matches(SHORTCUTS.copyLhost, ctrlAltL, "app", "linux")).toBe(true);
+    expect(matches(SHORTCUTS.lockAndClear, ctrlAltL, "app", "linux")).toBe(false);
+    expect(matches(SHORTCUTS.lockAndClear, { ...ctrlAltL, key: "L", shiftKey: true }, "app", "linux")).toBe(true);
+    // ⌥ changes the character on macOS (⌥L is ¬): the physical key still counts, and plain ⌘L stays Lock.
+    const optCmdL = { key: "¬", code: "KeyL", metaKey: true, ctrlKey: false, altKey: true, shiftKey: false };
+    expect(matches(SHORTCUTS.lockAndClear, optCmdL, "app", "mac")).toBe(true);
+    expect(matches(SHORTCUTS.lock, optCmdL, "app", "mac")).toBe(false);
+    // From a terminal pane it reaches Raven, never the shell.
+    expect(paneKeyRoute(optCmdL, "mac")).toBe("raven");
+    expect(paneKeyRoute({ ...ctrlAltL, key: "L", shiftKey: true }, "linux")).toBe("raven");
+  });
+
   it("every shortcut has a key on both OSes, and the two never clash on Linux where they clash nowhere on macOS", () => {
     const flat = Object.values(SHORTCUTS).flat();
     const macs = new Map<string, string>();
