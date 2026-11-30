@@ -8,7 +8,8 @@
     align-items: center;
   }
 
-  // Shift: 1em square, so it scales with the key's type; wider than a 0.6em mono cell, as the ⇧ it replaces drew.
+  // Shift: 1em square, so it scales with the key's type. Wider than a 0.6em mono cell, so the arrow stays legible
+  // beside ⌘ in a 12px cap.
   .key-text__shift {
     width: 1em;
     height: 1em;
