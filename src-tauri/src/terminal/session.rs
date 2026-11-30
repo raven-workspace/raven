@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use portable_pty::MasterPty;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use super::output_filter::OutputFilter;
 use super::prompts;
@@ -190,6 +191,8 @@ pub struct ShellConfig {
     pub env_overrides: Vec<(OsString, OsString)>,
     /// Scrollback each session keeps. Tests make it small, to trim it quickly.
     pub scrollback_max_bytes: usize,
+    /// For tests: a wipe can't build its fresh screen, as when memory runs out.
+    pub fresh_screens_fail: bool,
 }
 
 impl ShellConfig {
@@ -200,6 +203,7 @@ impl ShellConfig {
             integration_dir,
             env_overrides: Vec::new(),
             scrollback_max_bytes: super::SCROLLBACK_MAX_BYTES,
+            fresh_screens_fail: false,
         }
     }
 }
@@ -210,7 +214,7 @@ enum Message {
     Exited(Option<i32>),
     Attach(Box<dyn OutputSink>, u64),
     Resize(Size),
-    PlainText(Sender<String>),
+    PlainText(Sender<Zeroizing<String>>),
     ActiveRows(Sender<Vec<String>>),
     /// Drop the screen and start a fresh one, then answer.
     Wipe(Sender<()>),
@@ -344,6 +348,7 @@ impl SessionManager {
             let events = Arc::clone(&self.events);
             let size = request.size;
             let scrollback = self.config.scrollback_max_bytes;
+            let fresh_screens_fail = self.config.fresh_screens_fail;
             let memory = Arc::clone(&memory);
             std::thread::Builder::new()
                 .name("raven-session".into())
@@ -364,7 +369,9 @@ impl SessionManager {
                         info,
                         open: OpenCommand::default(),
                         screen,
+                        size,
                         scrollback,
+                        fresh_screens_fail,
                         memory,
                         marks,
                         filter: OutputFilter::new(),
@@ -510,9 +517,11 @@ impl SessionManager {
     }
 
     /// Give every session `which` picks a fresh, empty screen, its old screen and scrollback dropped and zeroised on
-    /// its own thread; the shells keep running. Waits until each has done it (or `WIPE_WAIT` is up), so nothing the
-    /// wiped screens held is left to replay once this returns. Returns how many sessions were wiped.
-    pub fn wipe(&self, which: impl Fn(&SessionInfo) -> bool) -> usize {
+    /// its own thread; the shells keep running. A session whose fresh screen can't be made ends instead, its screen
+    /// dropped all the same. Waits until each has done it, so nothing the wiped screens held is left to replay once
+    /// this returns `Ok`, with how many were wiped. `Err` names how many didn't answer within `WIPE_WAIT`: their old
+    /// output may still be there.
+    pub fn wipe(&self, which: impl Fn(&SessionInfo) -> bool) -> Result<usize, usize> {
         let asked: Vec<Receiver<()>> = {
             let sessions = locked(&self.sessions);
             sessions
@@ -525,7 +534,14 @@ impl SessionManager {
                 .collect()
         };
         let until = Instant::now() + WIPE_WAIT;
-        asked.iter().filter(|wiped| wiped.recv_timeout(until.saturating_duration_since(Instant::now())).is_ok()).count()
+        // A thread that hung up without answering has stopped, its screen with it: that counts as wiped.
+        let late = asked
+            .iter()
+            .filter(|wiped| {
+                matches!(wiped.recv_timeout(until.saturating_duration_since(Instant::now())), Err(RecvTimeoutError::Timeout))
+            })
+            .count();
+        if late == 0 { Ok(asked.len()) } else { Err(late) }
     }
 
     /// End every session, as Raven quits: each shell is hung up and its screen dropped, and zeroised, on its own
@@ -546,8 +562,8 @@ impl SessionManager {
         Ok(Arc::clone(&locked(&session.memory)))
     }
 
-    /// The session's screen and scrollback as plain text, read from libghostty-vt.
-    pub fn plain_text(&self, session_id: &SessionId) -> TerminalResult<String> {
+    /// The session's screen and scrollback as plain text, read from libghostty-vt. Zeroised when dropped.
+    pub fn plain_text(&self, session_id: &SessionId) -> TerminalResult<Zeroizing<String>> {
         self.read_screen(session_id, Message::PlainText)
     }
 
@@ -598,8 +614,12 @@ struct SessionThread {
     /// terminal, so they must be dropped first.
     open: OpenCommand,
     screen: Screen,
+    /// The screen's size, as last set: what a fresh screen is made at.
+    size: Size,
     /// The scrollback a fresh screen keeps.
     scrollback: usize,
+    /// `ShellConfig::fresh_screens_fail`.
+    fresh_screens_fail: bool,
     /// Where `Session::memory` reads the screen's allocator from: changed when a wipe makes a fresh screen.
     memory: Arc<Mutex<Arc<MemoryUse>>>,
     /// Reads the marks Raven's own integration printed from the same bytes the screen is fed.
@@ -828,10 +848,16 @@ impl SessionThread {
     /// Capture carries on: a caught shell's command held back is filed first, as it would be once output went quiet.
     /// A command still running keeps running and is filed when it ends, with only what it prints after the wipe, as
     /// cut short. Commands a caught shell inside it had started are lost with the screen.
-    fn wipe(&mut self) {
+    ///
+    /// `false`: no fresh screen could be made (out of memory, a libghostty-vt error). The old one is still here, and
+    /// the caller ends the session, which drops it: a wipe never leaves the old output behind.
+    fn wipe(&mut self) -> bool {
         self.release_held();
-        let Ok(size) = self.screen.size() else { return };
-        let Ok(fresh) = Screen::with_scrollback(size.cols(), size.rows(), self.scrollback) else { return };
+        let fresh = match self.fresh_screens_fail {
+            true => Err(TerminalError::pty("no fresh screen (test)")),
+            false => Screen::with_scrollback(self.size.cols(), self.size.rows(), self.scrollback),
+        };
+        let Ok(fresh) = fresh else { return false };
         let running = self.open.output.take().map(|(command, _)| command);
         let prompt = std::mem::take(&mut self.open.prompt);
         let output_shown = self.open.output_shown.take();
@@ -850,6 +876,7 @@ impl SessionThread {
                 ..OpenCommand::default()
             };
         }
+        true
     }
 
     /// Read what the open command printed since the last scan for a caught shell's prompts, and file each nested
@@ -1108,6 +1135,7 @@ fn run(mut session: SessionThread) {
                 }
             }
             Ok(Message::Resize(size)) => {
+                session.size = size;
                 let _ = session.screen.resize(size.cols(), size.rows());
             }
             Ok(Message::PlainText(reply)) => {
@@ -1126,7 +1154,19 @@ fn run(mut session: SessionThread) {
                 batch_started = None;
                 quiet_since = None;
                 held_since = None;
-                session.wipe();
+                if !session.wipe() {
+                    // No fresh screen: the old one goes anyway, and the session with it. Its shell is hung up, and the
+                    // pane shows the session ended.
+                    let (sessions, events, info) =
+                        (Arc::clone(&session.sessions), Arc::clone(&session.events), session.info.clone());
+                    drop(session);
+                    let _ = done.send(());
+                    if let Some(ended) = locked(&sessions).remove(&info.id) {
+                        drop(ended.end());
+                        events.exited(&info, None);
+                    }
+                    return;
+                }
                 let _ = done.send(());
             }
             Ok(Message::Close) | Err(RecvTimeoutError::Disconnected) => {

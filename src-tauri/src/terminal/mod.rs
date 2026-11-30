@@ -22,6 +22,7 @@ use libghostty_vt::screen::{CellSemanticContent, CellWide};
 use libghostty_vt::selection::Selection;
 use libghostty_vt::fmt::Extras;
 use portable_pty::{Child, CommandBuilder, PtySize, native_pty_system};
+use zeroize::Zeroizing;
 
 pub mod capture;
 pub mod ipc;
@@ -252,13 +253,15 @@ impl Screen {
 
     /// The whole terminal as VT bytes that redraw it from a reset: the palette (Raven's theme, with any colour a
     /// program set), scrollback, screen, styles, modes and the cursor. What a renderer that reattaches is sent first
-    /// (docs/adr/0003).
-    pub fn vt_snapshot(&self) -> TerminalResult<Vec<u8>> {
+    /// (docs/adr/0003). Zeroised when dropped, as it holds the whole scrollback; what is made from it (the filtered
+    /// redraw sent to the webview) isn't.
+    pub fn vt_snapshot(&self) -> TerminalResult<Zeroizing<Vec<u8>>> {
         let mut formatter = self.formatter()?;
         formatter.set_format(Format::Vt)?.set_unwrap(false)?.set_trim(false)?.set_extras(Extras::ALL)?;
         let bytes = formatter.format_alloc(Some(self.allocator()))?;
-        // RIS first, so the renderer starts from nothing.
-        let mut out = b"\x1bc".to_vec();
+        // RIS first, so the renderer starts from nothing. Sized up front, so it is never grown into an unzeroised copy.
+        let mut out = Zeroizing::new(Vec::with_capacity(2 + bytes.len()));
+        out.extend_from_slice(b"\x1bc");
         out.extend_from_slice(&bytes);
         Ok(out)
     }
@@ -364,12 +367,13 @@ impl Screen {
     }
 
     /// The whole screen, scrollback included, as plain text: no ANSI, trailing spaces trimmed,
-    /// soft-wrapped lines joined.
-    pub fn plain_text(&self) -> TerminalResult<String> {
+    /// soft-wrapped lines joined. Zeroised when dropped, as it holds the whole scrollback.
+    pub fn plain_text(&self) -> TerminalResult<Zeroizing<String>> {
         let mut formatter = self.formatter()?;
         formatter.set_format(Format::Plain)?.set_trim(true)?.set_unwrap(true)?;
         let bytes = formatter.format_alloc(Some(self.allocator()))?;
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
+        // `from_utf8_lossy` borrows valid UTF-8, so the only copy made is the one zeroised.
+        Ok(Zeroizing::new(String::from_utf8_lossy(&bytes).into_owned()))
     }
 
     /// The plain-text output of the command whose output contains screen row `row`: everything

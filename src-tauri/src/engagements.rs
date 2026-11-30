@@ -6,10 +6,20 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-const COLS: &str = "id, name, kind, client, sub_label, scope_cidrs, domain, starts_at, ends_at, \
-                    timebox_start, timebox_minutes, status, created_at, updated_at, last_activity_at, last_ran_on, msf_host_id, \
-                    timebox_paused_ms, timebox_paused_at, COALESCE(capture_on, 1), \
-                    COALESCE(clear_terminal_on_lock, kind = 'client')";
+/// Whether an engagement row clears terminal history on every lock, as SQL: its own setting, or else its kind's
+/// default (only client work clears). The one place that default is written; migration 0024 backfilled the same.
+macro_rules! clears_on_lock {
+    () => {
+        "COALESCE(clear_terminal_on_lock, kind = 'client')"
+    };
+}
+
+const COLS: &str = concat!(
+    "id, name, kind, client, sub_label, scope_cidrs, domain, starts_at, ends_at, ",
+    "timebox_start, timebox_minutes, status, created_at, updated_at, last_activity_at, last_ran_on, msf_host_id, ",
+    "timebox_paused_ms, timebox_paused_at, COALESCE(capture_on, 1), ",
+    clears_on_lock!()
+);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -162,15 +172,16 @@ pub fn create(conn: &Connection, input: EngagementInput) -> AppResult<Engagement
     let tx = conn.unchecked_transaction()?;
     tx.execute(
         "INSERT INTO engagements (id, name, kind, client, sub_label, scope_cidrs, domain, starts_at, ends_at, \
-         timebox_start, timebox_minutes, status, created_at, updated_at, clear_terminal_on_lock) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'active',?12,?12,?13)",
+         timebox_start, timebox_minutes, status, created_at, updated_at) \
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,'active',?12,?12)",
         params![
             id, i.name, i.kind, i.client, i.sub_label,
             serde_json::to_string(&i.scope_cidrs)?,
-            i.domain, i.starts_at, i.ends_at, i.timebox_start, i.timebox_minutes, now,
-            clears_on_lock_by_default(&i.kind)
+            i.domain, i.starts_at, i.ends_at, i.timebox_start, i.timebox_minutes, now
         ],
     )?;
+    // Its kind's default, set now so a later change of kind doesn't change it.
+    tx.execute(concat!("UPDATE engagements SET clear_terminal_on_lock = ", clears_on_lock!(), " WHERE id = ?1"), params![id])?;
     crate::hosts::sync_scope(&tx, &id, &i.scope_cidrs)?;
     tx.commit()?;
     get(conn, &id)
@@ -216,11 +227,6 @@ pub fn set_msf_host(conn: &Connection, id: &str, host_id: Option<&str>) -> AppRe
     get(conn, id)
 }
 
-/// Whether a new engagement of `kind` clears terminal history on every lock: only client work does.
-pub fn clears_on_lock_by_default(kind: &str) -> bool {
-    kind == "client"
-}
-
 /// Turns "Clear terminal history on every lock" on or off for the engagement (terminal spec §6, SR-5 and SR-7).
 pub fn set_clear_terminal_on_lock(conn: &Connection, id: &str, on: bool) -> AppResult<Engagement> {
     if conn.execute("UPDATE engagements SET clear_terminal_on_lock = ?2, updated_at = ?3 WHERE id = ?1", params![id, on, now_ms()])? == 0 {
@@ -231,7 +237,7 @@ pub fn set_clear_terminal_on_lock(conn: &Connection, id: &str, on: bool) -> AppR
 
 /// The engagements set to clear terminal history on every lock: whose sessions a lock wipes.
 pub fn clearing_on_lock(conn: &Connection) -> AppResult<Vec<String>> {
-    let mut stmt = conn.prepare("SELECT id FROM engagements WHERE COALESCE(clear_terminal_on_lock, kind = 'client') = 1")?;
+    let mut stmt = conn.prepare(concat!("SELECT id FROM engagements WHERE ", clears_on_lock!(), " = 1"))?;
     let ids = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
     Ok(ids)
 }

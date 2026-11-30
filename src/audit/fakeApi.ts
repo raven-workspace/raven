@@ -808,7 +808,7 @@ const base = {
     const e: (typeof db.engagements)[number] = {
       ...cleanEngagement(input), id: nid("e"), status: "active", createdAt: now(), updatedAt: now(), lastActivityAt: null, lastRanOn: null,
       msfHostId: null, timeboxPausedMs: 0, timeboxPausedAt: null, captureOn: true,
-      // engagements.rs `clears_on_lock_by_default`: only client work.
+      // engagements.rs `clears_on_lock!`: only client work.
       clearTerminalOnLock: input.kind === "client",
     };
     db.engagements.push(e);

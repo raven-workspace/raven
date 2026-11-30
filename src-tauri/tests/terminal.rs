@@ -234,7 +234,7 @@ fn a_pin_keeps_its_place_as_trimming_shifts_every_row_and_says_when_its_start_is
     let end = screen.cursor().unwrap();
     let read = screen.text_from(&start, end).unwrap();
     assert!(read.cut_short);
-    assert_eq!(read.text, screen.plain_text().unwrap());
+    assert_eq!(read.text, *screen.plain_text().unwrap());
     assert!(read.text.ends_with(&format!("line {}", n - 1)));
 }
 

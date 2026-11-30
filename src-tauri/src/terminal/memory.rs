@@ -1,7 +1,8 @@
 //! Raven's allocator for libghostty-vt (terminal spec §6, SR-5 and SR-7; RAV-83): every block a session's terminal
 //! asks for is locked against swapping (`mlock`) while it lives and zeroised before it is freed.
 //!
-//! It covers what libghostty-vt routes through the allocator a terminal is made with (`Terminal::new_in`): its
+//! libghostty-vt takes it through its `allocator_api` feature, as a `std::alloc::Allocator`. It covers what
+//! libghostty-vt routes through the allocator a terminal is made with (`Terminal::new_in`): its
 //! page-list nodes, tracked pins, compressed scrollback copies, and the formatter output Raven reads text and redraws
 //! from, which holds a whole copy of the scrollback. It can't reach the pages that hold the cells themselves: Ghostty
 //! takes those straight from the OS (`PageList.pageAllocator`, an `mmap` on Linux and a tagged `vm_allocate` on
@@ -12,14 +13,14 @@
 //! Locking can fail: Linux's default `RLIMIT_MEMLOCK` is small. Then the block is handed out unlocked, Raven warns
 //! once per run, and the session carries on. Opening a session never fails over it.
 
-use std::alloc::Layout;
+use std::alloc::{AllocError, Layout};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
+use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use libghostty_vt::alloc::Allocator;
-use libghostty_vt::ffi;
 use zeroize::Zeroize;
 
 /// What one allocator has handed out and not yet taken back.
@@ -151,20 +152,54 @@ fn pages_of(mem: *const u8, len: usize) -> impl Iterator<Item = usize> {
     (start..end).step_by(page)
 }
 
-/// The state an allocator's callbacks reach through its context pointer.
-struct State {
+/// Raven's allocator itself: what libghostty-vt calls into, adapted by its `allocator_api` feature.
+struct Locked {
     usage: Arc<MemoryUse>,
     locker: &'static PageLocker,
+}
+
+// SAFETY: every block comes from the global allocator with the layout asked for, and stays valid, whoever holds the
+// allocator, until `deallocate` is given it back. `grow` and `shrink` are the trait's own (allocate, copy, deallocate),
+// so a block that moves has its old copy zeroised too. Nothing here may panic: it runs inside libghostty-vt, where a
+// panic aborts.
+unsafe impl std::alloc::Allocator for Locked {
+    fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+        // Zig never asks for zero bytes, and a zero-sized layout can't be allocated: refused.
+        if layout.size() == 0 {
+            return Err(AllocError);
+        }
+        // SAFETY: `layout` has a non-zero size.
+        let mem = NonNull::new(unsafe { std::alloc::alloc(layout) }).ok_or(AllocError)?;
+        self.locker.hold(mem.as_ptr(), layout.size());
+        self.usage.bytes.fetch_add(layout.size(), Ordering::Relaxed);
+        self.usage.blocks.fetch_add(1, Ordering::Relaxed);
+        Ok(NonNull::slice_from_raw_parts(mem, layout.size()))
+    }
+
+    unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
+        // SAFETY: the trait's contract: `ptr` is a live block `allocate` handed out with `layout`, never used again.
+        let block = unsafe { std::slice::from_raw_parts_mut(ptr.as_ptr(), layout.size()) };
+        #[cfg(test)]
+        tests::before_zeroise(block);
+        block.zeroize();
+        #[cfg(test)]
+        tests::after_zeroise(block);
+        self.locker.release(ptr.as_ptr(), layout.size());
+        self.usage.bytes.fetch_sub(layout.size(), Ordering::Relaxed);
+        self.usage.blocks.fetch_sub(1, Ordering::Relaxed);
+        // SAFETY: allocated by `allocate` from the global allocator with this layout.
+        unsafe { std::alloc::dealloc(ptr.as_ptr(), layout) };
+    }
 }
 
 /// A libghostty-vt allocator that locks what it hands out and zeroises it on free. One per session's terminal, so its
 /// `MemoryUse` says what that terminal still holds. It must outlive everything allocated with it: the terminal, and
 /// any formatter or output made from it.
 pub struct LockedAllocator {
-    // Boxed so their addresses stay put: libghostty keeps a pointer to the allocator (`Bytes` frees through it), and
-    // the allocator's context points at the state.
+    // Fields drop in order: the libghostty allocator, which borrows `locked`, before it. Both boxed so their addresses
+    // stay put: libghostty keeps a pointer to the allocator (`Bytes` frees through it), and the allocator to `locked`.
     raw: Box<Allocator<'static>>,
-    state: Arc<State>,
+    locked: Box<Locked>,
 }
 
 impl LockedAllocator {
@@ -173,12 +208,10 @@ impl LockedAllocator {
     }
 
     fn with_locker(locker: &'static PageLocker) -> Self {
-        let state = Arc::new(State { usage: Arc::default(), locker });
-        let raw = ffi::Allocator { ctx: Arc::as_ptr(&state).cast_mut().cast(), vtable: &VTABLE };
-        // SAFETY: the vtable is static, and `ctx` points at `state`, which this allocator keeps alive. Everything
-        // allocated with it is dropped first (see `Screen`).
-        let raw = Box::new(unsafe { from_raw(raw) });
-        LockedAllocator { raw, state }
+        let locked = Box::new(Locked { usage: Arc::default(), locker });
+        // SAFETY: the borrow is of a box this allocator owns, never moves out of, and drops only after `raw`.
+        let borrowed: &'static Locked = unsafe { &*std::ptr::from_ref::<Locked>(&*locked) };
+        LockedAllocator { raw: Box::new(Allocator::from(borrowed)), locked }
     }
 
     /// The allocator to hand libghostty-vt.
@@ -188,12 +221,12 @@ impl LockedAllocator {
     /// The `'static` is a lie the caller keeps: everything made with the result must be dropped before `self`.
     pub unsafe fn ghostty(&self) -> &'static Allocator<'static> {
         // SAFETY: the box's address is stable for as long as `self` lives, which the caller guarantees is long enough.
-        unsafe { &*std::ptr::from_ref::<Allocator<'static>>(&self.raw) }
+        unsafe { &*std::ptr::from_ref::<Allocator<'static>>(&*self.raw) }
     }
 
     /// What this allocator has handed out and not yet taken back, readable after it is gone.
     pub fn usage(&self) -> Arc<MemoryUse> {
-        Arc::clone(&self.state.usage)
+        Arc::clone(&self.locked.usage)
     }
 }
 
@@ -201,102 +234,6 @@ impl Default for LockedAllocator {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Wrap a raw libghostty allocator in the bindings' type.
-///
-/// TODO(RAV-83): libghostty-rs builds a custom `Allocator` only through its `allocator_api` feature, which needs Rust
-/// 1.100. Once the toolchain has it, adapt a `std::alloc::Allocator` with `Allocator::from` and drop this.
-///
-/// # Safety
-///
-/// `raw.vtable` must point at a vtable that lives for `'static`, and `raw.ctx` at whatever its functions expect, for
-/// as long as the result is used.
-unsafe fn from_raw(raw: ffi::Allocator) -> Allocator<'static> {
-    // `Allocator` is the raw struct and a zero-sized marker. With the same size and alignment, the raw struct can only
-    // sit at offset 0 and fill it, so the two have one layout. The bindings' own `from_raw` copies it the same way.
-    const _: () = assert!(size_of::<Allocator<'static>>() == size_of::<ffi::Allocator>());
-    const _: () = assert!(align_of::<Allocator<'static>>() == align_of::<ffi::Allocator>());
-    // SAFETY: same layout (above), and every bit pattern of two raw pointers is valid; the caller keeps them valid.
-    unsafe { std::mem::transmute::<ffi::Allocator, Allocator<'static>>(raw) }
-}
-
-const VTABLE: ffi::AllocatorVtable = ffi::AllocatorVtable {
-    alloc: Some(locked_alloc),
-    // Never in place, so every resize goes through `alloc` and `free`, and the old block is zeroised too.
-    resize: Some(no_resize),
-    remap: Some(no_remap),
-    free: Some(zeroing_free),
-    reserved: [std::ptr::null_mut(); 4],
-};
-
-fn layout(len: usize, alignment: u8) -> Option<Layout> {
-    let align = 1usize.checked_shl(u32::from(alignment))?;
-    Layout::from_size_align(len, align).ok().filter(|l| l.size() > 0)
-}
-
-/// SAFETY (for the callbacks): `ctx` is the `State` of the `LockedAllocator` they were handed with, still alive.
-unsafe fn state<'a>(ctx: *mut c_void) -> &'a State {
-    unsafe { &*ctx.cast::<State>() }
-}
-
-// These run inside libghostty-vt, where a panic aborts: nothing in them may panic.
-unsafe extern "C" fn locked_alloc(ctx: *mut c_void, len: usize, alignment: u8, _ret_addr: usize) -> *mut c_void {
-    // Zig never asks for zero bytes; a zero-sized layout can't be allocated, so it is refused.
-    let Some(layout) = layout(len, alignment) else { return std::ptr::null_mut() };
-    // SAFETY: `layout` has a non-zero size.
-    let mem = unsafe { std::alloc::alloc(layout) };
-    if mem.is_null() {
-        return std::ptr::null_mut();
-    }
-    let state = unsafe { state(ctx) };
-    state.locker.hold(mem, len);
-    state.usage.bytes.fetch_add(len, Ordering::Relaxed);
-    state.usage.blocks.fetch_add(1, Ordering::Relaxed);
-    mem.cast()
-}
-
-unsafe extern "C" fn zeroing_free(ctx: *mut c_void, mem: *mut c_void, len: usize, alignment: u8, _ret_addr: usize) {
-    let Some(layout) = layout(len, alignment) else { return };
-    if mem.is_null() {
-        return;
-    }
-    // SAFETY: libghostty frees a block it was handed by `locked_alloc` with the same length and alignment, and never
-    // uses it again.
-    let block = unsafe { std::slice::from_raw_parts_mut(mem.cast::<u8>(), len) };
-    #[cfg(test)]
-    tests::before_zeroise(block);
-    block.zeroize();
-    #[cfg(test)]
-    tests::after_zeroise(block);
-    let state = unsafe { state(ctx) };
-    state.locker.release(mem.cast(), len);
-    state.usage.bytes.fetch_sub(len, Ordering::Relaxed);
-    state.usage.blocks.fetch_sub(1, Ordering::Relaxed);
-    // SAFETY: allocated by `locked_alloc` with this layout.
-    unsafe { std::alloc::dealloc(mem.cast(), layout) };
-}
-
-unsafe extern "C" fn no_resize(
-    _ctx: *mut c_void,
-    _mem: *mut c_void,
-    _old_len: usize,
-    _alignment: u8,
-    _new_len: usize,
-    _ret_addr: usize,
-) -> bool {
-    false
-}
-
-unsafe extern "C" fn no_remap(
-    _ctx: *mut c_void,
-    _mem: *mut c_void,
-    _old_len: usize,
-    _alignment: u8,
-    _new_len: usize,
-    _ret_addr: usize,
-) -> *mut c_void {
-    std::ptr::null_mut()
 }
 
 #[cfg(test)]
@@ -352,19 +289,19 @@ pub(crate) mod tests {
         });
     }
 
-    fn ctx(a: &LockedAllocator) -> *mut c_void {
-        Arc::as_ptr(&a.state).cast_mut().cast()
+    use std::alloc::Allocator as _;
+
+    fn layout(len: usize, alignment: u8) -> Layout {
+        Layout::from_size_align(len, 1 << alignment).unwrap()
     }
 
     fn alloc(a: &LockedAllocator, len: usize, alignment: u8) -> *mut u8 {
-        // SAFETY: the allocator's own callbacks, with its own context.
-        let mem = unsafe { locked_alloc(ctx(a), len, alignment, 0) };
-        assert!(!mem.is_null());
-        mem.cast()
+        a.locked.allocate(layout(len, alignment)).expect("allocated").cast::<u8>().as_ptr()
     }
 
     fn free(a: &LockedAllocator, mem: *mut u8, len: usize, alignment: u8) {
-        unsafe { zeroing_free(ctx(a), mem.cast(), len, alignment, 0) };
+        // SAFETY: a block `alloc` handed out with this layout.
+        unsafe { a.locked.deallocate(NonNull::new(mem).unwrap(), layout(len, alignment)) };
     }
 
     #[test]

@@ -9,6 +9,7 @@ import type { FieldManualSnapshot } from "../engines/fieldManual/merge";
 import { parseNote, type ManualNote } from "../engines/manual";
 import { examScope } from "../engines/exam";
 import { searchPalette } from "../features/palette/search";
+import { SHORTCUTS } from "../lib/shortcuts";
 import { setImported } from "../engines/library/store";
 import type { LibraryCommand } from "../engines/library/types";
 import { useCredPickStore } from "../features/checklist/credPick";
@@ -156,7 +157,7 @@ describe("⌘K palette", () => {
   it("lists Lock and clear, with its key, only for a query naming it, and Enter locks and clears (RAV-83)", async () => {
     const ctx = { library: [], cards: [], generators: [] };
     expect(searchPalette("", ctx).actions).toEqual([]);
-    expect(searchPalette("lock", ctx).actions).toEqual([{ type: "action", id: "lock-and-clear", title: "Lock and clear" }]);
+    expect(searchPalette("lock", ctx).actions).toEqual([{ type: "action", id: "lock-and-clear", title: "Lock and clear", keys: SHORTCUTS.lockAndClear }]);
     expect(searchPalette("clear history", ctx).actions).toHaveLength(1);
     expect(searchPalette("zzprobe", ctx).actions).toEqual([]);
 

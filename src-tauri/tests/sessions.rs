@@ -98,6 +98,11 @@ fn rig(shell: &str, files: &[(&str, &str)]) -> Rig {
 
 /// A manager like `rig`'s whose sessions keep `scrollback_max_bytes` of scrollback.
 fn rig_keeping(shell: &str, files: &[(&str, &str)], scrollback_max_bytes: usize) -> Rig {
+    rig_with(shell, files, scrollback_max_bytes, false)
+}
+
+/// A manager like `rig_keeping`'s, whose wipes can't make a fresh screen when `fresh_screens_fail`.
+fn rig_with(shell: &str, files: &[(&str, &str)], scrollback_max_bytes: usize, fresh_screens_fail: bool) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     // macOS temp folders sit behind a symlink; the shell's $PWD shows the real path.
     let root = dir.path().canonicalize().unwrap();
@@ -119,6 +124,7 @@ fn rig_keeping(shell: &str, files: &[(&str, &str)], scrollback_max_bytes: usize)
             (OsString::from("ZDOTDIR"), home.clone().into_os_string()),
         ],
         scrollback_max_bytes,
+        fresh_screens_fail,
     };
     let manager = SessionManager::new(config, history.clone(), finished.clone(), exits.clone());
     Rig { _dir: dir, home, folder, manager, history, finished, exits }
@@ -145,7 +151,7 @@ impl Rig {
     }
 
     fn text(&self, session: &SessionInfo) -> String {
-        self.manager.plain_text(&session.id).unwrap()
+        self.manager.plain_text(&session.id).unwrap().to_string()
     }
 
     /// Wait until the session's screen satisfies `ok`, and return its text.
@@ -1284,7 +1290,7 @@ fn redraw(r: &Rig, session: &SessionInfo) -> String {
     }
     let mut replay = Screen::new(100, 30).unwrap();
     replay.feed(&out.messages()[0]);
-    replay.plain_text().unwrap()
+    replay.plain_text().unwrap().to_string()
 }
 
 #[test]
@@ -1298,7 +1304,7 @@ fn a_wipe_leaves_nothing_to_replay_and_the_shell_takes_input() {
     let old = r.manager.memory(&session.id).unwrap();
     assert!(old.blocks() > 0, "the screen allocates through Raven's allocator");
 
-    assert_eq!(r.manager.wipe(|_| true), 1);
+    assert_eq!(r.manager.wipe(|_| true), Ok(1));
     // The wipe waited for the old screen to go: everything it held is freed, and zeroised on the way.
     assert_eq!((old.bytes(), old.blocks()), (0, 0));
     assert!(!r.text(&session).contains("secret-42"));
@@ -1323,7 +1329,7 @@ fn a_wipe_of_one_engagement_leaves_the_others_sessions_alone() {
         r.run(session, "echo kept-$((1 + 1))");
         r.wait_for(session, "output", |text| text.contains("\nkept-2\n"));
     }
-    assert_eq!(r.manager.wipe(|info| info.engagement_id == "client"), 1);
+    assert_eq!(r.manager.wipe(|info| info.engagement_id == "client"), Ok(1));
     assert!(!r.text(&a).contains("kept-2"));
     assert!(r.text(&b).contains("\nkept-2\n"));
     assert!(redraw(&r, &b).contains("kept-2"), "the other engagement's lock replays as before");
@@ -1372,11 +1378,28 @@ fn a_command_running_through_a_wipe_is_filed_with_what_it_printed_after_as_cut_s
     r.wait_prompt(&session);
     r.run(&session, "echo before-the-wipe; until [ -e go ]; do sleep 0.05; done; echo after-the-wipe");
     r.wait_for(&session, "the first line", |text| text.contains("\nbefore-the-wipe"));
-    assert_eq!(r.manager.wipe(|_| true), 1);
+    assert_eq!(r.manager.wipe(|_| true), Ok(1));
     std::fs::write(r.folder.join("go"), "").unwrap();
     let finished = filed(&r, 1);
     assert_eq!(finished[0].command, "echo before-the-wipe; until [ -e go ]; do sleep 0.05; done; echo after-the-wipe");
     assert_eq!(finished[0].output, "after-the-wipe");
     assert!(finished[0].output_cut_short);
     r.manager.close(&session.id).unwrap();
+}
+
+#[test]
+fn a_wipe_that_cant_make_a_fresh_screen_still_drops_the_old_one_and_ends_the_session() {
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)], SCROLLBACK_MAX_BYTES, true);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "echo secret-$((40 + 2))");
+    r.wait_for(&session, "output", |text| text.contains("\nsecret-42\n"));
+    let old = r.manager.memory(&session.id).unwrap();
+
+    // Counted as wiped: its old output is gone, with the session.
+    assert_eq!(r.manager.wipe(|_| true), Ok(1));
+    assert_eq!((old.bytes(), old.blocks()), (0, 0), "the old screen outlived the wipe");
+    assert!(r.manager.list("e1").is_empty());
+    assert!(r.manager.attach(&session.id, Box::new(Buffer::default())).is_err(), "nothing left to replay");
+    assert_eq!(*r.exits.0.lock().unwrap(), [(session.id.clone(), None)], "the pane is told the session ended");
 }

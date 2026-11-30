@@ -23,7 +23,7 @@ import type { GeneratorId } from "../../../engines/payloads/types";
 import { usePayloadsStore } from "../../payloads/usePayloadsStore";
 import { useManualNotes } from "../../manual/useManualNotes";
 import { manualSearchPath } from "../../manual/searchPath";
-import { capGroups, searchPalette, withoutSecrets, type EngagementItem, type PaletteResult } from "../search";
+import { capGroups, searchPalette, withoutSecrets, type EngagementItem, type PaletteActionId, type PaletteResult } from "../search";
 import { usePaletteStore } from "../usePaletteStore";
 import type { SuggestContext } from "../suggest";
 import { RavenError } from "../../../types/errors";
@@ -42,8 +42,8 @@ const paletteRow = (result: PaletteResult): PaletteRow => ({
     : result.type === "item" ? result.item.kind
     : result.type === "more" ? ""
     : result.type === "manual" ? result.line
-    // An action's key, as its tooltip would show it.
-    : result.type === "action" ? keyLabel(SHORTCUTS.lockAndClear)
+    // An action's own key, as its tooltip would show it.
+    : result.type === "action" ? keyLabel(result.keys)
     : result.type,
   mono: result.type === "command",
   // A Manual hit's matching line goes under its title, so the title stays whole.
@@ -74,6 +74,8 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
   const searchRef = useRef<HTMLInputElement>(null);
   const fieldEls = useRef(new Map<string, HTMLInputElement>());
   const lockAndClear = useVaultLockAndClear();
+  // What each app action does, by its id.
+  const actions: Record<PaletteActionId, (() => void) | null> = { "lock-and-clear": lockAndClear };
 
   const items = useMemo<EngagementItem[]>(() => {
     if (!engagementId) return [];
@@ -142,7 +144,7 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
     if (current?.type === "action") {
       // Lock and clear locks the app, which closes the palette with it.
       onClose({ handOff: true });
-      lockAndClear?.();
+      actions[current.id]?.();
       return;
     }
     if (current?.type === "item") {

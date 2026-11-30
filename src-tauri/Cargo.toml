@@ -6,6 +6,8 @@ authors = ["Keegan Techentin"]
 license = "AGPL-3.0-only"
 publish = false
 edition = "2024"
+# libghostty-vt's `allocator_api` feature, which Raven's terminal allocator is built on (src/terminal/memory.rs).
+rust-version = "1.100"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -44,7 +46,7 @@ tauri-plugin-dialog = "2"
 # The built-in terminal (docs/adr/0003, docs/specs/terminal.md §5), behind the `terminal` feature.
 # libghostty-rs from git: its crates.io release (0.2.2) predates libghostty-vt 1.0. This commit
 # builds Ghostty vt-1.0.2, pinned in libghostty-vt-sys's build.rs, which CI reads to key its cache.
-libghostty-vt = { git = "https://github.com/Uzaaft/libghostty-rs", rev = "4466c0f45f51f964f86d1974a50502dbec7cb0de", default-features = false, optional = true }
+libghostty-vt = { git = "https://github.com/Uzaaft/libghostty-rs", rev = "4466c0f45f51f964f86d1974a50502dbec7cb0de", default-features = false, features = ["allocator_api"], optional = true }
 portable-pty = { version = "0.9", optional = true }
 # Turning core dumps off (src/lib.rs), and with the terminal, starting a session's shell with its history pipe
 # (src/terminal/pty.rs) and locking terminal memory (src/terminal/memory.rs). Already in the tree through Tauri.
