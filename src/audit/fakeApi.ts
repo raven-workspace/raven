@@ -22,6 +22,7 @@ import type { Extraction, ExtractionProofs, ExtractionRecord, Filed, PlannedAtte
 import type { Service } from "../types/service";
 import { AUDIT_NOTE_SOURCES, AUDIT_NOW, FIXTURES, type AuditFixtures } from "./fixtures";
 import { fakeTerminal } from "./fakeTerminal";
+import { currentOs } from "../lib/shortcuts";
 
 export type { Api };
 
@@ -42,7 +43,42 @@ export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   interpretedIds.clear();
   seq = 0;
   fakeTerminal.reset();
+  folders.clear();
+  // The lab has had a session, so its folder is stored; every other engagement's is still planned.
+  if (db.engagements.some((e) => e.id === "e-lab")) pickFolder("e-lab");
 }
+/** Engagement folders stored by a first session (engagements.rs `folder`), by engagement id, as paths under home. */
+const folders = new Map<string, string>();
+const FAKE_HOME = "/Users/operator";
+
+/** engagements.rs `slug`. */
+function folderSlug(name: string): string {
+  let out = "";
+  for (const c of name) {
+    if (/^[A-Za-z0-9]$/.test(c)) out += c.toLowerCase();
+    else if (out !== "" && !out.endsWith("-")) out += "-";
+    if (out.length >= 48) break;
+  }
+  out = out.replace(/-+$/, "");
+  return out === "" ? "engagement" : out;
+}
+
+/** engagements.rs `pick`: the stored folder, or the next free `<root>/<slug>`, under home. */
+function plannedFolder(engagementId: string): { rest: string; stored: boolean } {
+  const stored = folders.get(engagementId);
+  if (stored) return { rest: stored, stored: true };
+  const root = currentOs() === "mac" ? "Raven.noindex" : "Raven";
+  const base = `${root}/${folderSlug(find(db.engagements, engagementId).name)}`;
+  const taken = new Set(folders.values());
+  let n = 1;
+  while (taken.has(n === 1 ? base : `${base}-${n}`)) n++;
+  return { rest: n === 1 ? base : `${base}-${n}`, stored: false };
+}
+
+function pickFolder(engagementId: string): void {
+  if (!folders.has(engagementId)) folders.set(engagementId, plannedFolder(engagementId).rest);
+}
+
 resetAuditState();
 
 const nid = (prefix: string) => `${prefix}-new-${++seq}`;
@@ -836,6 +872,10 @@ const base = {
     return clone(assign(find(db.engagements, engagementId), { msfHostId: hostId }, { updatedAt: now() }));
   },
   engagementSetCapture: async (id: string, on: boolean) => clone(assign(find(db.engagements, id), { captureOn: on }, { updatedAt: now() })),
+  engagementFolder: async (id: string) => {
+    const { rest, stored } = plannedFolder(id);
+    return { path: `${FAKE_HOME}/${rest}`, display: `~/${rest}`, planned: !stored };
+  },
   engagementSetClearTerminalOnLock: async (id: string, on: boolean) =>
     clone(assign(find(db.engagements, id), { clearTerminalOnLock: on }, { updatedAt: now() })),
   engagementSetTimeboxPaused: async (id: string, paused: boolean) => {
@@ -1483,6 +1523,7 @@ const base = {
     if (cols < 1 || rows < 1) throw invalid("cols", "a terminal needs at least one column and one row");
     const host = hostId ? find(db.hosts, hostId) : null;
     if (host && host.engagementId !== engagementId) throw invalid("hostId", "that host belongs to another engagement");
+    pickFolder(engagementId);
     return fakeTerminal.spawn(engagementId, hostId, host?.name ?? null, onOutput);
   },
   terminalList: async (engagementId: string) => fakeTerminal.list(engagementId),

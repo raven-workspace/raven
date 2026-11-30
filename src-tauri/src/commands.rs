@@ -294,6 +294,13 @@ pub async fn engagement_set_clear_terminal_on_lock(app: AppHandle, id: String, o
     with_vault(app, move |v| engagements::set_clear_terminal_on_lock(v.conn()?, &id, on)).await
 }
 
+/// Where the engagement folder is, or will be before the first session (RAV-108). Reads only.
+#[tauri::command]
+pub async fn engagement_folder(app: AppHandle, id: String) -> AppResult<engagements::EngagementFolder> {
+    let (root, home) = (engagements::folder_root()?, engagements::home()?);
+    with_vault(app, move |v| engagements::folder_info(v.conn()?, &root, &home, &id)).await
+}
+
 #[tauri::command]
 pub async fn hosts_list(app: AppHandle, engagement_id: String) -> AppResult<Vec<Host>> {
     with_vault(app, move |v| hosts::list(v.conn()?, &engagement_id)).await

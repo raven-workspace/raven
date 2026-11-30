@@ -115,6 +115,7 @@ pub fn run() {
             commands::engagement_set_timebox_paused,
             commands::engagement_set_capture,
             commands::engagement_set_clear_terminal_on_lock,
+            commands::engagement_folder,
             commands::hosts_list,
             commands::host_create,
             commands::host_update,

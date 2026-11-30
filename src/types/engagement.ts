@@ -34,6 +34,15 @@ export interface Engagement {
   clearTerminalOnLock: boolean;
 }
 
+/** Mirrors the Rust `EngagementFolder`: where the engagement folder is (GLOSSARY), or will be (RAV-108). */
+export interface EngagementFolder {
+  path: string;
+  /** `path` with the home folder written `~`. */
+  display: string;
+  /** True until the engagement's first session stores the folder: `path` is where it will be, not yet made. */
+  planned: boolean;
+}
+
 /** Mirrors the Rust `EngagementInput` (create and full update). */
 export interface EngagementInput {
   name: string;

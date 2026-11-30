@@ -236,6 +236,29 @@ export const SCREENS: Screen[] = [
       });
     },
   },
+  {
+    // The engagement folder row (RAV-108): the lab's folder is stored, so it shows Reveal.
+    id: "engagement-edit", path: E, ready: "role=dialog[name='Edit engagement'] >> role=group[name='Engagement folder'] >> role=button",
+    setup: async (page) => {
+      await page.getByRole("button", { name: "Edit engagement" }).click();
+    },
+  },
+  {
+    // Full-disk encryption off (the fake reads `?disk=off`): the row carries RAV-118's warning.
+    id: "engagement-edit-disk-off", path: `${E}?disk=off`,
+    ready: "role=dialog[name='Edit engagement'] >> text=Full-disk encryption is off.",
+    setup: async (page) => {
+      await page.getByRole("button", { name: "Edit engagement" }).click();
+    },
+  },
+  {
+    // Before the first session: where the folder will be.
+    id: "engagement-edit-planned", path: `/e/${AUDIT_IDS.examEngagement}`,
+    ready: "role=dialog[name='Edit engagement'] >> text=Raven creates it when the engagement's first terminal opens.",
+    setup: async (page) => {
+      await page.getByRole("button", { name: "Edit engagement" }).click();
+    },
+  },
   { id: "exam-board", path: `/e/${AUDIT_IDS.examEngagement}`, ready: "role=status[name='Engagement status'] >> visible=true" },
   {
     id: "exam-host-locked", path: `/e/${AUDIT_IDS.examEngagement}/h/${AUDIT_IDS.msfHost}`, ready: "role=button[name='Full checklist'][expanded]",
