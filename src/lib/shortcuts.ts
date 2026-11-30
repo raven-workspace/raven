@@ -10,8 +10,9 @@
  * - Ctrl chords (^`, ^⇧`) and keys without ⌘ (A, M, ⌥H, Esc) are the same on both.
  * Where the rule is wrong for one shortcut, its definition says so with `linux` or `linuxTerminal`.
  *
- * Two shortcuts may share a key when focus tells them apart (RAV-147): one is defined with `focus: "editor"` and
- * applies only with focus in the report editor, the other with `focus: "outsideEditor"` and never fires from there.
+ * Two shortcuts may share a key when focus tells them apart (RAV-147): one is defined with `focus: "reportEditor"`
+ * and applies only with focus in the report editor's document, the other with `focus: "outsideReportEditor"` and
+ * never fires from there.
  * ⌘⇧S is the one such key: strikethrough in the editor, Screenshot pane everywhere else.
  */
 
@@ -21,7 +22,7 @@ export type Os = "mac" | "linux";
 export type KeyScope = "app" | "terminal";
 
 /** Where focus must be for a shortcut to apply: only in the report editor, or anywhere but it. Unset is anywhere. */
-export type FocusScope = "editor" | "outsideEditor";
+export type FocusScope = "reportEditor" | "outsideReportEditor";
 
 /** One key with its modifiers. `meta` is ⌘ (macOS only); `ctrl` is Control on both. */
 export interface Chord {
@@ -197,14 +198,14 @@ export function isTerminalTarget(target: EventTarget | null | undefined): boolea
 }
 
 /** Whether a key event came from inside the report editor's page (its document carries `data-report-editor`). */
-export function isEditorTarget(target: EventTarget | null | undefined): boolean {
+export function isReportEditorTarget(target: EventTarget | null | undefined): boolean {
   return target instanceof Element && target.closest("[data-report-editor]") !== null;
 }
 
 /** Whether `e` came from where this shortcut applies (its `focus`). */
 export function inFocusScope(sc: Shortcut, e: KeyEventLike): boolean {
   if (sc.focus === undefined) return true;
-  return isEditorTarget(e.target) === (sc.focus === "editor");
+  return isReportEditorTarget(e.target) === (sc.focus === "reportEditor");
 }
 
 /** The scope a key event is matched in: "terminal" when it came from inside a terminal pane. */
@@ -226,9 +227,8 @@ export function chordMatches(c: Chord, e: KeyEventLike, exactShift = false): boo
 }
 
 /** Whether `e` is this shortcut on the current OS, pressed where it applies (its `focus`). The scope follows the
- *  event's target unless one is given, so on
- *  Linux ⌘K is Ctrl+K from the page and Ctrl+Shift+K from a terminal pane, and Ctrl+K stays the shell's there. In a
- *  pane on Linux, Shift is what tells Raven's chord from the shell's key, so it must agree even on a symbol: Ctrl+\
+ *  event's target unless one is given, so on Linux ⌘K is Ctrl+K from the page and Ctrl+Shift+K from a terminal pane,
+ *  and Ctrl+K stays the shell's there. In a pane on Linux, Shift is what tells Raven's chord from the shell's key, so it must agree even on a symbol: Ctrl+\
  *  (SIGQUIT) and Ctrl+[ (Esc) stay the shell's while Ctrl+Shift+\ and Ctrl+Shift+[ are Raven's. */
 export function matches(sc: Shortcut, e: KeyEventLike, scope: KeyScope = scopeOf(e), os: Os = current): boolean {
   return inFocusScope(sc, e) && chordMatches(chordFor(sc, os, scope), e, scope === "terminal" && os === "linux");
@@ -278,7 +278,7 @@ export const SHORTCUTS = {
    * Screenshots the focused terminal pane (design §3.1; v2). ⇧ already: Ctrl+Alt+S on Linux. Never from the report
    * editor, where ⌘⇧S is strikethrough (RAV-147).
    */
-  screenshotPane: shortcut("⌘⇧S", undefined, "outsideEditor"),
+  screenshotPane: shortcut("⌘⇧S", undefined, "outsideReportEditor"),
   newEngagement: shortcut("⌘N"),
   /** Closes the editor tab in view (workspace shell). */
   closeTab: shortcut("⌘W"),
@@ -327,7 +327,7 @@ export const SHORTCUTS = {
   italic: shortcut("⌘I"),
   underline: shortcut("⌘U"),
   /** Only with focus in the report editor; everywhere else ⌘⇧S is Screenshot pane (RAV-147). ProseKit binds it. */
-  strikethrough: editorShift("⌘⇧S", "editor"),
+  strikethrough: editorShift("⌘⇧S", "reportEditor"),
   inlineCode: shortcut("⌘E"),
   highlight: editorShift("⌘⇧H"),
   quote: editorShift("⌘⇧B"),

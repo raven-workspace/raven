@@ -4,15 +4,15 @@ import type { Editor } from "prosekit/core";
 import { TextSelection } from "prosekit/pm/state";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// ⌘⇧S only collides on macOS, so this file runs as macOS: ProseMirror reads the platform once, when it loads, to make
-// "Mod" ⌘, and so does `currentOs`. Hoisted above the imports below.
+// ⌘⇧S only collides on macOS. setup.ts already pins Raven's keys to macOS; ProseMirror reads the platform itself,
+// once, when it loads, to make "Mod" ⌘, so the platform is faked here, hoisted above the imports below.
 vi.hoisted(() => Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true }));
 
 import type { ReportData, ReportNode } from "../engines/report";
 import { ReportDataContext } from "../features/report/editor/ReportDataContext/ReportDataContext";
 import { ReportEditor } from "../features/report/editor/ReportEditor/ReportEditor";
 import { makeQueryClient } from "../lib/queryClient";
-import { currentOs, matches, SHORTCUTS } from "../lib/shortcuts";
+import { matches, SHORTCUTS } from "../lib/shortcuts";
 
 vi.mock("../lib/api");
 
@@ -41,8 +41,6 @@ let stop = () => {};
 afterEach(() => stop());
 
 describe("⌘⇧S is scoped by focus (RAV-147)", () => {
-  it("runs as macOS", () => expect(currentOs()).toBe("mac"));
-
   it("in the report editor it strikes through and doesn't reach Screenshot pane", async () => {
     const ref: { editor: Editor | null } = { editor: null };
     render(
