@@ -738,7 +738,6 @@ fn a_caught_shell_files_each_command_by_prompt(r: &Rig) {
     wait_caught_prompt(r, &session, 4);
     r.run(&session, "exit");
     filed(r, 5);
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all().into_iter().skip(1).map(|b| FinishedCommand { output: without_setpgid_noise(&b.output), ..b }).collect::<Vec<_>>();
     let summary: Vec<(&str, &str, &str, Option<i32>)> =
         finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), b.output.as_str(), b.exit_code)).collect();
@@ -807,7 +806,6 @@ fn caught_session_at(r: &Rig, prompt: &str, steps: &[&[u8]]) -> (Vec<(String, St
         assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
         std::thread::sleep(Duration::from_millis(20));
     }
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     r.manager.close(&session.id).unwrap();
     let outer = without_setpgid_noise(&finished.iter().find(|b| b.exit_code.is_some()).unwrap().output);
@@ -1004,7 +1002,6 @@ fn a_caught_shell_splits_at_a_bare_root_prompt_waiting_for_input() {
     r.run(&session, "exit");
     r.wait_prompt(&session);
     filed(&r, 8);
-    std::thread::sleep(Duration::from_millis(200));
     let finished: Vec<FinishedCommand> = r.finished.all().into_iter().filter(|b| b.exit_code.is_none()).collect();
     r.manager.close(&session.id).unwrap();
     let nested: Vec<(&str, &str, String)> =
@@ -1050,7 +1047,6 @@ fn a_caught_shell_with_only_bare_prompts_files_its_commands_on_the_outer_command
     r.run(&session, "exit");
     r.wait_prompt(&session);
     filed(&r, 4);
-    std::thread::sleep(Duration::from_millis(200));
     let finished: Vec<FinishedCommand> = r.finished.all().into_iter().filter(|b| b.exit_code.is_none()).collect();
     r.manager.close(&session.id).unwrap();
     let nested: Vec<(&str, &str, String)> =
@@ -1111,7 +1107,6 @@ fn a_caught_shell_keeps_tab_tabs_list_in_the_command_before() {
     r.run(&session, "exit");
     r.wait_prompt(&session);
     filed(&r, 4);
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     r.manager.close(&session.id).unwrap();
     let nested: Vec<(&str, &str)> =
@@ -1175,7 +1170,6 @@ fn a_caught_shell_keeps_commands_typed_ahead_in_the_first_ones_output() {
     r.run(&session, "exit");
     r.wait_prompt(&session);
     filed(&r, 4);
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     r.manager.close(&session.id).unwrap();
     let nested: Vec<(String, String)> =
@@ -1223,7 +1217,6 @@ fn typed_ahead(r: &Rig, ahead: &[u8], prompts: usize, leave: bool) -> Vec<(Strin
         assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
         std::thread::sleep(Duration::from_millis(20));
     }
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     r.manager.close(&session.id).unwrap();
     finished.into_iter().filter(|b| b.exit_code.is_none()).map(|b| (b.command, without_setpgid_noise(&b.output))).collect()
@@ -1381,7 +1374,6 @@ fn left_with_ctrl_c_files_a_passwords_command(r: &Rig) {
         assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
         std::thread::sleep(Duration::from_millis(20));
     }
-    std::thread::sleep(Duration::from_millis(200));
     let summary: Vec<(String, String)> = r.finished.all().into_iter().map(|b| (b.command, b.output)).collect();
     assert_eq!(summary, pairs(&[("sudo -l", "password: secret\nran sudo -l"), ("sh caught.sh", "")]));
     r.manager.close(&session.id).unwrap();
@@ -1445,7 +1437,6 @@ fn a_caught_shell_files_nothing_for_an_enter_before_its_first_prompt() {
     wait_caught_prompt(&r, &session, 2);
     r.run(&session, "exit");
     filed(&r, 3);
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     let commands: Vec<&str> = finished.iter().map(|b| b.command.as_str()).collect();
     assert_eq!(commands[..2], ["echo one", "exit"]);
@@ -1474,7 +1465,6 @@ fn a_caught_shell_left_with_ctrl_c_files_no_ctrl_c_command() {
         assert!(start.elapsed() < Duration::from_secs(15), "the outer command never finished: {:#?}", r.finished.all());
         std::thread::sleep(Duration::from_millis(20));
     }
-    std::thread::sleep(Duration::from_millis(200));
     let summary: Vec<(String, String)> = r.finished.all().into_iter().map(|b| (b.command, b.output)).collect();
     assert_eq!(summary, pairs(&[("id", "ran id"), ("sh caught.sh", "connected")]));
     r.manager.close(&session.id).unwrap();
@@ -1498,7 +1488,6 @@ fn a_caught_powershell_files_each_command_by_prompt() {
     r.wait_for(&session, "the third", ps(3));
     r.run(&session, "exit");
     filed(&r, 4);
-    std::thread::sleep(Duration::from_millis(200));
     let finished = r.finished.all();
     let summary: Vec<(&str, &str, &str)> =
         finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), b.output.as_str())).collect();
@@ -1522,7 +1511,6 @@ fn a_transcript_printed_with_nothing_typed_stays_one_command() {
     r.wait_prompt(&session);
     r.run(&session, "cat transcript.txt");
     let finished = filed(&r, 1);
-    std::thread::sleep(Duration::from_millis(200));
     assert_eq!(r.finished.all().len(), 1);
     assert_eq!((finished[0].command.as_str(), finished[0].output.as_str()), ("cat transcript.txt", transcript.trim_end()));
     r.manager.close(&session.id).unwrap();
