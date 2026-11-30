@@ -28,6 +28,20 @@ function list({ terminal = true, commands = [CMD] }: { terminal?: boolean; comma
 
 const groups = () => usePageShortcutsStore.getState().surfaces.map((g) => g.title);
 
+/**
+ * Clicks as the app's WKWebView does: a clicked button never takes focus, and focus leaves wherever it was. jsdom
+ * focuses it on the press, so a capture listener blurs it again before the button's own handler runs.
+ */
+async function webkitClick(user: ReturnType<typeof userEvent.setup>, el: HTMLElement) {
+  const blur = () => (document.activeElement as HTMLElement | null)?.blur();
+  window.addEventListener("click", blur, true);
+  try {
+    await user.click(el);
+  } finally {
+    window.removeEventListener("click", blur, true);
+  }
+}
+
 beforeEach(() => {
   setOs("mac");
   usePageShortcutsStore.setState({ surfaces: [] });
@@ -107,6 +121,19 @@ describe("CommandList Send to terminal, multi-line into a shell without brackete
     await user.keyboard("{Meta>}{Enter}{/Meta}");
     expect(send).toHaveBeenCalledExactlyOnceWith("e1", null, MULTI.copied);
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("a clicked Send held back with nowhere to focus focuses itself, so ⌘↵ is the second press (RAV-170)", async () => {
+    await shell("\x1b[?2004l");
+    const send = vi.spyOn(useTerminalPanelStore.getState(), "sendToTerminal").mockResolvedValue();
+    const user = userEvent.setup();
+    list({ commands: [MULTI] });
+    await webkitClick(user, sendButton("Stage it"));
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("3 lines, and this shell would run each as it arrives. Press ⌘↵ again to send anyway");
+    expect(sendButton("Stage it")).toHaveFocus();
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(send).toHaveBeenCalledExactlyOnceWith("e1", null, MULTI.copied);
   });
 
   it("names the Linux chord on Linux", async () => {
@@ -361,12 +388,13 @@ describe("CommandList Send to terminal, unfilled placeholders (RAV-156)", () => 
     expect(page).not.toHaveBeenCalled();
   });
 
-  it("focus that went nowhere (no field, or a webview that does not focus a clicked button): ⌘↵ elsewhere is not the held Send's", async () => {
+  it("no field to focus, clicked in a webview that does not focus a clicked button: Send focuses itself, and ⌘↵ elsewhere is not the held Send's", async () => {
     const user = userEvent.setup();
     withField([DC], () => (document.activeElement as HTMLElement | null)?.blur());
-    await user.click(sendButton("Kerberoast"));
-    expect(document.activeElement).toBe(document.body);
+    await webkitClick(user, sendButton("Kerberoast"));
+    expect(sendButton("Kerberoast")).toHaveFocus();
     expect(screen.getByRole("status")).toHaveTextContent("{DC_IP} not filled. Press ⌘↵ again to send anyway");
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
     await user.keyboard(cmdEnter);
     act(() => screen.getByRole("textbox", { name: "Elsewhere" }).focus());
     await user.keyboard(cmdEnter);
@@ -376,6 +404,30 @@ describe("CommandList Send to terminal, unfilled placeholders (RAV-156)", () => 
     act(() => sendButton("Kerberoast").focus());
     await user.keyboard(cmdEnter);
     expect(send).toHaveBeenCalledExactlyOnceWith("e1", null, DC.copied);
+  });
+
+  it("the placeholder hold-back from a WKWebView click still focuses the unfilled field, not Send", async () => {
+    const user = userEvent.setup();
+    withField([DC]);
+    await webkitClick(user, sendButton("Kerberoast"));
+    expect(field()).toHaveFocus();
+    await user.keyboard(cmdEnter);
+    expect(send).toHaveBeenCalledExactlyOnceWith("e1", null, DC.copied);
+  });
+
+  it("the lines hold-back after the placeholder's, by WKWebView clicks: Send focuses itself, and ⌘↵ there sends", async () => {
+    await pasteOff();
+    const user = userEvent.setup();
+    withField([MULTI_DC]);
+    await webkitClick(user, sendButton("Two"));
+    expect(field()).toHaveFocus();
+    await webkitClick(user, sendButton("Two"));
+    expect(screen.getByRole("status")).toHaveTextContent("2 lines, and this shell would run each as it arrives");
+    expect(sendButton("Two")).toHaveFocus();
+    expect(send).not.toHaveBeenCalled();
+    await user.keyboard(cmdEnter);
+    expect(send).toHaveBeenCalledExactlyOnceWith("e1", null, MULTI_DC.copied);
+    expect(page).not.toHaveBeenCalled();
   });
 
   it("a Copy from another control sharing the guard (Transfer's copy and log) drops the held Send's note with its arm", async () => {

@@ -1,5 +1,5 @@
 import { Check, Copy, TerminalWindow } from "@phosphor-icons/react";
-import { Fragment } from "react";
+import { Fragment, useRef } from "react";
 import { copyPlain, copySecret } from "../lib/clipboard";
 import { cx } from "../lib/cx";
 import { useFlash } from "./motion";
@@ -43,9 +43,10 @@ export interface CommandBlockProps {
   attached?: boolean;
   /**
    * Send to terminal (design spec §2.2): a button before Copy, and ⌘↵ while focus is in the block. The caller types the
-   * command into the terminal; without it the block has Copy alone.
+   * command into the terminal; without it the block has Copy alone. It is handed the Send button, for a caller that
+   * holds the send back to keep focus on.
    */
-  onSend?: () => void;
+  onSend?: (button: HTMLButtonElement | null) => void;
   /** Accessible name of the Send to terminal button when "Send to terminal" alone is ambiguous. */
   sendLabel?: string;
 }
@@ -62,6 +63,7 @@ function marks(token: string, re: RegExp | null): { text: string; warn: boolean 
 
 export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, copyText, copyLabel, onCopyAction, highlight, wrap = true, copyTabIndex, attached, onSend, sendLabel }: CommandBlockProps) {
   const [copied, flashDone] = useFlash(1200);
+  const sendButton = useRef<HTMLButtonElement>(null);
   const warned = placeholders ? findPlaceholders(text).map((p) => text.slice(p.start, p.end)) : [];
   const pattern = [...new Set([...warned, ...(tokens ?? [])])].sort((a, b) => b.length - a.length).map(escapeRegExp);
   const re = pattern.length > 0 ? new RegExp(`(${pattern.join("|")})`) : null;
@@ -84,7 +86,7 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
           if (e.defaultPrevented || !matches(SHORTCUTS.sendToTerminal, e.nativeEvent)) return;
           e.preventDefault();
           e.stopPropagation();
-          onSend();
+          onSend(sendButton.current);
         })}
       >
         <pre
@@ -122,11 +124,12 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
         </pre>
         {onSend && (
           <IconButton
+            ref={sendButton}
             icon={TerminalWindow}
             label={sendLabel ?? "Send to terminal"}
             shortcut={SHORTCUTS.sendToTerminal}
             {...(copyTabIndex !== undefined ? { tabIndex: copyTabIndex } : {})}
-            onClick={onSend}
+            onClick={(e) => onSend(e.currentTarget)}
           />
         )}
         <IconButton
