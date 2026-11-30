@@ -1,8 +1,7 @@
 Copyright 2015-2026, Renzhi Li (aka. Belleve Invis, belleve@typeof.net).
 
-Ioskeley Mono 2.2.0, built on Iosevka 34.4.0 and patched with Nerd Fonts 3.5.0
-(https://github.com/ryanoasis/nerd-fonts). The Nerd Fonts icons keep their own
-projects' licences, listed at https://github.com/ryanoasis/nerd-fonts/blob/master/LICENSE.
+Ioskeley Mono 2.2.0 (https://github.com/ahatem/IoskeleyMono), the Term build, built on
+Iosevka 34.4.0 (https://github.com/be5invis/Iosevka).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

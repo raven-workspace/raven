@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isTypingTarget } from "../lib/keys";
 import { keyLabel, type Keys } from "../lib/shortcuts";
 import { Kbd } from "./Kbd";
+import { KeyText } from "./KeyText";
 import "./HintLine.scss";
 import "./Tooltip.scss";
 
@@ -20,7 +21,7 @@ export function HintUnit({ hint }: { hint: Hint }) {
       {/* "⌥H ⌥C" is two caps side by side in one unit. */}
       <span className="hint__keys">
         {keyLabel(hint.keys).split(" ").map((k) => (
-          <Kbd key={k}>{k}</Kbd>
+          <Kbd key={k}><KeyText keys={k} /></Kbd>
         ))}
       </span>
       <span>{hint.label}</span>

@@ -5,7 +5,6 @@ import {
   ariaKeys,
   chordFor,
   editorKey,
-  formatChord,
   keyLabel,
   matches,
   paneKeyRoute,
@@ -14,7 +13,6 @@ import {
   setOs,
   shortcut,
   shortcutLabel,
-  SHIFT_GLYPH,
   SHORTCUTS,
   type Os,
 } from "../lib/shortcuts";
@@ -80,7 +78,7 @@ describe("the Linux key map (terminal.md §3)", () => {
 
   it("a definition can override the rule, for the app and the terminal apart", () => {
     const sc = shortcut("⌘⇧K", { app: "Ctrl+Shift+K", terminal: "Ctrl+Alt+Shift+K" });
-    expect(shortcutLabel(sc, "mac")).toBe(`⌘${SHIFT_GLYPH}K`);
+    expect(shortcutLabel(sc, "mac")).toBe("⌘⇧K");
     expect(shortcutLabel(sc, "linux")).toBe("Ctrl+Shift+K");
     expect(shortcutLabel(sc, "linux", "terminal")).toBe("Ctrl+Alt+Shift+K");
   });
@@ -328,16 +326,7 @@ describe("showing the keys", () => {
 
   it("and the macOS key on macOS, as drawn", () => {
     render(<HintUnit hint={{ keys: SHORTCUTS.redo, label: "redo", priority: 1 }} />);
-    expect(screen.getByText(`${SHIFT_GLYPH}⌘Z`)).toBeInTheDocument();
-  });
-
-  it("draws Shift as Ioskeley's 󰜷 (U+F0737), never ⇧, on macOS and in a key given as text (design spec §3)", () => {
-    expect(SHIFT_GLYPH).toBe(String.fromCodePoint(0xf0737));
-    expect(keyLabel(shortcut("⌘⇧C"), "mac")).toBe(`⌘${SHIFT_GLYPH}C`);
-    expect(formatChord(parseMac("⌘⇧C"), "mac")).toBe(`⌘${SHIFT_GLYPH}C`);
-    expect(keyLabel("⇧↵", "mac")).toBe(`${SHIFT_GLYPH}↵`);
-    expect(keyLabel("⇧↵", "linux")).toBe(`${SHIFT_GLYPH}↵`);
-    // Linux names Shift in words.
-    expect(keyLabel(shortcut("⌘⇧C"), "linux")).toBe("Ctrl+Alt+C");
+    // Shift is drawn as an icon (KeyText); the text around it is the rest of the key.
+    expect(screen.getByText("⌘Z")).toBeInTheDocument();
   });
 });

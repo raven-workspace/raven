@@ -1,6 +1,6 @@
-import { ariaKeys, keyLabel, SHORTCUTS } from "../../../lib/shortcuts";
+import { ariaKeys, SHORTCUTS } from "../../../lib/shortcuts";
 import type { LogKind } from "../../../types/log";
-import { Kbd } from "../../../ui/index";
+import { Kbd, KeyText } from "../../../ui/index";
 import { ToggleGroup, ToggleGroupItem } from "../../../ui/shadcn/toggle-group";
 import { KINDS } from "../resolve";
 import "./KindChips.scss";
@@ -19,7 +19,7 @@ export function KindChips({ kind, onChange }: { kind: LogKind; onChange: (k: Log
         <ToggleGroupItem key={k.kind} value={k.kind} aria-keyshortcuts={ariaKeys(SHORTCUTS.logEntryKinds[i]!)} className="kind-chips__item">
           {k.label}
           <Kbd variant="inline" aria-hidden>
-            {keyLabel(SHORTCUTS.logEntryKinds[i]!)}
+            <KeyText keys={SHORTCUTS.logEntryKinds[i]!} />
           </Kbd>
         </ToggleGroupItem>
       ))}

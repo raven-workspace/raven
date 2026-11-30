@@ -9,10 +9,9 @@
  *
  * Jost for the interface: one variable file per style, weight 100–900. OFL 1.1 (src/assets/fonts/Jost-OFL.txt).
  *
- * Ioskeley Mono Term, the Nerd Font Mono build, for code, data, key hints and the terminal: every glyph is one cell,
- * Nerd Font icons included, so prompts and text diagrams stay in line. It also draws Shift as 󰜷 (U+F0737), which no
- * other face has, so a key hint is always set in it. Static weights, the ones Raven sets: 400, 500, 600, and 700 for
- * the terminal's bold. OFL 1.1 (src/assets/fonts/IoskeleyMono-OFL.txt).
+ * Ioskeley Mono Term for code, data, key hints and the terminal: the Term build, so every glyph is one cell, arrows and
+ * key symbols included, and text diagrams stay in line. Static weights, the ones Raven sets: 400, 500, 600, 700 for the
+ * terminal's bold, and a real italic for code comments. OFL 1.1 (src/assets/fonts/IoskeleyMono-OFL.txt).
  */
 @font-face {
   font-family: "Jost";
@@ -27,6 +26,19 @@
   font-display: swap;
   font-weight: 100 900;
   src: url("../assets/fonts/jost-italic.woff2") format("woff2");
+}
+/*
+ * Jost has no key glyphs. Where one sits in interface text (a copy guard's "Press ⌘↵ again"), these code points come
+ * from the mono face's file instead of whatever system font has them: ⌃ ⌘ ⌥ ⇧ ⇥ ↵ ⌫ ⌦ ⎋ and the arrows. A key hint
+ * itself is set wholly in --font-mono, through KeyText (src/ui), which draws Shift as an icon.
+ */
+@font-face {
+  font-family: "Ioskeley Mono Term Keys";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../assets/fonts/ioskeley-mono-term-regular.woff2") format("woff2");
+  unicode-range: U+2190-21FF, U+2303-2326, U+238B, U+2423;
 }
 @font-face {
   font-family: "Ioskeley Mono Term";
@@ -55,6 +67,13 @@
   font-display: swap;
   font-weight: 700;
   src: url("../assets/fonts/ioskeley-mono-term-bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Ioskeley Mono Term";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400;
+  src: url("../assets/fonts/ioskeley-mono-term-italic.woff2") format("woff2");
 }
 
 /* Ink theme for highlight.js: muted greys, the accent only for keywords. */

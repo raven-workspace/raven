@@ -74,7 +74,7 @@
       "use": "The interface font, and the exam PDF's text"
     },
     {
-      "name": "Ioskeley Mono Term (Nerd Font Mono)",
+      "name": "Ioskeley Mono Term",
       "version": "2.2.0",
       "url": "https://github.com/ahatem/IoskeleyMono",
       "license": "OFL-1.1",

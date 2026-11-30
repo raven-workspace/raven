@@ -63,7 +63,7 @@ Jost 3.7
     https://github.com/indestructible-type/Jost
     The interface font, and the exam PDF's text
 
-Ioskeley Mono Term (Nerd Font Mono) 2.2.0
+Ioskeley Mono Term 2.2.0
     Licence: OFL-1.1. Text [323]
     https://github.com/ahatem/IoskeleyMono
     The code, key hint and terminal font, and the exam PDF's code
@@ -14708,9 +14708,8 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 Copyright 2015-2026, Renzhi Li (aka. Belleve Invis, belleve@typeof.net).
 
-Ioskeley Mono 2.2.0, built on Iosevka 34.4.0 and patched with Nerd Fonts 3.5.0
-(https://github.com/ryanoasis/nerd-fonts). The Nerd Fonts icons keep their own
-projects' licences, listed at https://github.com/ryanoasis/nerd-fonts/blob/master/LICENSE.
+Ioskeley Mono 2.2.0 (https://github.com/ahatem/IoskeleyMono), the Term build, built on
+Iosevka 34.4.0 (https://github.com/be5invis/Iosevka).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

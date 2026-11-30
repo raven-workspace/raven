@@ -219,7 +219,7 @@ mod tests {
     fn compiles_text_code_and_a_screenshot_with_the_house_fonts() {
         let source = r#"
 #set text(font: "Jost*")
-#show raw: set text(font: "IoskeleyMonoTerm Nerd Font Mono")
+#show raw: set text(font: "Ioskeley Mono Term")
 = Heading
 Some text and #raw("code -> as typed").
 #figure(image("img/a1"), caption: [A screenshot])
@@ -232,7 +232,7 @@ Some text and #raw("code -> as typed").
         assert!(text.contains("Jost-Book"), "Jost embedded");
         // The heading's bold comes from Jost's own Bold file: the static files make one family.
         assert!(text.contains("Jost-Bold"), "Jost Bold embedded");
-        assert!(text.contains("IoskeleyMonoTermNFM"), "Ioskeley Mono Term embedded");
+        assert!(text.contains("Ioskeley-Mono-Term"), "Ioskeley Mono Term embedded");
     }
 
     #[test]

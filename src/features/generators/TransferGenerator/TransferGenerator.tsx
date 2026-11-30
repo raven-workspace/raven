@@ -5,7 +5,7 @@ import { useLibrary } from "../../../engines/library/store";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { shortHostName } from "../../../lib/hostName";
 import { reportError } from "../../../lib/lockSignal";
-import { ChipSet, Input, Kbd, Select, labelClass } from "../../../ui/index";
+import { ChipSet, Input, Kbd, Select, labelClass, KeyText } from "../../../ui/index";
 import { copyTo, useCommandCopy } from "../../commands/useCommandCopy";
 import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import { CommandList } from "../../checklist/CommandList/CommandList";
@@ -222,7 +222,7 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
               <h3 title={hostName} className="transfer-generator__half-title transfer-generator__half-title--truncate">{kali.length > 0 ? "2" : "1"}. On {hostName}</h3>
               <CommandList commands={target} hostName={shortName} focusToken={focusToken} guard={guard} {...(targetCmd ? { guardAs: targetCmd } : {})} />
               <p className="transfer-generator__note">
-                {terminal && "Outside a command block, "}<Kbd>{keyLabel(SHORTCUTS.copyAndLog)}</Kbd> copies the {host ? hostName : "target"} half and logs it{host ? "" : " (pick a host)"}.
+                {terminal && "Outside a command block, "}<Kbd><KeyText keys={SHORTCUTS.copyAndLog} /></Kbd> copies the {host ? hostName : "target"} half and logs it{host ? "" : " (pick a host)"}.
                 {terminal && " In one, it sends that command to the terminal."}
               </p>
             </div>

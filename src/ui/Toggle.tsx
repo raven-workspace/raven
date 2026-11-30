@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes } from "react";
 import { cx } from "../lib/cx";
-import { keyLabel, type Keys } from "../lib/shortcuts";
+import { type Keys } from "../lib/shortcuts";
+import { KeyText } from "./KeyText";
 import { Kbd } from "./Kbd";
 import "./Toggle.scss";
 
@@ -24,7 +25,7 @@ export function Toggle({ on, onChange, keys, className, children, ...rest }: Tog
       {children}
       {keys && (
         <Kbd variant="inline" aria-hidden>
-          {keyLabel(keys)}
+          <KeyText keys={keys} />
         </Kbd>
       )}
     </button>

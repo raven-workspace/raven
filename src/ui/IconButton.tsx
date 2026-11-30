@@ -1,7 +1,8 @@
 import type { Icon } from "@phosphor-icons/react";
 import type { ButtonHTMLAttributes } from "react";
 import { cx } from "../lib/cx";
-import { keyLabel, type Keys } from "../lib/shortcuts";
+import type { Keys } from "../lib/shortcuts";
+import { KeyText } from "./KeyText";
 import { Tooltip } from "./Tooltip";
 import "./IconButton.scss";
 
@@ -33,7 +34,7 @@ export function IconButton({
       content={
         <>
           <span>{label}</span>
-          {shortcut && <span className="tooltip__key">{keyLabel(shortcut)}</span>}
+          {shortcut && <span className="tooltip__key"><KeyText keys={shortcut} /></span>}
         </>
       }
     >

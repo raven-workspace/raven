@@ -2,8 +2,8 @@ import { MagnifyingGlass } from "@phosphor-icons/react";
 import { useMatch, useNavigate } from "react-router";
 import { cx } from "../../../lib/cx";
 import { hasNativeTitleBar } from "../../../lib/platform";
-import { ariaKeys, keyLabel, SHORTCUTS } from "../../../lib/shortcuts";
-import { Button, Kbd } from "../../../ui/index";
+import { ariaKeys, SHORTCUTS } from "../../../lib/shortcuts";
+import { Button, Kbd, KeyText } from "../../../ui/index";
 import { ChipPicker } from "../../arsenal/ChipPicker/ChipPicker";
 import { useEngagement, useEngagements } from "../../engagements/queries";
 import { sectionPath } from "../../engagements/sections/sections";
@@ -93,7 +93,7 @@ export function ChromeBar() {
       >
         <MagnifyingGlass size={16} aria-hidden className="chrome-bar__search-icon" />
         <span className="chrome-bar__search-text">Search hosts, notes and commands</span>
-        <Kbd aria-hidden="true">{keyLabel(SHORTCUTS.search)}</Kbd>
+        <Kbd aria-hidden="true"><KeyText keys={SHORTCUTS.search} /></Kbd>
       </button>
       <div data-tauri-drag-region className="chrome-bar__actions">
         {engagementId && (

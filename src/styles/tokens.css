@@ -55,7 +55,7 @@
   /* The workspace frame's corners only (design §1.1); the conventions test keeps it there. */
   --radius-frame: 16px;
 
-  --font-ui: "Jost", "Jost Fallback", -apple-system, system-ui, sans-serif;
+  --font-ui: "Jost", "Ioskeley Mono Term Keys", "Jost Fallback", -apple-system, system-ui, sans-serif;
   --font-mono: "Ioskeley Mono Term", ui-monospace, monospace;
 
   --text-title: 20px;

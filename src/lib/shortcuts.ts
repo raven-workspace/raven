@@ -2,8 +2,8 @@
  * Every Raven shortcut, defined once with a key per OS (docs/specs/terminal.md §3). Handlers match key events with
  * `matches`, and tooltips, hint lines and the Shortcuts popover show `keyLabel`, so the two can't drift apart.
  *
- * A shortcut is written as macOS draws it ("⌘K", "⌘⇧C", "⌥⌘1", "^`", "A"), with ⇧ for Shift; what the UI shows draws
- * Shift as SHIFT_GLYPH instead (design spec §3). The Linux key follows from the rule:
+ * A shortcut is written as macOS draws it ("⌘K", "⌘⇧C", "⌥⌘1", "^`", "A"), with ⇧ for Shift; a key hint draws that ⇧
+ * as Phosphor's ArrowFatUp (KeyText, src/ui). The Linux key follows from the rule:
  * - outside a terminal pane, Ctrl replaces ⌘ (⌘K is Ctrl+K);
  * - inside a terminal pane, plain Ctrl belongs to the shell, so ⌘ becomes Ctrl+Shift (⌘C is Ctrl+Shift+C);
  * - a ⌘ chord that already has Shift becomes Ctrl+Alt in both (⌘⇧C is Ctrl+Alt+C);
@@ -113,31 +113,21 @@ export type Keys = string | Shortcut | readonly Shortcut[];
  *  their glyphs. */
 const LINUX_KEY_NAMES: Record<string, string> = { "↵": "Enter", "⇥": "Tab", "⌫": "Backspace", "⌦": "Delete", "␣": "Space" };
 
-/**
- * How the UI draws Shift: 󰜷 (U+F0737), Ioskeley Mono Term's Nerd Font bold up arrow, never ⇧ (design spec §3). Only the
- * mono face has it, so every key hint is set in `--font-mono` (Kbd, `.tooltip__key`); in any other face, a native
- * `title` or an `aria-label` included, it is an empty box. Definitions and docs still write ⇧.
- */
-export const SHIFT_GLYPH = "\u{F0737}";
-
-/** A key as the UI draws it: ⇧ becomes SHIFT_GLYPH. */
-const drawn = (keys: string) => keys.replaceAll("⇧", SHIFT_GLYPH);
-
-/** The chord as `os` writes it: "⌘󰜷K" on macOS (in Apple's order), "Ctrl+Shift+K" on Linux. */
+/** The chord as `os` writes it: "⌘⇧K" on macOS (in Apple's order), "Ctrl+Shift+K" on Linux. */
 export function formatChord(c: Chord, os: Os): string {
-  if (os === "mac") return `${c.ctrl ? "^" : ""}${c.alt ? "⌥" : ""}${c.meta ? "⌘" : ""}${c.shift ? SHIFT_GLYPH : ""}${c.key}`;
+  if (os === "mac") return `${c.ctrl ? "^" : ""}${c.alt ? "⌥" : ""}${c.meta ? "⌘" : ""}${c.shift ? "⇧" : ""}${c.key}`;
   const mods = [c.ctrl && "Ctrl", c.alt && "Alt", c.shift && "Shift", c.meta && "Super"].filter(Boolean);
   return [...mods, LINUX_KEY_NAMES[c.key] ?? c.key].join("+");
 }
 
 /** One shortcut's label on `os`. On macOS it is the definition as written, so the order the page drew stays. */
 export function shortcutLabel(sc: Shortcut, os: Os = current, scope: KeyScope = "app"): string {
-  return os === "mac" ? drawn(sc.mac) : formatChord(chordFor(sc, os, scope), os);
+  return os === "mac" ? sc.mac : formatChord(chordFor(sc, os, scope), os);
 }
 
 /** What a tooltip, a key cap or a hint shows. Several shortcuts are separated by a space, one cap each. */
 export function keyLabel(keys: Keys, os: Os = current, scope: KeyScope = "app"): string {
-  if (typeof keys === "string") return drawn(keys);
+  if (typeof keys === "string") return keys;
   const list: readonly Shortcut[] = isShortcutList(keys) ? keys : [keys as Shortcut];
   return list.map((sc) => shortcutLabel(sc, os, scope)).join(" ");
 }
