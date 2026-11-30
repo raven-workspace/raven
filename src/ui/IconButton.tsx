@@ -1,5 +1,5 @@
 import type { Icon } from "@phosphor-icons/react";
-import type { ButtonHTMLAttributes, Ref } from "react";
+import type { ButtonHTMLAttributes } from "react";
 import { cx } from "../lib/cx";
 import { keyLabel, type Keys } from "../lib/shortcuts";
 import { Tooltip } from "./Tooltip";
@@ -14,7 +14,6 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   active?: boolean;
   /** Where the tooltip opens; above by default (the rail's open to the right). */
   tooltipSide?: "top" | "right" | "bottom" | "left";
-  ref?: Ref<HTMLButtonElement>;
 }
 
 export function IconButton({
