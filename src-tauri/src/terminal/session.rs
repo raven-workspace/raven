@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::output_filter::OutputFilter;
-use super::prompts;
+use super::{listener, prompts};
 use super::shell::{self, SessionEnv, ShellKind};
 use super::signed_marks::{SessionSecret, SignedMark, SignedMarkKind, SignedMarks};
 use super::memory::MemoryUse;
@@ -78,6 +78,33 @@ pub struct FinishedCommand {
     pub exit_code: Option<i32>,
     /// Where its signed marks are in the output the attached renderer was sent; `None` with no renderer attached.
     pub shown: Option<Shown>,
+    /// Where the caught shell that ran it was, for a command a caught shell ran; `None` for a command Raven's own
+    /// shell ran.
+    pub caught_shell: Option<CaughtShell>,
+}
+
+/// Where a caught shell is, as far as its output says (terminal spec §7, RAV-165): what Capture files a nested
+/// command on when its prompt (`bash-5.1$`, `PS C:\>`) and its command line name no host. Capture resolves these to
+/// an engagement host in the webview: the latest prompt that named a host if there was one, or else the host the
+/// outer command names, or else the listener's peer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaughtShell {
+    /// The `user@host` of the latest prompt in the caught shell that named one, the command's own included.
+    pub prompt_host: Option<String>,
+    /// The outer command line that holds the caught shell (`ssh bob@192.0.2.20`, `evil-winrm -i 192.0.2.5`,
+    /// `nc -lvnp 4444`).
+    pub outer_command: String,
+    /// The address a listener printed when the shell connected (`connect to […] from (UNKNOWN) [192.0.2.5] 41234`),
+    /// read from the outer command's output before the first prompt (`listener`).
+    pub peer: Option<String>,
+}
+
+impl CaughtShell {
+    /// A caught shell inside `outer_command`, before its output has said anything about where it is.
+    fn inside(outer_command: String) -> Self {
+        CaughtShell { prompt_host: None, outer_command, peer: None }
+    }
 }
 
 /// Where a finished command's signed marks are in the output sent to one attached renderer (RAV-130): byte offsets
@@ -780,6 +807,12 @@ struct Nested {
     scanned: Typed,
     /// Where the outer command's own output ends: the first nested command's prompt, once one is filed.
     outer_end: Option<Pin>,
+    /// Where the caught shell is, so far: what its commands are filed on when their prompts name no host. It
+    /// outlives a wipe, which drops the screen but leaves the shell where it was.
+    shell: CaughtShell,
+    /// The outer command's own output, up to the first prompt, has been read for a listener's peer. Outlives a wipe
+    /// too, so the caught shell's own output is never read for one.
+    outer_read: bool,
 }
 
 /// A caught shell's prompt: where its line starts, and what had been typed when it was printed.
@@ -868,9 +901,10 @@ impl SessionThread {
                     self.history.record(&self.info.engagement_id, &command);
                 }
                 // Like a position, a pin only fails on a broken screen: the command then goes unfiled.
+                let shell = CaughtShell::inside(command.clone());
                 self.open.output = self.screen.pin(at).ok().map(|start| (command, start));
                 self.open.output_shown = shown;
-                self.open.nested = self.new_nested(at.row);
+                self.open.nested = self.new_nested(at.row, shell, false);
             }
             SignedMarkKind::CommandEnd { exit_code } => {
                 // Taking the pin releases it once the output is read.
@@ -897,6 +931,7 @@ impl SessionThread {
                         output_start: self.open.output_shown.take().filter(|(a, _)| *a == attach).map(|(_, at)| at),
                         output_end,
                     }),
+                    caught_shell: None,
                 };
                 self.capture.finished(&self.info, &finished);
             }
@@ -905,8 +940,9 @@ impl SessionThread {
 }
 
 impl SessionThread {
-    /// A fresh caught-shell scan of the open command's output, from the start of screen row `row`.
-    fn new_nested(&self, row: u32) -> Option<Nested> {
+    /// A fresh caught-shell scan of the open command's output, from the start of screen row `row`, for a caught shell
+    /// known to be at `shell` (`outer_read`: the outer command's own output was already read for a peer).
+    fn new_nested(&self, row: u32, shell: CaughtShell, outer_read: bool) -> Option<Nested> {
         self.screen.pin(Cursor { row, col: 0 }).ok().map(|scan| Nested {
             scan,
             in_long_line: false,
@@ -916,6 +952,8 @@ impl SessionThread {
             cursor_row: None,
             scanned: self.typed(),
             outer_end: None,
+            shell,
+            outer_read,
         })
     }
 
@@ -924,7 +962,8 @@ impl SessionThread {
     ///
     /// Capture carries on: a caught shell's command held back is filed first, as it would be once output went quiet.
     /// A command still running keeps running and is filed when it ends, with only what it prints after the wipe, as
-    /// cut short. Commands a caught shell inside it had started are lost with the screen.
+    /// cut short. Commands a caught shell inside it had started are lost with the screen; where the caught shell is
+    /// (`Nested::shell`) isn't, since the shell is still there.
     ///
     /// No fresh screen could be built (out of memory, a libghostty-vt error): the old one goes all the same, and the
     /// session keeps no screen until `rebuild` makes one. Its shell runs on (a wipe never ends one); a command running
@@ -938,6 +977,7 @@ impl SessionThread {
         let running = self.open.output.take().map(|(command, _)| command);
         let prompt = std::mem::take(&mut self.open.prompt);
         let output_shown = self.open.output_shown.take();
+        let caught = self.open.nested.as_ref().map(|nested| (nested.shell.clone(), nested.outer_read));
         // The pins first: they belong to the old screen's terminal.
         self.open = OpenCommand::default();
         self.set_screen(fresh);
@@ -945,11 +985,12 @@ impl SessionThread {
             && !self.screen.is_empty()
         {
             let top = Cursor { row: 0, col: 0 };
+            let (shell, outer_read) = caught.unwrap_or_else(|| (CaughtShell::inside(command.clone()), false));
             self.open = OpenCommand {
                 prompt,
                 output: self.screen.pin(top).ok().map(|start| (command, start)),
                 output_shown,
-                nested: self.new_nested(0),
+                nested: self.new_nested(0, shell, outer_read),
                 wiped: true,
                 ..OpenCommand::default()
             };
@@ -1028,7 +1069,16 @@ impl SessionThread {
             Some((pin, seen)) => self.screen.row_of(pin)?.map(|row| (row, *seen)),
             None => None,
         };
-        for (row, line_row) in prompts::distinctive_prompts(&lines) {
+        let found = prompts::distinctive_prompts(&lines);
+        // A listener says where the shell connected from before the shell's first prompt: only the outer command's own
+        // output is read for it, never what the caught shell prints.
+        if !nested.outer_read {
+            let first_prompt = found.first().map_or(u32::MAX, |&(row, _)| row);
+            nested.shell.peer =
+                lines[..complete].iter().take_while(|line| line.row < first_prompt).find_map(|line| listener::peer(&line.text));
+            nested.outer_read = nested.shell.peer.is_some() || !found.is_empty();
+        }
+        for (row, line_row) in found {
             // A prompt was printed when its line was the cursor's, or within this read, after the last scan. On the
             // cursor's line it waits for input, so no Enter typed yet is for it.
             let printed = match seen_row {
@@ -1132,11 +1182,15 @@ impl SessionThread {
         }
     }
 
-    /// File a nested command, from its prompt line `at` up to `end`. The first one filed marks where the outer
-    /// command's own output ends.
+    /// File a nested command, from its prompt line `at` up to `end`, with where the caught shell is: a prompt that names
+    /// a host moves it there. Commands are filed in the order their prompts came. The first one filed marks where the
+    /// outer command's own output ends.
     fn file_nested(&mut self, nested: &mut Nested, at: Pin, end: Cursor) {
         let text = self.screen.text_from(&at, end).unwrap_or_else(|_| PinnedText { text: String::new(), cut_short: true });
         let command = prompts::split_command(&text.text);
+        if let Some(host) = prompts::prompt_host(&command.prompt) {
+            nested.shell.prompt_host = Some(host);
+        }
         let finished = FinishedCommand {
             prompt: command.prompt,
             command: command.command,
@@ -1144,6 +1198,7 @@ impl SessionThread {
             output_cut_short: text.cut_short,
             exit_code: None,
             shown: None,
+            caught_shell: Some(nested.shell.clone()),
         };
         nested.outer_end.get_or_insert(at);
         self.capture.finished(&self.info, &finished);

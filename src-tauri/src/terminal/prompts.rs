@@ -229,6 +229,18 @@ fn prompt_part<'a>(line: &'a str, command: &str) -> &'a str {
     line.strip_suffix(command).unwrap_or(line).trim_end()
 }
 
+/// The `user@host` a nested command's prompt names, as `promptShell` reads it: a Kali header, or a prompt that names a
+/// user and host (`www-data@forge:~$`, `[apache@web html]$`). `None` for one that names no host (`bash-5.1$`,
+/// `PS C:\>`, `*Evil-WinRM* PS …>`, `C:\>`), or no prompt at all.
+pub fn prompt_host(prompt: &str) -> Option<String> {
+    let lines: Vec<&str> = prompt.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
+    if let Some(header) = lines.iter().find_map(|line| kali_prompt_header(line)) {
+        return Some(header);
+    }
+    let detected = detect_prompt(lines.last()?.trim())?;
+    detected.shell.contains('@').then_some(detected.shell)
+}
+
 /// One nested command from its text: its prompt line (two for Kali's prompt), then its output. Text that doesn't start
 /// with a prompt, because its start was trimmed out of scrollback, is all output, with no command.
 pub fn split_command(text: &str) -> NestedCommand {
@@ -350,6 +362,16 @@ mod tests {
     fn a_kali_header_waiting_for_its_prompt_line_is_no_prompt_yet() {
         assert_eq!(prompt_rows(&lines("┌──(kali㉿kali)-[~]"), &mut false), Vec::<u32>::new());
         assert_eq!(prompt_rows(&lines("┌──(kali㉿kali)-[~]\n└─$"), &mut false), [0]);
+    }
+
+    #[test]
+    fn a_prompt_names_a_host_only_with_a_user_and_host() {
+        assert_eq!(prompt_host("www-data@forge:/var/www$").as_deref(), Some("www-data@forge"));
+        assert_eq!(prompt_host("[apache@web html]$").as_deref(), Some("apache@web"));
+        assert_eq!(prompt_host("┌──(kali㉿kali)-[~]\n└─$").as_deref(), Some("kali@kali"));
+        for nameless in ["bash-5.1$", "bash-5.1#", "PS C:\\Users\\carol>", "*Evil-WinRM* PS C:\\Users\\carol\\Documents>", "C:\\>", "$", ""] {
+            assert_eq!(prompt_host(nameless), None, "{nameless:?}");
+        }
     }
 
     #[test]

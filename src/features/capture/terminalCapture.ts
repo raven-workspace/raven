@@ -77,6 +77,7 @@ export async function fileCaptured(qc: QueryClient, command: CapturedCommand): P
       library: currentLibrary().commands,
       blocks: [block],
       sessionHost: pinned ? { id: pinned.id, name: pinned.name, ip: pinned.ip } : null,
+      caughtShell: command.caughtShell,
     };
     const draft = terminalDraft(draftInput);
     const edits: CaptureEdits = {

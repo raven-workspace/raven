@@ -9,6 +9,7 @@ import { useSaveSummaryStore } from "../../../features/capture/useSaveSummarySto
 import { EXTRACTION_FAILED } from "../../../features/log/entryChange";
 import { interpretEntry } from "../../../features/capture/extraction";
 import { RavenError } from "../../../types/errors";
+import type { CaughtShell } from "../../../types/terminal";
 import { fake, resetFake } from "../../support/fakeStore";
 
 vi.mock("../../../lib/api", () => import("../../../audit/fakeApi"));
@@ -439,7 +440,13 @@ describe("Capture", () => {
 // each with the caught shell's prompt, and the outer command, filed last, with only what came before the first prompt.
 describe("Capture in a caught shell", () => {
   const PROOF = "0123456789abcdef0123456789abcdef";
-  const caught = (command: string, output: string, prompt = "www-data@forge:/var/www$"): FakeFinished => ({ prompt, command, output, exitCode: null });
+  const caught = (command: string, output: string, prompt = "www-data@forge:/var/www$", caughtShell: CaughtShell | null = null): FakeFinished => ({
+    prompt,
+    command,
+    output,
+    exitCode: null,
+    caughtShell,
+  });
 
   it("files id, sudo -l and cat proof.txt on the host the prompt names, the last as its flag, and skips exit", async () => {
     const { eng, forge } = await seed();
@@ -472,18 +479,29 @@ describe("Capture in a caught shell", () => {
     expect(nc.content.kind === "command" && nc.content.blocks[0]!.output).not.toContain("uid=");
   });
 
-  it("files a PowerShell shell's commands by the command line, since its prompt names no host", async () => {
-    const { eng, web, session } = await seed();
+  it("files a PowerShell shell's commands on the host the outer command names, since its prompt names none", async () => {
+    const { eng, forge, web } = await seed();
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    const winrm = { promptHost: null, outerCommand: "evil-winrm -i 192.0.2.20 -u carol -p 'Passw0rd!'", peer: null };
     await run(
-      session.id,
-      caught("whoami", "ms01\\carol", "PS C:\\Users\\carol>"),
-      caught("Test-NetConnection 192.0.2.21 -Port 445", "TcpTestSucceeded : True", "PS C:\\Users\\carol>"),
+      loose.id,
+      caught("whoami", "ms01\\carol", "*Evil-WinRM* PS C:\\Users\\carol\\Documents>", winrm),
+      caught("Test-NetConnection 192.0.2.21 -Port 445", "TcpTestSucceeded : True", "*Evil-WinRM* PS C:\\Users\\carol\\Documents>", winrm),
     );
     const log = await fake.logList(eng.id);
+    // A line that names another host still files on it (terminal spec §7).
     expect(log.map((e) => [e.content.kind === "command" && e.content.blocks[0]!.command, e.hostIds]).sort()).toEqual([
       ["Test-NetConnection 192.0.2.21 -Port 445", [web.id]],
-      ["whoami", []],
+      ["whoami", [forge.id]],
     ]);
+  });
+
+  it("files a PowerShell shell's commands at engagement level when no host resolves for the shell", async () => {
+    const { eng } = await seed();
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    await run(loose.id, caught("id", "", "PS C:\\>", { promptHost: null, outerCommand: "nc -lvnp 4444", peer: "198.51.100.9" }));
+    const log = await fake.logList(eng.id);
+    expect(log.map((e) => e.hostIds)).toEqual([[]]);
   });
 
   it("files a Red Hat shell's commands on the host its `[user@host path]$` prompt names", async () => {
@@ -502,18 +520,35 @@ describe("Capture in a caught shell", () => {
     ]);
   });
 
-  it("files a `bash-5.1$` shell's commands by the command line, as PowerShell's, since its prompt names no host", async () => {
-    const { eng, web } = await seed();
+  it("files a `bash-5.1$` shell's commands on the address a listener caught it from, unless the line names a host", async () => {
+    const { eng, forge, web } = await seed();
     const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    const listener = { promptHost: null, outerCommand: "nc -lvnp 4444", peer: "192.0.2.21" };
     await run(
       loose.id,
-      caught("id", "uid=995(svc) gid=995(svc) groups=995(svc)", "bash-5.1$"),
-      caught("curl http://192.0.2.21/", "<html>", "bash-5.1$"),
+      caught("id", "uid=995(svc) gid=995(svc) groups=995(svc)", "bash-5.1$", listener),
+      caught("curl http://192.0.2.20/", "<html>", "bash-5.1$", listener),
     );
     const log = await fake.logList(eng.id);
     expect(log.map((e) => [e.content.kind === "command" && e.content.blocks[0]!.command, e.hostIds]).sort()).toEqual([
-      ["curl http://192.0.2.21/", [web.id]],
-      ["id", []],
+      ["curl http://192.0.2.20/", [forge.id]],
+      ["id", [web.id]],
+    ]);
+  });
+
+  it("files a root `bash-5.1#` shell's commands on the host the last host-naming prompt named (`sudo -i` on forge)", async () => {
+    const { eng, forge } = await seed();
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    const shell = { outerCommand: "nc -lvnp 4444", peer: "192.0.2.21" };
+    await run(
+      loose.id,
+      caught("sudo -i", "", "www-data@forge:~$", { ...shell, promptHost: "www-data@forge" }),
+      caught("id", "uid=0(root) gid=0(root) groups=0(root)", "bash-5.1#", { ...shell, promptHost: "www-data@forge" }),
+    );
+    const log = await fake.logList(eng.id);
+    expect(log.map((e) => [e.content.kind === "command" && e.content.blocks[0]!.command, e.hostIds]).sort()).toEqual([
+      ["id", [forge.id]],
+      ["sudo -i", [forge.id]],
     ]);
   });
 });

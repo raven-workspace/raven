@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { HOST_IP, ipsIn, isKaliLabel, namedHostsInLine, shellHost, type HostRef } from '../../engines/attribution';
+import { caughtShellHost, HOST_IP, ipsIn, isKaliLabel, namedHostsInLine, shellHost, type HostRef } from '../../engines/attribution';
 
 const host = (id: string, name: string, ip: string | null): HostRef => ({ id, name, ip });
 const dc = host('dc', 'DC01', '10.0.0.1');
@@ -122,6 +122,39 @@ describe('shellHost', () => {
   it('ambiguous ranOn names nothing', () => {
     expect(shell(undefined, 'MS01 then MS02')).toBeNull();
     expect(shell(undefined, 'some-box')).toBeNull();
+  });
+});
+
+describe('caughtShellHost', () => {
+  const where = (promptHost: string | null, outerCommand: string, peer: string | null = null, sessionHost: HostRef | null = null) =>
+    caughtShellHost({ promptHost, outerCommand, peer }, hosts, 'corp.local', sessionHost)?.id ?? null;
+
+  it('is the host the latest host-naming prompt names, ahead of the outer command', () => {
+    expect(where('www-data@ms01', 'ssh bob@10.0.0.6')).toBe('ms01');
+    expect(where('svc@web01.corp.local', 'nc -lvnp 4444', '10.0.0.5')).toBe('web');
+  });
+
+  it('is none when that prompt names the Kali box, an unknown host or several', () => {
+    expect(where('kali@kali', 'ssh bob@10.0.0.6')).toBeNull();
+    expect(where('bob@sau', 'ssh bob@10.0.0.6')).toBeNull();
+  });
+
+  it('with no such prompt, is the one host the outer command names', () => {
+    expect(where(null, 'evil-winrm -i 10.0.0.5 -u carol -p pass')).toBe('ms01');
+    expect(where(null, 'ssh bob@ms02.corp.local')).toBe('ms02');
+    expect(where(null, 'nc 10.0.0.50 4444')).toBe('web');
+    expect(where(null, 'ssh bob@$RHOST', null, dc)).toBe('dc');
+  });
+
+  it('is none when the outer command names several hosts, even with a peer', () => {
+    expect(where(null, 'ssh -J jump@10.0.0.1 bob@10.0.0.5', '10.0.0.6')).toBeNull();
+  });
+
+  it("falls back to a listener's peer, by IP or name, when the outer command names no host", () => {
+    expect(where(null, 'nc -lvnp 4444', '10.0.0.6')).toBe('ms02');
+    expect(where(null, 'rlwrap nc -lvnp 4444', 'web01.corp.local')).toBe('web');
+    expect(where(null, 'nc -lvnp 4444', '10.0.0.99')).toBeNull();
+    expect(where(null, 'nc -lvnp 4444')).toBeNull();
   });
 });
 

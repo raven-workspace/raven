@@ -26,6 +26,7 @@ use zeroize::Zeroizing;
 
 pub mod capture;
 pub mod ipc;
+pub mod listener;
 pub mod memory;
 pub mod output_filter;
 pub mod palette;

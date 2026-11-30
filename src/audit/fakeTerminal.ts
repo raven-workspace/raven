@@ -76,7 +76,9 @@ type Shown = Pick<FinishedEvent, "attach" | "outputStart" | "outputEnd">;
 const NOT_SHOWN: Shown = { attach: null, outputStart: null, outputEnd: null };
 
 /** What a fake session finishes: the command line and, for a test, what it printed and its exit code. */
-export type FakeFinished = Partial<Pick<CapturedCommand, "prompt" | "output" | "outputCutShort" | "exitCode">> & { command: string };
+export type FakeFinished = Partial<Pick<CapturedCommand, "prompt" | "output" | "outputCutShort" | "exitCode" | "caughtShell">> & {
+  command: string;
+};
 
 let sessions: FakeSession[] = [];
 let seq = 0;
@@ -98,6 +100,7 @@ function finish(session: FakeSession, command: FakeFinished, shown: Shown = NOT_
     output: "",
     outputCutShort: false,
     exitCode: 0,
+    caughtShell: null,
     ...command,
   };
   finished.push(captured);
