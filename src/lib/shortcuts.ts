@@ -9,12 +9,20 @@
  * - a ⌘ chord that already has Shift becomes Ctrl+Alt in both (⌘⇧C is Ctrl+Alt+C);
  * - Ctrl chords (^`, ^⇧`) and keys without ⌘ (A, M, ⌥H, Esc) are the same on both.
  * Where the rule is wrong for one shortcut, its definition says so with `linux` or `linuxTerminal`.
+ *
+ * Two shortcuts may share a key when focus tells them apart (RAV-147): one is defined with `focus: "reportEditor"`
+ * and applies only with focus in the report editor's document, the other with `focus: "outsideReportEditor"` and
+ * never fires from there.
+ * ⌘⇧S is the one such key: strikethrough in the editor, Screenshot pane everywhere else.
  */
 
 export type Os = "mac" | "linux";
 
 /** Where focus is: anywhere in the app, or inside a terminal pane (whose keys RAV-88 routes). */
 export type KeyScope = "app" | "terminal";
+
+/** Where focus must be for a shortcut to apply: only in the report editor, or anywhere but it. Unset is anywhere. */
+export type FocusScope = "reportEditor" | "outsideReportEditor";
 
 /** One key with its modifiers. `meta` is ⌘ (macOS only); `ctrl` is Control on both. */
 export interface Chord {
@@ -33,11 +41,14 @@ export interface Shortcut {
   readonly linux?: string;
   /** Linux inside a terminal pane, when the rule gives the wrong key. */
   readonly linuxTerminal?: string;
+  /** Where focus must be for it to apply, when it shares its key with another shortcut (see the file header). */
+  readonly focus?: FocusScope;
 }
 
-/** Defines a shortcut: its macOS key, and a Linux key only where the rule doesn't give it. */
-export const shortcut = (mac: string, linux?: { app?: string; terminal?: string }): Shortcut =>
-  Object.freeze({ mac, linux: linux?.app, linuxTerminal: linux?.terminal });
+/** Defines a shortcut: its macOS key, a Linux key only where the rule doesn't give it, and a focus scope only where
+ *  it shares its key. */
+export const shortcut = (mac: string, linux?: { app?: string; terminal?: string }, focus?: FocusScope): Shortcut =>
+  Object.freeze({ mac, linux: linux?.app, linuxTerminal: linux?.terminal, focus });
 
 /* The OS */
 
@@ -186,6 +197,17 @@ export function isTerminalTarget(target: EventTarget | null | undefined): boolea
   return target instanceof Element && target.closest("[data-terminal]") !== null;
 }
 
+/** Whether a key event came from inside the report editor's page (its document carries `data-report-editor`). */
+export function isReportEditorTarget(target: EventTarget | null | undefined): boolean {
+  return target instanceof Element && target.closest("[data-report-editor]") !== null;
+}
+
+/** Whether `e` came from where this shortcut applies (its `focus`). */
+export function inFocusScope(sc: Shortcut, e: KeyEventLike): boolean {
+  if (sc.focus === undefined) return true;
+  return isReportEditorTarget(e.target) === (sc.focus === "reportEditor");
+}
+
 /** The scope a key event is matched in: "terminal" when it came from inside a terminal pane. */
 export const scopeOf = (e: KeyEventLike): KeyScope => (isTerminalTarget(e.target) ? "terminal" : "app");
 
@@ -204,12 +226,12 @@ export function chordMatches(c: Chord, e: KeyEventLike, exactShift = false): boo
   return code !== undefined && e.code === code && e.shiftKey === c.shift;
 }
 
-/** Whether `e` is this shortcut on the current OS. The scope follows the event's target unless one is given, so on
- *  Linux ⌘K is Ctrl+K from the page and Ctrl+Shift+K from a terminal pane, and Ctrl+K stays the shell's there. In a
- *  pane on Linux, Shift is what tells Raven's chord from the shell's key, so it must agree even on a symbol: Ctrl+\
+/** Whether `e` is this shortcut on the current OS, pressed where it applies (its `focus`). The scope follows the
+ *  event's target unless one is given, so on Linux ⌘K is Ctrl+K from the page and Ctrl+Shift+K from a terminal pane,
+ *  and Ctrl+K stays the shell's there. In a pane on Linux, Shift is what tells Raven's chord from the shell's key, so it must agree even on a symbol: Ctrl+\
  *  (SIGQUIT) and Ctrl+[ (Esc) stay the shell's while Ctrl+Shift+\ and Ctrl+Shift+[ are Raven's. */
 export function matches(sc: Shortcut, e: KeyEventLike, scope: KeyScope = scopeOf(e), os: Os = current): boolean {
-  return chordMatches(chordFor(sc, os, scope), e, scope === "terminal" && os === "linux");
+  return inFocusScope(sc, e) && chordMatches(chordFor(sc, os, scope), e, scope === "terminal" && os === "linux");
 }
 
 /**
@@ -228,7 +250,7 @@ export function editorKey(sc: Shortcut, os: Os = current): string {
 
 /** The report editor's own ⌘⇧ keys stay Ctrl+Shift on Linux: ProseKit binds them as Mod-Shift, they are the usual
  *  text-editing keys there, and the editor is never inside a terminal pane. */
-const editorShift = (mac: string) => shortcut(mac, { app: `Ctrl+Shift+${mac.slice(-1)}` });
+const editorShift = (mac: string, focus?: FocusScope) => shortcut(mac, { app: `Ctrl+Shift+${mac.slice(-1)}` }, focus);
 
 export const SHORTCUTS = {
   /* Everywhere */
@@ -252,8 +274,11 @@ export const SHORTCUTS = {
   captureToEngagement: shortcut("⌘⇧C"),
   /** Closes the terminal panel's split pane (design §2.3, §3.1). ⇧ already: Ctrl+Alt+W on Linux. */
   closeSplitPane: shortcut("⌘⇧W"),
-  /** Screenshots the focused terminal pane (design §3.1; v2). ⇧ already: Ctrl+Alt+S on Linux. */
-  screenshotPane: shortcut("⌘⇧S"),
+  /**
+   * Screenshots the focused terminal pane (design §3.1; v2). ⇧ already: Ctrl+Alt+S on Linux. Never from the report
+   * editor, where ⌘⇧S is strikethrough (RAV-147).
+   */
+  screenshotPane: shortcut("⌘⇧S", undefined, "outsideReportEditor"),
   newEngagement: shortcut("⌘N"),
   /** Closes the editor tab in view (workspace shell). */
   closeTab: shortcut("⌘W"),
@@ -301,7 +326,8 @@ export const SHORTCUTS = {
   bold: shortcut("⌘B"),
   italic: shortcut("⌘I"),
   underline: shortcut("⌘U"),
-  strikethrough: editorShift("⌘⇧S"),
+  /** Only with focus in the report editor; everywhere else ⌘⇧S is Screenshot pane (RAV-147). ProseKit binds it. */
+  strikethrough: editorShift("⌘⇧S", "reportEditor"),
   inlineCode: shortcut("⌘E"),
   highlight: editorShift("⌘⇧H"),
   quote: editorShift("⌘⇧B"),
