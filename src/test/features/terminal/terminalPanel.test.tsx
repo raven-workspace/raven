@@ -508,6 +508,106 @@ describe("terminal panel (design spec §2.3)", () => {
   });
 });
 
+describe("changing Target selects that host's terminal tab (terminal spec §5.1, RAV-138)", () => {
+  const mismatch = () => within(panel()!).queryByText(/^Pinned to /);
+  const newFor = (name: string) => within(panel()!).queryByRole("button", { name: `New terminal for ${name}` });
+
+  /** Shows the panel with a session on zzweb01 (t1) and one on zzdb02 (t2), zzdb02's selected, Target zzdb02. */
+  async function twoHosts(user: ReturnType<typeof userEvent.setup>) {
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await go("/e/e1/h/h2");
+    await user.click(within(panel()!).getByRole("button", { name: "New terminal" }));
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]));
+  }
+
+  it("selects the new Target's tab, from the Explorer and the Target picker, and focus stays where Target changed", async () => {
+    const user = userEvent.setup();
+    await twoHosts(user);
+    const explorerHost = await screen.findByRole("button", { name: /^zzweb01/ });
+    await user.click(explorerHost);
+    expect(useTargetStore.getState().byEngagement.e1).toBe("h1");
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    expect(explorerHost).toHaveFocus();
+    expect(mismatch()).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Target: zzweb01" }));
+    await user.click(within(screen.getByRole("listbox", { name: "Hosts" })).getByRole("option", { name: /zzdb02/ }));
+    expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]);
+    expect(panel()!.contains(document.activeElement)).toBe(false);
+    expect(paneInput()).not.toHaveFocus();
+    expect(m.terminalSpawn).toHaveBeenCalledTimes(2);
+  });
+
+  it("of several tabs on the new Target, selects the one used most recently", async () => {
+    const user = userEvent.setup();
+    await twoHosts(user);
+    // A second session on zzdb02 (t3), then the first one (t2) used again: t2 is the most recent.
+    await user.click(within(panel()!).getByRole("button", { name: "New terminal" }));
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzweb01", "zzdb02", "[zzdb02]"]));
+    await user.click(within(await terminals()).getAllByRole("tab", { name: "zzdb02" })[0]!);
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzweb01" }));
+    await go("/e/e1/h/h1");
+    await go("/e/e1/h/h2");
+    expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]", "zzdb02"]);
+  });
+
+  it("with no session on the new Target, keeps the tab, says so in amber, opens none, and its action opens one", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await go("/e/e1/h/h2");
+    expect(await termTabs()).toEqual(["[zzweb01]"]);
+    expect(await within(panel()!).findByText("Pinned to zzweb01 · Target is zzdb02")).toHaveClass("terminal-panel__mismatch-text");
+    expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
+
+    await user.click(newFor("zzdb02")!);
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]));
+    expect(m.terminalSpawn.mock.calls.at(-1)!.slice(0, 2)).toEqual(["e1", "h2"]);
+    expect(mismatch()).toBeNull();
+    expect(newFor("zzdb02")).toBeNull();
+  });
+
+  it("selecting a tab never changes Target; the notice shows while the selected tab's host isn't Target", async () => {
+    const user = userEvent.setup();
+    await twoHosts(user);
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzweb01" }));
+    expect(useTargetStore.getState().byEngagement.e1).toBe("h2");
+    expect(screen.getByRole("button", { name: "Target: zzdb02" })).toBeInTheDocument();
+    expect(await within(panel()!).findByText("Pinned to zzweb01 · Target is zzdb02")).toBeInTheDocument();
+    expect(newFor("zzdb02")).toBeInTheDocument();
+  });
+
+  it("a session pinned to the engagement alone is never switched away from and never shows the notice", async () => {
+    const user = userEvent.setup();
+    // No host in view yet, so no Target: the first session is the engagement's alone.
+    await mount("/e/e1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zsh]"]));
+    await go("/e/e1/h/h1");
+    await user.click(within(panel()!).getByRole("button", { name: "New terminal" }));
+    await waitFor(async () => expect(await termTabs()).toEqual(["zsh", "[zzweb01]"]));
+    await user.click(within(await terminals()).getByRole("tab", { name: "zsh" }));
+
+    await go("/e/e1/h/h2");
+    await go("/e/e1/h/h1");
+    expect(await termTabs()).toEqual(["[zsh]", "zzweb01"]);
+    expect(mismatch()).toBeNull();
+    expect(within(panel()!).queryByRole("button", { name: /^New terminal for/ })).toBeNull();
+  });
+
+  it("follows Target while the panel is hidden, so it shows the new Target's tab", async () => {
+    const user = userEvent.setup();
+    await twoHosts(user);
+    await user.click(within(panel()!).getByRole("button", { name: "Hide terminal" }));
+    await go("/e/e1/h/h1");
+    await user.click(screen.getByRole("button", { name: "Terminals" }));
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+  });
+});
+
 describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
   const split = () => screen.queryByRole("region", { name: /^Split pane/ });
   const splitInput = () => split()?.querySelector<HTMLTextAreaElement>("textarea.xterm-helper-textarea") ?? null;

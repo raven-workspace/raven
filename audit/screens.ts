@@ -701,6 +701,18 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.locator(".terminal-view__mark").first().waitFor();
     },
   },
+  // The mismatch notice (RAV-138): a session pinned to the web host, then fs01 made Target from the Explorer. fs01 has
+  // no session, so the web host's tab stays selected and the pane says so in amber, with New terminal for fs01.
+  {
+    id: "workspace-terminal-mismatch", path: workspace(H), ready: ".terminal-panel__mismatch", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("Control+Backquote");
+      await page.locator(".terminal-view .xterm").waitFor();
+      await page.getByRole("button", { name: /^fs01/ }).first().click();
+    },
+  },
   // The split pane (design §2.3, RAV-87): Split pane's New terminal opens a second session pinned to the Target, shown
   // on the right at its default 320px beside the main pane, focused. At 1100 the main pane keeps its 480 first.
   {

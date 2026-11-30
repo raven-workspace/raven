@@ -87,3 +87,36 @@ export function panesAfterClose(ids: readonly string[], panes: Panes, closed: st
   if (selected !== null) return { selected, split: panes.split };
   return { selected: panes.split, split: null };
 }
+
+/**
+ * The session to select once Target becomes `target` (RAV-138), or null to leave the selection as it is. The main pane
+ * keeps its session while that is pinned to the engagement alone (its `$RHOST` is empty, so nothing can cross) or
+ * already to `target`. Otherwise it takes the session pinned to `target` that was used most recently (`used`, higher
+ * is later), the newest tab among those never used; with none pinned to `target`, it keeps what it has.
+ */
+export function sessionForTarget(
+  sessions: readonly { id: string; hostId: string | null }[],
+  selected: string | null,
+  target: string | null,
+  used: (sessionId: string) => number,
+): string | null {
+  if (target === null) return null;
+  const current = sessions.find((s) => s.id === selected);
+  if (current && (current.hostId === null || current.hostId === target)) return null;
+  let best: { id: string; at: number } | null = null;
+  for (const s of sessions) {
+    if (s.hostId !== target) continue;
+    const at = used(s.id);
+    // Later tabs win ties, so with no use recorded the newest tab is picked.
+    if (best === null || at >= best.at) best = { id: s.id, at };
+  }
+  return best?.id ?? null;
+}
+
+/**
+ * The main pane's mismatch (RAV-138): the selected session is pinned to a host other than Target, so `$RHOST` in it
+ * isn't Target. Never for a session pinned to the engagement alone, and never with no Target.
+ */
+export function pinMismatch(session: { hostId: string | null } | null, target: string | null): boolean {
+  return session !== null && session.hostId !== null && target !== null && session.hostId !== target;
+}

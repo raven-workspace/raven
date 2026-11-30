@@ -8,14 +8,15 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { PANEL_HEIGHT, PANEL_HEIGHT_STEP, sessionLabel } from "../../../engines/terminal/panel";
+import { PANEL_HEIGHT, PANEL_HEIGHT_STEP, pinMismatch, sessionLabel } from "../../../engines/terminal/panel";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { reportError } from "../../../lib/lockSignal";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
-import { Collapse, IconButton, Toggle } from "../../../ui/index";
+import { Button, Collapse, IconButton, Toggle } from "../../../ui/index";
 import { TabMarker } from "../../../ui/TabMarker";
 import { setCaptureOn, setClearTerminalOnLock } from "../../capture/terminalCapture";
 import { useEngagement } from "../../engagements/queries";
+import { useHosts } from "../../hosts/queries";
 import { useTargetStore } from "../../workspace/useTargetStore";
 import { ResizeEdge } from "../ResizeEdge/ResizeEdge";
 import { SplitMenu } from "../SplitMenu/SplitMenu";
@@ -216,6 +217,11 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
 
   const current = sessions.find((s) => s.id === selected) ?? null;
   const splitSession = sessions.find((s) => s.id === split) ?? null;
+  const target = useTargetStore((s) => s.byEngagement[engagementId] ?? null);
+  const hosts = useHosts(engagementId, shown).data;
+  const targetName = hosts?.find((h) => h.id === target)?.name ?? null;
+  const mismatch =
+    current && targetName !== null && pinMismatch(current, target) ? { pinned: sessionLabel(current), target: targetName } : null;
 
   return (
     <Collapse open={shown} fadeClose className="terminal-panel__collapse">
@@ -327,6 +333,18 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
             onFocus={() => useTerminalPanelStore.getState().setFocused(engagementId, "main")}
           >
             {current && <TerminalView key={current.id} ref={viewRef} sessionId={current.id} className="terminal-panel__view" />}
+            {mismatch && (
+              // The selected session's $RHOST isn't Target (RAV-138): Target has no session to select, or it changed
+              // while this one stayed (a command still running). Its pin never changes; the action opens one for Target.
+              <div className="terminal-panel__mismatch">
+                <p role="status" className="terminal-panel__mismatch-text">
+                  Pinned to {mismatch.pinned} · Target is {mismatch.target}
+                </p>
+                <Button size="sm" onClick={() => void openTerminal(engagementId)}>
+                  New terminal for {mismatch.target}
+                </Button>
+              </div>
+            )}
             {error && (
               <p role="alert" className="terminal-panel__error">
                 {error}

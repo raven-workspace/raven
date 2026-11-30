@@ -5,6 +5,7 @@ import {
   PANEL_HEIGHT,
   panesAfterClose,
   panesAfterSelect,
+  sessionForTarget,
   SPLIT_WIDTH,
   type Pane,
 } from "../../engines/terminal/panel";
@@ -13,6 +14,7 @@ import { forgetBracketedPaste } from "./bracketedPaste";
 import { api } from "../../lib/api";
 import { RavenError } from "../../types/errors";
 import type { SessionInfo } from "../../types/terminal";
+import { useTargetStore } from "../workspace/useTargetStore";
 
 export const PANEL_SHOWN_KEY = "raven.terminal.shown";
 export const PANEL_HEIGHT_KEY = "raven.terminal.height";
@@ -113,6 +115,12 @@ interface TerminalPanelState {
   /** Select a terminal tab, for the main pane. Selecting the split pane's session swaps the two panes. */
   select: (engagementId: string, sessionId: string) => void;
   /**
+   * Target changed to `hostId` (RAV-138): select the tab pinned to it that was used most recently, unless the main pane
+   * shows a session pinned to the engagement alone or already to it. With none pinned to it, nothing changes (the pane
+   * says so), and no session opens. Focus never moves.
+   */
+  followTarget: (engagementId: string, hostId: string) => void;
+  /**
    * Show a session in the split pane and focus it: `sessionId`, one of the open sessions other than the main pane's,
    * or, for null, a new one pinned to `hostId` (the Target), which gets its own tab while the main pane keeps its own.
    */
@@ -144,6 +152,12 @@ let generation = 0;
 const opening = new Map<string, Promise<void>>();
 /** When each session this run opened was opened, by session id. */
 const openedAt = new Map<string, number>();
+/** When each session was last used (opened, selected or focused), as a count that only rises, by session id. */
+const usedAt = new Map<string, number>();
+let uses = 0;
+const markUsed = (sessionId: string | null) => {
+  if (sessionId !== null) usedAt.set(sessionId, ++uses);
+};
 
 const message = (raw: unknown) => RavenError.from(raw).message;
 
@@ -175,6 +189,7 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
         // The pane attaches on mount and Rust redraws everything, so the spawn's own output can go nowhere.
         const info = await api.terminalSpawn(engagementId, hostId, SPAWN_SIZE.cols, SPAWN_SIZE.rows, () => {});
         openedAt.set(info.id, Date.now());
+        markUsed(info.id);
         patch(engagementId, (was) => {
           const sessions = [...was.sessions.filter((s) => s.id !== info.id), info];
           // A split pane needs a main pane beside it: with no tab selected yet, the new session is the main pane's.
@@ -253,7 +268,17 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
 
     open: (engagementId, hostId) => spawn(engagementId, hostId, "main"),
 
-    select: (engagementId, sessionId) => patch(engagementId, (was) => panesAfterSelect(was, sessionId)),
+    select: (engagementId, sessionId) => {
+      markUsed(sessionId);
+      patch(engagementId, (was) => panesAfterSelect(was, sessionId));
+    },
+
+    followTarget: (engagementId, hostId) => {
+      const was = get().byEngagement[engagementId];
+      if (!was) return;
+      const next = sessionForTarget(was.sessions, was.selected, hostId, (id) => usedAt.get(id) ?? 0);
+      if (next !== null) get().select(engagementId, next);
+    },
 
     split: async (engagementId, sessionId, hostId = null) => {
       if (sessionId === null) return spawn(engagementId, hostId, "split");
@@ -293,7 +318,9 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
     },
 
     setFocused: (engagementId, pane) => {
-      if ((get().byEngagement[engagementId] ?? EMPTY).focused !== pane) patch(engagementId, () => ({ focused: pane }));
+      const was = get().byEngagement[engagementId] ?? EMPTY;
+      markUsed(pane === "split" ? was.split : was.selected);
+      if (was.focused !== pane) patch(engagementId, () => ({ focused: pane }));
     },
 
     close: async (engagementId, sessionId) => {
@@ -308,6 +335,7 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
         }
       }
       forgetBracketedPaste(sessionId);
+      usedAt.delete(sessionId);
       patch(engagementId, (was) => {
         const panes = panesAfterClose(was.sessions.map((s) => s.id), was, sessionId);
         return {
@@ -329,6 +357,14 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
       set({ byEngagement: {}, maximized: false, send: null });
     },
   };
+});
+
+// Changing Target, from the Explorer, the Target picker or a host's page coming into view, selects that host's terminal
+// tab (RAV-138). One way only: selecting a terminal tab never changes Target.
+useTargetStore.subscribe((now, was) => {
+  for (const [engagementId, hostId] of Object.entries(now.byEngagement)) {
+    if (was.byEngagement[engagementId] !== hostId) useTerminalPanelStore.getState().followTarget(engagementId, hostId);
+  }
 });
 
 /** One engagement's terminal tabs, empty until they load. */
