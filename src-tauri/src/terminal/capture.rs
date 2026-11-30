@@ -151,13 +151,13 @@ mod tests {
         let caught_shell = CaughtShell {
             prompt_host: None,
             outer_command: "nc -lvnp 4444".into(),
-            peer: Some("10.10.11.6".into()),
+            peer: Some("192.0.2.6".into()),
         };
         q.push(&info("forge", None), &FinishedCommand { caught_shell: Some(caught_shell), ..finished("id", None) });
         let j = serde_json::to_value(&q.pending()[0]).unwrap();
         assert_eq!(
             j["caughtShell"],
-            serde_json::json!({ "promptHost": null, "outerCommand": "nc -lvnp 4444", "peer": "10.10.11.6" })
+            serde_json::json!({ "promptHost": null, "outerCommand": "nc -lvnp 4444", "peer": "192.0.2.6" })
         );
     }
 

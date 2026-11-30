@@ -48,7 +48,7 @@ export interface CapturedCommand {
 export interface CaughtShell {
   /** The `user@host` of the latest prompt in the caught shell that named one, the command's own included. */
   promptHost: string | null;
-  /** The outer command line holding the caught shell (`ssh bob@10.10.11.20`, `nc -lvnp 4444`). */
+  /** The outer command line holding the caught shell (`ssh bob@192.0.2.20`, `nc -lvnp 4444`). */
   outerCommand: string;
   /** The address a listener printed when the shell connected, before its first prompt. */
   peer: string | null;

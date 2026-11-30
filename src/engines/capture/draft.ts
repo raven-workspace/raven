@@ -9,9 +9,9 @@ import {
   namedHostsInLine,
   shellHost,
   withRhost,
-  type CaughtShellWhereabouts,
   type HostRef,
 } from '../attribution';
+import type { CaughtShell } from '../../types/terminal';
 import { detectOsFromScan } from '../parse/commandOutput';
 import { detectAndParseScan, parseMultiHostScan, type ParsedPort } from '../parse/scan';
 import { splitPaste } from '../parse/logPaste';
@@ -53,7 +53,7 @@ export type DraftInput = {
    * Where the caught shell that ran a terminal command was (RAV-165): the fallback for a block whose prompt and command
    * line name no host. Absent for pasted text and Raven's own shell.
    */
-  caughtShell?: CaughtShellWhereabouts | null;
+  caughtShell?: CaughtShell | null;
 };
 
 function union(lists: HostRef[][]): HostRef[] {

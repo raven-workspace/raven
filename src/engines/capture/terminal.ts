@@ -71,10 +71,11 @@ export function terminalBlock(command: { prompt: string; command: string; output
 }
 
 /**
- * The draft a finished command is filed from: a command entry, on the host its prompt names or else the hosts its
- * command line names. A command that reads `local.txt` or `proof.txt` and prints the flag is a flag entry instead,
- * as the same text pasted into the log entry tab would be, on the host the command entry would have had: the flag a
- * caught shell's `cat proof.txt` prints is filed on the box its prompt names (RAV-85).
+ * The draft a finished command is filed from: a command entry, on the host its prompt names, or else the hosts its
+ * command line names, or else, for a command a caught shell ran, the caught shell's host (`caughtShellHost`, RAV-165).
+ * A command that reads `local.txt` or `proof.txt` and prints the flag is a flag entry instead, as the same text pasted
+ * into the log entry tab would be, on the host the command entry would have had: the flag a caught shell's
+ * `cat proof.txt` prints is filed on the box its prompt names (RAV-85).
  */
 export function terminalDraft(input: DraftInput): CaptureDraft {
   const command = buildDraft({ ...input, kind: 'command' });

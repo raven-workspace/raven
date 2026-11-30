@@ -1,3 +1,4 @@
+import type { CaughtShell } from '../types/terminal';
 import { firstSegment } from './library/matcher';
 
 /** A host as attribution sees it. */
@@ -73,19 +74,16 @@ export function namedHostsInLine(line: string, hosts: HostRef[], domain: string)
   return excludesHosts(line) ? [] : hostsNamedIn(segment, hosts, domain);
 }
 
-/** Where a caught shell is, as Rust read it from the shell's output (`CaughtShell`, src/types/terminal.ts). */
-export type CaughtShellWhereabouts = { promptHost: string | null; outerCommand: string; peer: string | null };
-
 /**
  * The host a caught shell is on (terminal spec §7, RAV-165), which its commands at a prompt naming no host are filed
  * on when their command line names none either. It is the host the latest host-naming prompt in the shell names; a
  * prompt that names the Kali box, an ambiguous name or a host Raven doesn't know means none. With no such prompt, it is
- * the one host the outer command line names (`ssh bob@10.10.11.20`, `evil-winrm -i 10.10.11.5`, with `$RHOST` naming
+ * the one host the outer command line names (`ssh bob@192.0.2.20`, `evil-winrm -i 192.0.2.5`, with `$RHOST` naming
  * the session's host), or, when that line names none (`nc -lvnp 4444`), the listener's peer. Null when nothing
  * resolves to exactly one host.
  */
 export function caughtShellHost(
-  shell: CaughtShellWhereabouts,
+  shell: CaughtShell,
   hosts: HostRef[],
   domain: string,
   sessionHost: HostRef | null | undefined,
