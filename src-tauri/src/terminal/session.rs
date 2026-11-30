@@ -765,8 +765,9 @@ struct OpenCommand {
 
 /// A caught shell inside the open command's output (terminal spec §7, RAV-85). OSC 133 marks come only from Raven's
 /// own shell, so `nc -lvnp 4444`, `ssh` or `evil-winrm` is one command that never ends while everything done in it is
-/// its output. Its output is read for distinctive prompts (`prompts`), and each command a prompt starts is filed when
-/// the next prompt appears.
+/// its output. Its output is read for prompts (`prompts::caught_shell_prompts`), and each command a prompt starts is
+/// filed when the next prompt appears. A distinctive prompt counts on any line; a bare `$` or `#` only as the cursor's
+/// line, waiting for input once output has gone quiet (RAV-161), so `# comment` lines in output split nothing.
 ///
 /// A prompt ends the command before it only if Enter was typed after that one's prompt appeared. Otherwise it is the
 /// same prompt printed again (after Ctrl-C, or Tab-Tab's list), and takes its place, with the text before it kept in
@@ -1072,7 +1073,7 @@ impl SessionThread {
             Some((pin, seen)) => self.screen.row_of(pin)?.map(|row| (row, *seen)),
             None => None,
         };
-        let found = prompts::distinctive_prompts(&lines);
+        let found = prompts::caught_shell_prompts(&lines, lines.len() > complete);
         // A listener says where the shell connected from before the shell's first prompt: only the outer command's own
         // output is read for it, never what the caught shell prints.
         if !nested.outer_read {
