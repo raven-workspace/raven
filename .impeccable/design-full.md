@@ -191,6 +191,17 @@ The spacing scale has a 4px base, with steps of 4, 8, 12, 16, 24 and 32: `--spac
 
 Nothing interactive is under 24px. Controls that share a row share a height.
 
+### Scrolling
+
+**If it scrolls in VS Code, it may scroll in Raven. If it doesn't scroll in VS Code, it shouldn't in Raven.**
+
+- **The frame never scrolls.** The window, chrome bar, rail, tab strip, panel headers and status bar stay put. The app window itself never overflows: the document is never taller or wider than the viewport, so nothing in the frame can scroll out of view.
+- **Content regions scroll inside themselves.** Tab content (the checklist, the host page, the Log entry tab), the Explorer's list and the terminal each scroll in their own `overflow: auto` box, inside a `minmax(0, 1fr)` track that stops them pushing the frame.
+- **Worked example, the Explorer:** a fixed 40px header row over a list with its own `overflow: auto` (`Explorer.scss`). The list scrolls; the "Explorer" header never does.
+- **"Nothing scrolls" in the design hand-off means the frame doesn't overflow,** not that a content region can't scroll (see its Owner overrides).
+
+`audit:visual` fails a workspace screen whose page overflows the window at 1100px or 1440px.
+
 ### Page length
 
 A section view fits its primary job in one viewport at 900×800, and the whole page in two. Past that, it splits into tabs or gets an in-page index.
@@ -405,6 +416,7 @@ One `CommandBlock` everywhere a command appears:
 - **Do** keep row actions visible in a fixed-width action column.
 - **Do** align side-by-side siblings on shared rows (subgrid).
 - **Do** declare what every view does under 1000px.
+- **Do** scroll like VS Code: the frame never scrolls and the window never overflows; content regions scroll inside themselves (see [Scrolling](#scrolling)).
 - **Do** keep each hint's key and label together, with 24px between hints.
 
 ### Don't:

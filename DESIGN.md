@@ -130,6 +130,7 @@ Do:
 - Do keep row actions visible in a fixed-width action column.
 - Do align side-by-side siblings on shared rows (subgrid).
 - Do declare what every view does under 1000px.
+- Do scroll like VS Code: the frame (window, chrome bar, rail, tab strip, panel headers, status bar) never scrolls and the window never overflows; content regions (tab content, the Explorer's list, the terminal) scroll inside themselves. The Explorer's 40px header stays put over its own `overflow: auto` list.
 - Do keep each hint's key and label together, with 24px between hints.
 Map: src/test/conventions.test.ts
 Map: src/ui
