@@ -8,7 +8,7 @@
     align-items: center;
   }
 
-  // Shift: one cell wide, the height of the key's capitals.
+  // Shift: 1em square, so it scales with the key's type; wider than a 0.6em mono cell, as the ⇧ it replaces drew.
   .key-text__shift {
     width: 1em;
     height: 1em;
