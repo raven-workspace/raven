@@ -34,7 +34,7 @@ export interface PasteAreaProps {
 /**
  * Where the paste lands (label "Paste"): a screenshot's preview, else a text area. A flag shows
  * its image as a removable thumbnail above the value. Filling (the log entry tab), it takes its parent's height: the
- * preview fits the image inside it, and the text area grows to it.
+ * preview spans its width from the top, scaled to fit inside it, and the text area grows to it.
  */
 export function PasteArea({ kind, text, image, bindRef, onText, onPaste, onDragOver, onDrop, onKeyDown, onRemoveImage, fill = false }: PasteAreaProps) {
   if (kind === "screenshot" && image) {
