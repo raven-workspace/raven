@@ -14,6 +14,7 @@
 use crate::db::{self, now_ms};
 use crate::engagements;
 use crate::error::{AppError, AppResult};
+use crate::vault::to_hex;
 use blake2::Blake2b;
 use blake2::digest::Digest;
 use blake2::digest::consts::U32;
@@ -280,7 +281,7 @@ fn store(conn: &Connection, engagement_id: &str, entry: &Entry) -> AppResult<(St
                 )?;
                 seq += 1;
             }
-            let hash = hex(&hasher.finalize());
+            let hash = to_hex(&hasher.finalize());
             conn.execute("UPDATE engagement_files SET size = ?2, hash = ?3 WHERE id = ?1", params![id, size as i64, hash])?;
             Ok((id, Some(hash), size))
         }
@@ -310,7 +311,7 @@ fn stored_hash(conn: &Connection, file_id: &str) -> AppResult<(String, u64)> {
         size += data.len() as u64;
         Ok(())
     })?;
-    Ok((hex(&hasher.finalize()), size))
+    Ok((to_hex(&hasher.finalize()), size))
 }
 
 /// Calls `f` with each chunk of a stored file in order, one chunk in memory at a time.
@@ -322,10 +323,6 @@ fn for_each_chunk(conn: &Connection, file_id: &str, mut f: impl FnMut(&[u8]) -> 
         f(data)?;
     }
     Ok(())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The scanned paths already stored for the engagement.
@@ -496,7 +493,7 @@ fn write_one(conn: &Connection, file: &StoredFile, target: &Path) -> AppResult<(
         out.write_all(data).map_err(|e| AppError::Io(format!("Raven couldn't write {}: {e}", target.display())))
     })
     .and_then(|()| out.sync_all().map_err(|e| AppError::Io(format!("Raven couldn't write {}: {e}", target.display()))));
-    let matches = expected.as_deref() == Some(hex(&hasher.finalize()).as_str());
+    let matches = expected.as_deref() == Some(to_hex(&hasher.finalize()).as_str());
     if written.is_err() || !matches {
         drop(out);
         let _ = fs::remove_file(target);
