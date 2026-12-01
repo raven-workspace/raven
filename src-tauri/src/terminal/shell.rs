@@ -273,7 +273,11 @@ __raven_prompt() {
   [[ ${(t)PS1} == *export* ]] && typeset -g +x PS1
 }
 __raven_preexec() {
-  builtin print -n "\e]133;C;cmdline_url=$(__raven_urlencode "$1");raven_secret=$__raven_secret\a"
+  # A command line that starts with a space stays out of the vault, whatever hist_ignore_space says (terminal spec
+  # §5.3, RAV-110): its mark carries no command line.
+  local line=$1
+  [[ $line == ' '* ]] && line=
+  builtin print -n "\e]133;C;cmdline_url=$(__raven_urlencode "$line");raven_secret=$__raven_secret\a"
   __raven_ran=1
 }
 # D first, before anything else prints; the prompt marks last, after any theme.
@@ -332,6 +336,34 @@ if (( ${#__raven_preload[@]} )); then
 fi
 unset __raven_histfile __raven_line __raven_preload
 
+# A command line that starts with a space stays out of the vault, and every other one goes in, whatever HISTCONTROL
+# says (terminal spec §5.3, RAV-110). The command line comes from history, so while a line is read HISTCONTROL is the
+# user's without ignorespace: every line reaches history. Before the command runs, the user's value is back, and a
+# space-prefixed line their value would have kept out of history is taken out of it.
+__raven_histcontrol_owned=
+__raven_own_histcontrol() {
+  __raven_histcontrol=${HISTCONTROL-}
+  __raven_histcontrol_set=${HISTCONTROL+1}
+  __raven_ignorespace=
+  local rest=${HISTCONTROL-}: opt kept=
+  while [[ -n $rest ]]; do
+    opt=${rest%%:*}
+    rest=${rest#*:}
+    case $opt in
+      ignorespace) __raven_ignorespace=1 ;;
+      ignoreboth) __raven_ignorespace=1; kept+=${kept:+:}ignoredups ;;
+      ?*) kept+=${kept:+:}$opt ;;
+    esac
+  done
+  HISTCONTROL=$kept
+  __raven_histcontrol_owned=1
+}
+__raven_give_back_histcontrol() {
+  [[ -n $__raven_histcontrol_owned ]] || return 0
+  __raven_histcontrol_owned=
+  if [[ -n $__raven_histcontrol_set ]]; then HISTCONTROL=$__raven_histcontrol; else unset HISTCONTROL; fi
+}
+
 # OSC 133 marks: A prompt, B input, C output with the command line, D finished with its exit code. Each carries the
 # session's secret, so Raven reads block boundaries and exit codes only from these (terminal spec §5.2, RAV-123).
 __raven_ran=
@@ -350,6 +382,8 @@ __raven_urlencode() {
 }
 __raven_precmd() {
   local ret=$?
+  # A line that ran no command (empty, or Ctrl+C) never reached preexec.
+  __raven_give_back_histcontrol
   [[ -n $__raven_ran ]] && printf '\033]133;D;%s;raven_secret=%s\007' "$ret" "$__raven_secret"
   __raven_ran=
   __raven_last=$(HISTTIMEFORMAT= builtin history 1)
@@ -359,20 +393,30 @@ __raven_precmd() {
   export -n PS1
 }
 __raven_prompt_ready() {
+  __raven_own_histcontrol
   __raven_ready=1
 }
 __raven_preexec() {
   [[ -n $__raven_ready && -z $COMP_LINE ]] || return 0
   __raven_ready=
-  local entry cmd=
+  __raven_give_back_histcontrol
+  local entry cmd= line
+  # `history 1` prints the entry's number, a `*` if it was edited, a space, then the line as typed.
+  local entry_re='^ *([0-9]+)[* ] (.*)$'
   entry=$(HISTTIMEFORMAT= builtin history 1)
-  if [[ $entry =~ ^[[:space:]]*[0-9]+\*?[[:space:]]+(.*)$ ]]; then
+  if [[ $entry =~ $entry_re ]]; then
+    line=${BASH_REMATCH[2]}
     if [[ $entry != "$__raven_last" ]]; then
-      cmd=${BASH_REMATCH[1]}
+      if [[ $line != ' '* ]]; then
+        cmd=$line
+      elif [[ -n $__raven_ignorespace ]]; then
+        builtin history -d "${BASH_REMATCH[1]}"
+      fi
     # Unchanged: ignoredups merged a repeat into the last entry, so the command is that entry again. A command
-    # history skipped for another reason (ignorespace, HISTIGNORE) doesn't start like the last entry: nothing is sent.
-    elif [[ -n $BASH_COMMAND && ${BASH_REMATCH[1]} == "$BASH_COMMAND"* ]]; then
-      cmd=${BASH_REMATCH[1]}
+    # history skipped for another reason (HISTIGNORE) or a space-prefixed repeat doesn't start like the last entry:
+    # nothing is sent.
+    elif [[ -n $BASH_COMMAND && $line == "$BASH_COMMAND"* ]]; then
+      cmd=$line
     fi
   fi
   printf '\033]133;C;cmdline_url=%s;raven_secret=%s\007' "$(__raven_urlencode "$cmd")" "$__raven_secret"

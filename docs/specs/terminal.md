@@ -83,6 +83,7 @@ Target output travels on the same stream, so it can print OSC 133 marks too. Eac
 Sessions never write a history file, so typed credentials never reach `~/.zsh_history` (SR-4). Turning history off alone would break ↑ across sessions and leave Kali's zsh autosuggestions empty, which fails the §1 bar. Instead:
 
 - Every command line typed in a Raven session (never its output) is stored encrypted, per engagement, in the vault, whether Capture is on or off.
+- Except one that starts with a space, the convention people already use to keep a command holding a secret out of history (RAV-110). Both shells skip it the same way, whatever the user's own settings: zsh's `preexec` checks for the leading space itself, whether `hist_ignore_space` is set or not, and bash reads every line from history with `ignorespace` taken out of `HISTCONTROL`, then puts the user's value back before the command runs. Its `133;C` carries no command line, so Capture doesn't file it either (§7, empty command lines). ↑ still follows the user's setting: bash drops the line from history itself when their `HISTCONTROL` has `ignorespace` or `ignoreboth`.
 - A new session's history is preloaded through an inherited pipe (zsh `fc -R /dev/fd/N`, bash `history -r`), so it exists only in the shell's memory. First come this engagement's commands, then the user's own `~/.zsh_history` / `~/.bash_history`, read-only.
 - Two sessions open at once don't share history live. A command typed in one appears in sessions opened after it.
 

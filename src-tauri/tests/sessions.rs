@@ -443,7 +443,7 @@ fn bash_reads_bashrc_records_repeats_and_never_writes_history_even_with_history_
         std::thread::sleep(Duration::from_millis(20));
     }
     std::thread::sleep(Duration::from_millis(200));
-    // The repeat ignoredups merged is still a command typed; what history skips by a leading space is not recorded.
+    // The repeat ignoredups merged is still a command typed; a space-prefixed command is not recorded.
     assert_eq!(r.history.of("e1"), ["raven_alias", "echo again", "echo again"]);
 
     // A new session finds both the engagement's commands and the user's own with Ctrl+R, though the user keeps only
@@ -465,6 +465,82 @@ fn bash_reads_bashrc_records_repeats_and_never_writes_history_even_with_history_
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(std::fs::read_to_string(r.home.join(".bash_history")).unwrap(), BASH_HISTORY);
     assert_eq!(walk(&r.home), before, "files written in HOME");
+}
+
+/// A command line that starts with a space never reaches the vault, and every other one does, in both shells and
+/// whatever the user's own history settings are (terminal spec §5.3, RAV-110). A space-prefixed repeat of the line
+/// before it is left out too. ↑ still follows the user's setting: `after_up` is what it brings back.
+fn space_prefixed_lines_stay_out_of_the_vault(r: &Rig, after_up: &str) {
+    let (session, _) = r.spawn(None);
+    for (line, output, times) in [
+        ("echo repeat", "\nrepeat\n", 1),
+        (" echo repeat", "\nrepeat\n", 2),
+        ("echo visible", "\nvisible\n", 1),
+        ("  echo secret", "\nsecret\n", 1),
+    ] {
+        r.wait_prompt(&session);
+        r.run(&session, line);
+        r.wait_for(&session, line, |text| text.matches(output).count() == times);
+    }
+    r.wait_prompt(&session);
+    let start = Instant::now();
+    while r.history.of("e1").len() < 2 {
+        assert!(start.elapsed() < Duration::from_secs(5), "recorded {:?}", r.history.of("e1"));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(r.history.of("e1"), ["echo repeat", "echo visible"]);
+
+    r.manager.write(&session.id, b"\x1b[A").unwrap();
+    r.wait_input(&session, after_up);
+    r.manager.close(&session.id).unwrap();
+}
+
+#[test]
+fn zsh_keeps_space_prefixed_lines_out_of_the_vault() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
+    space_prefixed_lines_stay_out_of_the_vault(&r, "echo secret");
+}
+
+#[test]
+fn zsh_keeps_space_prefixed_lines_out_of_the_vault_with_hist_ignore_space() {
+    let zshrc = format!("{ZSHRC}setopt hist_ignore_space\n");
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", &zshrc)]);
+    // zsh drops the line from history only once the next one is typed, so ↑ still finds it here.
+    space_prefixed_lines_stay_out_of_the_vault(&r, "echo secret");
+}
+
+#[test]
+fn bash_keeps_space_prefixed_lines_out_of_the_vault_whatever_histcontrol_is() {
+    for (histcontrol, after_up) in [
+        ("", "echo secret"),
+        ("HISTCONTROL=ignoredups\n", "echo secret"),
+        ("HISTCONTROL=ignorespace\n", "echo visible"),
+        ("HISTCONTROL=ignoreboth\n", "echo visible"),
+        ("HISTCONTROL=erasedups:ignorespace\n", "echo visible"),
+        ("export HISTCONTROL=ignoreboth\n", "echo visible"),
+    ] {
+        let profile = format!("{BASH_PROFILE}{histcontrol}");
+        let r = rig("bash", &[(".bash_profile", &profile)]);
+        space_prefixed_lines_stay_out_of_the_vault(&r, after_up);
+    }
+}
+
+/// What the session runs sees the user's own HISTCONTROL, never the one Raven reads lines with.
+#[test]
+fn bash_commands_see_the_users_own_histcontrol() {
+    let profile = format!("{BASH_PROFILE}export HISTCONTROL=ignoreboth\n");
+    let r = rig("bash", &[(".bash_profile", &profile)]);
+    let (session, _) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "echo shell=$HISTCONTROL; printenv HISTCONTROL | sed 's/^/child=/'");
+    r.wait_for(&session, "HISTCONTROL", |text| text.contains("\nshell=ignoreboth\nchild=ignoreboth\n"));
+    r.wait_prompt(&session);
+    r.run(&session, "HISTCONTROL=ignoredups");
+    r.wait_prompt(&session);
+    r.run(&session, "echo now=$HISTCONTROL");
+    r.wait_for(&session, "the changed HISTCONTROL", |text| text.contains("\nnow=ignoredups\n"));
+    r.manager.close(&session.id).unwrap();
 }
 
 fn walk(dir: &Path) -> Vec<PathBuf> {
