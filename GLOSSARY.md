@@ -154,7 +154,7 @@ A tab in the terminal panel; each shows one session.
 _Avoid_: session tab, terminal (a terminal tab is the label, the session is the shell)
 
 **Pane**:
-A viewport in the terminal panel showing one session: the main pane shows the selected terminal tab's session, the split pane a different one. A pane never mirrors another pane's session.
+A viewport in the terminal panel showing one session: the main pane, and the split pane showing a different one. A pane never mirrors another pane's session. The active pane is the one whose session's terminal tab is selected; selecting a tab makes the pane already showing it active, and never swaps the panes.
 _Avoid_: split, view, window
 
 **Capture**:
