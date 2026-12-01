@@ -136,7 +136,7 @@ One open page in the editor area: a host, a note, a finding, a section, the log 
 _Avoid_: page tab, document, view
 
 **Target**:
-The host in view, set both by the Target picker and by selecting a host; it stays on the last host picked when the page in view has no host.
+The host in view, set both by the Target picker and by selecting a host; it stays on the last host picked when the page in view has no host. Deleting its host moves it to the most recent earlier Target that still exists, else leaves none.
 _Avoid_: current host, active host, selected host
 
 ## Terminal

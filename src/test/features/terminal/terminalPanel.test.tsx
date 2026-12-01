@@ -635,6 +635,123 @@ describe("changing Target selects that host's terminal tab (terminal spec §5.1,
   });
 });
 
+describe("deleting the Target host moves Target to the one before it, and the terminal follows (owner decision, RAV-98)", () => {
+  const termIn = (pane: Element | null) => h.terms.find((t) => t.textarea && pane?.contains(t.textarea));
+  const mainPane = () => document.getElementById("terminal-main-pane");
+  const explorerSelected = () =>
+    within(screen.getByRole("complementary", { name: "Explorer" }))
+      .queryAllByRole("button", { current: true })
+      .map((b) => b.textContent);
+  const notice = () => within(panel()!).queryByText(/^Pinned to /);
+
+  /** Hosts as the vault holds them: a delete takes one out. */
+  let hosts: Host[] = [];
+  beforeEach(() => {
+    hosts = [WEB, DB];
+    m.hostsList.mockImplementation(async (id) => (id === "e1" ? hosts : []));
+    m.hostDelete.mockImplementation(async (id) => {
+      hosts = hosts.filter((x) => x.id !== id);
+      return null;
+    });
+  });
+
+  /** Deletes the host whose page is in view, from its header's Edit host dialog, as the owner does. */
+  async function deleteInView(user: ReturnType<typeof userEvent.setup>, name: string) {
+    const header = within(await screen.findByRole("region", { name: "Host" }));
+    await user.click(header.getByRole("button", { name: "Edit host" }));
+    await user.click(await screen.findByRole("button", { name: "Delete host" }));
+    const confirm = await screen.findByRole("dialog", { name: `Delete ${name}?` });
+    await user.click(within(confirm).getByRole("button", { name: "Delete host" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+
+  /** Types what Send to terminal types (useSendToTerminal), with the Target it reads. */
+  const send = (text: string) =>
+    act(() => useTerminalPanelStore.getState().sendToTerminal("e1", useTargetStore.getState().byEngagement.e1 ?? null, text));
+
+  it("with a session on the host before it: Target, the Explorer and the terminal tab move there, and focus stays out of the panel", async () => {
+    const user = userEvent.setup();
+    // zzweb01 (t1), then zzdb02 (t2), zzdb02's tab selected: Target zzdb02, zzweb01 the one before it.
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await go("/e/e1/h/h2");
+    await user.click(within(panel()!).getByRole("button", { name: "New terminal" }));
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]));
+
+    await deleteInView(user, "zzdb02");
+    expect(useTargetStore.getState().byEngagement.e1).toBe("h1");
+    expect(await screen.findByRole("button", { name: "Target: zzweb01" })).toBeInTheDocument();
+    await waitFor(() => expect(explorerSelected()).toEqual([expect.stringMatching(/^zzweb01/)]));
+    // zzdb02's shell runs on in its tab; zzweb01's tab is selected, as a Target change from the Explorer selects it.
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    expect(focusedSession("e1")).toBe("t1");
+    expect(notice()).toBeNull();
+    // No keystroke reaches a shell: focus isn't in the panel.
+    expect(panel()!.contains(document.activeElement)).toBe(false);
+    expect(paneInput()).not.toHaveFocus();
+
+    // Send to terminal goes to the tab shown selected: zzweb01's, Target's.
+    await send("id");
+    await waitFor(() => expect(termIn(mainPane())?.pasted).toEqual(["id"]));
+    expect(within(await terminals()).getByRole("tab", { selected: true })).toHaveTextContent("zzweb01");
+    expect(m.terminalSpawn).toHaveBeenCalledTimes(2);
+  });
+
+  it("with no session on the host before it: the deleted host's tab stays selected, and the notice names the new Target", async () => {
+    const user = userEvent.setup();
+    // zzweb01 picked first with no session open; zzdb02's page opens the panel, its session (t1) the only one.
+    await mount("/e/e1/h/h1");
+    await go("/e/e1/h/h2");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzdb02]"]));
+
+    await deleteInView(user, "zzdb02");
+    expect(useTargetStore.getState().byEngagement.e1).toBe("h1");
+    await waitFor(() => expect(explorerSelected()).toEqual([expect.stringMatching(/^zzweb01/)]));
+    expect(await termTabs()).toEqual(["[zzdb02]"]);
+    expect(await within(panel()!).findByText("Pinned to zzdb02 · Target is zzweb01")).toBeInTheDocument();
+    expect(paneInput()).not.toHaveFocus();
+
+    // Send to terminal goes to the tab shown selected, as after any Target change with no session on it (RAV-138).
+    await send("id");
+    await waitFor(() => expect(termIn(mainPane())?.pasted).toEqual(["id"]));
+    expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no host before it: Target goes blank, the Explorer selects none, and the panel stays as it was", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h2");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzdb02]"]));
+
+    await deleteInView(user, "zzdb02");
+    expect(useTargetStore.getState().byEngagement.e1).toBeUndefined();
+    expect(await screen.findByRole("button", { name: "Target" })).toBeInTheDocument();
+    await waitFor(() => expect(within(screen.getByRole("complementary", { name: "Explorer" })).getByRole("button", { name: /^zzweb01/ })).toBeInTheDocument());
+    expect(explorerSelected()).toEqual([]);
+    expect(await termTabs()).toEqual(["[zzdb02]"]);
+    expect(notice()).toBeNull();
+    expect(paneInput()).not.toHaveFocus();
+
+    await send("id");
+    await waitFor(() => expect(termIn(mainPane())?.pasted).toEqual(["id"]));
+    expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no Target and no session left, Send to terminal opens one pinned to the engagement alone, not the deleted host", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h2");
+    await deleteInView(user, "zzdb02");
+    expect(useTargetStore.getState().byEngagement.e1).toBeUndefined();
+
+    await send("id");
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zsh]"]));
+    expect(m.terminalSpawn.mock.calls[0]!.slice(0, 2)).toEqual(["e1", null]);
+    await waitFor(() => expect(termIn(mainPane())?.pasted).toEqual(["id"]));
+  });
+});
+
 describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
   const split = () => screen.queryByRole("region", { name: /^Split pane/ });
   const splitInput = () => split()?.querySelector<HTMLTextAreaElement>("textarea.xterm-helper-textarea") ?? null;

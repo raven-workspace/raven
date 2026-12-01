@@ -4,7 +4,8 @@ import { registerReads, storeChanged } from "../../lib/storeChange";
 import { reportError } from "../../lib/lockSignal";
 import { syncChecklist } from "../checklist/sync";
 import { dropPendingNotes } from "../notes/useNotesStore";
-import type { BoardColumn, HostInput } from "../../types/host";
+import { useTargetStore } from "../workspace/useTargetStore";
+import type { BoardColumn, Host, HostInput } from "../../types/host";
 import type { HostIdentity, VectorInput, VectorStatus } from "../../types/hostFacts";
 
 export const hostsKey = (engagementId: string) => ["hosts", engagementId] as const;
@@ -58,6 +59,9 @@ export function useHostMutations(engagementId: string) {
       onSuccess: (_r, id) => {
         // Its note goes with it: unsaved text for it can never be saved.
         dropPendingNotes(engagementId, id);
+        // Target falls back to the host picked before it that is still in the list (RAV-98), and the Explorer with it.
+        const hosts = qc.getQueryData<Host[]>(hostsKey(engagementId));
+        useTargetStore.getState().forget(engagementId, id, (other) => !hosts || hosts.some((h) => h.id === other));
         void storeChanged(qc, { entity: "host", id, change: "deleted" });
         // A deleted DC changes which hosts are AD hosts, and so other hosts' columns.
         sync(id, "deleted");
