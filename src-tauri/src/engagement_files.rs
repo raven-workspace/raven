@@ -475,6 +475,14 @@ pub fn export(conn: &Connection, engagement_id: &str, ids: Option<&[String]>, de
         let targets = files.iter().map(|f| Ok(root.join(safe_relative(&f.path)?))).collect::<AppResult<Vec<_>>>()?;
         (root, targets)
     };
+    // A stored symlink that another exported path goes through would carry that file out of the export folder.
+    let links: Vec<&str> = files.iter().filter(|f| f.kind == "symlink").map(|f| f.path.as_str()).collect();
+    if let Some(inside) = files.iter().find(|f| links.iter().any(|l| f.path.starts_with(&format!("{l}/")))) {
+        return Err(AppError::Conflict(format!(
+            "{} is stored under a path that was stored as a symlink, so nothing was exported.",
+            inside.path
+        )));
+    }
     for target in &targets {
         if fs::symlink_metadata(target).is_ok() {
             return Err(AppError::Conflict(format!("{} already exists, so nothing was exported.", target.display())));
@@ -482,11 +490,30 @@ pub fn export(conn: &Connection, engagement_id: &str, ids: Option<&[String]>, de
     }
     for (file, target) in files.iter().zip(&targets) {
         if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| AppError::Io(format!("Raven couldn't create {}: {e}", parent.display())))?;
+            make_dirs_within(dest, parent)?;
         }
         write_one(conn, file, target)?;
     }
     Ok(ExportResult { path: root.to_string_lossy().into_owned(), written: files.len() })
+}
+
+/// Makes `dir` and the folders above it, up to `dest`, one at a time, refusing any that is already there as a symlink:
+/// unlike `create_dir_all`, it never follows a link out of the export folder.
+fn make_dirs_within(dest: &Path, dir: &Path) -> AppResult<()> {
+    let rest = dir.strip_prefix(dest).map_err(|_| AppError::Io(format!("{} isn't inside the export folder", dir.display())))?;
+    let mut at = dest.to_path_buf();
+    for part in rest.components() {
+        at.push(part);
+        match fs::symlink_metadata(&at) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(AppError::Conflict(format!("{} is a symlink, so Raven won't export through it.", at.display())));
+            }
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return Err(AppError::Conflict(format!("{} already exists and isn't a folder.", at.display()))),
+            Err(_) => fs::create_dir(&at).map_err(|e| AppError::Io(format!("Raven couldn't create {}: {e}", at.display())))?,
+        }
+    }
+    Ok(())
 }
 
 /// The name of the folder an export of all files goes in: the engagement folder's own name, or the engagement's slug.
@@ -719,6 +746,35 @@ mod tests {
         for bad in ["", "../x", "/etc/passwd", "a/../../x", "./a"] {
             assert!(safe_relative(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn export_all_never_writes_through_a_stored_symlink() {
+        let (c, root, out, away) = (conn(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (id, folder) = engagement_with_folder(&c, root.path());
+        // A first close-out stores `loot` as a symlink; after unarchiving, a real `loot/x` is stored by a second one.
+        fs::remove_dir_all(folder.join("loot")).unwrap();
+        std::os::unix::fs::symlink(away.path(), folder.join("loot")).unwrap();
+        close_out(&c, &id, 0).unwrap();
+        engagements::set_status(&c, &id, "active").unwrap();
+        let (folder, _) = engagements::folder(&c, root.path(), &id).unwrap();
+        fs::create_dir_all(folder.join("loot")).unwrap();
+        fs::write(folder.join("loot/x"), b"secret").unwrap();
+        close_out(&c, &id, 0).unwrap();
+
+        let r = export(&c, &id, None, out.path());
+        assert!(matches!(&r, Err(AppError::Conflict(m)) if m.contains("loot/x")), "{r:?}");
+        assert!(fs::read_dir(away.path()).unwrap().next().is_none(), "nothing written where the link points");
+        assert!(fs::read_dir(out.path()).unwrap().next().is_none(), "and nothing exported at all");
+
+        // A link already in the export folder is never followed either.
+        let x = list(&c, &id).unwrap().into_iter().find(|f| f.path == "loot/x").unwrap();
+        let planted = out.path().join("forge");
+        std::os::unix::fs::symlink(away.path(), &planted).unwrap();
+        assert!(matches!(make_dirs_within(out.path(), &planted.join("loot")), Err(AppError::Conflict(_))));
+        assert!(fs::read_dir(away.path()).unwrap().next().is_none());
+        // One file on its own goes in as itself, through no folder at all.
+        assert_eq!(export(&c, &id, Some(&[x.id]), out.path()).unwrap().written, 1);
     }
 
     #[test]
