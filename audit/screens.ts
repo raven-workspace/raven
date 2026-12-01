@@ -39,6 +39,22 @@ const FS01 = `${E}/h/${AUDIT_IDS.fileHost}`;
 /** A command with a fill field the host does not answer, so the first Enter is held back by the copy guard. */
 const GUARD_QUERY = "several ports";
 const focusBody = (page: Page) => page.locator("body").click({ position: { x: 1, y: 1 } });
+/**
+ * Pastes a PNG (base64) into the focused element, as ⌘V with an image on the clipboard does, then waits until the
+ * capture form's preview ("Pasted screenshot") has loaded it.
+ */
+export async function pasteImage(page: Page, base64: string) {
+  await page.evaluate((b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([bytes], "shot.png", { type: "image/png" }));
+    (document.activeElement ?? document.body).dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, base64);
+  await page.waitForFunction(() => {
+    const i = document.querySelector("img[alt='Pasted screenshot']") as HTMLImageElement | null;
+    return !!i && i.complete && i.naturalWidth > 0;
+  });
+}
 const IIS = `/e/${AUDIT_IDS.payloadsEngagement}/h/${AUDIT_IDS.iisHost}`;
 const PG = `/e/${AUDIT_IDS.payloadsEngagement}/h/${AUDIT_IDS.pgHost}`;
 const EXAM_DC = `/e/${AUDIT_IDS.examEngagement}/h/h-exam-dc01`;
@@ -222,18 +238,7 @@ export const SCREENS: Screen[] = [
       await page.keyboard.press("l");
       await page.getByRole("dialog").waitFor();
       await page.getByLabel("Paste").first().focus();
-      await page.evaluate(async (b64) => {
-        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        const file = new File([bytes], "tall.png", { type: "image/png" });
-        const dt = new DataTransfer();
-        dt.items.add(file);
-        const target = document.activeElement ?? document.body;
-        target.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-      }, AUDIT_PNGS.tall.base64);
-      await page.waitForFunction(() => {
-        const i = document.querySelector("img[alt='Pasted screenshot']") as HTMLImageElement | null;
-        return !!i && i.complete && i.naturalWidth > 0;
-      });
+      await pasteImage(page, AUDIT_PNGS.tall.base64);
     },
   },
   {
@@ -698,6 +703,35 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.keyboard.press("l");
       await page.getByRole("region", { name: "New log entry" }).getByLabel("Paste").waitFor();
       await page.keyboard.insertText(LOG_ENTRY_HTTP);
+    },
+  },
+  // A screenshot pasted into the log entry tab: the preview spans the paste area's width from the top, and the paste
+  // area is as tall as the right column with its Caption and "Saved as", never the whole tab (owner override of §2.5,
+  // RAV-117).
+  {
+    id: "workspace-log-entry-screenshot", path: workspace(H), ready: "role=region[name='New log entry'] >> img[alt='Pasted screenshot']",
+    widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("l");
+      await page.getByRole("region", { name: "New log entry" }).getByLabel("Paste").focus();
+      await pasteImage(page, AUDIT_PNGS.hd.base64);
+      await page.getByRole("region", { name: "New log entry" }).getByRole("textbox", { name: "Caption" }).fill("Upload form accepts a PHP file");
+    },
+  },
+  // A flag typed into the log entry tab: local.txt / proof.txt in the right column, the paste area as tall as it (RAV-117).
+  {
+    id: "workspace-log-entry-flag", path: workspace(H), ready: "role=region[name='New log entry'] >> role=group[name='Flag file']",
+    widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("l");
+      const tab = page.getByRole("region", { name: "New log entry" });
+      await tab.getByLabel("Paste").waitFor();
+      await page.keyboard.insertText("4f1c2e9b7a3d8c6e5b0a9f8e7d6c5b4a");
+      await tab.getByRole("radio", { name: /^Flag/ }).click();
     },
   },
   // The terminal panel (design §2.3) under the host page, shown with ^`: one audit session pinned to the Target, its

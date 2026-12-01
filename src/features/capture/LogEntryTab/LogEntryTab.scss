@@ -1,15 +1,16 @@
 @use "@/styles/abstracts/index" as *;
 
 // The log entry tab (design §2.5): the top row over the body, paste on the left and the fields on the right, in the
-// host page's columns. It fills the editor's padded page and never scrolls at the 360px terminal height.
+// host page's columns. It is as tall as its content, never the whole editor: the body is one row, as tall as the right
+// column, and the paste area fills that row (owner override of §2.5, RAV-117). When the window is too short the
+// editor's padded page scrolls it (RAV-116).
 @layer features {
   .log-entry-tab {
     container: log-entry-tab / inline-size;
     display: grid;
-    grid-template-rows: max-content minmax(0, 1fr);
+    grid-template-rows: max-content max-content;
+    align-content: start;
     gap: var(--space-lg);
-    height: 100%;
-    min-height: 0;
     color: var(--fg-2);
   }
 
@@ -61,13 +62,15 @@
     min-height: 0;
   }
 
-  // The "Paste" label over the paste area, which takes the column's height.
+  // The "Paste" label over the paste area, which takes the column's height. Sized as if empty (`contain: size`), so the
+  // right column alone sets the row's height and a long paste or a tall screenshot never makes the tab taller.
   .log-entry-tab__paste {
     display: grid;
     grid-template-rows: max-content minmax(0, 1fr);
     gap: var(--space-sm);
     min-width: 0;
     min-height: 0;
+    contain: size;
   }
 
   .log-entry-tab__fields {

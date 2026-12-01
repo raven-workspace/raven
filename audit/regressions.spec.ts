@@ -1,7 +1,8 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { AUDIT_NOTE_IDS, AUDIT_NOW, FIXTURES } from "../src/audit/fixtures";
 import { MEANS_HEADER } from "../src/engines/manual/lookup";
-import { caretAtEnd, garnetOutput, LOG_ENTRY_HTTP, openGarnet, openReportItem, openReportPart, SCREENS } from "./screens";
+import { AUDIT_PNGS } from "../src/audit/images";
+import { caretAtEnd, garnetOutput, LOG_ENTRY_HTTP, openGarnet, openReportItem, openReportPart, pasteImage, SCREENS } from "./screens";
 
 // Hard regressions: unlike the audit checks, these fail the run.
 
@@ -1628,25 +1629,56 @@ test("workspace rail: slots, buttons, app group at the foot, and the current-vie
   expect((await geo()).bar).toEqual({ dx: 0, dy: 0 });
 });
 
-// The log entry tab (design §2.5): nothing scrolls at the 360px terminal height. The terminal panel isn't in the app yet,
-// so the window is 360px shorter instead (the editor is as tall as it would be under the drawn terminal). Command, HTTP
-// and Note fit; Screenshot and Flag do not at the spec's gaps, and RAV-104 asks what gives.
-test("workspace log entry tab: nothing scrolls at the 360px terminal height", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 - 360 });
+// The log entry tab's body (owner override of §2.5, RAV-117): one row as tall as the right column, the paste area
+// filling it, never the whole tab. With the terminal closed the editor is about 790px tall and the tab must not stretch
+// to it. With the 360px terminal open the tab is taller than the editor, and only its page scrolls: the frame never
+// does (RAV-116). A wide screenshot spans the preview's width.
+test("workspace log entry tab: the paste area is as tall as the right column, terminal open or closed", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/e/e-lab/h/h-web?workspace");
   await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
-  await page.locator("body").click({ position: { x: 1, y: 1 } });
-  await page.keyboard.press("l");
   const tab = page.getByRole("region", { name: "New log entry" });
-  await tab.getByLabel("Paste").waitFor();
-  await page.keyboard.insertText(LOG_ENTRY_HTTP);
-  const scrolled = () => page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("#editor-panel, #editor-panel *")]
-      .filter((e) => e.tagName !== "TEXTAREA" && getComputedStyle(e).overflowY !== "visible" && e.scrollHeight > e.clientHeight + 1)
-      .map((e) => e.className));
-  for (const kind of ["HTTP", "Command", "Other"]) {
-    await tab.getByRole("radio", { name: new RegExp(`^${kind}`) }).click();
-    await expect.poll(scrolled, { message: kind }).toEqual([]);
+  const fields = tab.locator(".log-entry-tab__fields");
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const expectFitted = async (area: Locator, kind: string) => {
+    const [a, f] = [await box(area), await box(fields)];
+    expect(Math.abs(a.y + a.height - (f.y + f.height)), `${kind}: paste bottom vs right column bottom`).toBeLessThanOrEqual(1);
+    expect(a.height, `${kind}: paste area height`).toBeLessThan(600);
+  };
+  for (const terminal of [false, true]) {
+    await page.reload();
+    await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+    await page.locator("body").click({ position: { x: 1, y: 1 } });
+    if (terminal) {
+      await page.keyboard.press("Control+Backquote");
+      await page.locator(".terminal-view .xterm").waitFor();
+      await page.locator("body").click({ position: { x: 1, y: 1 } });
+    }
+    await page.keyboard.press("l");
+    await tab.getByLabel("Paste").waitFor();
+    await tab.getByLabel("Paste").focus();
+    await page.keyboard.insertText(LOG_ENTRY_HTTP);
+    await expectFitted(tab.getByLabel("Paste"), `HTTP, terminal ${terminal ? "open" : "closed"}`);
+    await tab.getByRole("radio", { name: /^Flag/ }).click();
+    await expectFitted(tab.getByLabel("Paste"), `Flag, terminal ${terminal ? "open" : "closed"}`);
+    await tab.getByRole("radio", { name: /^Screenshot/ }).click();
+    await tab.getByLabel("Paste").focus();
+    await pasteImage(page, AUDIT_PNGS.hd.base64);
+    const preview = tab.locator(".paste-area__preview");
+    await expectFitted(preview, `Screenshot, terminal ${terminal ? "open" : "closed"}`);
+    // 1920 × 1080 scaled to the preview's content width is shorter than the preview, so it spans the full width.
+    const { width, height } = await preview.locator("img").evaluate((i: HTMLImageElement) => ({ width: i.clientWidth, height: i.clientHeight }));
+    expect(width * (1080 / 1920), "screenshot fills the width").toBeLessThanOrEqual(height);
+    if (terminal) {
+      const scrolled = await page.evaluate(() => ({
+        frame: document.documentElement.scrollHeight > window.innerHeight,
+        inEditor: [...document.querySelectorAll<HTMLElement>("#editor-panel, #editor-panel *")]
+          .filter((e) => e.tagName !== "TEXTAREA" && getComputedStyle(e).overflowY !== "visible" && e.scrollHeight > e.clientHeight + 1)
+          .map((e) => e.classList[0]),
+      }));
+      expect(scrolled).toEqual({ frame: false, inEditor: ["engagement-shell__main"] });
+    }
+    await tab.getByRole("button", { name: "Discard" }).click();
   }
 });
 

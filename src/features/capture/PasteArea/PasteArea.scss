@@ -54,16 +54,19 @@
     resize: none;
   }
 
+  // Filling, the screenshot spans the area's width from the top, scaled to fit inside it with its aspect ratio kept.
   .paste-area__preview--fill {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
-    align-items: center;
     min-height: 0;
     overflow: hidden;
 
     .paste-area__image {
-      max-height: 100%;
+      width: 100%;
+      height: 100%;
+      max-height: none;
       object-fit: contain;
+      object-position: top center;
     }
   }
 }
