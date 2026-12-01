@@ -519,6 +519,8 @@ fn bash_keeps_space_prefixed_lines_out_of_the_vault_whatever_histcontrol_is() {
         ("HISTCONTROL=ignoreboth\n", "echo visible"),
         ("HISTCONTROL=erasedups:ignorespace\n", "echo visible"),
         ("export HISTCONTROL=ignoreboth\n", "echo visible"),
+        ("HISTIGNORE='[ ]*'\n", "echo visible"),
+        ("HISTCONTROL=ignoredups\nHISTIGNORE='&:[ ]*'\n", "echo visible"),
     ] {
         let profile = format!("{BASH_PROFILE}{histcontrol}");
         let r = rig("bash", &[(".bash_profile", &profile)]);
@@ -526,15 +528,38 @@ fn bash_keeps_space_prefixed_lines_out_of_the_vault_whatever_histcontrol_is() {
     }
 }
 
-/// What the session runs sees the user's own HISTCONTROL, never the one Raven reads lines with.
+/// A line the user's HISTIGNORE matches stays out of bash's history and the vault, as before RAV-110 (RAV-197 asks
+/// whether it should), though Raven reads lines with HISTIGNORE taken out.
+#[test]
+fn bash_keeps_histignore_matches_out_of_history_and_the_vault() {
+    let profile = format!("{BASH_PROFILE}HISTIGNORE='*PASS*'\n");
+    let r = rig("bash", &[(".bash_profile", &profile)]);
+    let (session, _) = r.spawn(None);
+    for (line, output) in [("echo before", "\nbefore\n"), ("echo PASS=hunter2", "\nPASS=hunter2\n")] {
+        r.wait_prompt(&session);
+        r.run(&session, line);
+        r.wait_for(&session, line, |text| text.contains(output));
+    }
+    r.wait_prompt(&session);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(r.history.of("e1"), ["echo before"]);
+    r.manager.write(&session.id, b"\x1b[A").unwrap();
+    r.wait_input(&session, "echo before");
+    r.manager.close(&session.id).unwrap();
+}
+
+/// What the session runs sees the user's own HISTCONTROL and HISTIGNORE, never the ones Raven reads lines with.
 #[test]
 fn bash_commands_see_the_users_own_histcontrol() {
-    let profile = format!("{BASH_PROFILE}export HISTCONTROL=ignoreboth\n");
+    let profile = format!("{BASH_PROFILE}export HISTCONTROL=ignoreboth\nexport HISTIGNORE='&:ls'\n");
     let r = rig("bash", &[(".bash_profile", &profile)]);
     let (session, _) = r.spawn(None);
     r.wait_prompt(&session);
     r.run(&session, "echo shell=$HISTCONTROL; printenv HISTCONTROL | sed 's/^/child=/'");
     r.wait_for(&session, "HISTCONTROL", |text| text.contains("\nshell=ignoreboth\nchild=ignoreboth\n"));
+    r.wait_prompt(&session);
+    r.run(&session, "printenv HISTIGNORE | sed 's/^/ignore=/'");
+    r.wait_for(&session, "HISTIGNORE", |text| text.contains("\nignore=&:ls\n"));
     r.wait_prompt(&session);
     r.run(&session, "HISTCONTROL=ignoredups");
     r.wait_prompt(&session);
