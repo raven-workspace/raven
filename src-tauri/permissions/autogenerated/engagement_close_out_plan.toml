@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-engagement-close-out-plan"
+description = "Enables the engagement_close_out_plan command without any pre-configured scope."
+commands.allow = ["engagement_close_out_plan"]
+
+[[permission]]
+identifier = "deny-engagement-close-out-plan"
+description = "Denies the engagement_close_out_plan command without any pre-configured scope."
+commands.deny = ["engagement_close_out_plan"]

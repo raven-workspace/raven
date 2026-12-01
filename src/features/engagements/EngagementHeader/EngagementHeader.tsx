@@ -2,8 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArchiveIcon, PencilSimple } from "@phosphor-icons/react";
 import { useState } from "react";
 import { api } from "../../../lib/api";
-import type { Engagement, EngagementStatus } from "../../../types/engagement";
+import type { CloseOutPlan, Engagement, EngagementStatus } from "../../../types/engagement";
 import { Chip, ChipSet, IconButton } from "../../../ui/index";
+import { CloseOutDialog } from "../CloseOutDialog/CloseOutDialog";
 import { EngagementDialog } from "../EngagementDialog/EngagementDialog";
 import { KIND_LABEL, scopeSummary } from "../format";
 import { engagementSaved } from "../queries";
@@ -15,13 +16,25 @@ export function EngagementHeader({ engagement: e }: { engagement: Engagement }) 
   const [error, setError] = useState<string | null>(null);
   const scope = scopeSummary(e.scopeCidrs);
   const archived = e.status === "archived";
-  const toggleArchive = () => setStatus.mutate(archived ? "active" : "archived");
+  // Archiving first asks what's in the engagement folder (RAV-119): with files in it, the close-out prompt offers to
+  // move them into the vault; with none, it just archives. Unarchiving never asks.
+  const [closeOut, setCloseOut] = useState<CloseOutPlan | null>(null);
+  const toggleArchive = () => (archived ? setStatus.mutate("active") : archive.mutate());
 
   const setStatus = useMutation({
     mutationFn: (status: EngagementStatus) => api.engagementSetStatus(e.id, status),
     onSuccess: (saved) => {
       setError(null);
       void engagementSaved(qc, saved);
+    },
+    onError: (err) => setError(err.message),
+  });
+  const archive = useMutation({
+    mutationFn: () => api.engagementCloseOutPlan(e.id),
+    onSuccess: (plan) => {
+      setError(null);
+      if (plan.folder) setCloseOut(plan);
+      else setStatus.mutate("archived");
     },
     onError: (err) => setError(err.message),
   });
@@ -35,7 +48,7 @@ export function EngagementHeader({ engagement: e }: { engagement: Engagement }) 
         </h1>
         {archived && <span className="engagement-header__archived"><Chip>archived</Chip></span>}
         <IconButton icon={PencilSimple} label="Edit engagement" onClick={() => setEditing(true)} />
-        <IconButton icon={ArchiveIcon} label={archived ? "Unarchive" : "Archive"} disabled={setStatus.isPending} onClick={toggleArchive} />
+        <IconButton icon={ArchiveIcon} label={archived ? "Unarchive" : "Archive"} disabled={setStatus.isPending || archive.isPending} onClick={toggleArchive} />
       </div>
       <ChipSet className="engagement-header__facts">
         <span>{KIND_LABEL[e.kind]}</span>
@@ -59,6 +72,17 @@ export function EngagementHeader({ engagement: e }: { engagement: Engagement }) 
       </ChipSet>
       {error && <p className="engagement-header__error">{error}</p>}
       <EngagementDialog open={editing} onOpenChange={setEditing} engagement={e} />
+      {closeOut && (
+        <CloseOutDialog
+          engagement={e}
+          plan={closeOut}
+          onClose={() => setCloseOut(null)}
+          onDone={(message) => {
+            setCloseOut(null);
+            setError(message);
+          }}
+        />
+      )}
     </header>
   );
 }

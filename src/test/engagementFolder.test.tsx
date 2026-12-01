@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EngagementFolderRow, PLANNED_NOTE, UNENCRYPTED_NOTE } from "../features/engagements/EngagementFolderRow/EngagementFolderRow";
+import { EngagementFolderRow, MISSING_NOTE, PLANNED_NOTE, UNENCRYPTED_NOTE } from "../features/engagements/EngagementFolderRow/EngagementFolderRow";
 import { DISK_ENCRYPTION } from "../features/settings/queries";
 import { api } from "../lib/api";
 import { setOs } from "../lib/shortcuts";
@@ -11,8 +11,8 @@ import { RavenError } from "../types/errors";
 vi.mock("../lib/api");
 const m = vi.mocked(api, true);
 
-const STORED = { path: "/Users/op/Raven.noindex/forge", display: "~/Raven.noindex/forge", planned: false };
-const PLANNED = { path: "/Users/op/Raven.noindex/forge", display: "~/Raven.noindex/forge", planned: true };
+const STORED = { path: "/Users/op/Raven.noindex/forge", display: "~/Raven.noindex/forge", planned: false, missing: false };
+const PLANNED = { path: "/Users/op/Raven.noindex/forge", display: "~/Raven.noindex/forge", planned: true, missing: false };
 
 async function mount() {
   render(
@@ -52,6 +52,14 @@ describe("engagement folder row (RAV-108)", () => {
     expect(within(row).getByText("~/Raven.noindex/forge")).toBeInTheDocument();
     expect(within(row).getByText(PLANNED_NOTE)).toBeInTheDocument();
     expect(within(row).getByText(UNENCRYPTED_NOTE)).toBeInTheDocument();
+    expect(within(row).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("once a close-out has deleted the folder, says it isn't on disk and offers no Reveal (RAV-119)", async () => {
+    m.engagementFolder.mockResolvedValue({ ...STORED, missing: true });
+    const row = await mount();
+    expect(within(row).getByText(MISSING_NOTE)).toBeInTheDocument();
+    expect(within(row).queryByText(PLANNED_NOTE)).not.toBeInTheDocument();
     expect(within(row).queryByRole("button")).not.toBeInTheDocument();
   });
 

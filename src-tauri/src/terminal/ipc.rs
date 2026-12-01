@@ -201,6 +201,11 @@ pub fn wipe_sessions(app: &AppHandle, engagements: Option<&[String]>) {
     };
 }
 
+/// How many sessions of the engagement are open (RAV-119: they block its close-out).
+pub fn session_count(app: &AppHandle, engagement_id: &str) -> usize {
+    app.try_state::<SessionManager>().map_or(0, |sessions| sessions.list(engagement_id).len())
+}
+
 /// Raven is quitting: end every session, its screen dropped and zeroised on its own thread first.
 pub fn shutdown(app: &AppHandle) {
     if let Some(sessions) = app.try_state::<SessionManager>() {

@@ -6,6 +6,7 @@ pub mod checklist;
 pub mod commands;
 pub mod credentials;
 mod db;
+pub mod engagement_files;
 pub mod engagements;
 pub mod error;
 pub mod export;
@@ -116,6 +117,10 @@ pub fn run() {
             commands::engagement_set_capture,
             commands::engagement_set_clear_terminal_on_lock,
             commands::engagement_folder,
+            commands::engagement_close_out_plan,
+            commands::engagement_close_out,
+            commands::engagement_files_list,
+            commands::engagement_files_export,
             commands::hosts_list,
             commands::host_create,
             commands::host_update,

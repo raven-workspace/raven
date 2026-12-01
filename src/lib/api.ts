@@ -51,7 +51,16 @@ import type { PayloadBuild } from "../types/payloadBuild";
 import type { ExportInput, ExportResult, Report, ReportNode, ReportPatch, ReportSection, SectionInput } from "../types/report";
 import type { Hop, HopInput, InterfaceDismissal, Tunnel, TunnelInput } from "../types/network";
 import type { Host, HostInput, BoardColumn } from "../types/host";
-import type { Engagement, EngagementFolder, EngagementInput, EngagementStatus } from "../types/engagement";
+import type {
+  CloseOutPlan,
+  CloseOutResult,
+  Engagement,
+  EngagementFolder,
+  EngagementInput,
+  EngagementStatus,
+  StoredFile,
+  StoredFilesExport,
+} from "../types/engagement";
 import { RavenError } from "../types/errors";
 import type { DiskEncryption, Settings, SettingsPatch } from "../types/settings";
 import type { AttachedSession, CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
@@ -138,6 +147,14 @@ export const api = {
     call<Engagement>("engagement_set_timebox_paused", { id, paused }),
   /** Where the engagement folder is, or will be before the first session (RAV-108). Reads only. */
   engagementFolder: (id: string) => call<EngagementFolder>("engagement_folder", { id }),
+  /** What archiving the engagement offers (RAV-119): its engagement folder's files, and its open sessions. Reads only. */
+  engagementCloseOutPlan: (id: string) => call<CloseOutPlan>("engagement_close_out_plan", { id }),
+  /** Move and delete: the folder's files into the vault, verified, the engagement archived, then the folder deleted. */
+  engagementCloseOut: (id: string) => call<CloseOutResult>("engagement_close_out", { id }),
+  engagementFilesList: (engagementId: string) => call<StoredFile[]>("engagement_files_list", { engagementId }),
+  /** Writes stored files into `folder`: those in `ids`, or all of them for null. Never overwrites. */
+  engagementFilesExport: (engagementId: string, ids: string[] | null, folder: string) =>
+    call<StoredFilesExport>("engagement_files_export", { engagementId, ids, folder }),
   /** Turns Capture (terminal spec §7) on or off for the engagement. */
   engagementSetCapture: (id: string, on: boolean) => call<Engagement>("engagement_set_capture", { id, on }),
   engagementSetClearTerminalOnLock: (id: string, on: boolean) => call<Engagement>("engagement_set_clear_terminal_on_lock", { id, on }),

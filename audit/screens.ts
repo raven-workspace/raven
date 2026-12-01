@@ -259,6 +259,30 @@ export const SCREENS: Screen[] = [
       await page.getByRole("button", { name: "Edit engagement" }).click();
     },
   },
+  {
+    // Engagement close-out (RAV-119): archiving the lab, whose folder holds files, offers to move them into the vault.
+    // One capture is over 200 MB, so it is listed as staying out.
+    id: "engagement-close-out", path: E, ready: "role=dialog[name^='Archive '] >> role=button[name='Move and delete']",
+    setup: async (page) => {
+      await page.getByRole("button", { name: "Archive", exact: true }).click();
+    },
+  },
+  {
+    // An open session of the engagement (the fake reads `?sessions=1`) blocks Move and delete.
+    id: "engagement-close-out-session", path: `${E}?sessions=1`,
+    ready: "role=dialog[name^='Archive '] >> role=status",
+    setup: async (page) => {
+      await page.getByRole("button", { name: "Archive", exact: true }).click();
+    },
+  },
+  {
+    // The archived client engagement was closed out: Edit engagement lists its stored files, with Export.
+    id: "engagement-stored-files", path: `/e/${AUDIT_IDS.archivedEngagement}`,
+    ready: "role=dialog[name='Edit engagement'] >> role=group[name='Stored files']",
+    setup: async (page) => {
+      await page.getByRole("button", { name: "Edit engagement" }).click();
+    },
+  },
   { id: "exam-board", path: `/e/${AUDIT_IDS.examEngagement}`, ready: "role=status[name='Engagement status'] >> visible=true" },
   {
     id: "exam-host-locked", path: `/e/${AUDIT_IDS.examEngagement}/h/${AUDIT_IDS.msfHost}`, ready: "role=button[name='Full checklist'][expanded]",

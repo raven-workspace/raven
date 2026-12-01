@@ -45,6 +45,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (22, include_str!("../../migrations/0022_log_capture_key.sql")),
     (23, include_str!("../../migrations/0023_log_interpreted.sql")),
     (24, include_str!("../../migrations/0024_engagement_clear_on_lock.sql")),
+    (25, include_str!("../../migrations/0025_engagement_files.sql")),
 ];
 
 const FK_OFF_MARKER: &str = "-- raven:foreign-keys-off";
@@ -330,14 +331,14 @@ mod tests {
         .unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (1, 24));
+            assert_eq!((f, t), (1, 25));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
         assert_eq!(hook_calls, 1);
-        assert_eq!(out, MigrationOutcome { from: 1, to: 24 });
-        assert_eq!(version(&c), 24);
+        assert_eq!(out, MigrationOutcome { from: 1, to: 25 });
+        assert_eq!(version(&c), 25);
         for t in ["hosts", "services", "log_entries", "log_entry_hosts", "attachments"] {
             let n: i64 = c
                 .query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1", [t], |r| r.get(0))
@@ -691,13 +692,13 @@ mod tests {
         c.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", []).unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (8, 24));
+            assert_eq!((f, t), (8, 25));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
         assert_eq!(hook_calls, 1);
-        assert_eq!(out, MigrationOutcome { from: 8, to: 24 });
+        assert_eq!(out, MigrationOutcome { from: 8, to: 25 });
         let kept: i64 = c.query_row("SELECT count(*) FROM settings WHERE key='k'", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, 1);
         c.execute("INSERT INTO field_manual (id, imported_at, snapshot) VALUES (1, 1, '{}')", []).unwrap();
@@ -814,12 +815,12 @@ mod tests {
         .unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (19, 24));
+            assert_eq!((f, t), (19, 25));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
-        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 19, to: 24 }));
+        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 19, to: 25 }));
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'e' AND name = 'Forge' AND folder IS NULL"), 1);
 
         c.execute("INSERT INTO terminal_commands (engagement_id, command, created_at) VALUES ('e', 'id', 1)", []).unwrap();
@@ -843,12 +844,12 @@ mod tests {
         .unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (20, 24));
+            assert_eq!((f, t), (20, 25));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
-        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 20, to: 24 }));
+        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 20, to: 25 }));
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'e' AND name = 'Forge' AND capture_on = 1"), 1);
         assert!(c.execute("UPDATE engagements SET capture_on = 2 WHERE id = 'e'", []).is_err(), "capture is on or off");
         assert!(c.execute("UPDATE engagements SET capture_on = NULL WHERE id = 'e'", []).is_ok(), "a nullable column (overhaul rule)");
@@ -864,7 +865,7 @@ mod tests {
         )
         .unwrap();
         let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
-        assert_eq!(out, MigrationOutcome { from: 21, to: 24 });
+        assert_eq!(out, MigrationOutcome { from: 21, to: 25 });
         assert_eq!(count(&c, "SELECT count(*) FROM log_entries WHERE id = 'l1' AND title = 't' AND capture_key IS NULL"), 1);
         let insert = |id: &str, key: Option<&str>| {
             c.execute(
@@ -888,7 +889,7 @@ mod tests {
         )
         .unwrap();
         let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
-        assert_eq!(out, MigrationOutcome { from: 22, to: 24 });
+        assert_eq!(out, MigrationOutcome { from: 22, to: 25 });
         assert_eq!(count(&c, "SELECT count(*) FROM log_entries WHERE id = 'l1' AND capture_key = 'run:1' AND interpreted_at IS NULL"), 1);
         assert!(c.execute("UPDATE log_entries SET interpreted_at = 5 WHERE id = 'l1'", []).is_ok());
         assert!(c.execute("UPDATE log_entries SET interpreted_at = NULL WHERE id = 'l1'", []).is_ok(), "a nullable column (overhaul rule)");
@@ -905,11 +906,40 @@ mod tests {
         )
         .unwrap();
         let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
-        assert_eq!(out, MigrationOutcome { from: 23, to: 24 });
+        assert_eq!(out, MigrationOutcome { from: 23, to: 25 });
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'c' AND name = 'Acme' AND clear_terminal_on_lock = 1"), 1);
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'x' AND clear_terminal_on_lock = 0"), 1);
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'l' AND clear_terminal_on_lock = 0"), 1);
         assert!(c.execute("UPDATE engagements SET clear_terminal_on_lock = 2 WHERE id = 'c'", []).is_err(), "on or off");
         assert!(c.execute("UPDATE engagements SET clear_terminal_on_lock = NULL WHERE id = 'c'", []).is_ok(), "a nullable column (overhaul rule)");
+    }
+
+    #[test]
+    fn migration_0025_from_v24_adds_engagement_files_and_leaves_engagements_as_they_were() {
+        let (_d, _p, mut c) = file_db();
+        migrate_with(&mut c, &MIGRATIONS[..24], &mut |_, _| panic!("hook on fresh db")).unwrap();
+        c.execute_batch(
+            "INSERT INTO engagements (id,name,kind,scope_cidrs,status,created_at,updated_at,folder) VALUES ('l','Forge','lab','[]','active',1,1,'/tmp/forge');",
+        )
+        .unwrap();
+        let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
+        assert_eq!(out, MigrationOutcome { from: 24, to: 25 });
+        assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'l' AND status = 'active' AND folder = '/tmp/forge'"), 1);
+        c.execute_batch(
+            "INSERT INTO engagement_files (id,engagement_id,path,kind,size,hash,link_target,stored_at) VALUES ('f','l','a.txt','file',1,'00',NULL,1);
+             INSERT INTO engagement_file_chunks (file_id,seq,data) VALUES ('f',0,x'41');",
+        )
+        .unwrap();
+        assert!(
+            c.execute("INSERT INTO engagement_files (id,engagement_id,path,kind,size,stored_at) VALUES ('g','l','a.txt','file',1,1)", []).is_err(),
+            "one stored file per path"
+        );
+        assert!(
+            c.execute("INSERT INTO engagement_files (id,engagement_id,path,kind,size,stored_at) VALUES ('h','l','b','dir',0,1)", []).is_err(),
+            "a file or a symlink"
+        );
+        c.execute_batch("PRAGMA foreign_keys = ON").unwrap();
+        c.execute("DELETE FROM engagements WHERE id = 'l'", []).unwrap();
+        assert_eq!(count(&c, "SELECT count(*) FROM engagement_files") + count(&c, "SELECT count(*) FROM engagement_file_chunks"), 0);
     }
 }

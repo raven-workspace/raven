@@ -19,6 +19,7 @@ use crate::credentials::{
     self, AccessGrant, AccessGrantInput, CreatedCredential, Credential, CredentialInput, Username, UsernameInput,
 };
 use crate::checklist::{self, ChecklistItem, ChecklistItemInput, EntryTicks, GoalRef};
+use crate::engagement_files;
 use crate::engagements::{self, Engagement, EngagementInput, Progress};
 use crate::network::{self, Hop, HopInput, InterfaceDismissal, Tunnel, TunnelInput};
 use crate::notes::{self, Note, RuledOut, RuledOutInput};
@@ -299,6 +300,57 @@ pub async fn engagement_set_clear_terminal_on_lock(app: AppHandle, id: String, o
 pub async fn engagement_folder(app: AppHandle, id: String) -> AppResult<engagements::EngagementFolder> {
     let (root, home) = (engagements::folder_root()?, engagements::home()?);
     with_vault(app, move |v| engagements::folder_info(v.conn()?, &root, &home, &id)).await
+}
+
+/// The engagement's open terminal sessions: none without the built-in terminal.
+fn open_sessions(app: &AppHandle, engagement_id: &str) -> usize {
+    #[cfg(feature = "terminal")]
+    return crate::terminal::ipc::session_count(app, engagement_id);
+    #[cfg(not(feature = "terminal"))]
+    {
+        let _ = (app, engagement_id);
+        0
+    }
+}
+
+/// What archiving the engagement would offer (RAV-119): what's in its engagement folder, and its open sessions.
+#[tauri::command]
+pub async fn engagement_close_out_plan(app: AppHandle, id: String) -> AppResult<engagement_files::CloseOutPlan> {
+    let home = engagements::home()?;
+    let sessions = open_sessions(&app, &id);
+    with_vault(app, move |v| engagement_files::plan(v.conn()?, &home, &id, sessions)).await
+}
+
+/// Move and delete (RAV-119): the engagement folder's files into the vault, verified, the engagement archived, then
+/// the folder deleted. Refused while one of the engagement's sessions is open.
+#[tauri::command]
+pub async fn engagement_close_out(app: AppHandle, id: String) -> AppResult<engagement_files::CloseOutResult> {
+    let handle = app.clone();
+    with_vault(app, move |v| {
+        // Counted while holding the vault, so a session asked for from now on waits for the move to finish.
+        let sessions = open_sessions(&handle, &id);
+        engagement_files::close_out(v.conn()?, &id, sessions)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn engagement_files_list(app: AppHandle, engagement_id: String) -> AppResult<Vec<engagement_files::StoredFile>> {
+    with_vault(app, move |v| engagement_files::list(v.conn()?, &engagement_id)).await
+}
+
+/// Writes stored files to `folder`: those in `ids`, or all of them when `ids` is `None`.
+#[tauri::command]
+pub async fn engagement_files_export(
+    app: AppHandle,
+    engagement_id: String,
+    ids: Option<Vec<String>>,
+    folder: String,
+) -> AppResult<engagement_files::ExportResult> {
+    with_vault(app, move |v| {
+        engagement_files::export(v.conn()?, &engagement_id, ids.as_deref(), std::path::Path::new(&folder))
+    })
+    .await
 }
 
 #[tauri::command]
