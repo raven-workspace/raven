@@ -199,16 +199,30 @@ describe("stored files (RAV-119)", () => {
     expect(m.engagementFilesExport).toHaveBeenLastCalledWith("e1", null, "/Users/op/Desktop");
   });
 
-  it("names what Export all skipped because it would go through a symlink, and keeps the rest", async () => {
+  it("names what Export all skipped and why, and says each can be exported on its own", async () => {
     const user = userEvent.setup();
     m.engagementFilesList.mockResolvedValue(FILES);
     m.pickFolder.mockResolvedValue("/Users/op/Desktop");
-    m.engagementFilesExport.mockResolvedValue({ path: "/Users/op/Desktop/forge", written: 1, skipped: ["wordlist/extra.txt"] });
+    m.engagementFilesExport.mockResolvedValueOnce({
+      path: "/Users/op/Desktop/forge", written: 1, skipped: [{ path: "loot/x", blockedBy: "symlink" }],
+    });
     mountList();
     const group = await screen.findByRole("group", { name: "Stored files" });
     await user.click(within(group).getByRole("button", { name: "Export all…" }));
     expect(await within(group).findByRole("alert")).toHaveTextContent(
-      "Exported 1 file to /Users/op/Desktop/forge. Skipped, because a folder above it is a symlink: wordlist/extra.txt",
+      "Exported 1 file to /Users/op/Desktop/forge. Skipped loot/x (a folder above it is a symlink). Export it on its own to get it.",
+    );
+
+    // A file where a folder should be is named as a file; several get "each one".
+    m.engagementFilesExport.mockResolvedValueOnce({
+      path: "/Users/op/Desktop/forge-2", written: 1,
+      skipped: [{ path: "loot/x", blockedBy: "symlink" }, { path: "notes/a.txt", blockedBy: "file" }],
+    });
+    await user.click(within(group).getByRole("button", { name: "Export all…" }));
+    await waitFor(() =>
+      expect(within(group).getByRole("alert")).toHaveTextContent(
+        "Exported 1 file to /Users/op/Desktop/forge-2. Skipped loot/x (a folder above it is a symlink), notes/a.txt (a folder above it is a file). Export each one on its own to get it.",
+      ),
     );
   });
 

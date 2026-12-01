@@ -144,8 +144,24 @@ pub struct ExportResult {
     pub path: String,
     pub written: usize,
     /// Stored paths not written because a folder above them is a symlink (a stored one, written earlier in the same
-    /// export, or one already in the export folder) or a file. As bsdtar does, the rest are exported and these named.
-    pub skipped: Vec<String>,
+    /// export, or one already in the export folder) or a file. As bsdtar does, the rest are exported and these named,
+    /// each with what is in the way. Exported on its own, each still goes straight into the picked folder.
+    pub skipped: Vec<SkippedExport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedExport {
+    pub path: String,
+    /// What is where a folder above it should be.
+    pub blocked_by: Blocker,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Blocker {
+    Symlink,
+    File,
 }
 
 /// The engagements being closed out right now. A close-out marks its engagement and counts its open sessions under one
@@ -488,8 +504,8 @@ pub fn export(conn: &Connection, engagement_id: &str, ids: Option<&[String]>, de
     let mut skipped = Vec::new();
     for (file, target) in files.iter().zip(&targets) {
         if let Some(parent) = target.parent() {
-            if !make_dirs_within(dest, parent)? {
-                skipped.push(file.path.clone());
+            if let Some(blocked_by) = make_dirs_within(dest, parent)? {
+                skipped.push(SkippedExport { path: file.path.clone(), blocked_by });
                 continue;
             }
         }
@@ -499,19 +515,20 @@ pub fn export(conn: &Connection, engagement_id: &str, ids: Option<&[String]>, de
 }
 
 /// Makes `dir` and the folders above it, up to `dest`, one at a time. Unlike `create_dir_all` it never follows a link:
-/// `false` when one of them is already there as a symlink, or as a file, so nothing may be written below it.
-fn make_dirs_within(dest: &Path, dir: &Path) -> AppResult<bool> {
+/// What is in the way when one of them is already there as a symlink, or as a file, so nothing may be written below it.
+fn make_dirs_within(dest: &Path, dir: &Path) -> AppResult<Option<Blocker>> {
     let rest = dir.strip_prefix(dest).map_err(|_| AppError::Io(format!("{} isn't inside the export folder", dir.display())))?;
     let mut at = dest.to_path_buf();
     for part in rest.components() {
         at.push(part);
         match fs::symlink_metadata(&at) {
             Ok(meta) if meta.is_dir() => {}
-            Ok(_) => return Ok(false),
+            Ok(meta) if meta.file_type().is_symlink() => return Ok(Some(Blocker::Symlink)),
+            Ok(_) => return Ok(Some(Blocker::File)),
             Err(_) => fs::create_dir(&at).map_err(|e| AppError::Io(format!("Raven couldn't create {}: {e}", at.display())))?,
         }
     }
-    Ok(true)
+    Ok(None)
 }
 
 /// The name of the folder an export of all files goes in: the engagement folder's own name, or the engagement's slug.
@@ -762,7 +779,7 @@ mod tests {
 
         // As bsdtar: everything else is exported, the link included, and only `loot/x` is skipped and named.
         let r = export(&c, &id, None, out.path()).unwrap();
-        assert_eq!((r.written, r.skipped.clone()), (3, vec!["loot/x".to_string()]));
+        assert_eq!((r.written, r.skipped.clone()), (3, vec![SkippedExport { path: "loot/x".into(), blocked_by: Blocker::Symlink }]));
         let back = out.path().join("forge");
         assert_eq!(fs::read(back.join("nmap.txt")).unwrap(), b"22/tcp open ssh\n");
         assert_eq!(fs::read_link(back.join("loot")).unwrap(), away.path());
@@ -772,7 +789,10 @@ mod tests {
         // A link already in the export folder is never followed either.
         let planted = out.path().join("planted");
         std::os::unix::fs::symlink(away.path(), &planted).unwrap();
-        assert!(!make_dirs_within(out.path(), &planted.join("loot")).unwrap());
+        assert_eq!(make_dirs_within(out.path(), &planted.join("loot")).unwrap(), Some(Blocker::Symlink));
+        // A file where a folder should be is named as a file.
+        fs::write(out.path().join("plain"), b"").unwrap();
+        assert_eq!(make_dirs_within(out.path(), &out.path().join("plain/sub")).unwrap(), Some(Blocker::File));
         assert!(fs::read_dir(away.path()).unwrap().next().is_none());
         // One file on its own goes in as itself, through no folder at all.
         let x = list(&c, &id).unwrap().into_iter().find(|f| f.path == "loot/x").unwrap();

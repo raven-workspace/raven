@@ -3,7 +3,7 @@ import { DownloadSimple } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 import { api } from "../../../lib/api";
 import { registerReads } from "../../../lib/storeChange";
-import type { StoredFile } from "../../../types/engagement";
+import type { SkippedExport, StoredFile } from "../../../types/engagement";
 import { Button, IconButton, fieldLabelClass } from "../../../ui/index";
 import { formatSize } from "../format";
 import "./StoredFiles.scss";
@@ -11,6 +11,12 @@ import "./StoredFiles.scss";
 export const storedFilesKey = (engagementId: string) => ["engagement-files", engagementId] as const;
 
 registerReads(["engagement-files"], ["engagementFile"]);
+
+/** "Skipped loot/x (a folder above it is a symlink). Export it on its own to get it." */
+export function skippedText(skipped: SkippedExport[]): string {
+  const each = skipped.map((s) => `${s.path} (a folder above it is a ${s.blockedBy})`).join(", ");
+  return `Skipped ${each}. Export ${skipped.length === 1 ? "it" : "each one"} on its own to get it.`;
+}
 
 export const STORED_NOTE = "Moved from the engagement folder when it was archived. Stored encrypted in the vault.";
 
@@ -34,12 +40,9 @@ export function StoredFiles({ engagementId }: { engagementId: string }) {
       setBusy(true);
       const done = await api.engagementFilesExport(engagementId, picked ? [picked.id] : null, folder);
       const exported = `Exported ${done.written === 1 ? "1 file" : `${done.written} files`} to ${done.path}`;
-      // As bsdtar does, a path that would go through a symlink is skipped and named, and the rest are exported.
-      setResult(
-        done.skipped.length === 0
-          ? { ok: true, text: exported }
-          : { ok: false, text: `${exported}. Skipped, because a folder above it is a symlink: ${done.skipped.join(", ")}` },
-      );
+      // As bsdtar does, a path that would go through a symlink (or a file) is skipped and named, and the rest are
+      // exported. Each skipped one can still be exported on its own, straight into the picked folder.
+      setResult(done.skipped.length === 0 ? { ok: true, text: exported } : { ok: false, text: `${exported}. ${skippedText(done.skipped)}` });
     } catch (e) {
       setResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
     } finally {

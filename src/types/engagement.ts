@@ -116,5 +116,12 @@ export interface StoredFilesExport {
   path: string;
   written: number;
   /** Stored paths not written because a folder above them is a symlink or a file; the rest were exported. */
-  skipped: string[];
+  skipped: SkippedExport[];
+}
+
+/** Mirrors the Rust `SkippedExport`: a stored file Export all left out, and what was in the way. */
+export interface SkippedExport {
+  path: string;
+  /** What is where a folder above it should be. Exported on its own, the file still goes straight in. */
+  blockedBy: "symlink" | "file";
 }

@@ -985,7 +985,9 @@ const base = {
     if (files.length === 1 && one) return { path: `${folder}/${one.path.split("/").pop()}`, written: 1, skipped: [] };
     // engagement_files.rs `export`: a path under a stored symlink is skipped, the rest written.
     const links = files.filter((f) => f.kind === "symlink").map((f) => `${f.path}/`);
-    const skipped = files.filter((f) => links.some((l) => f.path.startsWith(l))).map((f) => f.path);
+    const skipped = files
+      .filter((f) => links.some((l) => f.path.startsWith(l)))
+      .map((f) => ({ path: f.path, blockedBy: "symlink" as const }));
     const name = (folders.get(engagementId) ?? folderSlug(find(db.engagements, engagementId).name)).split("/").pop();
     return { path: `${folder}/${name}`, written: files.length - skipped.length, skipped };
   },
