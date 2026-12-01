@@ -14,6 +14,7 @@ Your task names the PR, its RAV issue and the round (1 to 3). You run in the imp
 - **You only read and comment.** Code changes are the implementer's: you edit no files and make no commits.
 - **Every finding is something to change.** The implementer must answer each one, so post only what you would want changed, never praise or a restated diff.
 - **Comment reviews only.** Every agent works under the owner's GitHub account, so GitHub refuses approve and request-changes on these PRs. The verdict line carries the result; the coordinator adds `ready-to-merge`, and the owner merges.
+- **Check behaviour against precedent.** Hold every user-facing behaviour the PR adds or changes, terminal behaviour above all, to the precedent rule in AGENTS.md. Behaviour no established terminal has is a finding (`[standards]`, citing the rule, naming what those terminals do instead). When the issue itself asked for it, the finding needs the owner.
 - **Open questions aren't findings.** A question the issue doesn't settle gets filed as its own RAV issue under the rule in AGENTS.md (labelled `needs-triage` and `open-question`, related to the PR's issue), and listed in your summary. It never makes the verdict `changes needed`.
 
 ## Tags
