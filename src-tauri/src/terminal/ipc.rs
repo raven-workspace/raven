@@ -24,6 +24,7 @@ use crate::commands::{VaultState, off_main, with_vault};
 use crate::error::{AppError, AppResult};
 use crate::vault::Vault;
 use crate::folder_protection::{self, DiskEncryptionState};
+use crate::engagement_files::CloseOuts;
 use crate::{engagements, hosts, settings, terminal_history};
 
 /// The header naming the session a `terminal_write` body is for. The body itself is the raw bytes.
@@ -268,7 +269,13 @@ pub async fn terminal_spawn(
             app.state::<DiskEncryptionState>().refresh();
         });
     }
-    off_main(move || Ok(sessions(&app).spawn(request, Box::new(ChannelSink(on_output)))?)).await
+    // Registered under the close-out lock: refused while the engagement's folder is being moved into the vault (RAV-119),
+    // and counted by any close-out that starts after.
+    off_main(move || {
+        let engagement_id = request.engagement_id.clone();
+        app.state::<CloseOuts>().unless_closing(&engagement_id, || Ok(sessions(&app).spawn(request, Box::new(ChannelSink(on_output)))?))
+    })
+    .await
 }
 
 /// The engagement's open sessions, oldest first: what a reloaded webview reattaches to.

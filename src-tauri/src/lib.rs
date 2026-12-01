@@ -68,6 +68,7 @@ pub fn run() {
             let integration_dir = paths.root.join("shell-integration");
             app.manage(Mutex::new(vault::Vault::new(paths)));
             app.manage(folder_protection::DiskEncryptionState::default());
+            app.manage(engagement_files::CloseOuts::default());
             // RAV-118: the disk encryption check, and the engagement folders already on disk kept out of Time Machine.
             // Off the main thread, so a slow `fdesetup` or `tmutil` never holds up the window.
             let handle = app.handle().clone();

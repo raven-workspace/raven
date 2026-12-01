@@ -327,8 +327,10 @@ pub async fn engagement_close_out_plan(app: AppHandle, id: String) -> AppResult<
 pub async fn engagement_close_out(app: AppHandle, id: String) -> AppResult<engagement_files::CloseOutResult> {
     let handle = app.clone();
     with_vault(app, move |v| {
-        // Counted while holding the vault, so a session asked for from now on waits for the move to finish.
-        let sessions = open_sessions(&handle, &id);
+        // Marked and counted under one lock that a session registers under too (`CloseOuts`): a session that started
+        // before is counted, and one that tries to start from now until the move ends is refused.
+        let outs = handle.state::<engagement_files::CloseOuts>();
+        let (_closing, sessions) = outs.begin(&id, || open_sessions(&handle, &id))?;
         engagement_files::close_out(v.conn()?, &id, sessions)
     })
     .await

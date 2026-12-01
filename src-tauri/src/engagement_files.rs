@@ -20,7 +20,9 @@ use blake2::digest::Digest;
 use blake2::digest::consts::U32;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::fs::{self, File};
+use std::sync::Mutex;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
@@ -141,6 +143,49 @@ pub struct ExportResult {
     /// Where the files went: the file itself for one, the folder made for all of them.
     pub path: String,
     pub written: usize,
+}
+
+/// The engagements being closed out right now. A close-out marks its engagement and counts its open sessions under one
+/// lock, and a terminal session registers under the same lock unless its engagement is marked: so a session is either
+/// counted, and the move refused, or refused itself until the close-out is over. Never both missed.
+#[derive(Debug, Default)]
+pub struct CloseOuts(Mutex<HashSet<String>>);
+
+/// The mark a close-out holds; dropping it ends the close-out, done or failed.
+#[derive(Debug)]
+pub struct CloseOutMark<'a> {
+    outs: &'a CloseOuts,
+    engagement_id: String,
+}
+
+impl Drop for CloseOutMark<'_> {
+    fn drop(&mut self) {
+        self.outs.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.engagement_id);
+    }
+}
+
+impl CloseOuts {
+    /// Marks the engagement as closing out and counts its open sessions with `count`, both under the lock.
+    pub fn begin(&self, engagement_id: &str, count: impl FnOnce() -> usize) -> AppResult<(CloseOutMark<'_>, usize)> {
+        let mut marked = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if !marked.insert(engagement_id.to_string()) {
+            return Err(AppError::Conflict("This engagement's folder is already being moved into the vault.".into()));
+        }
+        let sessions = count();
+        drop(marked);
+        Ok((CloseOutMark { outs: self, engagement_id: engagement_id.to_string() }, sessions))
+    }
+
+    /// Runs `register` (a session joining the engagement) under the lock, unless the engagement is closing out.
+    pub fn unless_closing<T>(&self, engagement_id: &str, register: impl FnOnce() -> AppResult<T>) -> AppResult<T> {
+        let marked = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if marked.contains(engagement_id) {
+            return Err(AppError::Conflict(
+                "Raven is moving this engagement's folder into the vault. Open a terminal once that's done.".into(),
+            ));
+        }
+        register()
+    }
 }
 
 /// What archiving `engagement_id` would offer, with the folder read from disk now.
@@ -674,6 +719,23 @@ mod tests {
         for bad in ["", "../x", "/etc/passwd", "a/../../x", "./a"] {
             assert!(safe_relative(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_session_is_either_counted_by_the_close_out_or_refused_until_it_ends() {
+        let outs = CloseOuts::default();
+        let mut sessions = 0;
+        // Registered before: counted, and the move is refused.
+        outs.unless_closing("e1", || { sessions += 1; Ok(()) }).unwrap();
+        let (mark, counted) = outs.begin("e1", || sessions).unwrap();
+        assert_eq!(counted, 1);
+        // During: refused; another engagement isn't affected; a second close-out of the same one is refused.
+        assert!(matches!(outs.unless_closing("e1", || Ok(())), Err(AppError::Conflict(_))));
+        assert!(outs.unless_closing("e2", || Ok(())).is_ok());
+        assert!(matches!(outs.begin("e1", || 0), Err(AppError::Conflict(_))));
+        // After, done or failed: sessions open again.
+        drop(mark);
+        assert!(outs.unless_closing("e1", || Ok(())).is_ok());
     }
 
     #[test]
