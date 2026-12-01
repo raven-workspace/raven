@@ -209,7 +209,7 @@ vi.mock("@xterm/addon-webgl", () => ({
 vi.mock("../../../lib/api", () => ({ api: h.api }));
 const undo = vi.hoisted(() => ({ undoCaptured: vi.fn<(qc: unknown, engagementId: string, entryId: string) => Promise<void>>() }));
 vi.mock("../../../features/capture/terminalCapture", () => undo);
-const clipboard = vi.hoisted(() => ({ copyPlain: vi.fn<(text: string) => Promise<void>>(async () => {}), copySecret: vi.fn() }));
+const clipboard = vi.hoisted(() => ({ copyPlain: vi.fn<(text: string) => Promise<void>>(async () => {}), copySecret: vi.fn<(text: string) => Promise<void>>(async () => {}) }));
 vi.mock("../../../lib/clipboard", () => clipboard);
 
 const { terms, findNext, linkHandlers, webglLoaded, outputs, calls, api } = h;
@@ -228,6 +228,7 @@ class FakeResizeObserver {
 
 import { PLACES_KEPT } from "../../../engines/terminal/commandBlocks";
 import { useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
+import { MASK } from "../../../features/credentials/MaskedSecret/MaskedSecret";
 import { useCaptureNoticeStore } from "../../../features/terminal/useCaptureNoticeStore";
 import { SHELL_WAIT_MS, TerminalView, type TerminalHandle } from "../../../features/terminal/TerminalView/TerminalView";
 import { makeQueryClient } from "../../../lib/queryClient";
@@ -523,6 +524,26 @@ describe("TerminalView", () => {
     expect(screen.getByRole("status")).toHaveTextContent(`Copied ${url}`);
   });
 
+  it("copies a link with a username and password as a secret, exactly as shown, and hides the password in its notice", async () => {
+    await mount();
+    // The real addon links this whole: its regex stops at `!` but not at `%21`, and its check passes the userinfo.
+    const url = "http://admin:Winter%212026@192.0.2.5:8080/manager/html";
+    await clickLink(url);
+    expect(clipboard.copySecret).toHaveBeenCalledWith(url);
+    expect(clipboard.copyPlain).not.toHaveBeenCalled();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(`Copied http://admin:${MASK}@192.0.2.5:8080/manager/html`);
+    expect(status).not.toHaveTextContent("Winter");
+  });
+
+  it("copies a link with only a username as a secret too", async () => {
+    await mount();
+    await clickLink("http://admin@192.0.2.5/");
+    expect(clipboard.copySecret).toHaveBeenCalledWith("http://admin@192.0.2.5/");
+    expect(clipboard.copyPlain).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("Copied http://admin@192.0.2.5/");
+  });
+
   it("copies https links too", async () => {
     await mount();
     await clickLink("https://forge.example.test/login");
@@ -531,10 +552,11 @@ describe("TerminalView", () => {
 
   it("copies nothing but http(s) links", async () => {
     await mount();
-    for (const uri of ["file:///etc/passwd", "javascript:alert(1)", "obsidian://open?vault=x", "ftp://10.0.0.1/"]) {
+    for (const uri of ["file:///etc/passwd", "javascript:alert(1)", "obsidian://open?vault=x", "ftp://10.0.0.1/", "ftp://user:pass@192.0.2.5/"]) {
       await clickLink(uri);
     }
     expect(clipboard.copyPlain).not.toHaveBeenCalled();
+    expect(clipboard.copySecret).not.toHaveBeenCalled();
     expect(screen.queryByRole("status")).toBeNull();
   });
 
