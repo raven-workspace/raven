@@ -598,6 +598,25 @@ describe("changing Target selects that host's terminal tab (terminal spec §5.1,
     expect(within(panel()!).queryByRole("button", { name: /^New terminal for/ })).toBeNull();
   });
 
+  it("when Target's session is the split pane's, the panes swap and the focused pane goes with it", async () => {
+    const user = userEvent.setup();
+    await twoHosts(user);
+    // zzweb01 in the main pane, zzdb02 (t2) in the split pane, which has focus; Target is zzweb01.
+    await go("/e/e1/h/h1");
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    await user.click(within(panel()!).getByRole("button", { name: "Split pane" }));
+    await user.click(screen.getByRole("menuitem", { name: "zzdb02" }));
+    await waitFor(() => expect(focusedSession("e1")).toBe("t2"));
+    expect(useTerminalPanelStore.getState().byEngagement.e1!.focused).toBe("split");
+
+    await go("/e/e1/h/h2");
+    expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]);
+    expect(useTerminalPanelStore.getState().byEngagement.e1!.split).toBe("t1");
+    // ^` and Send to terminal act on Target's session, not the other host's now in the split pane.
+    expect(focusedSession("e1")).toBe("t2");
+    expect(useTerminalPanelStore.getState().byEngagement.e1!.focused).toBe("main");
+  });
+
   it("follows Target while the panel is hidden, so it shows the new Target's tab", async () => {
     const user = userEvent.setup();
     await twoHosts(user);

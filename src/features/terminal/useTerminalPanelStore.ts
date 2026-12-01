@@ -277,7 +277,11 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
       const was = get().byEngagement[engagementId];
       if (!was) return;
       const next = sessionForTarget(was.sessions, was.selected, hostId, (id) => usedAt.get(id) ?? 0);
-      if (next !== null) get().select(engagementId, next);
+      if (next === null) return;
+      get().select(engagementId, next);
+      // Target's session was the split pane's, so the panes swapped: the focused pane follows it to the main pane, or
+      // ^` and Send to terminal would act on the other host's session, now in the split pane.
+      if (next === was.split && was.focused === "split") patch(engagementId, () => ({ focused: "main" }));
     },
 
     split: async (engagementId, sessionId, hostId = null) => {
