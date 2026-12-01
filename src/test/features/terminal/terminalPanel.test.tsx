@@ -598,23 +598,31 @@ describe("changing Target selects that host's terminal tab (terminal spec §5.1,
     expect(within(panel()!).queryByRole("button", { name: /^New terminal for/ })).toBeNull();
   });
 
-  it("when Target's session is the split pane's, the panes swap and the focused pane goes with it", async () => {
+  it("when Target's session is the split pane's, the split pane becomes active in place; nothing swaps", async () => {
     const user = userEvent.setup();
     await twoHosts(user);
-    // zzweb01 in the main pane, zzdb02 (t2) in the split pane, which has focus; Target is zzweb01.
+    // zzweb01 (t1) in the main pane, zzdb02 (t2) in the split pane; then the main pane made active, Target zzweb01.
     await go("/e/e1/h/h1");
-    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
     await user.click(within(panel()!).getByRole("button", { name: "Split pane" }));
     await user.click(screen.getByRole("menuitem", { name: "zzdb02" }));
     await waitFor(() => expect(focusedSession("e1")).toBe("t2"));
-    expect(useTerminalPanelStore.getState().byEngagement.e1!.focused).toBe("split");
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzweb01" }));
+    expect(focusedSession("e1")).toBe("t1");
+    const explorerHost = screen.getByRole("button", { name: /^zzdb02/ });
 
-    await go("/e/e1/h/h2");
+    await user.click(explorerHost);
     expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]);
-    expect(useTerminalPanelStore.getState().byEngagement.e1!.split).toBe("t1");
-    // ^` and Send to terminal act on Target's session, not the other host's now in the split pane.
+    expect(screen.getByRole("tabpanel", { name: "zzweb01" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Split pane: zzdb02" })).toBeInTheDocument();
+    // ^` and Send to terminal act on Target's session, where it already is; focus stays where Target changed.
     expect(focusedSession("e1")).toBe("t2");
-    expect(useTerminalPanelStore.getState().byEngagement.e1!.focused).toBe("main");
+    expect(explorerHost).toHaveFocus();
+
+    // Back to zzweb01: the main pane is active again, still in place.
+    await go("/e/e1/h/h1");
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    expect(screen.getByRole("region", { name: "Split pane: zzdb02" })).toBeInTheDocument();
+    expect(focusedSession("e1")).toBe("t1");
   });
 
   it("follows Target while the panel is hidden, so it shows the new Target's tab", async () => {
@@ -660,8 +668,8 @@ describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
 
     await waitFor(() => expect(split()).not.toBeNull());
     expect(m.terminalSpawn.mock.calls.at(-1)!.slice(0, 2)).toEqual(["e1", "h1"]);
-    // The main pane keeps its tab selected; the new session has a tab of its own.
-    expect(await termTabs()).toEqual(["[zzweb01]", "zzweb01"]);
+    // The main pane keeps its session; the new one has a tab of its own, selected while the split pane is active.
+    expect(await termTabs()).toEqual(["zzweb01", "[zzweb01]"]);
     expect(screen.getByRole("tabpanel", { name: "zzweb01" })).toBeInTheDocument();
     expect(within(split()!).getByText("zzweb01")).toBeInTheDocument();
     await waitFor(() => expect(splitInput()).toHaveFocus());
@@ -676,7 +684,7 @@ describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
     expect(menuItems()).toEqual(["zzdb02", "New terminal"]);
     await user.click(screen.getByRole("menuitem", { name: "zzdb02" }));
     expect(split()).toHaveAccessibleName("Split pane: zzdb02");
-    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]);
     await waitFor(() => expect(splitInput()).toHaveFocus());
     expect(m.terminalSpawn).toHaveBeenCalledTimes(2);
 
@@ -734,14 +742,35 @@ describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
     expect(m.terminalClose).not.toHaveBeenCalled();
   });
 
-  it("selecting the split pane's tab swaps the panes, so neither mirrors the other", async () => {
+  it("selecting a tab never swaps the panes: a pane's own tab makes that pane active, in place (owner decision, RAV-138)", async () => {
     const user = userEvent.setup();
     await twoSessions(user);
     await act(() => useTerminalPanelStore.getState().split("e1", "t2"));
-    await user.click(within(await terminals()).getByRole("tab", { name: "zzdb02" }));
+    const tab = (name: string) => within(panel()!).getByRole("tab", { name });
+
+    // The main pane's tab: the main pane is active; neither pane changes what it shows.
+    await user.click(tab("zzweb01"));
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    expect(focusedSession("e1")).toBe("t1");
+    expect(tab("zzweb01")).toHaveFocus();
+
+    // The split pane's tab: the split pane is active, in place, and the tab marks it.
+    await user.click(tab("zzdb02"));
     expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]);
-    expect(screen.getByRole("tabpanel", { name: "zzdb02" })).toBeInTheDocument();
-    expect(split()).toHaveAccessibleName("Split pane: zzweb01");
+    expect(screen.getByRole("tabpanel", { name: "zzweb01" })).toBeInTheDocument();
+    expect(split()).toHaveAccessibleName("Split pane: zzdb02");
+    expect(focusedSession("e1")).toBe("t2");
+    expect(tab("zzdb02")).toHaveAttribute("aria-controls", "terminal-split-pane");
+    // Focus stays on the tab; asked to focus the panel's pane (^` from the page), it goes to the split pane.
+    expect(tab("zzdb02")).toHaveFocus();
+    act(() => useTerminalPanelStore.getState().requestFocus());
+    await waitFor(() => expect(splitInput()).toHaveFocus());
+
+    // The arrows walk the tabs from the active one, still without moving a session.
+    act(() => tab("zzdb02").focus());
+    await user.keyboard("{ArrowLeft}");
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    expect(split()).toHaveAccessibleName("Split pane: zzdb02");
   });
 
   it("closing the split pane's tab closes it; closing the main pane's passes over the split pane's session", async () => {
@@ -752,7 +781,9 @@ describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
     act(() => useTerminalPanelStore.getState().select("e1", "t1"));
     await act(() => useTerminalPanelStore.getState().split("e1", "t2"));
     await user.click(within(panel()!).getAllByRole("button", { name: "Close zzweb01" })[0]!);
-    await waitFor(async () => expect(await termTabs()).toEqual(["zzdb02", "[zzweb01]"]));
+    // The main pane takes t3; the split pane stays the active one, so its tab stays selected.
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzdb02]", "zzweb01"]));
+    expect(screen.getByRole("tabpanel", { name: "zzweb01" })).toBeInTheDocument();
     expect(split()).toHaveAccessibleName("Split pane: zzdb02");
 
     // The last session but the split pane's: it moves to the main pane, and the split pane closes.

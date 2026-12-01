@@ -59,20 +59,25 @@ export function maxSplitWidth(room: number): number {
 /** A viewport in the terminal panel (GLOSSARY: Pane). */
 export type Pane = "main" | "split";
 
-/** Which session each pane shows: the main pane the selected tab's, the split pane another, or none. */
+/** Which session each pane shows: the main pane one, the split pane another, or none. */
 export interface Panes {
   selected: string | null;
   split: string | null;
 }
 
 /**
- * The panes once the tab `next` is selected. A pane never mirrors another, so selecting the split pane's session
- * swaps the two: the split pane takes the session the main pane showed.
+ * The panes once the tab `next` is selected. Selecting never moves a session between panes (owner decision on RAV-138,
+ * as every terminal with splits does): a session already in a pane makes that pane the active one, in place, and any
+ * other goes into the main pane, which becomes active.
  */
-export function panesAfterSelect(panes: Panes, next: string): Panes {
-  if (next === panes.selected) return panes;
-  if (next !== panes.split) return { ...panes, selected: next };
-  return { selected: next, split: panes.selected };
+export function panesAfterSelect(panes: Panes, next: string): Panes & { focused: Pane } {
+  if (next === panes.split) return { ...panes, focused: "split" };
+  return { selected: next, split: panes.split, focused: "main" };
+}
+
+/** The session the active pane shows: the split pane's while it is active, else the main pane's. */
+export function activeSession(panes: Panes & { focused: Pane }): string | null {
+  return (panes.focused === "split" ? panes.split : null) ?? panes.selected;
 }
 
 /**
@@ -89,10 +94,11 @@ export function panesAfterClose(ids: readonly string[], panes: Panes, closed: st
 }
 
 /**
- * The session to select once Target becomes `target` (RAV-138), or null to leave the selection as it is. The main pane
- * keeps its session while that is pinned to the engagement alone (its `$RHOST` is empty, so nothing can cross) or
- * already to `target`. Otherwise it takes the session pinned to `target` that was used most recently (`used`, higher
- * is later), the newest tab among those never used; with none pinned to `target`, it keeps what it has.
+ * The session to select once Target becomes `target` (RAV-138), or null to leave the selection as it is. `selected` is
+ * the active pane's session, the selected tab: it stays while it is pinned to the engagement alone (its `$RHOST` is
+ * empty, so nothing can cross) or already to `target`. Otherwise the session pinned to `target` that was used most
+ * recently is selected (`used`, higher is later), the newest tab among those never used; with none pinned to `target`,
+ * the selection stays.
  */
 export function sessionForTarget(
   sessions: readonly { id: string; hostId: string | null }[],

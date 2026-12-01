@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeSession,
   clampPanelHeight,
   clampSplitWidth,
   maxSplitWidth,
@@ -82,14 +83,23 @@ describe("clampSplitWidth (design spec §2.3, §1.7: 320 by default, the main pa
   });
 });
 
-describe("panesAfterSelect (a pane never mirrors another)", () => {
-  it("moves the main pane to another tab and leaves the split pane", () => {
-    expect(panesAfterSelect({ selected: "a", split: "b" }, "c")).toEqual({ selected: "c", split: "b" });
-    expect(panesAfterSelect({ selected: "a", split: null }, "b")).toEqual({ selected: "b", split: null });
+describe("panesAfterSelect (never swaps the panes: owner decision, RAV-138)", () => {
+  it("puts a session in no pane into the main pane, which becomes active, and leaves the split pane", () => {
+    expect(panesAfterSelect({ selected: "a", split: "b" }, "c")).toEqual({ selected: "c", split: "b", focused: "main" });
+    expect(panesAfterSelect({ selected: "a", split: null }, "b")).toEqual({ selected: "b", split: null, focused: "main" });
   });
 
-  it("swaps the panes when the split pane's tab is selected", () => {
-    expect(panesAfterSelect({ selected: "a", split: "b" }, "b")).toEqual({ selected: "b", split: "a" });
+  it("makes the pane already showing the session active, in place", () => {
+    expect(panesAfterSelect({ selected: "a", split: "b" }, "b")).toEqual({ selected: "a", split: "b", focused: "split" });
+    expect(panesAfterSelect({ selected: "a", split: "b" }, "a")).toEqual({ selected: "a", split: "b", focused: "main" });
+  });
+});
+
+describe("activeSession", () => {
+  it("is the split pane's session while it is active, else the main pane's", () => {
+    expect(activeSession({ selected: "a", split: "b", focused: "split" })).toBe("b");
+    expect(activeSession({ selected: "a", split: "b", focused: "main" })).toBe("a");
+    expect(activeSession({ selected: "a", split: null, focused: "split" })).toBe("a");
   });
 });
 

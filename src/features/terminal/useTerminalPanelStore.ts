@@ -2,6 +2,7 @@ import { create } from "zustand";
 import {
   clampPanelHeight,
   clampSplitWidth,
+  activeSession,
   PANEL_HEIGHT,
   panesAfterClose,
   panesAfterSelect,
@@ -53,13 +54,14 @@ function store(key: string, value: string) {
 export interface EngagementSessions {
   /** Its open sessions in tab order, oldest first. */
   sessions: SessionInfo[];
-  /** The session the main pane shows: the selected terminal tab's. */
+  /** The session the main pane shows: the selected terminal tab's while the main pane is the active one. */
   selected: string | null;
   /** The session the split pane shows, never the main pane's; null while there is no split pane. */
   split: string | null;
   /**
-   * The pane that last had focus, which keeps it while focus is elsewhere in the window: ^` focuses it, and Screenshot
-   * and Send to terminal act on it (design spec §2.3). The main pane whenever there is no split pane.
+   * The active pane: the one that last had focus or whose session was last selected, which keeps it while focus is
+   * elsewhere in the window. Its session's tab is the selected one; ^` focuses it, and Screenshot and Send to terminal
+   * act on it (design spec §2.3). The main pane whenever there is no split pane.
    */
   focused: Pane;
   /** Whether Rust's list has been read for it since the app started or the vault last locked. */
@@ -112,11 +114,14 @@ interface TerminalPanelState {
   load: (engagementId: string) => Promise<void>;
   /** Open a session pinned to `hostId` (the Target) or to the engagement alone, select it and focus it. */
   open: (engagementId: string, hostId: string | null) => Promise<void>;
-  /** Select a terminal tab, for the main pane. Selecting the split pane's session swaps the two panes. */
+  /**
+   * Select a terminal tab. It never moves a session between panes (owner decision on RAV-138): the split pane's session
+   * makes the split pane active, in place; any other goes into the main pane, which becomes active. Focus doesn't move.
+   */
   select: (engagementId: string, sessionId: string) => void;
   /**
-   * Target changed to `hostId` (RAV-138): select the tab pinned to it that was used most recently, unless the main pane
-   * shows a session pinned to the engagement alone or already to it. With none pinned to it, nothing changes (the pane
+   * Target changed to `hostId` (RAV-138): select the tab pinned to it that was used most recently, unless the active
+   * pane shows a session pinned to the engagement alone or already to it. With none pinned to it, nothing changes (the pane
    * says so), and no session opens. Focus never moves.
    */
   followTarget: (engagementId: string, hostId: string) => void;
@@ -164,7 +169,7 @@ const message = (raw: unknown) => RavenError.from(raw).message;
 /**
  * The terminal panel (design spec §2.3): whether it shows, its height, and each engagement's terminal tabs. Rust owns
  * the sessions themselves (docs/adr/0003); this holds which are open in which engagement, in tab order, which one the
- * main pane shows, which one the split pane shows (if any), and which pane has focus. Hiding the panel, switching pages or switching engagements never ends a session: only `close`
+ * main pane shows, which one the split pane shows (if any), and which pane is active. Hiding the panel, switching pages or switching engagements never ends a session: only `close`
  * does.
  */
 export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => {
@@ -276,12 +281,9 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
     followTarget: (engagementId, hostId) => {
       const was = get().byEngagement[engagementId];
       if (!was) return;
-      const next = sessionForTarget(was.sessions, was.selected, hostId, (id) => usedAt.get(id) ?? 0);
-      if (next === null) return;
-      get().select(engagementId, next);
-      // Target's session was the split pane's, so the panes swapped: the focused pane follows it to the main pane, or
-      // ^` and Send to terminal would act on the other host's session, now in the split pane.
-      if (next === was.split && was.focused === "split") patch(engagementId, () => ({ focused: "main" }));
+      const next = sessionForTarget(was.sessions, activeSession(was), hostId, (id) => usedAt.get(id) ?? 0);
+      // Target's session in the split pane makes the split pane active, in place, so ^` and Send to terminal act on it.
+      if (next !== null) get().select(engagementId, next);
     },
 
     split: async (engagementId, sessionId, hostId = null) => {
@@ -380,6 +382,5 @@ export const useEngagementSessions = (engagementId: string): EngagementSessions 
  * terminal act on.
  */
 export function focusedSession(engagementId: string): string | null {
-  const e = useTerminalPanelStore.getState().byEngagement[engagementId] ?? EMPTY;
-  return (e.focused === "split" ? e.split : null) ?? e.selected;
+  return activeSession(useTerminalPanelStore.getState().byEngagement[engagementId] ?? EMPTY);
 }
