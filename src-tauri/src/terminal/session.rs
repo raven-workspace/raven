@@ -781,6 +781,9 @@ struct OpenCommand {
     prompt_start: Option<Cursor>,
     /// The prompt's text, read at its `133;B`.
     prompt: String,
+    /// Where the typed command line starts, from the last signed `133;B`: pinned, because the line can be edited for
+    /// a long while, and the terminal resized, before Enter.
+    input: Option<Pin>,
     /// The command line and where its output starts, from its `133;C`: pinned to the text, because a command can run
     /// for hours while the terminal is resized and its scrollback trimmed.
     output: Option<(String, Pin)>,
@@ -946,6 +949,23 @@ impl SessionThread {
         self.screen.take_marks();
     }
 
+    /// Whether the command line whose `133;C` left the cursor at `at` was typed starting with a space, the convention
+    /// for keeping a command out of history, which the vault's history follows in both shells whatever the user's own
+    /// settings (terminal spec §5.3, RAV-110). The shell's history can't say: bash's `ignorespace` drops such a line,
+    /// and its integration then sends the last entry again for a repeat it can't tell from an `ignoredups` one. So the
+    /// line is read as the screen shows it, from the signed `133;B` to here, as VS Code's shell integration reads a
+    /// command line. With no `133;B` to read from, the command line the shell sent decides; a screen too broken to read
+    /// keeps the line out.
+    fn typed_with_a_leading_space(&mut self, command: &str, at: Cursor) -> bool {
+        match self.open.input.take() {
+            Some(start) => match self.screen.text_from(&start, at) {
+                Ok(typed) => typed.cut_short || typed.text.starts_with(' '),
+                Err(_) => true,
+            },
+            None => command.starts_with(' '),
+        }
+    }
+
     /// `shown` is where the mark ends in the attached renderer's output, as (attach, offset).
     fn on_mark(&mut self, mark: SignedMark, shown: Option<(u64, u64)>) {
         // Positions only fail on a screen too broken to read; then the command is lost, never misread.
@@ -962,10 +982,11 @@ impl SessionThread {
                 if let Some(start) = self.open.prompt_start.take() {
                     self.open.prompt = self.screen.text_between(start, at).unwrap_or_default();
                 }
+                self.open.input = self.screen.pin(at).ok();
             }
             SignedMarkKind::OutputStart { command } => {
                 let command = String::from_utf8_lossy(&command).into_owned();
-                if !command.is_empty() {
+                if !command.is_empty() && !self.typed_with_a_leading_space(&command, at) {
                     self.history.record(&self.info.engagement_id, &command);
                 }
                 // Like a position, a pin only fails on a broken screen: the command then goes unfiled.

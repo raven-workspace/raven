@@ -273,11 +273,7 @@ __raven_prompt() {
   [[ ${(t)PS1} == *export* ]] && typeset -g +x PS1
 }
 __raven_preexec() {
-  # A command line that starts with a space stays out of the vault, whatever hist_ignore_space says (terminal spec
-  # §5.3, RAV-110): its mark carries no command line.
-  local line=$1
-  [[ $line == ' '* ]] && line=
-  builtin print -n "\e]133;C;cmdline_url=$(__raven_urlencode "$line");raven_secret=$__raven_secret\a"
+  builtin print -n "\e]133;C;cmdline_url=$(__raven_urlencode "$1");raven_secret=$__raven_secret\a"
   __raven_ran=1
 }
 # D first, before anything else prints; the prompt marks last, after any theme.
@@ -336,59 +332,6 @@ if (( ${#__raven_preload[@]} )); then
 fi
 unset __raven_histfile __raven_line __raven_preload
 
-# A command line that starts with a space stays out of the vault, and every other one goes in, whatever HISTCONTROL
-# or HISTIGNORE says (terminal spec §5.3, RAV-110). The command line comes from history, so while a line is read
-# Raven takes out what would keep a typed line out of history: ignorespace, and HISTIGNORE's patterns (all but `&`,
-# a repeat, which ignoredups handles the same way). Before the command runs the user's values are back, and preexec
-# takes a line their values would have kept out of history back out of it, and sends no command line for it.
-__raven_history_owned=
-__raven_own_history_settings() {
-  __raven_user_histcontrol=${HISTCONTROL-}
-  __raven_user_histcontrol_set=${HISTCONTROL+1}
-  __raven_user_histignore=${HISTIGNORE-}
-  __raven_user_histignore_set=${HISTIGNORE+1}
-  __raven_user_ignorespace=
-  __raven_user_ignore_globs=()
-  local rest=${HISTCONTROL-}: opt kept=
-  while [[ -n $rest ]]; do
-    opt=${rest%%:*}
-    rest=${rest#*:}
-    case $opt in
-      ignorespace) __raven_user_ignorespace=1 ;;
-      ignoreboth) __raven_user_ignorespace=1; kept+=${kept:+:}ignoredups ;;
-      ?*) kept+=${kept:+:}$opt ;;
-    esac
-  done
-  HISTCONTROL=$kept
-  rest=${HISTIGNORE-}: kept=
-  while [[ -n $rest ]]; do
-    opt=${rest%%:*}
-    rest=${rest#*:}
-    case $opt in
-      '&') kept+=${kept:+:}$opt ;;
-      ?*) __raven_user_ignore_globs+=("$opt") ;;
-    esac
-  done
-  HISTIGNORE=$kept
-  __raven_history_owned=1
-}
-__raven_give_back_history_settings() {
-  [[ -n $__raven_history_owned ]] || return 0
-  __raven_history_owned=
-  if [[ -n $__raven_user_histcontrol_set ]]; then HISTCONTROL=$__raven_user_histcontrol; else unset HISTCONTROL; fi
-  if [[ -n $__raven_user_histignore_set ]]; then HISTIGNORE=$__raven_user_histignore; else unset HISTIGNORE; fi
-}
-# Whether the user's own settings would have kept the line out of history.
-__raven_user_ignores() {
-  [[ $1 == ' '* && -n $__raven_user_ignorespace ]] && return 0
-  local pattern
-  for pattern in ${__raven_user_ignore_globs[@]+"${__raven_user_ignore_globs[@]}"}; do
-    # Unquoted: a HISTIGNORE pattern is a glob, matched against the whole line.
-    [[ $1 == $pattern ]] && return 0
-  done
-  return 1
-}
-
 # OSC 133 marks: A prompt, B input, C output with the command line, D finished with its exit code. Each carries the
 # session's secret, so Raven reads block boundaries and exit codes only from these (terminal spec §5.2, RAV-123).
 __raven_ran=
@@ -407,8 +350,6 @@ __raven_urlencode() {
 }
 __raven_precmd() {
   local ret=$?
-  # A line that ran no command (empty, or Ctrl+C) never reached preexec.
-  __raven_give_back_history_settings
   [[ -n $__raven_ran ]] && printf '\033]133;D;%s;raven_secret=%s\007' "$ret" "$__raven_secret"
   __raven_ran=
   __raven_last=$(HISTTIMEFORMAT= builtin history 1)
@@ -418,30 +359,20 @@ __raven_precmd() {
   export -n PS1
 }
 __raven_prompt_ready() {
-  __raven_own_history_settings
   __raven_ready=1
 }
 __raven_preexec() {
   [[ -n $__raven_ready && -z $COMP_LINE ]] || return 0
   __raven_ready=
-  __raven_give_back_history_settings
-  local entry cmd= line
-  # `history 1` prints the entry's number, a `*` if it was edited, a space, then the line as typed.
-  local entry_re='^ *([0-9]+)[* ] (.*)$'
+  local entry cmd=
   entry=$(HISTTIMEFORMAT= builtin history 1)
-  if [[ $entry =~ $entry_re ]]; then
-    line=${BASH_REMATCH[2]}
+  if [[ $entry =~ ^[[:space:]]*[0-9]+\*?[[:space:]]+(.*)$ ]]; then
     if [[ $entry != "$__raven_last" ]]; then
-      if __raven_user_ignores "$line"; then
-        builtin history -d "${BASH_REMATCH[1]}"
-      elif [[ $line != ' '* ]]; then
-        cmd=$line
-      fi
-    # Unchanged: with nothing else keeping a line out while it was read, ignoredups merged a repeat of the last
-    # entry, so the command is that entry again. A space-prefixed repeat is still space-prefixed. With history off
-    # (`set +o history`) the last entry is some other command: nothing is sent.
-    elif [[ -n $BASH_COMMAND && $line == "$BASH_COMMAND"* && $line != ' '* ]] && ! __raven_user_ignores "$line"; then
-      cmd=$line
+      cmd=${BASH_REMATCH[1]}
+    # Unchanged: ignoredups merged a repeat into the last entry, so the command is that entry again. A command
+    # history skipped for another reason (ignorespace, HISTIGNORE) doesn't start like the last entry: nothing is sent.
+    elif [[ -n $BASH_COMMAND && ${BASH_REMATCH[1]} == "$BASH_COMMAND"* ]]; then
+      cmd=${BASH_REMATCH[1]}
     fi
   fi
   printf '\033]133;C;cmdline_url=%s;raven_secret=%s\007' "$(__raven_urlencode "$cmd")" "$__raven_secret"

@@ -528,24 +528,67 @@ fn bash_keeps_space_prefixed_lines_out_of_the_vault_whatever_histcontrol_is() {
     }
 }
 
-/// A line the user's HISTIGNORE matches stays out of bash's history and the vault, as before RAV-110 (RAV-197 asks
-/// whether it should), though Raven reads lines with HISTIGNORE taken out.
-#[test]
-fn bash_keeps_histignore_matches_out_of_history_and_the_vault() {
-    let profile = format!("{BASH_PROFILE}HISTIGNORE='*PASS*'\n");
-    let r = rig("bash", &[(".bash_profile", &profile)]);
+/// Runs each line in a bash session set up by `settings`, after `.bash_history` holding `user_history`, waiting for
+/// the output that follows it, and checks what the vault got and what ↑ brings back, newest first: bash's own
+/// history, exactly as plain bash keeps it.
+fn bash_history_as_plain_bash_keeps_it(
+    settings: &str,
+    user_history: &str,
+    lines: &[(&str, &str)],
+    stored: &[&str],
+    up: &[&str],
+) {
+    let profile = format!("{BASH_PROFILE}{settings}");
+    let r = rig("bash", &[(".bash_profile", &profile), (".bash_history", user_history)]);
     let (session, _) = r.spawn(None);
-    for (line, output) in [("echo before", "\nbefore\n"), ("echo PASS=hunter2", "\nPASS=hunter2\n")] {
+    for (line, output) in lines {
         r.wait_prompt(&session);
         r.run(&session, line);
-        r.wait_for(&session, line, |text| text.contains(output));
+        r.wait_for(&session, line, |text| text.contains(&format!("\n{output}\n")));
     }
     r.wait_prompt(&session);
     std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(r.history.of("e1"), ["echo before"]);
-    r.manager.write(&session.id, b"\x1b[A").unwrap();
-    r.wait_input(&session, "echo before");
+    assert_eq!(r.history.of("e1"), stored, "{settings}");
+    for want in up {
+        r.manager.write(&session.id, b"\x1b[A").unwrap();
+        r.wait_input(&session, want);
+    }
     r.manager.close(&session.id).unwrap();
+}
+
+/// Raven leaves bash's HISTCONTROL and HISTIGNORE to bash: a line HISTIGNORE matches stays out of ↑ and the vault
+/// (RAV-197 asks whether the vault should take it), an `&` anywhere in a pattern is the previous line, `nocasematch`
+/// doesn't apply, and an ignored line erases nothing under `erasedups`.
+#[test]
+fn bash_applies_the_users_histignore_itself() {
+    bash_history_as_plain_bash_keeps_it(
+        "HISTIGNORE='*PASS*'\n",
+        BASH_HISTORY,
+        &[("echo before", "before"), ("echo PASS=hunter2", "PASS=hunter2")],
+        &["echo before"],
+        &["echo before", "echo from-user-history"],
+    );
+    bash_history_as_plain_bash_keeps_it(
+        "HISTIGNORE='echo x&'\n",
+        BASH_HISTORY,
+        &[("echo x", "x"), ("echo xecho x", "xecho x")],
+        &["echo x"],
+        &["echo x", "echo from-user-history"],
+    );
+    bash_history_as_plain_bash_keeps_it(
+        "HISTIGNORE='ECHO UPPER'\nshopt -s nocasematch\n",
+        BASH_HISTORY,
+        &[("echo upper", "upper")],
+        &["echo upper"],
+        &["echo upper", "echo from-user-history"],
+    );
+    bash_history_as_plain_bash_keeps_it(
+        "HISTCONTROL=erasedups\nHISTIGNORE='echo ignored'\n",
+        "echo ignored\necho old\n",
+        &[("echo a", "a"), ("echo ignored", "ignored")],
+        &["echo a"],
+        &["echo a", "echo old", "echo ignored"],
+    );
 }
 
 /// What the session runs sees the user's own HISTCONTROL and HISTIGNORE, never the ones Raven reads lines with.
