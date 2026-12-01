@@ -510,6 +510,21 @@ fn zsh_keeps_space_prefixed_lines_out_of_the_vault_with_hist_ignore_space() {
     space_prefixed_lines_stay_out_of_the_vault(&r, "echo secret");
 }
 
+/// A transient prompt (Powerlevel10k's, or any `zle-line-finish` that resets the prompt) redraws the line on Enter
+/// behind a different prompt with no Raven marks, so the typed text no longer starts where the `133;B` was. zsh says
+/// itself whether the line was typed with a leading space, so the redraw changes nothing.
+#[test]
+fn zsh_keeps_space_prefixed_lines_out_of_the_vault_behind_a_transient_prompt() {
+    for transient in ["a much longer transient prompt test$ ", "t$ "] {
+        let zshrc = format!(
+            "{ZSHRC}precmd() {{ PS1='test$ ' }}\n\
+             zle-line-finish() {{ PS1='{transient}'; zle .reset-prompt }}\nzle -N zle-line-finish\n"
+        );
+        let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", &zshrc)]);
+        space_prefixed_lines_stay_out_of_the_vault(&r, "echo secret");
+    }
+}
+
 #[test]
 fn bash_keeps_space_prefixed_lines_out_of_the_vault_whatever_histcontrol_is() {
     for (histcontrol, after_up) in [

@@ -273,7 +273,11 @@ __raven_prompt() {
   [[ ${(t)PS1} == *export* ]] && typeset -g +x PS1
 }
 __raven_preexec() {
-  builtin print -n "\e]133;C;cmdline_url=$(__raven_urlencode "$1");raven_secret=$__raven_secret\a"
+  # $1 is the line as typed, so zsh can always say whether it starts with a space, which keeps it out of the vault's
+  # history (terminal spec §5.3, RAV-110).
+  local space_prefixed=0
+  [[ $1 == ' '* ]] && space_prefixed=1
+  builtin print -n "\e]133;C;cmdline_url=$(__raven_urlencode "$1");raven_space_prefixed=$space_prefixed;raven_secret=$__raven_secret\a"
   __raven_ran=1
 }
 # D first, before anything else prints; the prompt marks last, after any theme.
@@ -364,18 +368,25 @@ __raven_prompt_ready() {
 __raven_preexec() {
   [[ -n $__raven_ready && -z $COMP_LINE ]] || return 0
   __raven_ready=
-  local entry cmd=
+  local entry cmd= space_prefixed=
+  # `history 1` prints the entry's number, a `*` if it was edited, a space, then the line as typed.
+  local typed_space='^ *[0-9]+[* ]  '
   entry=$(HISTTIMEFORMAT= builtin history 1)
   if [[ $entry =~ ^[[:space:]]*[0-9]+\*?[[:space:]]+(.*)$ ]]; then
     if [[ $entry != "$__raven_last" ]]; then
       cmd=${BASH_REMATCH[1]}
+      # A new entry is the line as typed, so it says whether that started with a space, which keeps it out of the
+      # vault's history (terminal spec §5.3, RAV-110). Otherwise Raven reads the screen.
+      space_prefixed=0
+      [[ $entry =~ $typed_space ]] && space_prefixed=1
     # Unchanged: ignoredups merged a repeat into the last entry, so the command is that entry again. A command
     # history skipped for another reason (ignorespace, HISTIGNORE) doesn't start like the last entry: nothing is sent.
     elif [[ -n $BASH_COMMAND && ${BASH_REMATCH[1]} == "$BASH_COMMAND"* ]]; then
       cmd=${BASH_REMATCH[1]}
     fi
   fi
-  printf '\033]133;C;cmdline_url=%s;raven_secret=%s\007' "$(__raven_urlencode "$cmd")" "$__raven_secret"
+  printf '\033]133;C;cmdline_url=%s;%sraven_secret=%s\007' "$(__raven_urlencode "$cmd")" \
+    "${space_prefixed:+raven_space_prefixed=$space_prefixed;}" "$__raven_secret"
   __raven_ran=1
 }
 PROMPT_COMMAND="__raven_precmd${PROMPT_COMMAND:+; $PROMPT_COMMAND}; __raven_prompt_ready"

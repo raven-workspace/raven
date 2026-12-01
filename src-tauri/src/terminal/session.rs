@@ -950,14 +950,14 @@ impl SessionThread {
     }
 
     /// Whether the command line whose `133;C` left the cursor at `at` was typed starting with a space, the convention
-    /// for keeping a command out of history, which the vault's history follows in both shells whatever the user's own
-    /// settings (terminal spec §5.3, RAV-110). The shell's history can't say: bash's `ignorespace` drops such a line,
-    /// and its integration then sends the last entry again for a repeat it can't tell from an `ignoredups` one. So the
-    /// line is read as the screen shows it, from the signed `133;B` to here, as VS Code's shell integration reads a
-    /// command line. With no `133;B` to read from, the command line the shell sent decides; a screen too broken to read
-    /// keeps the line out.
-    fn typed_with_a_leading_space(&mut self, command: &str, at: Cursor) -> bool {
-        match self.open.input.take() {
+    /// for keeping a command out of history, when the shell couldn't say (terminal spec §5.3, RAV-110). zsh always
+    /// can. bash can't when its history didn't change: `ignorespace` dropped the line, or `ignoredups` merged a repeat,
+    /// and its integration then sends the last entry again for a repeat it can't tell from a space-prefixed one. Then
+    /// the line is read as the screen shows it, from the signed `133;B` (`input`) to here, as VS Code's shell
+    /// integration falls back to reading a command line from the buffer. With no `133;B` to read from, the command
+    /// line the shell sent decides; a screen too broken to read keeps the line out.
+    fn typed_with_a_leading_space(&self, input: Option<Pin>, command: &str, at: Cursor) -> bool {
+        match input {
             Some(start) => match self.screen.text_from(&start, at) {
                 Ok(typed) => typed.cut_short || typed.text.starts_with(' '),
                 Err(_) => true,
@@ -984,9 +984,15 @@ impl SessionThread {
                 }
                 self.open.input = self.screen.pin(at).ok();
             }
-            SignedMarkKind::OutputStart { command } => {
+            SignedMarkKind::OutputStart { command, space_prefixed } => {
                 let command = String::from_utf8_lossy(&command).into_owned();
-                if !command.is_empty() && !self.typed_with_a_leading_space(&command, at) {
+                // The input's pin goes either way: the screen is read only when the shell can't tell.
+                let input = self.open.input.take();
+                let space_prefixed = match space_prefixed {
+                    Some(said) => said,
+                    None => self.typed_with_a_leading_space(input, &command, at),
+                };
+                if !command.is_empty() && !space_prefixed {
                     self.history.record(&self.info.engagement_id, &command);
                 }
                 // Like a position, a pin only fails on a broken screen: the command then goes unfiled.
