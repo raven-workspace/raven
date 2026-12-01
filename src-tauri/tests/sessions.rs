@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use raven_lib::terminal::memory::MemoryUse;
 use raven_lib::terminal::{SCROLLBACK_MAX_BYTES, Screen, Size};
 use raven_lib::terminal::session::{
-    BATCH_INTERVAL, CaptureSink, Faults, FinishedCommand, HistorySink, OnRead, OutputSink, PinnedHost, SessionEvents, SessionId,
-    SessionInfo, SessionManager, ShellConfig, SpawnRequest,
+    CaptureSink, Faults, FinishedCommand, HistorySink, OnRead, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
+    SessionManager, ShellConfig, SpawnRequest,
 };
 
 /// A message the session sent, with when it was sent.
@@ -406,12 +406,14 @@ fn output_arrives_in_batches_not_one_message_per_read() {
     let bytes: usize = messages.iter().map(Vec::len).sum();
     assert!(bytes > 2000 * 8, "only {bytes} bytes arrived");
     // 2000 lines are hundreds of reads, most well within a batch interval of the last; batched, no two messages are.
+    // Held to the spec's shortest interval, not to `BATCH_INTERVAL`, so a change to that can't hide a regression.
+    const SPEC_SHORTEST: Duration = Duration::from_millis(5);
     let sent_at = &out.sent_at()[before..=last];
     let gaps: Vec<Duration> = sent_at.windows(2).map(|pair| pair[1] - pair[0]).collect();
-    let short = gaps.iter().filter(|gap| **gap < BATCH_INTERVAL).count();
+    let short = gaps.iter().filter(|gap| **gap < SPEC_SHORTEST).count();
     assert!(
         short == 0,
-        "{short} of {} messages for {bytes} bytes came within {BATCH_INTERVAL:?} of the one before; shortest {:?}",
+        "{short} of {} messages for {bytes} bytes came within {SPEC_SHORTEST:?} of the one before; shortest {:?}",
         messages.len(),
         gaps.iter().min()
     );
