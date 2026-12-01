@@ -69,8 +69,9 @@ pub enum SignedMarkKind {
     PromptStart,
     /// `133;B`: the user can type.
     InputStart,
-    /// `133;C`: the command runs, with its decoded command line.
-    OutputStart { command: Vec<u8> },
+    /// `133;C`: the command runs, with its decoded command line, and whether the shell knows the line was typed
+    /// starting with a space (`raven_space_prefixed=1` or `0`; absent when it can't tell, terminal spec §5.3).
+    OutputStart { command: Vec<u8>, space_prefixed: Option<bool> },
     /// `133;D`: the command finished, with its exit code.
     CommandEnd { exit_code: i32 },
 }
@@ -139,6 +140,7 @@ impl SignedMarks {
         // A `133;D` gives its exit code first, before any option.
         let code = if step == b'D' { Some(options.next()?) } else { None };
         let mut command = None;
+        let mut space_prefixed = None;
         let mut secret = None;
         for option in options {
             let (key, value) = match option.iter().position(|&b| b == b'=') {
@@ -148,6 +150,7 @@ impl SignedMarks {
             // Either option twice is never Raven's: something wrote into the middle of its mark.
             let slot = match key {
                 b"cmdline_url" if step == b'C' => &mut command,
+                b"raven_space_prefixed" if step == b'C' => &mut space_prefixed,
                 k if k == SECRET_KEY => &mut secret,
                 _ => continue,
             };
@@ -161,7 +164,15 @@ impl SignedMarks {
         let kind = match step {
             b'A' => SignedMarkKind::PromptStart,
             b'B' => SignedMarkKind::InputStart,
-            b'C' => SignedMarkKind::OutputStart { command: url_decode(command?)? },
+            b'C' => SignedMarkKind::OutputStart {
+                command: url_decode(command?)?,
+                space_prefixed: match space_prefixed {
+                    None => None,
+                    Some(b"1") => Some(true),
+                    Some(b"0") => Some(false),
+                    Some(_) => return None,
+                },
+            },
             _ => SignedMarkKind::CommandEnd { exit_code: exit_code(code?)? },
         };
         Some(SignedMark { kind, end })
@@ -214,7 +225,7 @@ mod tests {
         marks
             .into_iter()
             .filter_map(|m| match m.kind {
-                SignedMarkKind::OutputStart { command } => Some(command),
+                SignedMarkKind::OutputStart { command, .. } => Some(command),
                 _ => None,
             })
             .collect()
@@ -371,6 +382,28 @@ mod tests {
         assert!(marks.osc.len() <= MAX_OSC_BYTES);
         assert!(marks.feed(b"\x07").is_empty());
         assert_eq!(commands(marks.feed(&signed("id"))), [b"id".to_vec()]);
+    }
+
+    #[test]
+    fn a_command_mark_says_whether_the_line_was_typed_with_a_leading_space_when_the_shell_knows() {
+        let space_prefixed = |options: &str| {
+            let bytes = format!("\x1b]133;C;cmdline_url=id;{options}raven_secret={SECRET}\x07");
+            let marks = SignedMarks::new(SessionSecret(SECRET.into())).feed(bytes.as_bytes());
+            marks
+                .into_iter()
+                .map(|m| match m.kind {
+                    SignedMarkKind::OutputStart { space_prefixed, .. } => space_prefixed,
+                    other => panic!("not a command mark: {other:?}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(space_prefixed("raven_space_prefixed=1;"), [Some(true)]);
+        assert_eq!(space_prefixed("raven_space_prefixed=0;"), [Some(false)]);
+        assert_eq!(space_prefixed(""), [None]);
+        // Anything else, or the option twice, is never Raven's.
+        assert!(space_prefixed("raven_space_prefixed=yes;").is_empty());
+        assert!(space_prefixed("raven_space_prefixed=;").is_empty());
+        assert!(space_prefixed("raven_space_prefixed=0;raven_space_prefixed=1;").is_empty());
     }
 
     #[test]
