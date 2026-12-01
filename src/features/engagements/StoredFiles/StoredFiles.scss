@@ -1,0 +1,61 @@
+@use "@/styles/abstracts/index" as *;
+
+// The stored files in the Edit engagement dialog (RAV-119): label, count and Export all, then one row per file.
+@layer features {
+  .stored-files {
+    display: grid;
+    gap: var(--space-sm);
+  }
+
+  .stored-files__head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-md);
+  }
+
+  .stored-files__total {
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  // The list scrolls inside the dialog's body once it is long, so a big close-out never pushes the footer away.
+  .stored-files__list {
+    display: grid;
+    max-height: 16rem;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .stored-files__item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--space-md);
+    padding-inline: var(--space-sm) var(--space-xs);
+    min-height: 2rem;
+
+    & + & {
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  .stored-files__path {
+    @include truncate;
+    @include type(code);
+    color: var(--fg-2);
+    user-select: text;
+  }
+
+  .stored-files__meta,
+  .stored-files__note {
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  .stored-files__error {
+    @include type(meta);
+    color: var(--warn);
+  }
+}

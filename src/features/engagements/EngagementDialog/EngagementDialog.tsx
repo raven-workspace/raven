@@ -15,6 +15,7 @@ import {
 } from "../format";
 import { engagementDeleted, engagementSaved } from "../queries";
 import { EngagementFolderRow } from "../EngagementFolderRow/EngagementFolderRow";
+import { StoredFiles } from "../StoredFiles/StoredFiles";
 import { RavenError } from "../../../types/errors";
 import "./EngagementDialog.scss";
 import { useEditorTabsStore } from "../../workspace/useEditorTabsStore";
@@ -342,6 +343,7 @@ function EngagementForm({ engagement, onClose }: { engagement: Engagement | unde
         </div>
 
         {engagement && <EngagementFolderRow engagementId={engagement.id} />}
+        {engagement && <StoredFiles engagementId={engagement.id} />}
 
         {(errors.form || hidden) && <p className="engagement-dialog__error">{errors.form ?? hidden}</p>}
       </form>

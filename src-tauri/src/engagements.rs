@@ -430,15 +430,32 @@ pub struct EngagementFolder {
     pub display: String,
     /// True until the engagement's first session stores the folder: `path` is where it will be.
     pub planned: bool,
+    /// Stored, but not on disk now: a close-out deleted it (RAV-119), or the owner did. The next session makes it again.
+    pub missing: bool,
 }
 
 pub fn folder_info(conn: &Connection, root: &Path, home: &Path, engagement_id: &str) -> AppResult<EngagementFolder> {
     let (path, stored) = pick(conn, root, engagement_id)?;
-    let display = match path.strip_prefix(home) {
+    let missing = stored && !path.is_dir();
+    Ok(EngagementFolder { path: path.to_string_lossy().into_owned(), display: display_path(&path, home), planned: !stored, missing })
+}
+
+/// `path` with the home folder written `~`, as the engagement folder is shown.
+pub fn display_path(path: &Path, home: &Path) -> String {
+    match path.strip_prefix(home) {
         Ok(rest) if home.is_absolute() => Path::new("~").join(rest).to_string_lossy().into_owned(),
         _ => path.to_string_lossy().into_owned(),
-    };
-    Ok(EngagementFolder { path: path.to_string_lossy().into_owned(), display, planned: !stored })
+    }
+}
+
+/// The folder stored on the engagement by its first session, or `None` when no session has opened yet. Unlike
+/// `folder`, it never picks or creates one.
+pub fn stored_folder(conn: &Connection, engagement_id: &str) -> AppResult<Option<PathBuf>> {
+    let folder: Option<Option<String>> = conn
+        .query_row("SELECT folder FROM engagements WHERE id = ?1", [engagement_id], |r| r.get(0))
+        .optional()?;
+    let Some(folder) = folder else { return Err(AppError::NotFound) };
+    Ok(folder.map(PathBuf::from))
 }
 
 /// The engagement's stored folder and `true`, or else the one it would get now and `false`:
@@ -1011,6 +1028,7 @@ mod tests {
                 path: root.join("forge").to_string_lossy().into_owned(),
                 display: "~/Raven/forge".into(),
                 planned: true,
+                missing: false,
             }
         );
         assert!(!root.exists(), "looking makes nothing");
@@ -1021,6 +1039,8 @@ mod tests {
         c.execute("UPDATE engagements SET name = 'Renamed' WHERE id = ?1", [&a]).unwrap();
         let shown = folder_info(&c, &root, home.path(), &a).unwrap();
         assert_eq!((shown.path, shown.planned), (fa.to_string_lossy().into_owned(), false), "the stored folder, through a rename");
+        std::fs::remove_dir(&fa).unwrap();
+        assert!(folder_info(&c, &root, home.path(), &a).unwrap().missing, "stored, and gone from disk (RAV-119)");
 
         // Planned the way `folder` picks: past a name another engagement holds.
         let b = eng(&c, "forge");

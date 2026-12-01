@@ -153,3 +153,15 @@ export const clockTime = (ms: number): string => {
   const d = new Date(ms);
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
+
+/** A file size as the close-out says it: "512 B", "18 KB", "3.3 MB", "1.2 GB" (1024-based, as Finder's binary sizes). */
+export function formatSize(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let n = bytes;
+  let u = 0;
+  while (n >= 1024 && u < units.length - 1) {
+    n /= 1024;
+    u++;
+  }
+  return u === 0 ? `${n} B` : `${n.toFixed(n < 10 ? 1 : 0)} ${units[u]}`;
+}

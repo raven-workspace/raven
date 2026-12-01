@@ -172,3 +172,11 @@ _Avoid_: capture tab, capture sheet, capture panel (capture is the terminal's au
 **Engagement folder**:
 The ordinary, unencrypted directory on disk where an engagement's sessions start and where tools write their own files. It is outside the vault and outside Raven's encryption promise.
 _Avoid_: workspace, engagement workspace, working directory
+
+**Close-out**:
+What archiving an engagement offers when its engagement folder has files in it: move them into the vault, encrypted and verified, then delete the folder. Keeping the folder archives the engagement without moving anything.
+_Avoid_: cleanup (a cleanup item is something left on a target), wipe (a wipe clears a terminal's scrollback)
+
+**Stored files**:
+The files a close-out moved from an engagement folder into the vault, kept by their path in the folder and exported back to disk on request. Separate from Log attachments.
+_Avoid_: attachments (images on a Log entry), loot (what was taken from a target, wherever it is kept)

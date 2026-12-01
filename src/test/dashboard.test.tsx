@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -74,7 +74,7 @@ beforeEach(() => {
   m.vaultLock.mockResolvedValue(null);
   m.settingsGet.mockResolvedValue({ autoLockMinutes: 30, backupRetention: 14, machines: ["Kali (VM)", "Docker build", "Mac"], attackerIp: "", listenerPort: "", kaliUser: "kali", windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: false, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [] });
   m.backupsList.mockResolvedValue([]);
-  m.engagementFolder.mockResolvedValue({ path: "/Users/op/Raven.noindex/lab", display: "~/Raven.noindex/lab", planned: true });
+  m.engagementFolder.mockResolvedValue({ path: "/Users/op/Raven.noindex/lab", display: "~/Raven.noindex/lab", planned: true, missing: false });
   m.diskEncryption.mockResolvedValue("on");
   m.engagementsProgress.mockResolvedValue({});
   m.hostsList.mockResolvedValue([]);
@@ -408,15 +408,18 @@ describe("engagement shell", () => {
     expect(await screen.findByTestId("app-root")).toBeInTheDocument();
   });
 
-  it("archive and unarchive use engagementSetStatus", async () => {
+  it("archive and unarchive use engagementSetStatus when there is nothing to close out", async () => {
     const user = userEvent.setup();
     m.engagementSetStatus.mockImplementation(async (id, status) => {
       list = list.map((e) => (e.id === id ? { ...e, status } : e));
       return list.find((e) => e.id === id)!;
     });
+    // No engagement folder with files in it: Archive asks nothing (RAV-119).
+    m.engagementCloseOutPlan.mockResolvedValue({ folder: null, openSessions: 0 });
     mount("/e/e1");
     await user.click(await screen.findByRole("button", { name: "Archive" }));
-    expect(m.engagementSetStatus).toHaveBeenCalledWith("e1", "archived");
+    await waitFor(() => expect(m.engagementSetStatus).toHaveBeenCalledWith("e1", "archived"));
+    expect(m.engagementCloseOutPlan).toHaveBeenCalledWith("e1");
     await user.click(await screen.findByRole("button", { name: "Unarchive" }));
     expect(m.engagementSetStatus).toHaveBeenLastCalledWith("e1", "active");
   });

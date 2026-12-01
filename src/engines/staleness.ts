@@ -35,6 +35,7 @@ export type Entity =
   | "vector"
   | "payloadBuild"
   | "terminalCommand"
+  | "engagementFile"
   | "report"
   | "reportSection";
 
@@ -82,6 +83,8 @@ export const ENTITY_TABLES: Record<Entity, readonly string[]> = {
   payloadBuild: ["payload_builds"],
   /** A typed terminal command line (Rust writes these; the webview never reads them). */
   terminalCommand: ["terminal_commands"],
+  /** A file a close-out moved from the engagement folder into the vault (RAV-119), with its chunks. */
+  engagementFile: ["engagement_files", "engagement_file_chunks"],
   report: ["reports"],
   reportSection: ["report_sections"],
 };
@@ -167,6 +170,8 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   fk("reports", "engagement_id", "engagements", "cascade"),
   fk("report_sections", "report_id", "reports", "cascade"),
   fk("terminal_commands", "engagement_id", "engagements", "cascade"),
+  fk("engagement_files", "engagement_id", "engagements", "cascade"),
+  fk("engagement_file_chunks", "file_id", "engagement_files", "cascade"),
 ];
 
 type Also = readonly { entity: Entity; change: Change }[];

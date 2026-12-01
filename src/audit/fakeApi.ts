@@ -12,7 +12,7 @@ import type { Api } from "../lib/api";
 import type { ChecklistItem, EntryTick, EntryTicks } from "../types/checklist";
 import type { AttemptService, Credential, CredentialInput, TriedPair, Username, UsernameInput } from "../types/credentials";
 import type { GoalRef } from "../engines/checklist";
-import type { EngagementInput } from "../types/engagement";
+import type { EngagementInput, SkippedFile, StoredFile } from "../types/engagement";
 import { BOARD_COLUMNS, type Host, type HostInput } from "../types/host";
 import type { NvdRecord } from "../types/findings";
 import { RavenError } from "../types/errors";
@@ -44,8 +44,67 @@ export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   seq = 0;
   fakeTerminal.reset();
   folders.clear();
-  // The lab has had a session, so its folder is stored; every other engagement's is still planned.
-  if (db.engagements.some((e) => e.id === "e-lab")) pickFolder("e-lab");
+  folderFiles.clear();
+  storedFiles.clear();
+  closedOut.clear();
+  // The lab has had a session, so its folder is stored; every other engagement's is still planned. Its tools have
+  // written a few files there, for the close-out prompt (RAV-119).
+  if (db.engagements.some((e) => e.id === "e-lab")) {
+    pickFolder("e-lab");
+    folderFiles.set("e-lab", structuredClone(LAB_FOLDER_FILES));
+  }
+  // The archived client engagement was closed out: its files are in the vault.
+  if (db.engagements.some((e) => e.id === "e-old")) {
+    pickFolder("e-old");
+    closedOut.add("e-old");
+    storedFiles.set("e-old", OLD_STORED_FILES.map((f, i) => ({ ...f, id: `ef-old-${i + 1}`, storedAt: AUDIT_NOW - 40 * 86_400_000 })));
+  }
+}
+
+/** A file in a fake engagement folder (engagement_files.rs `Entry`, or a `Skipped` one over the limit). */
+interface FolderFile {
+  path: string;
+  size: number;
+  kind: "file" | "symlink" | "other";
+  linkTarget?: string;
+}
+/** engagement_files.rs `MAX_FILE_BYTES` and `LARGE_TOTAL_BYTES`. */
+const MAX_FILE_BYTES = 200 * 1024 * 1024;
+const LARGE_TOTAL_BYTES = 1024 * 1024 * 1024;
+const LAB_FOLDER_FILES: FolderFile[] = [
+  { path: "nmap/full-tcp.nmap", size: 18_432, kind: "file" },
+  { path: "nmap/full-tcp.xml", size: 96_210, kind: "file" },
+  { path: "loot/web/config.php.bak", size: 2_048, kind: "file" },
+  { path: "loot/linpeas.txt", size: 412_660, kind: "file" },
+  { path: "wordlist", size: 0, kind: "symlink", linkTarget: "/usr/share/wordlists/rockyou.txt" },
+  { path: "captures/smb.pcap", size: 268_435_456, kind: "file" },
+];
+const OLD_STORED_FILES: Omit<StoredFile, "id" | "storedAt">[] = [
+  { path: "burp/contoso-www.xml", size: 3_481_221, kind: "file", linkTarget: null },
+  { path: "gobuster/www.txt", size: 6_144, kind: "file", linkTarget: null },
+  { path: "nmap/external.nmap", size: 9_870, kind: "file", linkTarget: null },
+  { path: "screenshots/login-bypass.png", size: 241_337, kind: "file", linkTarget: null },
+];
+/** What tools wrote to each stored engagement folder, by engagement id. */
+const folderFiles = new Map<string, FolderFile[]>();
+/** engagement_files: what close-outs moved into the vault, by engagement id. */
+const storedFiles = new Map<string, StoredFile[]>();
+/** Engagements whose stored folder a close-out deleted, until a session makes it again. */
+const closedOut = new Set<string>();
+/** The audit's stand-in for a running session (`?sessions=1`), since the fake terminal starts with none. */
+const fakeOpenSessions = (engagementId: string) => {
+  const asked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("sessions");
+  return fakeTerminal.list(engagementId).length + (asked ? Number(asked) : 0);
+};
+
+/** engagement_files.rs `scan`: what would move, and what won't. */
+function scanFolder(engagementId: string): { moving: FolderFile[]; skipped: SkippedFile[] } {
+  const all = [...(folderFiles.get(engagementId) ?? [])].sort((a, b) => a.path.localeCompare(b.path));
+  const moving = all.filter((f) => f.kind === "symlink" || (f.kind === "file" && f.size <= MAX_FILE_BYTES));
+  const skipped: SkippedFile[] = all
+    .filter((f) => !moving.includes(f))
+    .map((f) => ({ path: f.path, size: f.kind === "other" ? 0 : f.size, reason: f.kind === "other" ? "notAFile" : "tooLarge" }));
+  return { moving, skipped };
 }
 /** Engagement folders stored by a first session (engagements.rs `folder`), by engagement id, as paths under home. */
 const folders = new Map<string, string>();
@@ -369,6 +428,7 @@ function dropHosts(ids: Set<string>): void {
 }
 
 function dropEngagement(id: string): void {
+  storedFiles.delete(id);
   const mine = <T extends { engagementId: string; id: string }>(rows: T[]) => new Set(rows.filter((r) => r.engagementId === id).map((r) => r.id));
   dropHosts(mine(db.hosts));
   dropLogEntries(mine(db.log));
@@ -874,7 +934,62 @@ const base = {
   engagementSetCapture: async (id: string, on: boolean) => clone(assign(find(db.engagements, id), { captureOn: on }, { updatedAt: now() })),
   engagementFolder: async (id: string) => {
     const { rest, stored } = plannedFolder(id);
-    return { path: `${FAKE_HOME}/${rest}`, display: `~/${rest}`, planned: !stored };
+    return { path: `${FAKE_HOME}/${rest}`, display: `~/${rest}`, planned: !stored, missing: stored && closedOut.has(id) };
+  },
+  engagementCloseOutPlan: async (id: string) => {
+    engagementMustExist(id);
+    const openSessions = fakeOpenSessions(id);
+    const rest = folders.get(id);
+    const { moving, skipped } = scanFolder(id);
+    if (!rest || (moving.length === 0 && skipped.length === 0)) return { folder: null, openSessions };
+    const bytes = moving.reduce((n, f) => n + f.size, 0);
+    const stored = new Set((storedFiles.get(id) ?? []).map((f) => f.path));
+    return {
+      folder: {
+        path: `${FAKE_HOME}/${rest}`, display: `~/${rest}`, files: moving.length, bytes, large: bytes > LARGE_TOTAL_BYTES,
+        skipped, alreadyStored: moving.filter((f) => stored.has(f.path)).map((f) => f.path),
+      },
+      openSessions,
+    };
+  },
+  engagementCloseOut: async (id: string) => {
+    engagementMustExist(id);
+    const sessions = fakeOpenSessions(id);
+    if (sessions > 0) {
+      throw new RavenError(
+        "conflict",
+        `Close this engagement's open terminal ${sessions === 1 ? "session" : `${sessions} sessions`} first: Raven won't move files a running tool may still be writing.`,
+      );
+    }
+    if (!folders.has(id)) throw new RavenError("conflict", "This engagement has no engagement folder to move.");
+    const { moving } = scanFolder(id);
+    const kept = storedFiles.get(id) ?? [];
+    const clashes = moving.filter((f) => kept.some((k) => k.path === f.path)).map((f) => f.path);
+    if (clashes.length) throw new RavenError("conflict", `Already stored in the vault from an earlier close-out, so nothing was moved: ${clashes.join(", ")}.`);
+    const added: StoredFile[] = moving.map((f) => ({
+      id: nid("ef"), path: f.path, kind: f.kind === "symlink" ? "symlink" : "file", size: f.kind === "symlink" ? 0 : f.size,
+      linkTarget: f.linkTarget ?? null, storedAt: now(),
+    }));
+    storedFiles.set(id, [...kept, ...added].sort((a, b) => a.path.localeCompare(b.path)));
+    folderFiles.delete(id);
+    closedOut.add(id);
+    const engagement = clone(assign(find(db.engagements, id), { status: "archived" as const }, { updatedAt: now() }));
+    return { engagement, stored: added.length, bytes: added.reduce((n, f) => n + f.size, 0), folderError: null };
+  },
+  engagementFilesList: async (engagementId: string) => clone(storedFiles.get(engagementId) ?? []),
+  engagementFilesExport: async (engagementId: string, ids: string[] | null, folder: string) => {
+    const all = storedFiles.get(engagementId) ?? [];
+    const files = ids === null ? all : all.filter((f) => ids.includes(f.id));
+    if (files.length === 0 || (ids !== null && files.length !== ids.length)) throw notFound();
+    const [one] = files;
+    if (files.length === 1 && one) return { path: `${folder}/${one.path.split("/").pop()}`, written: 1, skipped: [] };
+    // engagement_files.rs `export`: a path under a stored symlink is skipped, the rest written.
+    const links = files.filter((f) => f.kind === "symlink").map((f) => `${f.path}/`);
+    const skipped = files
+      .filter((f) => links.some((l) => f.path.startsWith(l)))
+      .map((f) => ({ path: f.path, blockedBy: "symlink" as const }));
+    const name = (folders.get(engagementId) ?? folderSlug(find(db.engagements, engagementId).name)).split("/").pop();
+    return { path: `${folder}/${name}`, written: files.length - skipped.length, skipped };
   },
   engagementSetClearTerminalOnLock: async (id: string, on: boolean) =>
     clone(assign(find(db.engagements, id), { clearTerminalOnLock: on }, { updatedAt: now() })),
@@ -1524,6 +1639,7 @@ const base = {
     const host = hostId ? find(db.hosts, hostId) : null;
     if (host && host.engagementId !== engagementId) throw invalid("hostId", "that host belongs to another engagement");
     pickFolder(engagementId);
+    closedOut.delete(engagementId);
     return fakeTerminal.spawn(engagementId, hostId, host?.name ?? null, onOutput);
   },
   terminalList: async (engagementId: string) => fakeTerminal.list(engagementId),

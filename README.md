@@ -42,7 +42,7 @@ export PATH="$HOME/zig:$PATH"               # add this line to your shell's rc f
 zig version                                 # 0.17.1
 ```
 
-The terminal's sessions start in the engagement folder, `~/Raven.noindex/<engagement>/` on macOS and `~/Raven/<engagement>/` on Linux: an ordinary, unencrypted folder for the files your tools write, outside the vault. Only full-disk encryption protects it, so Settings warns when FileVault (macOS) or LUKS (Linux) is off or can't be checked. On macOS, Raven also keeps each engagement folder out of Time Machine backups, and the `.noindex` name keeps Spotlight from indexing it. Engagement folders made in `~/Raven` before that stay where they are, and Spotlight still indexes them.
+The terminal's sessions start in the engagement folder, `~/Raven.noindex/<engagement>/` on macOS and `~/Raven/<engagement>/` on Linux: an ordinary, unencrypted folder for the files your tools write, outside the vault. Only full-disk encryption protects it, so Settings warns when FileVault (macOS) or LUKS (Linux) is off or can't be checked. On macOS, Raven also keeps each engagement folder out of Time Machine backups, and the `.noindex` name keeps Spotlight from indexing it. Engagement folders made in `~/Raven` before that stay where they are, and Spotlight still indexes them. When you archive an engagement whose folder has files in it, Raven offers to move them into the vault, encrypted and checked, and then delete the folder; files over 200 MiB stay behind and are listed first. An archived engagement's stored files are in Edit engagement, where you can export one or all of them to a folder you pick.
 
 ### Installing on Kali
 

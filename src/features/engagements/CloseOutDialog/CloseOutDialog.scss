@@ -1,0 +1,68 @@
+@use "@/styles/abstracts/index" as *;
+
+// The close-out prompt (RAV-119): the question, the folder, then what won't move and what blocks the move.
+@layer features {
+  .close-out {
+    display: grid;
+    gap: var(--space-md);
+  }
+
+  .close-out__question {
+    @include type(body);
+    color: var(--fg);
+  }
+
+  .close-out__path {
+    @include type(code);
+    color: var(--fg-2);
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+
+  .close-out__note {
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  .close-out__group {
+    display: grid;
+    gap: var(--space-sm);
+  }
+
+  .close-out__list {
+    display: grid;
+    max-height: 12rem;
+    overflow-y: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .close-out__item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-md);
+    padding: var(--space-xs) var(--space-sm);
+
+    & + & {
+      border-top: 1px solid var(--line);
+    }
+  }
+
+  .close-out__item-path {
+    @include truncate;
+    @include type(code);
+    color: var(--fg-2);
+  }
+
+  .close-out__item-meta {
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  .close-out__warning,
+  .close-out__error {
+    @include type(meta);
+    color: var(--warn);
+  }
+}
