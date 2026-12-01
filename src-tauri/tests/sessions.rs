@@ -11,22 +11,29 @@ use std::time::{Duration, Instant};
 use raven_lib::terminal::memory::MemoryUse;
 use raven_lib::terminal::{SCROLLBACK_MAX_BYTES, Screen, Size};
 use raven_lib::terminal::session::{
-    CaptureSink, Faults, FinishedCommand, HistorySink, OnRead, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
-    SessionManager, ShellConfig, SpawnRequest,
+    BATCH_INTERVAL, CaptureSink, Faults, FinishedCommand, HistorySink, OnRead, OutputSink, PinnedHost, SessionEvents, SessionId,
+    SessionInfo, SessionManager, ShellConfig, SpawnRequest,
 };
 
+/// A message the session sent, with when it was sent.
+type Sent = (Instant, Vec<u8>);
+
 #[derive(Clone, Default)]
-struct Buffer(Arc<Mutex<Vec<Vec<u8>>>>);
+struct Buffer(Arc<Mutex<Vec<Sent>>>);
 
 impl Buffer {
     fn messages(&self) -> Vec<Vec<u8>> {
-        self.0.lock().unwrap().clone()
+        self.0.lock().unwrap().iter().map(|(_, bytes)| bytes.clone()).collect()
+    }
+
+    fn sent_at(&self) -> Vec<Instant> {
+        self.0.lock().unwrap().iter().map(|(at, _)| *at).collect()
     }
 }
 
 impl OutputSink for Buffer {
     fn send(&mut self, bytes: Vec<u8>) -> bool {
-        self.0.lock().unwrap().push(bytes);
+        self.0.lock().unwrap().push((Instant::now(), bytes));
         true
     }
 }
@@ -355,6 +362,10 @@ fn active_rows_are_the_sessions_screen_one_row_each() {
     assert!(r.manager.active_rows(&session.id).is_err());
 }
 
+/// Output is held a batch interval from its first byte, then sent as one message (docs/specs/terminal.md: batched every
+/// 5–16 ms). Checked by when the messages were sent, not by how many there are: a loaded machine only spaces them
+/// further apart, and makes more of them while the session thread works through 2000 reads, where one message per
+/// read sends many within a batch interval of each other (RAV-194).
 #[test]
 fn output_arrives_in_batches_not_one_message_per_read() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
@@ -362,13 +373,48 @@ fn output_arrives_in_batches_not_one_message_per_read() {
     r.wait_prompt(&session);
     let before = out.messages().len();
     r.run(&session, "for i in {1..2000}; do echo line-$i; done");
+    // Waits on the messages, not on the screen: a screen read queues behind every read the session thread has yet to
+    // get to, and on a loaded machine that can be all 2000. Slow is fine; output that stops coming fails.
+    const END: &[u8] = b"line-2000\r\n";
+    let mut seen = before;
+    let mut progress = Instant::now();
+    let last = loop {
+        let messages = out.messages();
+        let mut stream = Vec::new();
+        let end = messages[before..].iter().position(|m| {
+            // Across the messages: the line may be split between two.
+            stream.extend_from_slice(m);
+            let tail = &stream[stream.len().saturating_sub(m.len() + END.len())..];
+            tail.windows(END.len()).any(|w| w == END)
+        });
+        if let Some(at) = end {
+            break before + at;
+        }
+        if messages.len() > seen {
+            seen = messages.len();
+            progress = Instant::now();
+        }
+        assert!(
+            progress.elapsed() < Duration::from_secs(15),
+            "output stopped before the loop's end; screen:\n{}",
+            r.text(&session)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
     r.wait_for(&session, "the loop's end", |text| text.contains("\nline-2000\n"));
-    std::thread::sleep(Duration::from_millis(50));
-    let messages = out.messages().len() - before;
-    let bytes: usize = out.messages()[before..].iter().map(Vec::len).sum();
+    let messages = &out.messages()[before..=last];
+    let bytes: usize = messages.iter().map(Vec::len).sum();
     assert!(bytes > 2000 * 8, "only {bytes} bytes arrived");
-    // 2000 lines would be hundreds of reads; batching every 8 ms makes them a handful of messages.
-    assert!(messages < 200, "{messages} messages for {bytes} bytes");
+    // 2000 lines are hundreds of reads, most well within a batch interval of the last; batched, no two messages are.
+    let sent_at = &out.sent_at()[before..=last];
+    let gaps: Vec<Duration> = sent_at.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let short = gaps.iter().filter(|gap| **gap < BATCH_INTERVAL).count();
+    assert!(
+        short == 0,
+        "{short} of {} messages for {bytes} bytes came within {BATCH_INTERVAL:?} of the one before; shortest {:?}",
+        messages.len(),
+        gaps.iter().min()
+    );
     r.manager.close(&session.id).unwrap();
 }
 
