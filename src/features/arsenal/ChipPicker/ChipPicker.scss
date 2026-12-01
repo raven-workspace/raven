@@ -39,6 +39,12 @@
     min-width: 20rem;
   }
 
+  // As wide as the longest option, so a host's full name shows (the Target picker's button shows its short name).
+  .chip-picker__list--fit {
+    width: max-content;
+    max-width: 32rem;
+  }
+
   // The active option (pointer or arrow keys) has the accent wash and the 2px accent bar.
   .chip-picker__option {
     display: grid;

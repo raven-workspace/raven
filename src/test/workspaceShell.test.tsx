@@ -151,6 +151,23 @@ describe("workspace shell", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/e/e1/h/h2");
     expect(await screen.findByRole("button", { name: "Target: web01" })).toBeVisible();
   });
+
+  it("a long host name shows short in the Target button, its tab and the Explorer, and in full in the Target list", async () => {
+    const long = "web-portal-dmz-frontend-01.dmz.acme.corp";
+    m.hostsList.mockResolvedValue([host("h1", "forge", "10.10.11.42"), host("h3", long, "10.10.20.15")]);
+    renderAt("/e/e1/h/h3");
+    const button = await screen.findByRole("button", { name: "Target: web-portal-dmz-frontend-01" });
+    expect(button).toHaveTextContent("web-portal-dmz-frontend-01");
+    expect(button).not.toHaveTextContent(long);
+    expect(screen.getByRole("tab", { name: "web-portal-dmz-frontend-01" })).toBeVisible();
+    const explorer = screen.getByRole("complementary", { name: "Explorer" });
+    const row = await within(explorer).findByRole("button", { name: /^web-portal-dmz-frontend-01, 10\.10\.20\.15/ });
+    expect(row).toHaveTextContent("web-portal-dmz-frontend-01");
+    expect(row).not.toHaveTextContent(long);
+    expect(screen.queryByText(long)).toBeNull();
+    await userEvent.click(button);
+    expect(within(screen.getByRole("listbox", { name: "Hosts" })).getByRole("option", { name: new RegExp(long.replace(/\./g, "\\.")) })).toBeVisible();
+  });
 });
 
 describe("the rail (design §1.2)", () => {
