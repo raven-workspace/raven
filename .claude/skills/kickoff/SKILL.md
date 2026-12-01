@@ -86,7 +86,12 @@ Every PR goes through review before the owner sees it ([`docs/agents/review-loop
    - a finding needs the owner, or this was round 3: go to _Escalate_;
    - otherwise send the open findings, as the reviewer listed them, to the implementer: `orca orchestration send --to dispatch:<implementer> --subject "Review round <r>: PR #<pr>" --body-file <file>`.
 4. **Implementer reports its fixes pushed:** send the reviewer the next round: `orca orchestration send --to dispatch:<reviewer> --subject "Re-review PR #<pr>" --body "Round <r+1> of at most 3. Re-review PR #<pr> as .claude/skills/review-pr/SKILL.md describes."`
-5. **Ready.** Confirm every check passed: `gh pr checks <pr>` (wait with `--watch` while any are pending). A failed check goes to the implementer as a finding, as in 3, and the next round follows. When all are green:
+5. **Ready.** Before the label, confirm all three, and send any failure to the implementer as a finding, as in 3; the next round follows:
+   - **CI:** every check passed: `gh pr checks <pr>` (wait with `--watch` while any are pending).
+   - **Mergeable:** `gh pr view <pr> --json mergeable` reports `MERGEABLE`. `gh pr checks` passes on a PR that conflicts with `develop`, so check this separately.
+   - **Mockup, for a UI PR:** open the PR's Evidence screens (Linear-hosted images through `extract_images`) and look at each one yourself beside its `rendered/` mockup at 1440px. Placement and proportion must match the mockup, in every state the PR shows (such as the terminal open and closed). A clean review doesn't replace this look. A difference the mockup doesn't settle goes to _Escalate_ instead.
+
+   When all three hold:
 
    ```sh
    gh pr edit <pr> --add-label ready-to-merge
