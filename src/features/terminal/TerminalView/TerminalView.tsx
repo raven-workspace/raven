@@ -10,6 +10,7 @@ import "@xterm/xterm/css/xterm.css";
 import { hasUserinfo, isWebUrl, maskPassword } from "../../../engines/terminal/webUrl";
 import { binaryBytes, concatBytes, sendInOrder, textBytes } from "../../../engines/terminal/sendInOrder";
 import { copyPlain, copySecret } from "../../../lib/clipboard";
+import { MASK } from "../../credentials/MaskedSecret/MaskedSecret";
 import { paneKeyRoute } from "../../../lib/shortcuts";
 import { cx } from "../../../lib/cx";
 import { api } from "../../../lib/api";
@@ -227,7 +228,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       new WebLinksAddon((_event, uri) => {
         if (!isWebUrl(uri)) return;
         (hasUserinfo(uri) ? copySecret(uri) : copyPlain(uri)).then(() => {
-          if (!disposed) onLinkCopiedRef.current(maskPassword(uri));
+          if (!disposed) onLinkCopiedRef.current(maskPassword(uri, MASK));
         }, reportError);
       }),
     );

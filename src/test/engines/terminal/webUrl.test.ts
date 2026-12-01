@@ -52,15 +52,15 @@ describe("hasUserinfo", () => {
 });
 
 describe("maskPassword", () => {
-  it("shows the password as **** and keeps everything else as written", () => {
-    expect(maskPassword("http://user:s3cr%23t@192.0.2.10:8080/a%20b/?q=1#f")).toBe("http://user:****@192.0.2.10:8080/a%20b/?q=1#f");
-    expect(maskPassword("https://:pass@192.0.2.10")).toBe("https://:****@192.0.2.10");
-    expect(maskPassword("http://a:b@c@192.0.2.10/")).toBe("http://a:****@192.0.2.10/");
+  it("replaces only the password with the mask and keeps everything else as written", () => {
+    expect(maskPassword("http://user:s3cr%23t@192.0.2.10:8080/a%20b/?q=1#f", "****")).toBe("http://user:****@192.0.2.10:8080/a%20b/?q=1#f");
+    expect(maskPassword("https://:pass@192.0.2.10", "****")).toBe("https://:****@192.0.2.10");
+    expect(maskPassword("http://a:b@c@192.0.2.10/", "****")).toBe("http://a:****@192.0.2.10/");
   });
 
   it("leaves a URL with no password alone", () => {
     for (const uri of ["http://user@192.0.2.10/", "http://192.0.2.10/", "http://192.0.2.10/?u=a:b@c", "ftp://user:pass@192.0.2.10/"]) {
-      expect(maskPassword(uri)).toBe(uri);
+      expect(maskPassword(uri, "****")).toBe(uri);
     }
   });
 });

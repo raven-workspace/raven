@@ -21,20 +21,21 @@ function userinfoOf(uri: string): { start: number; text: string } | null {
 
 /**
  * Whether an http(s) URL carries credentials (RAV-128): a username, with or without a password, as in
- * `http://user:pass@10.0.0.5/` or `http://user@10.0.0.5/`. A clicked link that does is copied as a secret.
+ * `http://user:pass@192.0.2.5/` or `http://user@192.0.2.5/`. A clicked link that does is copied as a secret.
  */
 export function hasUserinfo(uri: string): boolean {
   return isWebUrl(uri) && userinfoOf(uri) !== null;
 }
 
 /**
- * The URL as written with its password, if any, shown as `****` (RAV-128), the way pip prints an index URL that
- * carries one: `http://user:****@10.0.0.5/`. The username and the rest stay as written.
+ * The URL as written with its password, if any, replaced by `mask` (RAV-128): `http://user:••••••••@192.0.2.5/`
+ * with Raven's `MASK`. As pip prints a URL that carries a password, only the password goes; the username and the rest
+ * stay as written. The mask is passed in so the notice uses the one mask Raven shows every secret with.
  */
-export function maskPassword(uri: string): string {
+export function maskPassword(uri: string, mask: string): string {
   const userinfo = isWebUrl(uri) ? userinfoOf(uri) : null;
   const colon = userinfo?.text.indexOf(":") ?? -1;
   if (!userinfo || colon === -1) return uri;
   const passwordStart = userinfo.start + colon + 1;
-  return `${uri.slice(0, passwordStart)}****${uri.slice(userinfo.start + userinfo.text.length)}`;
+  return `${uri.slice(0, passwordStart)}${mask}${uri.slice(userinfo.start + userinfo.text.length)}`;
 }

@@ -228,6 +228,7 @@ class FakeResizeObserver {
 
 import { PLACES_KEPT } from "../../../engines/terminal/commandBlocks";
 import { useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
+import { MASK } from "../../../features/credentials/MaskedSecret/MaskedSecret";
 import { useCaptureNoticeStore } from "../../../features/terminal/useCaptureNoticeStore";
 import { SHELL_WAIT_MS, TerminalView, type TerminalHandle } from "../../../features/terminal/TerminalView/TerminalView";
 import { makeQueryClient } from "../../../lib/queryClient";
@@ -525,21 +526,22 @@ describe("TerminalView", () => {
 
   it("copies a link with a username and password as a secret, exactly as shown, and hides the password in its notice", async () => {
     await mount();
-    const url = "http://admin:Winter2026!@10.0.0.5:8080/manager/html";
+    // The real addon links this whole: its regex stops at `!` but not at `%21`, and its check passes the userinfo.
+    const url = "http://admin:Winter%212026@192.0.2.5:8080/manager/html";
     await clickLink(url);
     expect(clipboard.copySecret).toHaveBeenCalledWith(url);
     expect(clipboard.copyPlain).not.toHaveBeenCalled();
     const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("Copied http://admin:****@10.0.0.5:8080/manager/html");
-    expect(status).not.toHaveTextContent("Winter2026!");
+    expect(status).toHaveTextContent(`Copied http://admin:${MASK}@192.0.2.5:8080/manager/html`);
+    expect(status).not.toHaveTextContent("Winter");
   });
 
   it("copies a link with only a username as a secret too", async () => {
     await mount();
-    await clickLink("http://admin@10.0.0.5/");
-    expect(clipboard.copySecret).toHaveBeenCalledWith("http://admin@10.0.0.5/");
+    await clickLink("http://admin@192.0.2.5/");
+    expect(clipboard.copySecret).toHaveBeenCalledWith("http://admin@192.0.2.5/");
     expect(clipboard.copyPlain).not.toHaveBeenCalled();
-    expect(screen.getByRole("status")).toHaveTextContent("Copied http://admin@10.0.0.5/");
+    expect(screen.getByRole("status")).toHaveTextContent("Copied http://admin@192.0.2.5/");
   });
 
   it("copies https links too", async () => {
@@ -550,7 +552,7 @@ describe("TerminalView", () => {
 
   it("copies nothing but http(s) links", async () => {
     await mount();
-    for (const uri of ["file:///etc/passwd", "javascript:alert(1)", "obsidian://open?vault=x", "ftp://10.0.0.1/", "ftp://user:pass@10.0.0.1/"]) {
+    for (const uri of ["file:///etc/passwd", "javascript:alert(1)", "obsidian://open?vault=x", "ftp://10.0.0.1/", "ftp://user:pass@192.0.2.5/"]) {
       await clickLink(uri);
     }
     expect(clipboard.copyPlain).not.toHaveBeenCalled();
