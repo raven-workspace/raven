@@ -55,6 +55,7 @@ function TargetPicker({ engagementId }: { engagementId: string }) {
       listLabel="Hosts"
       title="Pick the target host"
       align="start"
+      fit
       options={hosts.map((h) => ({ id: h.id, name: h.name, ...(h.ip ? { detail: h.ip } : {}) }))}
       value={target?.id ?? null}
       repick

@@ -27,7 +27,7 @@ const TYPEAHEAD_MS = 700;
  * (`data-flash`). In the open list the pointer moves the highlight like the arrow keys (a popup, not a pane). Until
  * the user moves it, the highlight follows `value`, so data that loads while the list is open lands on its row.
  */
-export function ChipPicker({ options, value, onPick, onMousePick, repick, label, listLabel, title, align = "end", wide, prefix, shown, warn, ref }: {
+export function ChipPicker({ options, value, onPick, onMousePick, repick, label, listLabel, title, align = "end", wide, fit, prefix, shown, warn, ref }: {
   options: ChipOption[]; value: string | null; onPick: (id: string | null) => void;
   /** Picking the option already chosen still calls `onPick` (without the flash), for a pick that also acts. */
   repick?: boolean;
@@ -39,6 +39,8 @@ export function ChipPicker({ options, value, onPick, onMousePick, repick, label,
   align?: "start" | "end";
   /** A wider list (20rem), for options with two detail cells. */
   wide?: boolean;
+  /** The list as wide as its longest option (up to 32rem), so a name the trigger shortens shows in full (Target). */
+  fit?: boolean;
   /** The trigger's small prefix ("Host"). */
   prefix: string;
   /** The value the trigger shows; unset shows an amber "Pick one". */
@@ -173,7 +175,7 @@ export function ChipPicker({ options, value, onPick, onMousePick, repick, label,
           id={listId}
           role="listbox"
           aria-label={listLabel}
-          className={cx("chip-picker__list", `chip-picker__list--${side}`, wide && "chip-picker__list--wide")}
+          className={cx("chip-picker__list", `chip-picker__list--${side}`, wide && "chip-picker__list--wide", fit && "chip-picker__list--fit")}
         >
           {options.map((o, i) => (
             <li
