@@ -982,9 +982,12 @@ const base = {
     const files = ids === null ? all : all.filter((f) => ids.includes(f.id));
     if (files.length === 0 || (ids !== null && files.length !== ids.length)) throw notFound();
     const [one] = files;
-    if (files.length === 1 && one) return { path: `${folder}/${one.path.split("/").pop()}`, written: 1 };
+    if (files.length === 1 && one) return { path: `${folder}/${one.path.split("/").pop()}`, written: 1, skipped: [] };
+    // engagement_files.rs `export`: a path under a stored symlink is skipped, the rest written.
+    const links = files.filter((f) => f.kind === "symlink").map((f) => `${f.path}/`);
+    const skipped = files.filter((f) => links.some((l) => f.path.startsWith(l))).map((f) => f.path);
     const name = (folders.get(engagementId) ?? folderSlug(find(db.engagements, engagementId).name)).split("/").pop();
-    return { path: `${folder}/${name}`, written: files.length };
+    return { path: `${folder}/${name}`, written: files.length - skipped.length, skipped };
   },
   engagementSetClearTerminalOnLock: async (id: string, on: boolean) =>
     clone(assign(find(db.engagements, id), { clearTerminalOnLock: on }, { updatedAt: now() })),

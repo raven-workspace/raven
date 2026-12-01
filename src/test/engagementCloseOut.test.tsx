@@ -183,7 +183,7 @@ describe("stored files (RAV-119)", () => {
     const user = userEvent.setup();
     m.engagementFilesList.mockResolvedValue(FILES);
     m.pickFolder.mockResolvedValue("/Users/op/Desktop");
-    m.engagementFilesExport.mockResolvedValueOnce({ path: "/Users/op/Desktop/linpeas.txt", written: 1 });
+    m.engagementFilesExport.mockResolvedValueOnce({ path: "/Users/op/Desktop/linpeas.txt", written: 1, skipped: [] });
     mountList();
     const group = await screen.findByRole("group", { name: "Stored files" });
     expect(within(group).getByText("2 files, 403 KB")).toBeInTheDocument();
@@ -193,10 +193,23 @@ describe("stored files (RAV-119)", () => {
     expect(await within(group).findByRole("status")).toHaveTextContent("Exported 1 file to /Users/op/Desktop/linpeas.txt");
     expect(m.engagementFilesExport).toHaveBeenCalledWith("e1", ["f1"], "/Users/op/Desktop");
 
-    m.engagementFilesExport.mockResolvedValueOnce({ path: "/Users/op/Desktop/forge", written: 2 });
+    m.engagementFilesExport.mockResolvedValueOnce({ path: "/Users/op/Desktop/forge", written: 2, skipped: [] });
     await user.click(within(group).getByRole("button", { name: "Export all…" }));
     expect(await within(group).findByText("Exported 2 files to /Users/op/Desktop/forge")).toBeInTheDocument();
     expect(m.engagementFilesExport).toHaveBeenLastCalledWith("e1", null, "/Users/op/Desktop");
+  });
+
+  it("names what Export all skipped because it would go through a symlink, and keeps the rest", async () => {
+    const user = userEvent.setup();
+    m.engagementFilesList.mockResolvedValue(FILES);
+    m.pickFolder.mockResolvedValue("/Users/op/Desktop");
+    m.engagementFilesExport.mockResolvedValue({ path: "/Users/op/Desktop/forge", written: 1, skipped: ["wordlist/extra.txt"] });
+    mountList();
+    const group = await screen.findByRole("group", { name: "Stored files" });
+    await user.click(within(group).getByRole("button", { name: "Export all…" }));
+    expect(await within(group).findByRole("alert")).toHaveTextContent(
+      "Exported 1 file to /Users/op/Desktop/forge. Skipped, because a folder above it is a symlink: wordlist/extra.txt",
+    );
   });
 
   it("does nothing when the picker is cancelled, and says why an export failed", async () => {

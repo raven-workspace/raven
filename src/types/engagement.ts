@@ -115,4 +115,6 @@ export interface StoredFilesExport {
   /** The file written, or the folder made for several. */
   path: string;
   written: number;
+  /** Stored paths not written because a folder above them is a symlink or a file; the rest were exported. */
+  skipped: string[];
 }

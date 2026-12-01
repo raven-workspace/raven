@@ -33,7 +33,13 @@ export function StoredFiles({ engagementId }: { engagementId: string }) {
       if (!folder) return;
       setBusy(true);
       const done = await api.engagementFilesExport(engagementId, picked ? [picked.id] : null, folder);
-      setResult({ ok: true, text: `Exported ${done.written === 1 ? "1 file" : `${done.written} files`} to ${done.path}` });
+      const exported = `Exported ${done.written === 1 ? "1 file" : `${done.written} files`} to ${done.path}`;
+      // As bsdtar does, a path that would go through a symlink is skipped and named, and the rest are exported.
+      setResult(
+        done.skipped.length === 0
+          ? { ok: true, text: exported }
+          : { ok: false, text: `${exported}. Skipped, because a folder above it is a symlink: ${done.skipped.join(", ")}` },
+      );
     } catch (e) {
       setResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
     } finally {
