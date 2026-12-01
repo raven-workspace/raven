@@ -607,6 +607,30 @@ const TIMEBOX = ".status-bar >> role=group[name='Timebox']";
 const chromeReady = (page: Page) => page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
 
 /**
+ * A log entry tab screen (`workspace-log-entry-<name>`, `-terminal` with the terminal panel open): L from the host page,
+ * the paste area focused, then `fill` pastes or types into it.
+ */
+function logEntryScreen(name: string, terminal: boolean, ready: string, fill: (page: Page, tab: Locator) => Promise<void>): Screen {
+  return {
+    id: `workspace-log-entry-${name}${terminal ? "-terminal" : ""}`, path: workspace(H), ready: `role=region[name='New log entry'] >> ${ready}`,
+    widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      if (terminal) {
+        await page.keyboard.press("Control+Backquote");
+        await page.locator(".terminal-view .xterm").waitFor();
+        await focusBody(page);
+      }
+      await page.keyboard.press("l");
+      const tab = page.getByRole("region", { name: "New log entry" });
+      await tab.getByLabel("Paste").focus();
+      await fill(page, tab);
+    },
+  };
+}
+
+/**
  * The workspace shell (`npm run tauri:overhaul`) at the window's minimum and its drawn size (design §1.1, §1.7). Run by
  * visual.spec only: audit:pixel compares the old shell, which must not move while the new one is built.
  */
@@ -693,47 +717,24 @@ export const WORKSPACE_SCREENS: Screen[] = [
   { id: "workspace-arsenal-tab", path: workspace(`${E}/arsenal`), ready: "role=main[name='Arsenal']", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-manual-tab", path: workspace(`${E}${MANUAL_LONG}`), ready: `${NOTE_PANE} article[aria-label='Zz Status Codes'] table`, widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-payloads-tab", path: workspace(`${E}/payloads`), ready: "role=main[name='Payloads']", widths: [1100, 1440], setup: chromeReady },
-  // The log entry tab (design §2.5), as on the Log entry tab artboard: an HTTP request pasted, Target linked.
-  {
-    id: "workspace-log-entry-tab", path: workspace(H), ready: "role=region[name='New log entry'] >> role=radio[name=/^HTTP/][checked]",
-    widths: [1100, 1440],
-    setup: async (page) => {
-      await chromeReady(page);
-      await focusBody(page);
-      await page.keyboard.press("l");
-      await page.getByRole("region", { name: "New log entry" }).getByLabel("Paste").waitFor();
-      await page.keyboard.insertText(LOG_ENTRY_HTTP);
-    },
-  },
-  // A screenshot pasted into the log entry tab: the preview spans the paste area's width from the top, and the paste
-  // area is as tall as the right column with its Caption and "Saved as", never the whole tab (owner override of §2.5,
+  // The log entry tab (design §2.5), as on the Log entry tab artboard: an HTTP request pasted, Target linked; then a
+  // screenshot (Caption and "Saved as" in the right column, the preview spanning the paste area's width from the top)
+  // and a flag (local.txt / proof.txt in the right column). Each with the terminal closed, then open as the artboard
+  // draws it: the paste area is as tall as the right column either way, never the whole tab (owner override of §2.5,
   // RAV-117).
-  {
-    id: "workspace-log-entry-screenshot", path: workspace(H), ready: "role=region[name='New log entry'] >> img[alt='Pasted screenshot']",
-    widths: [1100, 1440],
-    setup: async (page) => {
-      await chromeReady(page);
-      await focusBody(page);
-      await page.keyboard.press("l");
-      await page.getByRole("region", { name: "New log entry" }).getByLabel("Paste").focus();
+  ...[false, true].flatMap((terminal) => [
+    logEntryScreen("tab", terminal, "role=radio[name=/^HTTP/][checked]", async (page) => {
+      await page.keyboard.insertText(LOG_ENTRY_HTTP);
+    }),
+    logEntryScreen("screenshot", terminal, "img[alt='Pasted screenshot']", async (page, tab) => {
       await pasteImage(page, AUDIT_PNGS.hd.base64);
-      await page.getByRole("region", { name: "New log entry" }).getByRole("textbox", { name: "Caption" }).fill("Upload form accepts a PHP file");
-    },
-  },
-  // A flag typed into the log entry tab: local.txt / proof.txt in the right column, the paste area as tall as it (RAV-117).
-  {
-    id: "workspace-log-entry-flag", path: workspace(H), ready: "role=region[name='New log entry'] >> role=group[name='Flag file']",
-    widths: [1100, 1440],
-    setup: async (page) => {
-      await chromeReady(page);
-      await focusBody(page);
-      await page.keyboard.press("l");
-      const tab = page.getByRole("region", { name: "New log entry" });
-      await tab.getByLabel("Paste").waitFor();
+      await tab.getByRole("textbox", { name: "Caption" }).fill("Upload form accepts a PHP file");
+    }),
+    logEntryScreen("flag", terminal, "role=group[name='Flag file']", async (page, tab) => {
       await page.keyboard.insertText("4f1c2e9b7a3d8c6e5b0a9f8e7d6c5b4a");
       await tab.getByRole("radio", { name: /^Flag/ }).click();
-    },
-  },
+    }),
+  ]),
   // The terminal panel (design §2.3) under the host page, shown with ^`: one audit session pinned to the Target, its
   // greeting drawn, the pane focused. Then maximized with ^⇧M from the page, over the editor.
   {
