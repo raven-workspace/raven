@@ -7,9 +7,9 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { isWebUrl } from "../../../engines/terminal/webUrl";
+import { hasUserinfo, isWebUrl, maskPassword } from "../../../engines/terminal/webUrl";
 import { binaryBytes, concatBytes, sendInOrder, textBytes } from "../../../engines/terminal/sendInOrder";
-import { copyPlain } from "../../../lib/clipboard";
+import { copyPlain, copySecret } from "../../../lib/clipboard";
 import { paneKeyRoute } from "../../../lib/shortcuts";
 import { cx } from "../../../lib/cx";
 import { api } from "../../../lib/api";
@@ -221,12 +221,13 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     term.loadAddon(serialize);
     // Links in target output are untrusted (SR-2), so clicking one copies it and never opens it (RAV-125): the app
     // may open no web URL. Only http(s) URLs are copied, exactly as the output shows them. Without a handler the
-    // addon would `window.open` it.
+    // addon would `window.open` it. A URL with credentials in it (`user:pass@`, or only `user@`) is copied as a secret,
+    // so the clipboard is wiped when the vault locks, and its notice hides the password (RAV-128).
     term.loadAddon(
       new WebLinksAddon((_event, uri) => {
         if (!isWebUrl(uri)) return;
-        copyPlain(uri).then(() => {
-          if (!disposed) onLinkCopiedRef.current(uri);
+        (hasUserinfo(uri) ? copySecret(uri) : copyPlain(uri)).then(() => {
+          if (!disposed) onLinkCopiedRef.current(maskPassword(uri));
         }, reportError);
       }),
     );
