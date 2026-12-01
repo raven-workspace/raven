@@ -1,6 +1,7 @@
 import { MagnifyingGlass } from "@phosphor-icons/react";
 import { useMatch, useNavigate } from "react-router";
 import { cx } from "../../../lib/cx";
+import { shortHostLabel } from "../../../lib/hostName";
 import { hasNativeTitleBar } from "../../../lib/platform";
 import { ariaKeys, SHORTCUTS } from "../../../lib/shortcuts";
 import { Button, Kbd, KeyText } from "../../../ui/index";
@@ -36,7 +37,8 @@ function EngagementPicker({ engagementId }: { engagementId: string }) {
 }
 
 /**
- * The Target picker: the host in view, kept on pages with no host. Picking a host makes it Target (so the Explorer
+ * The Target picker: the host in view, kept on pages with no host. The button names it by its short name, as the
+ * Explorer does; the list gives each host's full name, with its IP. Picking a host makes it Target (so the Explorer
  * selects it) and opens its page, even when it already is Target and a page with no host is in view.
  */
 function TargetPicker({ engagementId }: { engagementId: string }) {
@@ -44,11 +46,12 @@ function TargetPicker({ engagementId }: { engagementId: string }) {
   const hosts = useHosts(engagementId).data ?? [];
   const targetId = useTargetStore((s) => s.byEngagement[engagementId] ?? null);
   const target = hosts.find((h) => h.id === targetId);
+  const shown = target ? shortHostLabel(target) : null;
   return (
     <ChipPicker
       prefix="Target"
-      {...(target ? { shown: target.name } : {})}
-      label={target ? `Target: ${target.name}` : "Target"}
+      {...(shown ? { shown } : {})}
+      label={shown ? `Target: ${shown}` : "Target"}
       listLabel="Hosts"
       title="Pick the target host"
       align="start"

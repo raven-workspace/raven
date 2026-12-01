@@ -2,6 +2,7 @@ import { X } from "@phosphor-icons/react";
 import { useEffect, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { boardRoute, pageOf, routeKey, type EditorTab, type TabPage } from "../../../engines/tabs";
+import { shortHostLabel } from "../../../lib/hostName";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { IconButton } from "../../../ui/index";
@@ -26,14 +27,18 @@ const FOLLOW = { selected: '.editor-tabs__tab[data-selected="true"]', items: ".e
 const REFERENCE_LABELS = { arsenal: "Arsenal", manual: "Manual", payloads: "Payloads" } as const;
 
 /**
- * Each tab's label, read from the vault (never from storage): the host's name, "Notes: " and the host's name (or the
- * engagement's), the finding's title, the section's name. Until the vault answers, the kind of page stands in.
+ * Each tab's label, read from the vault (never from storage): the host's short name as the Explorer gives it, "Notes: "
+ * and that name (or the engagement's), the finding's title, the section's name. Until the vault answers, the kind of
+ * page stands in.
  */
 function useLabels(engagementId: string) {
   const engagement = useEngagement(engagementId).data;
   const hosts = useHosts(engagementId);
   const findings = useFindings(engagementId);
-  const hostName = (id: string) => hosts.data?.find((h) => h.id === id)?.name;
+  const hostName = (id: string) => {
+    const host = hosts.data?.find((h) => h.id === id);
+    return host && shortHostLabel(host);
+  };
   const label = (page: TabPage | null): string => {
     if (!page) return "Page";
     switch (page.kind) {

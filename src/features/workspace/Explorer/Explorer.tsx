@@ -4,7 +4,7 @@ import { useMatch, useNavigate } from "react-router";
 import { logRows, noteRows, serviceRows, type ScopeRow } from "../../../engines/explorer/index";
 import { sortFindingsBySeverity } from "../../../engines/findings/index";
 import { cx } from "../../../lib/cx";
-import { shortHostName } from "../../../lib/hostName";
+import { shortHostLabel } from "../../../lib/hostName";
 import { SHORTCUTS, type Keys } from "../../../lib/shortcuts";
 import type { Host } from "../../../types/host";
 import { Chip, Collapse, DisclosureCaret, IconButton, labelClass } from "../../../ui/index";
@@ -22,9 +22,6 @@ import { useTargetStore } from "../useTargetStore";
 import "./Explorer.scss";
 
 const NO_HOSTS: Host[] = [];
-/** Rows name a host by its short name, as the host rows do ("forge", not "forge.lab.local"). */
-const shortName = (h: Host) => shortHostName(h.name);
-
 
 /** One group: its label with a count, the Plus button on the right edge, then its rows. */
 function Group({ label, count, add, addKeys, onAdd, children }: {
@@ -61,7 +58,7 @@ function HostRow({ host, services, selected, onSelect }: {
   const open = useExplorerStore((s) => s.expanded[host.id] === true);
   const toggleHost = useExplorerStore((s) => s.toggleHost);
   const servicesId = useId();
-  const name = shortName(host) || host.ip || host.id;
+  const name = shortHostLabel(host);
   // Named name first ("forge, 10.10.11.42, Privilege escalation, user access"), not by the glyph that leads the row.
   const label = [name, host.ip, COLUMN_LABELS[host.boardColumn], host.access !== "none" && `${host.access} access`]
     .filter(Boolean)
@@ -134,8 +131,8 @@ export function Explorer({ engagementId }: { engagementId: string }) {
   const setAddingHost = useExplorerStore((s) => s.setAddingHost);
   const openLogEntry = useLogEntryStore((s) => s.openLogEntry);
 
-  const notesList = useMemo(() => noteRows(hosts, notes ?? [], shortName), [hosts, notes]);
-  const logsList = useMemo(() => logRows(hosts, log ?? [], shortName), [hosts, log]);
+  const notesList = useMemo(() => noteRows(hosts, notes ?? [], shortHostLabel), [hosts, notes]);
+  const logsList = useMemo(() => logRows(hosts, log ?? [], shortHostLabel), [hosts, log]);
   const findingsList = useMemo(() => sortFindingsBySeverity(findings ?? []), [findings]);
   const hostPath = (hostId: string) => `/e/${engagementId}/h/${hostId}`;
 
