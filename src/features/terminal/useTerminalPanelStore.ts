@@ -2,9 +2,11 @@ import { create } from "zustand";
 import {
   clampPanelHeight,
   clampSplitWidth,
+  activeSession,
   PANEL_HEIGHT,
   panesAfterClose,
   panesAfterSelect,
+  sessionForTarget,
   SPLIT_WIDTH,
   type Pane,
 } from "../../engines/terminal/panel";
@@ -13,6 +15,7 @@ import { forgetBracketedPaste } from "./bracketedPaste";
 import { api } from "../../lib/api";
 import { RavenError } from "../../types/errors";
 import type { SessionInfo } from "../../types/terminal";
+import { useTargetStore } from "../workspace/useTargetStore";
 
 export const PANEL_SHOWN_KEY = "raven.terminal.shown";
 export const PANEL_HEIGHT_KEY = "raven.terminal.height";
@@ -51,13 +54,14 @@ function store(key: string, value: string) {
 export interface EngagementSessions {
   /** Its open sessions in tab order, oldest first. */
   sessions: SessionInfo[];
-  /** The session the main pane shows: the selected terminal tab's. */
+  /** The session the main pane shows: the selected terminal tab's while the main pane is the active one. */
   selected: string | null;
   /** The session the split pane shows, never the main pane's; null while there is no split pane. */
   split: string | null;
   /**
-   * The pane that last had focus, which keeps it while focus is elsewhere in the window: ^` focuses it, and Screenshot
-   * and Send to terminal act on it (design spec §2.3). The main pane whenever there is no split pane.
+   * The active pane: the one that last had focus or whose session was last selected, which keeps it while focus is
+   * elsewhere in the window. Its session's tab is the selected one; ^` focuses it, and Screenshot and Send to terminal
+   * act on it (design spec §2.3). The main pane whenever there is no split pane.
    */
   focused: Pane;
   /** Whether Rust's list has been read for it since the app started or the vault last locked. */
@@ -110,8 +114,17 @@ interface TerminalPanelState {
   load: (engagementId: string) => Promise<void>;
   /** Open a session pinned to `hostId` (the Target) or to the engagement alone, select it and focus it. */
   open: (engagementId: string, hostId: string | null) => Promise<void>;
-  /** Select a terminal tab, for the main pane. Selecting the split pane's session swaps the two panes. */
+  /**
+   * Select a terminal tab. It never moves a session between panes (owner decision on RAV-138): the split pane's session
+   * makes the split pane active, in place; any other goes into the main pane, which becomes active. Focus doesn't move.
+   */
   select: (engagementId: string, sessionId: string) => void;
+  /**
+   * Target changed to `hostId` (RAV-138): select the tab pinned to it that was used most recently, unless the active
+   * pane shows a session pinned to the engagement alone or already to it. With none pinned to it, nothing changes (the pane
+   * says so), and no session opens. Focus never moves.
+   */
+  followTarget: (engagementId: string, hostId: string) => void;
   /**
    * Show a session in the split pane and focus it: `sessionId`, one of the open sessions other than the main pane's,
    * or, for null, a new one pinned to `hostId` (the Target), which gets its own tab while the main pane keeps its own.
@@ -144,13 +157,19 @@ let generation = 0;
 const opening = new Map<string, Promise<void>>();
 /** When each session this run opened was opened, by session id. */
 const openedAt = new Map<string, number>();
+/** When each session was last used (opened, selected or focused), as a count that only rises, by session id. */
+const usedAt = new Map<string, number>();
+let uses = 0;
+const markUsed = (sessionId: string | null) => {
+  if (sessionId !== null) usedAt.set(sessionId, ++uses);
+};
 
 const message = (raw: unknown) => RavenError.from(raw).message;
 
 /**
  * The terminal panel (design spec §2.3): whether it shows, its height, and each engagement's terminal tabs. Rust owns
  * the sessions themselves (docs/adr/0003); this holds which are open in which engagement, in tab order, which one the
- * main pane shows, which one the split pane shows (if any), and which pane has focus. Hiding the panel, switching pages or switching engagements never ends a session: only `close`
+ * main pane shows, which one the split pane shows (if any), and which pane is active. Hiding the panel, switching pages or switching engagements never ends a session: only `close`
  * does.
  */
 export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => {
@@ -175,6 +194,7 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
         // The pane attaches on mount and Rust redraws everything, so the spawn's own output can go nowhere.
         const info = await api.terminalSpawn(engagementId, hostId, SPAWN_SIZE.cols, SPAWN_SIZE.rows, () => {});
         openedAt.set(info.id, Date.now());
+        markUsed(info.id);
         patch(engagementId, (was) => {
           const sessions = [...was.sessions.filter((s) => s.id !== info.id), info];
           // A split pane needs a main pane beside it: with no tab selected yet, the new session is the main pane's.
@@ -253,7 +273,18 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
 
     open: (engagementId, hostId) => spawn(engagementId, hostId, "main"),
 
-    select: (engagementId, sessionId) => patch(engagementId, (was) => panesAfterSelect(was, sessionId)),
+    select: (engagementId, sessionId) => {
+      markUsed(sessionId);
+      patch(engagementId, (was) => panesAfterSelect(was, sessionId));
+    },
+
+    followTarget: (engagementId, hostId) => {
+      const was = get().byEngagement[engagementId];
+      if (!was) return;
+      const next = sessionForTarget(was.sessions, activeSession(was), hostId, (id) => usedAt.get(id) ?? 0);
+      // Target's session in the split pane makes the split pane active, in place, so ^` and Send to terminal act on it.
+      if (next !== null) get().select(engagementId, next);
+    },
 
     split: async (engagementId, sessionId, hostId = null) => {
       if (sessionId === null) return spawn(engagementId, hostId, "split");
@@ -293,7 +324,9 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
     },
 
     setFocused: (engagementId, pane) => {
-      if ((get().byEngagement[engagementId] ?? EMPTY).focused !== pane) patch(engagementId, () => ({ focused: pane }));
+      const was = get().byEngagement[engagementId] ?? EMPTY;
+      markUsed(pane === "split" ? was.split : was.selected);
+      if (was.focused !== pane) patch(engagementId, () => ({ focused: pane }));
     },
 
     close: async (engagementId, sessionId) => {
@@ -308,6 +341,7 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
         }
       }
       forgetBracketedPaste(sessionId);
+      usedAt.delete(sessionId);
       patch(engagementId, (was) => {
         const panes = panesAfterClose(was.sessions.map((s) => s.id), was, sessionId);
         return {
@@ -331,6 +365,14 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
   };
 });
 
+// Changing Target, from the Explorer, the Target picker or a host's page coming into view, selects that host's terminal
+// tab (RAV-138). One way only: selecting a terminal tab never changes Target.
+useTargetStore.subscribe((now, was) => {
+  for (const [engagementId, hostId] of Object.entries(now.byEngagement)) {
+    if (was.byEngagement[engagementId] !== hostId) useTerminalPanelStore.getState().followTarget(engagementId, hostId);
+  }
+});
+
 /** One engagement's terminal tabs, empty until they load. */
 export const useEngagementSessions = (engagementId: string): EngagementSessions =>
   useTerminalPanelStore((s) => s.byEngagement[engagementId] ?? EMPTY);
@@ -340,6 +382,5 @@ export const useEngagementSessions = (engagementId: string): EngagementSessions 
  * terminal act on.
  */
 export function focusedSession(engagementId: string): string | null {
-  const e = useTerminalPanelStore.getState().byEngagement[engagementId] ?? EMPTY;
-  return (e.focused === "split" ? e.split : null) ?? e.selected;
+  return activeSession(useTerminalPanelStore.getState().byEngagement[engagementId] ?? EMPTY);
 }

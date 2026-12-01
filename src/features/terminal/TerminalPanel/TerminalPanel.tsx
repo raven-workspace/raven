@@ -8,20 +8,21 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { PANEL_HEIGHT, PANEL_HEIGHT_STEP, sessionLabel } from "../../../engines/terminal/panel";
+import { activeSession, PANEL_HEIGHT, PANEL_HEIGHT_STEP, pinMismatch, sessionLabel } from "../../../engines/terminal/panel";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { reportError } from "../../../lib/lockSignal";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
-import { Collapse, IconButton, Toggle } from "../../../ui/index";
+import { Button, Collapse, IconButton, Toggle } from "../../../ui/index";
 import { TabMarker } from "../../../ui/TabMarker";
 import { setCaptureOn, setClearTerminalOnLock } from "../../capture/terminalCapture";
 import { useEngagement } from "../../engagements/queries";
+import { useHosts } from "../../hosts/queries";
 import { useTargetStore } from "../../workspace/useTargetStore";
 import { ResizeEdge } from "../ResizeEdge/ResizeEdge";
 import { SplitMenu } from "../SplitMenu/SplitMenu";
 import { SplitPane } from "../SplitPane/SplitPane";
 import { TerminalView, type TerminalHandle } from "../TerminalView/TerminalView";
-import { TERMINAL_PANEL_ID, useEngagementSessions, useTerminalPanelStore } from "../useTerminalPanelStore";
+import { SPLIT_PANE_ID, TERMINAL_PANEL_ID, useEngagementSessions, useTerminalPanelStore } from "../useTerminalPanelStore";
 import "./TerminalPanel.scss";
 
 export const MAIN_PANE_ID = "terminal-main-pane";
@@ -116,7 +117,7 @@ function useEngagementToggle(
 
 /**
  * The terminal panel (design spec §2.3): the docked area under the editor that shows the engagement's sessions, one
- * terminal tab each, the selected one in the main pane. It shows only the engagement in view's sessions, and nothing
+ * terminal tab each, the selected one the active pane's. It shows only the engagement in view's sessions, and nothing
  * here ends one but a tab's close button: hiding the panel, switching tabs, pages or engagements leaves every shell
  * running in Rust, and the pane reattaches when it comes back.
  *
@@ -198,10 +199,13 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
     if (from instanceof HTMLElement && !e.currentTarget.contains(from)) returnTo.current = from;
   };
 
+  // The selected tab is the active pane's session (the split pane's while it is active): selecting never swaps panes.
+  const active = activeSession({ selected, split, focused });
+
   // Arrows move between tabs and show each (the tabs pattern with automatic activation); Home and End go to the ends.
   const onTabKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey || !(e.target as HTMLElement).matches('[role="tab"]')) return;
-    const at = sessions.findIndex((s) => s.id === selected);
+    const at = sessions.findIndex((s) => s.id === active);
     const to =
       e.key === "ArrowRight" ? at + 1 : e.key === "ArrowLeft" ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? sessions.length - 1 : null;
     if (to === null) return;
@@ -216,6 +220,11 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
 
   const current = sessions.find((s) => s.id === selected) ?? null;
   const splitSession = sessions.find((s) => s.id === split) ?? null;
+  const target = useTargetStore((s) => s.byEngagement[engagementId] ?? null);
+  const hosts = useHosts(engagementId, shown).data;
+  const targetName = hosts?.find((h) => h.id === target)?.name ?? null;
+  const mismatch =
+    current && targetName !== null && pinMismatch(current, target) ? { pinned: sessionLabel(current), target: targetName } : null;
 
   return (
     <Collapse open={shown} fadeClose className="terminal-panel__collapse">
@@ -245,7 +254,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
           <div role="tablist" aria-label="Terminals" className="terminal-panel__tabs" onKeyDown={onTabKeyDown}>
             <TabMarker className="terminal-panel__marker" follow={FOLLOW} />
             {sessions.map((s) => {
-              const on = s.id === selected;
+              const on = s.id === active;
               const label = sessionLabel(s);
               return (
                 <div key={s.id} data-selected={on ? "true" : "false"} className="terminal-panel__tab">
@@ -254,7 +263,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
                     role="tab"
                     id={terminalTabId(s.id)}
                     aria-selected={on}
-                    aria-controls={MAIN_PANE_ID}
+                    aria-controls={s.id === split ? SPLIT_PANE_ID : MAIN_PANE_ID}
                     tabIndex={on ? 0 : -1}
                     title={label}
                     onClick={() => on || useTerminalPanelStore.getState().select(engagementId, s.id)}
@@ -327,6 +336,18 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
             onFocus={() => useTerminalPanelStore.getState().setFocused(engagementId, "main")}
           >
             {current && <TerminalView key={current.id} ref={viewRef} sessionId={current.id} className="terminal-panel__view" />}
+            {mismatch && (
+              // The selected session's $RHOST isn't Target (RAV-138): Target has no session to select, or it changed
+              // while this one stayed (a command still running). Its pin never changes; the action opens one for Target.
+              <div className="terminal-panel__mismatch">
+                <p role="status" className="terminal-panel__mismatch-text">
+                  Pinned to {mismatch.pinned} · Target is {mismatch.target}
+                </p>
+                <Button size="sm" onClick={() => void openTerminal(engagementId)}>
+                  New terminal for {mismatch.target}
+                </Button>
+              </div>
+            )}
             {error && (
               <p role="alert" className="terminal-panel__error">
                 {error}

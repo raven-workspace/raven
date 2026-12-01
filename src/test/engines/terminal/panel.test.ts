@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeSession,
   clampPanelHeight,
   clampSplitWidth,
   maxSplitWidth,
   PANEL_HEIGHT,
   panesAfterClose,
   panesAfterSelect,
+  pinMismatch,
   selectedAfterClose,
+  sessionForTarget,
   sessionLabel,
   SPLIT_WIDTH,
 } from "../../../engines/terminal/panel";
@@ -80,14 +83,23 @@ describe("clampSplitWidth (design spec §2.3, §1.7: 320 by default, the main pa
   });
 });
 
-describe("panesAfterSelect (a pane never mirrors another)", () => {
-  it("moves the main pane to another tab and leaves the split pane", () => {
-    expect(panesAfterSelect({ selected: "a", split: "b" }, "c")).toEqual({ selected: "c", split: "b" });
-    expect(panesAfterSelect({ selected: "a", split: null }, "b")).toEqual({ selected: "b", split: null });
+describe("panesAfterSelect (never swaps the panes: owner decision, RAV-138)", () => {
+  it("puts a session in no pane into the main pane, which becomes active, and leaves the split pane", () => {
+    expect(panesAfterSelect({ selected: "a", split: "b" }, "c")).toEqual({ selected: "c", split: "b", focused: "main" });
+    expect(panesAfterSelect({ selected: "a", split: null }, "b")).toEqual({ selected: "b", split: null, focused: "main" });
   });
 
-  it("swaps the panes when the split pane's tab is selected", () => {
-    expect(panesAfterSelect({ selected: "a", split: "b" }, "b")).toEqual({ selected: "b", split: "a" });
+  it("makes the pane already showing the session active, in place", () => {
+    expect(panesAfterSelect({ selected: "a", split: "b" }, "b")).toEqual({ selected: "a", split: "b", focused: "split" });
+    expect(panesAfterSelect({ selected: "a", split: "b" }, "a")).toEqual({ selected: "a", split: "b", focused: "main" });
+  });
+});
+
+describe("activeSession", () => {
+  it("is the split pane's session while it is active, else the main pane's", () => {
+    expect(activeSession({ selected: "a", split: "b", focused: "split" })).toBe("b");
+    expect(activeSession({ selected: "a", split: "b", focused: "main" })).toBe("a");
+    expect(activeSession({ selected: "a", split: null, focused: "split" })).toBe("a");
   });
 });
 
@@ -107,5 +119,52 @@ describe("panesAfterClose", () => {
 
   it("leaves both panes when another tab closes", () => {
     expect(panesAfterClose(["a", "b", "c"], { selected: "a", split: "b" }, "c")).toEqual({ selected: "a", split: "b" });
+  });
+});
+
+describe("sessionForTarget (RAV-138: changing Target selects that host's terminal tab)", () => {
+  const sessions = [
+    { id: "a1", hostId: "A" },
+    { id: "b1", hostId: "B" },
+    { id: "eng", hostId: null },
+    { id: "b2", hostId: "B" },
+  ];
+  const never = () => 0;
+
+  it("selects the session pinned to the new Target", () => {
+    expect(sessionForTarget(sessions, "a1", "B", (id) => (id === "b1" ? 2 : 1))).toBe("b1");
+  });
+
+  it("of several, selects the one used most recently, else the newest tab", () => {
+    expect(sessionForTarget(sessions, "a1", "B", (id) => ({ b1: 5, b2: 3 })[id] ?? 0)).toBe("b1");
+    expect(sessionForTarget(sessions, "a1", "B", (id) => ({ b1: 3, b2: 5 })[id] ?? 0)).toBe("b2");
+    expect(sessionForTarget(sessions, "a1", "B", never)).toBe("b2");
+  });
+
+  it("leaves the selection as it is with no session pinned to the new Target", () => {
+    expect(sessionForTarget(sessions, "a1", "C", never)).toBeNull();
+  });
+
+  it("never switches away from a session pinned to the engagement alone", () => {
+    expect(sessionForTarget(sessions, "eng", "B", never)).toBeNull();
+  });
+
+  it("leaves a session already pinned to the new Target selected, and does nothing with no Target", () => {
+    expect(sessionForTarget(sessions, "b1", "B", (id) => (id === "b2" ? 9 : 0))).toBeNull();
+    expect(sessionForTarget(sessions, "a1", null, never)).toBeNull();
+  });
+
+  it("with no tab selected, selects Target's", () => {
+    expect(sessionForTarget(sessions, null, "A", never)).toBe("a1");
+  });
+});
+
+describe("pinMismatch (RAV-138)", () => {
+  it("is true only for a session pinned to a host other than Target", () => {
+    expect(pinMismatch({ hostId: "A" }, "B")).toBe(true);
+    expect(pinMismatch({ hostId: "A" }, "A")).toBe(false);
+    expect(pinMismatch({ hostId: null }, "B")).toBe(false);
+    expect(pinMismatch({ hostId: "A" }, null)).toBe(false);
+    expect(pinMismatch(null, "B")).toBe(false);
   });
 });
