@@ -720,8 +720,8 @@ export const WORKSPACE_SCREENS: Screen[] = [
   // The log entry tab (design §2.5), as on the Log entry tab artboard: an HTTP request pasted, Target linked; then a
   // screenshot (Caption and "Saved as" in the right column, the preview spanning the paste area's width from the top)
   // and a flag (local.txt / proof.txt in the right column). Each with the terminal closed, then open as the artboard
-  // draws it: the paste area is as tall as the right column either way, never the whole tab (owner override of §2.5,
-  // RAV-117).
+  // draws it: the paste area fills the room there is, but never more than the right column and 32px, never the whole
+  // tab (owner override of §2.5, RAV-117).
   ...[false, true].flatMap((terminal) => [
     logEntryScreen("tab", terminal, "role=radio[name=/^HTTP/][checked]", async (page) => {
       await page.keyboard.insertText(LOG_ENTRY_HTTP);

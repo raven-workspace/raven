@@ -1,16 +1,17 @@
 @use "@/styles/abstracts/index" as *;
 
 // The log entry tab (design §2.5): the top row over the body, paste on the left and the fields on the right, in the
-// host page's columns. It is as tall as its content, never the whole editor: the body is one row, as tall as the right
-// column, and the paste area fills that row (owner override of §2.5, RAV-117). When the window is too short the
-// editor's padded page scrolls it (RAV-116).
+// host page's columns. It fills the editor's padded page, and the paste area takes the height there is, but never
+// more than the right column's height and 32px: so with the terminal open it reaches the page's bottom padding as
+// drawn, and with the terminal closed it stops just past the fields instead of stretching to the whole editor (owner
+// override of §2.5, RAV-117). When the window is too short the page scrolls it (RAV-116).
 @layer features {
   .log-entry-tab {
     container: log-entry-tab / inline-size;
     display: grid;
-    grid-template-rows: max-content max-content;
-    align-content: start;
+    grid-template-rows: max-content minmax(0, 1fr);
     gap: var(--space-lg);
+    height: 100%;
     color: var(--fg-2);
   }
 
@@ -55,16 +56,30 @@
     color: var(--warn);
   }
 
+  // Two rows: the right column's, then up to 32px of the page's spare height, which only the paste spans. When the
+  // fields are taller than the page they overflow the body, and the page scrolls.
   .log-entry-tab__body {
     display: grid;
     grid-template-columns: minmax(0, 1.4fr) minmax(16rem, 1fr);
-    gap: var(--space-xl);
+    grid-template-rows: max-content minmax(0, var(--space-2xl));
+    align-content: start;
+    column-gap: var(--space-xl);
     min-height: 0;
+
+    // Takes no room, but reaches 24px below the fields, so a scrolled page keeps its bottom padding under them.
+    &::after {
+      content: "";
+      grid-row: 3;
+      grid-column: 1 / -1;
+      height: var(--space-xl);
+      margin-bottom: calc(var(--space-xl) * -1);
+    }
   }
 
   // The "Paste" label over the paste area, which takes the column's height. Sized as if empty (`contain: size`), so the
-  // right column alone sets the row's height and a long paste or a tall screenshot never makes the tab taller.
+  // right column alone sets the rows' height and a long paste or a tall screenshot never makes the tab taller.
   .log-entry-tab__paste {
+    grid-row: 1 / -1;
     display: grid;
     grid-template-rows: max-content minmax(0, 1fr);
     gap: var(--space-sm);
@@ -81,7 +96,17 @@
     min-height: 0;
   }
 
-  // A long host name truncates in its chip (full name in the title) rather than widening the column.
+  // The linked hosts and "+ Host" stay on one line, as drawn: a long host name truncates in its chip (full name in the
+  // title) rather than pushing "+ Host" onto a line of its own or widening the column.
+  // One column per chip and the picker, each up to its own width: the picker is short, so it keeps its width and the
+  // chips share what is left.
+  .log-entry-tab__fields .host-chips {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, max-content);
+    justify-content: start;
+  }
+
   .log-entry-tab__fields .host-chips__item {
     grid-template-columns: minmax(0, auto) max-content;
     min-width: 0;

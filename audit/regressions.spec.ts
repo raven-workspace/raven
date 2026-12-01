@@ -1629,57 +1629,73 @@ test("workspace rail: slots, buttons, app group at the foot, and the current-vie
   expect((await geo()).bar).toEqual({ dx: 0, dy: 0 });
 });
 
-// The log entry tab's body (owner override of §2.5, RAV-117): one row as tall as the right column, the paste area
-// filling it, never the whole tab. With the terminal closed the editor is about 790px tall and the tab must not stretch
-// to it. With the 360px terminal open the tab is taller than the editor, and only its page scrolls: the frame never
-// does (RAV-116). A wide screenshot spans the preview's width.
-test("workspace log entry tab: the paste area is as tall as the right column, terminal open or closed", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/e/e-lab/h/h-web?workspace");
-  await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
-  const tab = page.getByRole("region", { name: "New log entry" });
-  const fields = tab.locator(".log-entry-tab__fields");
-  const box = async (l: Locator) => (await l.boundingBox())!;
-  const expectFitted = async (area: Locator, kind: string) => {
-    const [a, f] = [await box(area), await box(fields)];
-    expect(Math.abs(a.y + a.height - (f.y + f.height)), `${kind}: paste bottom vs right column bottom`).toBeLessThanOrEqual(1);
-    expect(a.height, `${kind}: paste area height`).toBeLessThan(600);
-  };
-  for (const terminal of [false, true]) {
-    await page.reload();
-    await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
-    await page.locator("body").click({ position: { x: 1, y: 1 } });
-    if (terminal) {
-      await page.keyboard.press("Control+Backquote");
-      await page.locator(".terminal-view .xterm").waitFor();
-      await page.locator("body").click({ position: { x: 1, y: 1 } });
+// The log entry tab's body (owner override of §2.5, RAV-117): the paste area is as tall as the page has room for, but
+// never more than the right column and 32px, and never less than the right column. With the 360px terminal open the
+// HTTP entry matches the Capture tab mockup to the pixel at 1440 × 900 (paste 173–471, Observations 383–441). With
+// the terminal closed the paste stops 32px past the fields instead of stretching to the whole editor. When the fields
+// are taller than the page, the paste ends with them and only the page scrolls, keeping its 24px bottom padding
+// (RAV-116). The linked host and "+ Host" share a line, as drawn. In Chromium and in WebKit (the app's WKWebView).
+test("workspace log entry tab: the paste area fills the room there is, up to the right column and 32px", async ({ page, playwright, baseURL }) => {
+  await inBothEngines(page, playwright, baseURL, async (p) => {
+    await p.setViewportSize({ width: 1440, height: 900 });
+    const tab = p.getByRole("region", { name: "New log entry" });
+    const box = async (l: Locator) => (await l.boundingBox())!;
+    for (const terminal of [false, true]) {
+      await p.goto("/e/e-lab/h/h-web?workspace");
+      await p.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+      await p.locator("body").click({ position: { x: 1, y: 1 } });
+      if (terminal) {
+        await p.keyboard.press("Control+Backquote");
+        await p.locator(".terminal-view .xterm").waitFor();
+        await p.locator("body").click({ position: { x: 1, y: 1 } });
+      }
+      await p.keyboard.press("l");
+      await tab.getByLabel("Paste").focus();
+      await p.keyboard.insertText(LOG_ENTRY_HTTP);
+      const check = async (kind: string, area: Locator) => {
+        const label = `${kind}, terminal ${terminal ? "open" : "closed"}`;
+        const a = await box(area);
+        const fields = await box(tab.locator(".log-entry-tab__fields"));
+        const room = await tab.locator("xpath=..").evaluate((page) => page.getBoundingClientRect().bottom - parseFloat(getComputedStyle(page).paddingBottom));
+        const bottom = Math.max(fields.y + fields.height, Math.min(fields.y + fields.height + 32, room));
+        expect(Math.round(a.y + a.height), `${label}: paste bottom`).toBe(Math.round(bottom));
+        const [chip, add] = [await box(tab.locator(".host-chips__item").first()), await box(tab.locator(".host-chips__picker"))];
+        expect(Math.abs(chip.y + chip.height / 2 - (add.y + add.height / 2)), `${label}: chip and + Host on one line`).toBeLessThanOrEqual(1);
+        const scrolled = await p.evaluate(() => {
+          const main = document.querySelector<HTMLElement>(".engagement-shell__main")!;
+          const fields = document.querySelector(".log-entry-tab__fields")!.getBoundingClientRect();
+          return {
+            frame: document.documentElement.scrollHeight > window.innerHeight,
+            others: [...document.querySelectorAll<HTMLElement>("#editor-panel *")]
+              .filter((e) => e !== main && e.tagName !== "TEXTAREA" && getComputedStyle(e).overflowY !== "visible" && e.scrollHeight > e.clientHeight + 1).length,
+            // How far past the fields' bottom the page scrolls: its 24px padding when it scrolls at all.
+            pastFields: main.scrollHeight > main.clientHeight ? Math.round(main.getBoundingClientRect().top + main.scrollHeight - fields.bottom) : null,
+          };
+        });
+        expect(scrolled.frame, `${label}: the frame never scrolls`).toBe(false);
+        expect(scrolled.others, `${label}: only the page scrolls`).toBe(0);
+        if (scrolled.pastFields !== null) expect(scrolled.pastFields, `${label}: bottom padding when scrolled`).toBe(24);
+        return a;
+      };
+      const http = await check("HTTP", tab.getByLabel("Paste"));
+      if (terminal) {
+        expect([http.y, http.y + http.height]).toEqual([173, 471]);
+        const obs = await box(tab.locator(".log-entry-tab__fields textarea"));
+        expect([obs.y, obs.y + obs.height]).toEqual([383, 441]);
+      }
+      await tab.getByRole("radio", { name: /^Flag/ }).click();
+      await check("Flag", tab.getByLabel("Paste"));
+      await tab.getByRole("radio", { name: /^Screenshot/ }).click();
+      await tab.getByLabel("Paste").focus();
+      await pasteImage(p, AUDIT_PNGS.hd.base64);
+      const preview = tab.locator(".paste-area__preview");
+      await check("Screenshot", preview);
+      // Scaled to the preview's content width, the screenshot is no taller than the preview, so it spans the width.
+      const { width, height } = await preview.locator("img").evaluate((i: HTMLImageElement) => ({ width: i.clientWidth, height: i.clientHeight }));
+      expect(width * (AUDIT_PNGS.hd.height / AUDIT_PNGS.hd.width), "screenshot fills the width").toBeLessThanOrEqual(height);
+      await tab.getByRole("button", { name: "Discard" }).click();
     }
-    await page.keyboard.press("l");
-    await tab.getByLabel("Paste").waitFor();
-    await tab.getByLabel("Paste").focus();
-    await page.keyboard.insertText(LOG_ENTRY_HTTP);
-    await expectFitted(tab.getByLabel("Paste"), `HTTP, terminal ${terminal ? "open" : "closed"}`);
-    await tab.getByRole("radio", { name: /^Flag/ }).click();
-    await expectFitted(tab.getByLabel("Paste"), `Flag, terminal ${terminal ? "open" : "closed"}`);
-    await tab.getByRole("radio", { name: /^Screenshot/ }).click();
-    await tab.getByLabel("Paste").focus();
-    await pasteImage(page, AUDIT_PNGS.hd.base64);
-    const preview = tab.locator(".paste-area__preview");
-    await expectFitted(preview, `Screenshot, terminal ${terminal ? "open" : "closed"}`);
-    // 1920 × 1080 scaled to the preview's content width is shorter than the preview, so it spans the full width.
-    const { width, height } = await preview.locator("img").evaluate((i: HTMLImageElement) => ({ width: i.clientWidth, height: i.clientHeight }));
-    expect(width * (1080 / 1920), "screenshot fills the width").toBeLessThanOrEqual(height);
-    if (terminal) {
-      const scrolled = await page.evaluate(() => ({
-        frame: document.documentElement.scrollHeight > window.innerHeight,
-        inEditor: [...document.querySelectorAll<HTMLElement>("#editor-panel, #editor-panel *")]
-          .filter((e) => e.tagName !== "TEXTAREA" && getComputedStyle(e).overflowY !== "visible" && e.scrollHeight > e.clientHeight + 1)
-          .map((e) => e.classList[0]),
-      }));
-      expect(scrolled).toEqual({ frame: false, inEditor: ["engagement-shell__main"] });
-    }
-    await tab.getByRole("button", { name: "Discard" }).click();
-  }
+  });
 });
 
 // Terminal rows (design §2.4, RAV-124): 20px tall at 13px type, in the panel and the /__terminal dev page, in Chromium
