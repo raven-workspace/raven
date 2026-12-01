@@ -11,8 +11,9 @@ interface TargetState {
   pick: (engagementId: string, hostId: string) => void;
   /**
    * A host was deleted: it leaves the history, and if it was Target, Target falls back to the most recent earlier pick
-   * that `exists` still, as closing the active tab in a browser or VS Code goes to the tab used before it (RAV-98).
-   * With none, the engagement has no Target.
+   * that `exists` still, as closing the active editor in VS Code (`workbench.editor.focusRecentEditorAfterClose`) or
+   * the active tab in kitty (`tab_switch_strategy previous`) goes to the one used before it (RAV-98). With none, the
+   * engagement has no Target.
    */
   forget: (engagementId: string, hostId: string, exists?: (hostId: string) => boolean) => void;
   reset: () => void;
