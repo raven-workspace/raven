@@ -274,12 +274,14 @@ function unknownColors(scss: string): string[] {
   return bad;
 }
 
-/** One spacing value on DESIGN.md's scale: a `--space-*` token (or its negative), 0, auto, or a 1px hairline offset. */
-const ON_SCALE = /^(0|auto|-?1px|inherit|initial|var\(--space-[\w]+\)|calc\(var\(--space-[\w]+\) \* -1\)|calc\(-1 \* var\(--space-[\w]+\)\))$/;
+/**
+ * One spacing value on DESIGN.md's scale: a `--space-*` token (or its negative), 0, auto, a 1px hairline offset, or one
+ * of the fine steps the design hand-off's artboards draw (2, 3, 6, 10, 14, 18, 20, 28, 48, 56 and 64px; RAV-250).
+ */
+const ON_SCALE = /^(0|auto|-?(1|2|3|6|10|14|18|20|28|48|56|64)px|inherit|initial|var\(--space-[\w]+\)|calc\(var\(--space-[\w]+\) \* -1\)|calc\(-1 \* var\(--space-[\w]+\)\))$/;
 const SPACING_PROP = /^(padding|margin)(-(top|right|bottom|left|inline|block|inline-start|inline-end|block-start|block-end))?$|^(gap|row-gap|column-gap)$/;
 /** The documented exceptions, per file: the exact declarations allowed off the scale, and why. */
 const SPACING_ALLOWED: Record<string, { declarations: string[]; reason: string }> = {
-  "src/ui/HintLine.scss": { declarations: ["gap: 6px"], reason: "the hint key-to-label gap is 6px (DESIGN.md)" },
   "src/ui/TitleBar.scss": {
     declarations: ["padding-left: 94px"],
     reason: "window chrome: the macOS traffic lights' 78px clearance (titleBarStyle Overlay) plus 16px of air, not a spacing step",

@@ -125,12 +125,18 @@ describe("unknown-color matcher", () => {
 
 describe("off-scale-spacing matcher", () => {
   const bad = (scss: string, file = FS) => breaks("off-scale-spacing", file, scss);
-  it("flags lengths off the 4/8/12/16/24/32 scale", () => {
-    for (const d of ["padding: 6px", "gap: 0.375rem", "margin-top: 10px", "padding-inline: var(--space-sm) 5px", "column-gap: 1.25rem", "margin: calc(var(--space-sm) + 2px)"])
+  it("flags lengths off the scale and its fine steps", () => {
+    for (const d of ["padding: 5px", "gap: 0.375rem", "margin-top: 11px", "padding-inline: var(--space-sm) 5px", "column-gap: 1.25rem", "margin: calc(var(--space-sm) + 2px)", "padding: 7px", "gap: 40px"])
       expect(bad(`.a { ${d}; }`), d).toBe(true);
   });
   it("accepts the space tokens and their negatives, 0, auto and 1px, with !important", () => {
     expect(bad(".a { padding: 0 var(--space-md); margin: auto; gap: var(--space-xs); margin-block: calc(var(--space-xs) * -1); margin-top: -1px; padding: var(--space-sm) !important; }")).toBe(false);
+  });
+  it("accepts the artboards' fine steps (2 3 6 10 14 18 20 28 48 56 64px) and their negatives", () => {
+    expect(bad(".a { padding: 3px var(--space-xs); gap: 6px; padding: 0 var(--space-xs) 0 10px; padding: 0 14px 0 var(--space-xl); padding-left: 18px; padding: 20px 28px; padding-left: 48px; padding: 48px 56px; padding-left: 64px; margin: 0 -2px; }")).toBe(false);
+  });
+  it("still wants a token for a value on the scale", () => {
+    expect(bad(".a { padding: 4px; }")).toBe(true);
   });
   it("does not judge non-spacing lengths", () => {
     expect(bad(".a { width: 28px; height: 1.75rem; inset: 2px; border-width: 3px; }")).toBe(false);
@@ -144,10 +150,6 @@ describe("off-scale-spacing matcher", () => {
     expect(bad(".a { margin-block: -0.125rem; }", "src/features/network/InterfaceNudge/InterfaceNudge.scss")).toBe(false);
     expect(bad(".a { margin-inline: -0.125rem; }", "src/features/network/InterfaceNudge/InterfaceNudge.scss")).toBe(true);
     expect(bad(".a { margin-block: -0.125rem; }")).toBe(true);
-  });
-  it("allows only the documented 6px hint gap, only in HintLine", () => {
-    expect(bad(".a { gap: 6px; }", "src/ui/HintLine.scss")).toBe(false);
-    expect(bad(".a { gap: 5px; }", "src/ui/HintLine.scss")).toBe(true);
   });
 });
 

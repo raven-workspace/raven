@@ -69,7 +69,7 @@ Raven's vault holds real engagement data (since 2026-10-25). Treat every schema 
 
 - **Layout:** CSS grid with explicit tracks. No flexbox for feature layout.
 - **Type:** only the six type roles (`@include type(<role>)`), and nothing smaller than 12px.
-- **Values:** colours and spacing only from the tokens in `src/styles/tokens.css` (`--space-*` for spacing).
+- **Values:** colours and spacing only from the tokens in `src/styles/tokens.css` (`--space-*` for spacing), plus the fine spacing steps the design hand-off's artboards draw (2, 3, 6, 10, 14, 18, 20, 28, 48, 56 and 64px), as literal px.
 - **Colour:** one accent, and no red outside the terminal, which shows tool output in its own colours. Destructive actions use the warning amber.
 - **Keyboard:** every core flow works from the keyboard, with focus always visible.
 - **Icon buttons:** Phosphor icons for universal verbs, each with a tooltip and an `aria-label`.
