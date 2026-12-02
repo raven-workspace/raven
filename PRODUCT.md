@@ -35,7 +35,7 @@ The engagement is the unit of work, and Raven fills in what it can:
 
 ## Operating Context
 
-**Screens.** The attack VM (Kali) usually has a full screen of its own. Raven sits on another screen, rarely full screen and often sharing it with other apps. It must look good across a wide range of window widths.
+**Where it runs.** Raven runs on Kali, where the tools are (a `.deb` for amd64 and arm64), and on macOS at parity. The shells run inside Raven: its terminal is the attack terminal, so commands, their output and the notes about them share one window, and Session Capture files each command as it finishes. It must look good across a wide range of window widths, down to 1100px (design spec §1.7).
 
 **Host page needs.** The owner opens a host's page for three jobs:
 - log information;
@@ -52,8 +52,8 @@ The checklist (what they've done, what their options are next) and the host fact
 | ⌘⇧C | Session Capture on or off |
 | `N` | field notes |
 | ⌘K | search |
-| `A` | Arsenal drawer |
-| `P` | Payloads drawer |
+| `A` | Arsenal tab |
+| `P` | Payloads tab |
 | `M` | the Manual, at the last note read |
 | `H` | stuck view (on a host) |
 | number keys | engagement sections |
