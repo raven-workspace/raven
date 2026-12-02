@@ -165,6 +165,8 @@ export function collectUxIssues(): RawIssue[] {
   const SCALE_PX = [2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 48, 56, 64];
   const offScale = new Map<string, number>();
   for (const el of all) {
+    // An element's own opt-out only (not its ancestors'), so one exception never hides its children's spacing.
+    if ((el.getAttribute("data-audit-allow") ?? "").split(/\s+/).includes("off-scale-spacing")) continue;
     for (const prop of SPACING_PROPS) {
       const v = spacingValue(el, prop);
       if (v === null || Math.abs(v) <= 1) continue;
