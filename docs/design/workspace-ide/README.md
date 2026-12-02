@@ -71,6 +71,7 @@ The owner changed these after earlier hand-offs. **They win over the specs and t
 | Where | Build this | Issue |
 |---|---|---|
 | Every spec and mockup | **The artboards win over the spec text.** Build what the `.dc.html` mockup and `rendered/` draw. The spec text is the fallback for what no artboard shows (keys, focus, lifecycle, timing); spec text that looks wrong goes to the owner, citing the §. | 2026-12-02 |
+| §2.5, §3.1, §6.6: the tab `L` opens | **It's the Log entry tab, everywhere** (the tab, the Shortcuts popover's `L` row, empty states, docs). "Capture" names only Session Capture, the automatic filing from the terminal. Where an artboard or spec says "capture tab" or labels `L` "capture", build "Log entry tab" / "log entry". Owner, 2026-12-02. | RAV-268 |
 | §2.2 Host page, Facts | A hairline (`--line`) between every fact group and the next, whatever the group holds, empty ones included, with 12 under it. **These are the only lines in the column:** the Privesc vectors list has no line on top and none under its rows (develop draws both; remove them). No tooltip on the group toggles: the label is on screen. Services' `S` is in the Shortcuts popover. | RAV-101 |
 | §2.2 Host page, Header | 16 (`--space-lg`) between the details. The OS icon and its label keep their 4. | RAV-101 |
 | §3.2 When the terminal has focus | Every key without ⌘ goes to the shell, except ⌃\`, ⌃⇧\` and ⌃⇧M (Maximize terminal). Most shells read ⌃⇧M as Ctrl+M (Enter), so the shell loses nothing. | RAV-134 |
