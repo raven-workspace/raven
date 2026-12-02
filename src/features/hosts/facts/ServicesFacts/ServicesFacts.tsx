@@ -297,7 +297,7 @@ export function ServicesFacts({ engagementId, hostId, entries, open, onToggle }:
       {services.isError ? (
         queryState([services], "services")
       ) : services.data?.length === 0 ? (
-        <p className="fact-group__note">No services yet. Paste an nmap scan to capture them.</p>
+        <p className="fact-group__note">No services yet. Press L and paste an nmap scan to add them.</p>
       ) : (
         <ul data-services-grid className="services-facts">
           {sortServices(rows).map(row)}

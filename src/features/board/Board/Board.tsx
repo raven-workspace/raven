@@ -51,7 +51,7 @@ export function Board() {
       <>
         <EmptyState
           title="No hosts yet"
-          body="Hosts are added from single IPs in the scope, from capture, or by hand."
+          body="Hosts are added from single IPs in the scope, from log entries, or by hand."
           action={<Button onClick={() => setAdding(true)}>Add host</Button>}
         />
         <HostDialog open={adding} onOpenChange={setAdding} engagementId={id} />

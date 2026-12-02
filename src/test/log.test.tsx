@@ -317,7 +317,7 @@ describe("log", () => {
     expect(screen.getByText(/line60/)).toBeInTheDocument();
   });
 
-  it("empty log shows the capture hint", async () => {
+  it("empty log shows the log entry hint", async () => {
     entries = [];
     mount();
     expect(await screen.findByText("Nothing logged yet. Press L to add a log entry.")).toBeInTheDocument();
