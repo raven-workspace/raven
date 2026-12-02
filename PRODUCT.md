@@ -6,7 +6,7 @@
 
 web
 
-(The UI is web technology inside a Tauri 2 desktop shell on macOS. The design language is the app's own, not native macOS.)
+(The UI is web technology inside a Tauri 2 desktop shell on Kali Linux and macOS. The design language is the app's own, not native macOS.)
 
 ## Users
 
@@ -138,15 +138,12 @@ The checklist (what they've done, what their options are next) and the host fact
 - **Arsenal.** The command library: built-in commands plus the owner's Field Manual vault (cards by stage and category), imported read-only. Decided by the owner (binding):
   - It's a full reference. The host only fills values in; nothing ranks or hides by host fit.
   - Search results are grouped by category, cards and commands together. Category aliases match like names: "lateral movement" finds Pivoting.
-  - In full-screen browse, cards come first, then built-in commands under tool headings. Field Manual commands are reached through their card; search still returns them one by one.
+  - In the Arsenal tab, cards come first, then built-in commands under tool headings. Field Manual commands are reached through their card; search still returns them one by one.
   - **Copy guard:** with a placeholder still unfilled, ↵ or Copy moves focus to the first empty field instead of copying. A second ↵ in that empty field copies anyway.
 - **Manual.** The Field Manual's Foundations, Tools and Reporting notes as a full-screen reader (`M`): a filterable rail, the note with its commands filled for the host, and an outline; it reopens at the last note and scroll position.
-- **Ways in:**
-  - a drawer (`A`);
-  - full-screen browse with stage and category filters;
-  - card links from checklist steps.
+- **Ways in:** the Arsenal editor tab (`A`, or the rail), with stage and category filters. A card link in the Manual, a checklist step or a ⌘K hit opens the tab at that card. There's no drawer.
 - **Generators:** "Transfer a file".
-- **Payloads (`P`).** A right-edge drawer, with a full-screen workbench, that builds payloads for the host in view. Generators: Shell, Transfer, SQL injection, msfvenom, Encode and Upgrade. Each fits the payload to the host's OS, the paste context (bash prompt, injected command, URL parameter, PHP `system()`, cmd.exe, PowerShell, web shell, SQL string, Office macro), whether callbacks are blocked, filters and the tools on the target. Values Raven doesn't know are flagged in amber. Exam-sim rules (the Metasploit lock) apply.
+- **Payloads (`P`).** An editor tab, one per engagement, that builds payloads for the host in view. `P`, the rail, a generator hit in ⌘K and the Arsenal's "Open in Payloads" open it; there's no drawer. Generators: Shell, Transfer, SQL injection, msfvenom, Encode and Upgrade. Each fits the payload to the host's OS, the paste context (bash prompt, injected command, URL parameter, PHP `system()`, cmd.exe, PowerShell, web shell, SQL string, Office macro), whether callbacks are blocked, filters and the tools on the target. Values Raven doesn't know are flagged in amber. Exam-sim rules (the Metasploit lock) apply.
   - **Works as pasted (binding).** Every payload comes already wrapped and encoded for its paste context: `bash -c '…'` outside a real bash prompt, mkfifo plus nc as the Linux fallback (never `nc -e`), `powershell -nop -w hidden -e <UTF-16LE base64>` as the Windows default (Raven does the encoding), quotes doubled inside SQL strings, and URL encoding in URLs. Large payloads are hosted and fetched with a cradle, with the serve command supplied. Each payload lists what every part does. 443 and 80 are suggested first, the listener defaults to `penelope -O -p <port>` (fallback `rlwrap nc -lvnp`), and a file with LHOST baked in warns when LHOST has changed since it was built.
   - **The owner stays in control (binding).** The reliable payloads (Linux `bash-tcp`, `mkfifo-nc`, `mkfifo-nc-bg`, `python3`, `php-exec`; Windows `ps-b64`, `powercat-cradle`, `nishang-cradle`, `nc-exe`) are never folded away when they work in the chosen OS and paste context. Toggles (callbacks blocked, filter, tools) are the owner's: Raven never flips one, and only turns the chip amber with the clue it saw. Inference only pre-fills OS, paste context, port and toggles, and an override sticks for that host. Payloads are organised by where you paste them.
 - **Placeholders** fill from the host, the engagement, settings and the Toolkit.
