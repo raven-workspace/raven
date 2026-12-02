@@ -397,7 +397,7 @@ One `CommandBlock` everywhere a command appears:
 - The focus ring is 2px solid `--accent` with a 2px offset. On an element that is already accent-bordered, the ring is 2px `--fg`, so focus never looks like selection.
 - Focus, selection and current each look different:
   - focus: the ring;
-  - selection: the one selected-row style for lists, pickers and the palette: `--surface-hi`, `--fg` text, a 2px accent bar at the left edge, radius 0 6 6 0;
+  - selection: the one selected-row style for lists, pickers and the palette: `--surface-hi`, `--fg` text, a 2px accent bar at the left edge, radius 0 6 6 0 (square in the Explorer tree, whose rows run its full width; design spec §1.4);
   - current navigation item: the left bar only.
 - Every interactive control is reachable with Tab, or belongs to a composite widget with documented arrow keys.
 - **Selection never follows the mouse.** A click or the keyboard sets the selection, and it stays put. Hover gives only a light highlight. It never changes what's selected or what the detail pane shows, so the mouse can travel over other items to reach the selected item's fields.
@@ -414,7 +414,7 @@ One `CommandBlock` everywhere a command appears:
 - **Do** scroll like VS Code: the frame never scrolls and the window never overflows; content regions scroll inside themselves (see [Scrolling](#scrolling)).
 - **Do** put every key in the Shortcuts popover, and in its control's tooltip where it has one; workspace pages draw no hint line.
 - **Do** show notices as toasts above the status bar's Bell, never over the terminal's newest lines.
-- **Do** give a selected row the one selected-row style: `--surface-hi`, `--fg`, a 2px accent bar at the left, radius 0 6 6 0.
+- **Do** give a selected row the one selected-row style: `--surface-hi`, `--fg`, a 2px accent bar at the left, radius 0 6 6 0 (square in the Explorer tree).
 
 ### Don't:
 - **Don't** lay out feature code with flex (`display: flex`, `flex-direction`, `flex-wrap`, growth, `space-between`).

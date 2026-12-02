@@ -135,7 +135,7 @@ Do:
 - Do scroll like VS Code: the frame (window, chrome bar, rail, tab strip, panel headers, status bar) never scrolls and the window never overflows; content regions (tab content, the Explorer's list, the terminal) scroll inside themselves. The Explorer's 40px header stays put over its own `overflow: auto` list.
 - Do put every key in the Shortcuts popover, and in its control's tooltip where it has one; workspace pages draw no hint line.
 - Do show notices as toasts above the status bar's Bell, never over the terminal's newest lines.
-- Do give a selected row the one selected-row style: `--surface-hi`, `--fg`, a 2px accent bar at the left, radius 0 6 6 0.
+- Do give a selected row the one selected-row style: `--surface-hi`, `--fg`, a 2px accent bar at the left, radius 0 6 6 0 (square in the Explorer tree).
 Map: src/test/conventions.test.ts
 Map: src/ui
 Map: src/ui/motion.ts
