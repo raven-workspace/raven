@@ -105,7 +105,7 @@ export function SplitLeftPane({ eid, hosts, hostIds, preferredHostId, tab, onTab
           log.isError ? (
             queryState([log], "the log")
           ) : entries.length === 0 && log.data ? (
-            <p className="split-left-pane__hint">Nothing logged {active ? "on this host" : "yet"}. Press L to capture.</p>
+            <p className="split-left-pane__hint">Nothing logged {active ? "on this host" : "yet"}. Press L to add a log entry.</p>
           ) : (
             <ul>
               {entries.map((e) => {

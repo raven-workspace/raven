@@ -38,7 +38,7 @@ const HINTS: Hint[] = [
   { keys: "J", label: "next step", priority: 1 },
   { keys: "H", label: "stuck", priority: 2 },
   { keys: "F", label: "finding", priority: 3 },
-  { keys: "L", label: "capture", priority: 2 },
+  { keys: "L", label: "log entry", priority: 2 },
   { keys: "⌥1–3", label: "tabs", priority: 4 },
   // The Services toggle has no tooltip (its label is on screen), so its key is listed here.
   { keys: "S", label: "services", priority: 5 },
@@ -280,7 +280,7 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
                 !log.data ? (
                   queryState([log], "the log") ?? <LoadingState label="the log" />
                 ) : entries.length === 0 ? (
-                  <p className="host-view__note">Nothing logged on this host yet. Press L to capture.</p>
+                  <p className="host-view__note">Nothing logged on this host yet. Press L to add a log entry.</p>
                 ) : (
                   <div className="host-view__log">
                     <LogDays entries={entries} row={(e) => <LogEntryRow key={e.id} entry={e} hosts={hosts.data} currentHostId={hostId} defaultOpen={e.id === openEntry} />} />

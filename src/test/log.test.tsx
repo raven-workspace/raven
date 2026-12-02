@@ -320,7 +320,7 @@ describe("log", () => {
   it("empty log shows the capture hint", async () => {
     entries = [];
     mount();
-    expect(await screen.findByText("Nothing logged yet. Press L to capture.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing logged yet. Press L to add a log entry.")).toBeInTheDocument();
   });
 
   it("delete failure is shown and the dialog stays open", async () => {
