@@ -147,7 +147,10 @@ nav .icon-button:disabled{color:#3a3a3a}
             <div class="tbar"><i style="width: 12%;"></i></div>
             <p class="stats"><span class="stat"><span class="stat__l">Rooted</span><span class="stat__v">0/3</span></span><span class="stat"><span class="stat__l">Flags</span><span class="stat__v">2/6</span></span><span class="stat"><span class="stat__l">Threads</span><span class="stat__v">2</span></span></p>
           </div>
-          <x-import component-from-global-scope="Raven.Button" variant="primary" size="md">Resume <x-import component-from-global-scope="Raven.Kbd" variant="inline">↩</x-import></x-import>
+          <div style="display: grid; grid-auto-flow: column; align-items: center; gap: 16px;">
+            <x-import component-from-global-scope="Raven.Button" variant="primary" size="md">Resume <x-import component-from-global-scope="Raven.Kbd" variant="inline">↩</x-import></x-import>
+            <x-import component-from-global-scope="Raven.IconButton" icon="DotsThree" label="Actions for OSCP exam sim 2"></x-import>
+          </div>
         </div>
       </section>
 
