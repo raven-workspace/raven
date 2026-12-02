@@ -23,7 +23,7 @@ Raven is the user's personal work surface for penetration testing. It has four j
 3. Produce a **polished report** afterwards from what was recorded.
 4. Hold the **command and technique references** needed for the exam and for real work.
 
-It replaces an older web app and their Obsidian engagement notes. Success means recording everything by hand as it happens, fast enough that nothing is lost and nothing slows the attack.
+It replaces an older web app and their Obsidian engagement notes. Success means everything is recorded as it happens, by Session Capture in the terminal and by hand for the rest, fast enough that nothing is lost and nothing slows the attack.
 
 ## Positioning
 
