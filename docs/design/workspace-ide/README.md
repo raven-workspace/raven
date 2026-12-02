@@ -11,7 +11,7 @@ The design files for Raven Workspace's IDE-style layout, exported as-is from the
 | File | What it is | Read it for |
 |---|---|---|
 | `Spec-1-Layout.dc.html` | Spec 1: window, chrome bar, rail, Explorer, status bar | How to build the frame around the editor |
-| `Spec-2-Terminal.dc.html` | Spec 2: editor tabs, host page, terminal, capture tab, board, log, notes, credentials | How to build the editor and what opens in it |
+| `Spec-2-Terminal.dc.html` | Spec 2: editor tabs, host page, terminal, Log entry tab, board, log, notes, credentials | How to build the editor and what opens in it |
 | `Spec-3-Keys.dc.html` | Spec 3: keys, focus, motion, lifecycle, open questions | Key bindings, focus rules and every settled question |
 | `Spec-4-Engagements.dc.html` | Spec 4: the Engagements view, actions menu, first run, archive and close-out | The window with no engagement open |
 | `Spec-5-Findings-Network.dc.html` | Spec 5: findings, network, Manual, Arsenal, payloads, checklist, report | The section and reference tabs, and the report editor |
@@ -80,8 +80,8 @@ The owner changed these after earlier hand-offs. **They win over the specs and t
 | §3 and every key hint | Shift is Phosphor's `ArrowFatUp` (`KeyText`), never the Nerd Font glyph U+F0737. Text that can't hold an icon (a native `title`, an `aria-label`) keeps ⇧. | RAV-184 |
 | §2.3 Terminal panel, Capture notice | **Replaced.** Nothing floats over the pane any more: the capture, screenshot and proof notices are toasts above the status bar's Bell (§1.5, cell 10), and the three most recent are kept in Notifications. Develop's notice over the pane's bottom-left (RAV-141) goes. | RAV-141 |
 | §1.3, §1.4, §2.1, §6.5 Host names | Every place that labels a host shows its short name (the first DNS label; an IP or a single label as it is; the IP, then the id, when the host has no name). The Target picker's list shows the full name, with the IP. | RAV-99 |
-| §2.5 Capture tab, Paste | As tall as the page has room for, never more than the right column and 32px, never less than the right column. With the terminal closed it stops 32px past the fields. A long paste or tall image never makes it taller. | RAV-117 |
-| §2.5 Capture tab, kinds | The fourth kind is "Other" (⌘4) everywhere the app names a kind; still stored as `note`. Labels in `src/features/log/kindLabels.ts`. | RAV-105 |
+| §2.5 Log entry tab, Paste | As tall as the page has room for, never more than the right column and 32px, never less than the right column. With the terminal closed it stops 32px past the fields. A long paste or tall image never makes it taller. | RAV-117 |
+| §2.5 Log entry tab, kinds | The fourth kind is "Other" (⌘4) everywhere the app names a kind; still stored as `note`. Labels in `src/features/log/kindLabels.ts`. | RAV-105 |
 | Every "nothing scrolls" | The frame never overflows: window, chrome bar, rail, tab strip, panel headers and status bar never scroll. A content region may scroll inside itself. See `.impeccable/design-full.md`, Scrolling. | RAV-116 |
 | §2.4 Terminal engine | 20px rows: `lineHeight` 20/16, since xterm.js multiplies Ioskeley Mono Term's 16px glyph, not the font size. | RAV-124 |
 
@@ -98,7 +98,7 @@ Develop has built Specs 1–3 as they stood on 2026-11-30. These rows changed si
 **Spec 2**
 - **§2.2 Host page:** Header *(override, RAV-101)*; Body (a 1px divider between facts and work, flush to the terminal); Facts *(override, RAV-101, plus no lines on the Privesc vectors list)*; Work tabs (Next ⌥1, Full checklist ⌥2, Stuck? ⌥3 or H as tabs, no buttons); Goal row (Next) (develop's `HostChecklist`, status button To do / Done / N/A).
 - **§2.3 Terminal panel:** Panel (top edge `--line-strong`); Header actions (Toggle "Session Capture", small, key in its tooltip; Minimize); new row Minimized; Capture notice, Screenshot and Proof (their notices are toasts above the Bell, §1.5; a screenshot's toast has Edit, which opens the entry's edit in the log for its caption; an IP-missing proof warning stays until Retake or Dismiss); Suggestion (a compact chip, 28 tall, with Insert and a Dismiss X).
-- **§2.5 Capture tab:** Opens from (the Explorer's Add menu); Page *(override, RAV-116)*; Top row ("Other" ⌘4, *override, RAV-105*); Left: Paste *(override, RAV-117)*; Right: fields and the new Hosts field (a multiselect combobox).
+- **§2.5 Log entry tab:** Opens from (the Explorer's Add menu); Page *(override, RAV-116)*; Top row ("Other" ⌘4, *override, RAV-105*); Left: Paste *(override, RAV-117)*; Right: fields and the new Hosts field (a multiselect combobox).
 - **§2.6 Board, and long text; §2.7 Log; §2.8 Notes; §2.9 Credentials:** new sections.
 
 **Spec 3**
@@ -134,7 +134,7 @@ Issues, specs and code comments cite the design spec by section ("design spec §
 | §2.2 | Spec 2 | Host page |
 | §2.3 | Spec 2 | Terminal panel |
 | §2.4 | Spec 2 | Terminal engine (not drawn, needed to build) |
-| §2.5 | Spec 2 | Capture tab (New log entry) |
+| §2.5 | Spec 2 | Capture tab (New log entry), the Log entry tab |
 | §2.6 | Spec 2 | Board, and long text |
 | §2.7 | Spec 2 | Log |
 | §2.8 | Spec 2 | Notes |
