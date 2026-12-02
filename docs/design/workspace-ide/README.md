@@ -53,7 +53,7 @@ The [owner overrides](#owner-overrides) win over all of these.
 ## Rules that hold everywhere
 
 - **Synthetic data only.** Every host, credential, finding and note in these files is made up. Never copy Field Manual vault content into fixtures, stories or screenshots, including the commands in `src/engines/library/data/fieldManual.ts`. Develop's built-in checklist goals and guides are fine.
-- **One selected-row style:** `--surface-hi`, `--fg` text, a 2px accent bar at the left edge, radius 0 6 6 0. Lists, pickers and the palette all use it.
+- **One selected-row style:** `--surface-hi`, `--fg` text, a 2px accent bar at the left edge, radius 0 6 6 0. Lists, pickers and the palette all use it, with two variants the artboards draw: square in the Explorer tree, and in the Payloads fit and Transfer method boxes square with the name in `--accent` at 500 (§5.5).
 - **"Root" is OS-neutral.** It names the top access level on every host, Windows and no-OS included.
 - **Archive lives only in the Engagements view** (§4.9). Nothing inside an engagement archives it.
 
