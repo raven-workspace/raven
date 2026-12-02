@@ -27,6 +27,7 @@ v1 puts the shell inside Raven, scoped to the engagement, and turns every finish
 - Writing a terminal emulator or VT parser.
 - A built-in multiplexer: tmux runs inside the terminal.
 - v2 and later: Send to evidence, screen-state capture, pane screenshots, proof capture, IP and host links, listener counts (FR-5, FR-6, FR-10, FR-12, FR-13, FR-17); Arsenal suggestions, file-watch parsing, pop-out windows (FR-7, FR-8, FR-16); Windows and ConPTY (FR-9).
+- Where the design hand-off (`docs/design/workspace-ide/`) draws one of these, such as Proof's pane screenshot (Spec 2 §2.3) or the Arsenal suggestion, it's planned work, not v2: the hand-off wins (owner, 2026-12-02).
 
 ## 3. Platforms
 
