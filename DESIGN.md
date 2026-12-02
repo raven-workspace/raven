@@ -113,7 +113,7 @@ Spacing: 1 4px, 2 8px, 3 12px, 4 16px, 6 24px, 8 32px
 Radius: sm 6px, md 8px, full 9999px, frame 16px (the workspace frame only)
 Don't:
 - Don't lay out feature code with flex (`display: flex`, `flex-direction`, `flex-wrap`, growth, `space-between`).
-- Don't set a font size that isn't a type role, or anything under 12px (the one exception: `chip--sm` at 11px, design spec §1.4).
+- Don't set a font size that isn't a type role, or anything under 12px (owner-approved exceptions, all drawn by the artboards: `chip--sm` at 11px, design spec §1.4; the Credentials matrix's host IP in mono 11/16, §2.9; the report evidence column's output line in mono 12/18, §5.7).
 - Don't join structured values with " · ", " — " or " → ", in the UI or in titles Raven generates.
 - Don't make an action a grey text link.
 - Don't use amber at rest for an action, or more than one amber control at rest per screen.
@@ -135,7 +135,7 @@ Do:
 - Do scroll like VS Code: the frame (window, chrome bar, rail, tab strip, panel headers, status bar) never scrolls and the window never overflows; content regions (tab content, the Explorer's list, the terminal) scroll inside themselves. The Explorer's 40px header stays put over its own `overflow: auto` list.
 - Do put every key in the Shortcuts popover, and in its control's tooltip where it has one; workspace pages draw no hint line.
 - Do show notices as toasts above the status bar's Bell, never over the terminal's newest lines.
-- Do give a selected row the one selected-row style: `--surface-hi`, `--fg`, a 2px accent bar at the left, radius 0 6 6 0 (square in the Explorer tree).
+- Do give a selected row the one selected-row style: `--surface-hi`, `--fg`, a 2px accent bar at the left, radius 0 6 6 0 (square in the Explorer tree; in the Payloads fit and Transfer method boxes the picked row is square, its name in `--accent` at 500, §5.5).
 Map: src/test/conventions.test.ts
 Map: src/ui
 Map: src/ui/motion.ts

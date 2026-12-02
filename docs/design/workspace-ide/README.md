@@ -109,8 +109,8 @@ Develop has built Specs 1–3 as they stood on 2026-11-30. These rows changed si
 
 ## How to use it for UI work
 
-1. Read the spec section the issue cites (see the section map below).
-2. Read the matching `.dc.html` mockup for structure: which components, in which grid.
+1. Open the issue's `.dc.html` artboard for structure (which components, in which grid, at which sizes) and its `rendered/` page for the look.
+2. Read the spec section the issue cites (see the section map below) for what the artboard can't show: keys, focus, lifecycle, timing, what a click does.
 3. Build with the repo's own `src/ui` components and tokens. Never copy the mockup's markup or inline styles into the app.
 4. For the PR's Evidence, open the `rendered/` file in a browser at 1440px wide, screenshot the area, and put it beside the `audit:visual` shot of the same area at 1440px.
 

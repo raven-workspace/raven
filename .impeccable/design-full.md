@@ -149,7 +149,7 @@ The Manual is the one reading surface, and it adds two reading roles that nothin
 
 ### Named Rules
 
-- **The floor.** Nothing is below 12px, with one exception: the small chip, `chip--sm` (18 tall, 11px type), for access chips in the Explorer, on Board cards and on Network nodes (design spec §1.4, §2.6, §5.2; owner decision, RAV-249). Only `text-label`, `Chip` and `Kbd` use 12px. Anything read as a sentence, a value or a warning is at least 13px.
+- **The floor.** Nothing is below 12px, except what the artboards draw on purpose: the small chip, `chip--sm` (18 tall, 11px type), for access chips in the Explorer, on Board cards and on Network nodes (design spec §1.4, §2.6, §5.2; owner decision, RAV-249), and the Credentials matrix's host IP in mono 11/16 (§2.9). Only `text-label`, `Chip`, `Kbd` and the report evidence column's output line (mono 12/18, §5.7) use 12px. Anything else read as a sentence, a value or a warning is at least 13px.
 - **No arbitrary sizes.** In `src/features/**` and `src/ui/**` a font size comes only from a type role (`@include type(<role>)`, or `var(--text-<role>)`): no literal `font-size`, and no `font` shorthand.
 - **Warnings are never smaller than what they warn about.** Guard and warning lines are `text-meta` in `--warn`.
 - **Uppercase is for sections, not fields.** A form field's label is `text-meta` in sentence case ("Timebox start"), in `--muted-2`. Uppercase `text-label` is only for section headings, so a field label and a section heading never look alike.
@@ -397,7 +397,7 @@ One `CommandBlock` everywhere a command appears:
 - The focus ring is 2px solid `--accent` with a 2px offset. On an element that is already accent-bordered, the ring is 2px `--fg`, so focus never looks like selection.
 - Focus, selection and current each look different:
   - focus: the ring;
-  - selection: the one selected-row style for lists, pickers and the palette: `--surface-hi`, `--fg` text, a 2px accent bar at the left edge, radius 0 6 6 0 (square in the Explorer tree, whose rows run its full width; design spec §1.4);
+  - selection: the one selected-row style for lists, pickers and the palette: `--surface-hi`, `--fg` text, a 2px accent bar at the left edge, radius 0 6 6 0 (square in the Explorer tree, whose rows run its full width, design spec §1.4; in the Payloads fit and Transfer method boxes the picked row is square, the box clipping it, and its name is `--accent` at 500, §5.5);
   - current navigation item: the left bar only.
 - Every interactive control is reachable with Tab, or belongs to a composite widget with documented arrow keys.
 - **Selection never follows the mouse.** A click or the keyboard sets the selection, and it stays put. Hover gives only a light highlight. It never changes what's selected or what the detail pane shows, so the mouse can travel over other items to reach the selected item's fields.
@@ -414,11 +414,11 @@ One `CommandBlock` everywhere a command appears:
 - **Do** scroll like VS Code: the frame never scrolls and the window never overflows; content regions scroll inside themselves (see [Scrolling](#scrolling)).
 - **Do** put every key in the Shortcuts popover, and in its control's tooltip where it has one; workspace pages draw no hint line.
 - **Do** show notices as toasts above the status bar's Bell, never over the terminal's newest lines.
-- **Do** give a selected row the one selected-row style: `--surface-hi`, `--fg`, a 2px accent bar at the left, radius 0 6 6 0 (square in the Explorer tree).
+- **Do** give a selected row the one selected-row style: `--surface-hi`, `--fg`, a 2px accent bar at the left, radius 0 6 6 0 (square in the Explorer tree; in the Payloads fit and Transfer method boxes the picked row is square, its name in `--accent` at 500, §5.5).
 
 ### Don't:
 - **Don't** lay out feature code with flex (`display: flex`, `flex-direction`, `flex-wrap`, growth, `space-between`).
-- **Don't** set a font size that isn't a type role, or anything under 12px (the one exception: `chip--sm` at 11px, design spec §1.4).
+- **Don't** set a font size that isn't a type role, or anything under 12px (owner-approved exceptions, all drawn by the artboards: `chip--sm` at 11px, design spec §1.4; the Credentials matrix's host IP in mono 11/16, §2.9; the report evidence column's output line in mono 12/18, §5.7).
 - **Don't** join structured values with " · ", " — " or " → ", in the UI or in titles Raven generates. They're for prose only.
 - **Don't** make an action a grey text link.
 - **Don't** use amber at rest for an action, or more than one amber control at rest per screen.
