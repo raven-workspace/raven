@@ -48,7 +48,8 @@ The checklist (what they've done, what their options are next) and the host fact
 
 | Key | Action |
 |---|---|
-| `L` | capture |
+| `L` | log entry tab (anything from outside the terminal) |
+| ⌘⇧C | Session Capture on or off |
 | `N` | field notes |
 | ⌘K | search |
 | `A` | Arsenal drawer |
@@ -85,11 +86,12 @@ The checklist (what they've done, what their options are next) and the host fact
 - **Stuck view (`H`).** Before a foothold it shows skipped and N/A steps, unidentified services with filled-in nudges, unlogged services and open threads. After a foothold it shows applicable commands, notes and threads.
 
 **Capture and log**
-- **Capture.** One step per entry. Kinds: command (terminal paste parsed into command and output), screenshot, HTTP (Burp), note, and flag proof.
+- **Session Capture (automatic).** While Session Capture is on, every command that finishes in Raven's terminal goes to the engagement log with its output by itself, and the interpreters file what it proves. Nothing is pasted, and there's no keystroke per command. It's per engagement and on by default, toggled from the terminal panel's header or with ⌘⇧C (Ctrl+Alt+C on Linux). Each entry is filed on the host the command ran against, and the output lines Raven filed are marked in the pane. A notice says what was captured, with Undo. When a flag prints, Raven saves it with a screenshot of the pane as proof, and warns if the host's IP isn't in the shot.
+- **Log entry tab (`L`).** For what comes from outside the terminal, such as a Burp request, a browser screenshot or another tool's output. One step per entry. Kinds: command (pasted terminal text, parsed into command and output), screenshot, HTTP (Burp), other, and flag proof.
 - **Auto-filled fields:** title, host and "ran on". Also available: Observations, "returned nothing", and a report/private marker.
 - **Auto-tick.** Saving ticks checklist goals, with evidence links and exact undo.
 - **Log.** The engagement-wide story, filterable by host, kind and machine.
-- **What Save files (binding).** Saving a pasted output runs Raven's interpreters over it:
+- **What Save files (binding).** Saving an output, whether Session Capture filed it or it was pasted, runs Raven's interpreters over it:
   - The raw output is always saved to the log, unchanged.
   - Only proven information is filed. A successful login becomes a credential with its access, and dumps (secretsdump, mimikatz, lsassy) become credentials and hashes. Cracked output upgrades an existing hash to its password, and username lists become usernames. Only PEAS's red-on-yellow findings become privesc vectors, and SUID, `sudo -l` and capability binaries only when GTFOBins has an entry for that mechanism. Everything else stays in the raw log.
   - A failed attempt never creates a credential. It's marked Failed in the test matrix, or kept as a tried pair (username plus secret) when the secret isn't stored, so it isn't sprayed again. A later proven success turns a tried pair into a real credential.
@@ -217,7 +219,7 @@ The checklist (what they've done, what their options are next) and the host fact
 
 1. **What's needed stays in view.** Never put it below the fold, and never make it a scroll away.
 2. **Raven fills in what it can.** Never make the user retype a fact Raven already knows.
-3. **Capture is one paste and a keystroke.** Every core flow is keyboard-first.
+3. **Capture costs nothing.** Session Capture files each command as it finishes; anything from outside the terminal is one paste and a keystroke. Every core flow is keyboard-first.
 4. **Nothing competes for attention.** One accent, no duplicated information and no decorative noise.
 5. **Layouts are predictable.** Use CSS grid with explicit tracks by default. Use flexbox only for single-line runs.
 
