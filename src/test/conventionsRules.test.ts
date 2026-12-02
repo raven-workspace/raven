@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { breaks, files, importsLibraryStore, placeholderRegexes } from "./conventionsRules";
+import { FINE_STEPS_PX, ROOT, TOKEN_STEPS_PX, breaks, files, importsLibraryStore, placeholderRegexes } from "./conventionsRules";
 
 const F = "src/features/x/X.tsx";
 const U = "src/ui/X.tsx";
@@ -149,6 +151,16 @@ describe("off-scale-spacing matcher", () => {
     expect(bad(".a { padding-left: 94px; }", "src/ui/TitleBar.scss")).toBe(false);
     expect(bad(".a { padding-left: 78px; }", "src/ui/TitleBar.scss")).toBe(true);
     expect(bad(".a { padding-left: 94px; }")).toBe(true);
+  });
+});
+
+describe("off-scale-spacing in the runtime audit", () => {
+  it("allows exactly the tokens' px values and the fine steps (RAV-267)", () => {
+    const src = readFileSync(join(ROOT, "audit", "checks", "ux.ts"), "utf8");
+    const m = /const SCALE_PX = \[([\d, ]+)\]/.exec(src);
+    expect(m, "audit/checks/ux.ts declares SCALE_PX").not.toBeNull();
+    const audit = m![1].split(",").map((n) => Number(n.trim()));
+    expect(audit).toEqual([...TOKEN_STEPS_PX, ...FINE_STEPS_PX].sort((a, b) => a - b));
   });
 });
 

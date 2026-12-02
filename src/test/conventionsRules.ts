@@ -274,11 +274,14 @@ function unknownColors(scss: string): string[] {
   return bad;
 }
 
-/**
- * One spacing value on DESIGN.md's scale: a `--space-*` token (or its negative), 0, auto, a 1px hairline offset, or one
- * of the fine steps the design hand-off's artboards draw (2, 3, 6, 10, 14, 18, 20, 28, 48, 56 and 64px; RAV-250).
- */
-const ON_SCALE = /^(0|auto|-?(1|2|3|6|10|14|18|20|28|48|56|64)px|inherit|initial|var\(--space-[\w]+\)|calc\(var\(--space-[\w]+\) \* -1\)|calc\(-1 \* var\(--space-[\w]+\)\))$/;
+/** The fine steps the design hand-off's artboards draw, allowed as literal px (RAV-250). */
+export const FINE_STEPS_PX = [2, 3, 6, 10, 14, 18, 20, 28, 48, 56, 64];
+/** The six `--space-*` tokens in px (tokens.css): the runtime audit can't tell a token from a literal, so it allows both. */
+export const TOKEN_STEPS_PX = [4, 8, 12, 16, 24, 32];
+/** One spacing value on DESIGN.md's scale: a `--space-*` token (or its negative), 0, auto, a 1px hairline offset, or a fine step. */
+const ON_SCALE = new RegExp(
+  `^(0|auto|-?(1|${FINE_STEPS_PX.join("|")})px|inherit|initial|var\\(--space-[\\w]+\\)|calc\\(var\\(--space-[\\w]+\\) \\* -1\\)|calc\\(-1 \\* var\\(--space-[\\w]+\\)\\))$`,
+);
 const SPACING_PROP = /^(padding|margin)(-(top|right|bottom|left|inline|block|inline-start|inline-end|block-start|block-end))?$|^(gap|row-gap|column-gap)$/;
 /** The documented exceptions, per file: the exact declarations allowed off the scale, and why. */
 const SPACING_ALLOWED: Record<string, { declarations: string[]; reason: string }> = {
