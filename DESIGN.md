@@ -133,8 +133,8 @@ Do:
 - Do align side-by-side siblings on shared rows (subgrid).
 - Do declare what every view does under 1000px.
 - Do scroll like VS Code: the frame (window, chrome bar, rail, tab strip, panel headers, status bar) never scrolls and the window never overflows; content regions (tab content, the Explorer's list, the terminal) scroll inside themselves. The Explorer's 40px header stays put over its own `overflow: auto` list.
-- Do put every key in its control's tooltip and the Shortcuts popover; workspace pages draw no hint line.
-- Do show notices as toasts above the status bar's Bell, never over the terminal pane.
+- Do put every key in the Shortcuts popover, and in its control's tooltip where it has one; workspace pages draw no hint line.
+- Do show notices as toasts above the status bar's Bell, never over the terminal's newest lines.
 - Do give a selected row the one selected-row style: `--surface-hi`, `--fg`, a 2px accent bar at the left, radius 0 6 6 0.
 Map: src/test/conventions.test.ts
 Map: src/ui

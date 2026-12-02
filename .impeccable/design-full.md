@@ -139,7 +139,7 @@ The Manual is the one reading surface, and it adds two reading roles that nothin
 | Role | Size / line | Weight | Font | Use |
 |---|---|---|---|---|
 | title | 20 / 28 | 600 | UI | Page and entity titles (engagement, host, settings page) |
-| heading | 15 / 22 | 600 | UI | Section, panel and drawer headings; a finding title in the editor |
+| heading | 15 / 22 | 600 | UI | Section and panel headings; a finding title in the editor |
 | body | 14 / 20 | 400–500 | UI | The default: rows, buttons, inputs, menu items, table cells |
 | code | 13 / 20 | 400 | Mono | Commands, IPs, hashes, identifiers, timestamps, payloads |
 | meta | 13 / 18 | 400 | UI | Helper text, secondary row lines, hint labels, warnings, empty-state text, field labels |
@@ -221,12 +221,12 @@ Motion only explains a change: what opened, which tab is now selected. It is sho
 - **Rail.** The current view is marked by a 2px accent bar at the slot's left edge, with no background, and the bar glides to the new item in 180ms (design spec §1.2, §3.3). Reduced motion: it jumps.
 - **Expand and collapse.** Content under a disclosure goes in `Collapse`: height and opacity open in 200ms and close in 150ms, and the parent's gap is part of the motion, so the rows below slide instead of jumping. While closing it is inert. Padding goes on `contentClassName`, not the wrapper.
 - **Carets.** One right caret that turns 90° in 150ms (`DisclosureCaret`, or `CARET_TURN` on an `IconButton`). Never two icons swapped.
-- **No drawers in the workspace.** Arsenal, Payloads, the Manual and Notes open as editor tabs, and Stuck? is a work tab on the host page (design spec §2.2, §2.8, §5.3–§5.5).
+- **Arsenal, Payloads, the Manual and Notes are editor tabs, not drawers,** and Stuck? is a work tab on the host page (design spec §2.2, §2.8, §5.3–§5.5). The report's evidence column still becomes a drawer under 1200px (design spec §5.7).
 - **Terminal show and hide:** `Collapse` values, 200ms open and 150ms close; reduced motion, a 120ms fade (design spec §3.3).
 - **Dialogs, ⌘K search included:** the backdrop fades (140ms) and the panel settles from 98% scale, growing from its top edge (160ms); closing takes 100ms. CSS classes `raven-overlay` and `raven-dialog`.
 - **Settings** opens as an overlay over the window with the dialog motion, so the engagement underneath keeps its state (design spec §6.1). The chrome bar never moves.
-- **New content in a pane that stays** (a Manual note, an Arsenal drawer card or category, a Payloads generator): a 120ms fade (`useFadeOnChange`). Never keyed to typing or arrow keys: search results and the full-screen Arsenal's arrowed reading pane change instantly.
-- **Not animated:** menus and pickers (they already have their own), the sidebar, content that swaps in place (Full checklist), and anything a keystroke repeats many times a minute.
+- **New content in a pane that stays** (a Manual note, an Arsenal card, a Payloads generator): a 120ms fade (`useFadeOnChange`). Never keyed to typing or arrow keys: search results and a card reached with the arrow keys change instantly.
+- **Not animated:** menus and pickers (they already have their own), the Explorer's selection, content that swaps in place (Full checklist), and anything a keystroke repeats many times a minute.
 - **Reduced motion.** No glide, slide, scale or height change. Opened content, new panels, pages and dialogs still fade in (120–140ms); sections and drawers close at once.
 
 ## The lock screen
@@ -287,8 +287,8 @@ All shared pieces live in `src/ui`. Feature code composes them and doesn't hand-
 
 ### Key hints
 
-- **Keys live in tooltips and the Shortcuts popover.** Every key goes in its control's tooltip and in the Shortcuts popover (`usePageShortcuts`, `useSurfaceShortcuts`). No workspace page, palette or reference tab draws a hint line (design spec §3.1, §5.3, §6.3, §6.6).
-- **Shortcuts popover:** keys in a 64px column so labels line up, each a `Kbd` cap; groups in columns 32 apart: the page's own group, surface groups, Terminal, then Everywhere (design spec §6.6).
+- **Keys live in the Shortcuts popover and in tooltips.** Every key goes in the Shortcuts popover (`usePageShortcuts`, `useSurfaceShortcuts`), and in its control's tooltip where the control has one (a control with a visible label has none; see Buttons). No workspace page, palette or reference tab draws a hint line (design spec §3.1, §5.3, §6.3, §6.6).
+- **Shortcuts popover:** keys in a 64px column so labels line up, each a `Kbd` cap; columns 32 apart and groups 16 apart: the page's own group, surface groups, Terminal, then Everywhere (design spec §6.6).
 - **Kbd:** 20px tall, at least 20px wide, 12px Ioskeley Mono Term, `--fg-2` on `--surface`, with a `--line-strong` border. Inside a bordered control (a button, the chrome bar's search field) it is `Kbd variant="inline"`, with no border or fill.
   - Modifier and arrow keys are symbols (⌘ ⌥ ⇧ ↵ ⇥ → ←). Shift is always Phosphor's `ArrowFatUp` (`KeyText`, `src/ui`), 1em square, and read to screen readers as ⇧ (RAV-184). Text that can't hold an icon (a native `title`, an `aria-label`) keeps ⇧.
   - Named keys are words in Title case (`Esc`, `Tab`, `Space`).
@@ -296,7 +296,7 @@ All shared pieces live in `src/ui`. Feature code composes them and doesn't hand-
 
 ### Notifications
 
-- **Notices are toasts above the Bell** at the status bar's right end (design spec §1.5, cell 10): the capture, screenshot and proof notices among them. A toast shows for 5s, held while hovered or focused, then goes into Notifications unread; the Bell keeps the three most recent. Nothing floats over the terminal pane or covers its newest lines (design spec §2.3).
+- **Notices are toasts above the Bell** at the status bar's right end (design spec §1.5, cell 10): the capture, screenshot and proof notices among them. A toast shows for 5s, held while hovered or focused, then goes into Notifications unread; the Bell keeps the three most recent. A toast sits over the window's bottom-right, never over the terminal's newest lines at the left, never over the output, and never resizes a session (design spec §1.5, §2.3).
 - An IP-missing proof warning stays until Retake or Dismiss, and keeps its amber icon in the list.
 
 ### Dialogs and overlays
@@ -320,7 +320,7 @@ Each table declares its column policy; automatic layout never decides.
 | Number / time | `max-content` | `tabular-nums` |
 
 - Header text is `text-label` and never wraps. A column is never narrower than its header.
-- When its pane is narrow, a table drops its lowest-priority columns, in an order declared per table, or switches to a stacked list. It never squeezes every column. Drops use container queries on the pane, not the window, because the sidebar makes the pane narrower than the window.
+- When its pane is narrow, a table drops its lowest-priority columns, in an order declared per table, or switches to a stacked list. It never squeezes every column. Drops use container queries on the pane, not the window, because the Explorer makes the pane narrower than the window.
 - **Master–detail dock** (Credentials): selecting a row docks its detail to the right of the list, 400px wide by default, 320 to 560 by its drag handle, remembered per engagement. Close or Esc dismisses it and the list takes the full width. The selected item's secret and actions appear only there (design spec §2.9).
 
 ### Chips
@@ -397,7 +397,7 @@ One `CommandBlock` everywhere a command appears:
 - The focus ring is 2px solid `--accent` with a 2px offset. On an element that is already accent-bordered, the ring is 2px `--fg`, so focus never looks like selection.
 - Focus, selection and current each look different:
   - focus: the ring;
-  - selection: the one selected-row style for lists, trees, pickers and the palette: `--surface-hi`, `--fg` text, a 2px accent bar at the left edge, radius 0 6 6 0;
+  - selection: the one selected-row style for lists, pickers and the palette: `--surface-hi`, `--fg` text, a 2px accent bar at the left edge, radius 0 6 6 0;
   - current navigation item: the left bar only.
 - Every interactive control is reachable with Tab, or belongs to a composite widget with documented arrow keys.
 - **Selection never follows the mouse.** A click or the keyboard sets the selection, and it stays put. Hover gives only a light highlight. It never changes what's selected or what the detail pane shows, so the mouse can travel over other items to reach the selected item's fields.
@@ -412,8 +412,8 @@ One `CommandBlock` everywhere a command appears:
 - **Do** align side-by-side siblings on shared rows (subgrid).
 - **Do** declare what every view does under 1000px.
 - **Do** scroll like VS Code: the frame never scrolls and the window never overflows; content regions scroll inside themselves (see [Scrolling](#scrolling)).
-- **Do** put every key in its control's tooltip and the Shortcuts popover; workspace pages draw no hint line.
-- **Do** show notices as toasts above the status bar's Bell, never over the terminal pane.
+- **Do** put every key in the Shortcuts popover, and in its control's tooltip where it has one; workspace pages draw no hint line.
+- **Do** show notices as toasts above the status bar's Bell, never over the terminal's newest lines.
 - **Do** give a selected row the one selected-row style: `--surface-hi`, `--fg`, a 2px accent bar at the left, radius 0 6 6 0.
 
 ### Don't:
