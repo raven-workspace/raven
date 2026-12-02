@@ -113,7 +113,7 @@ Spacing: 1 4px, 2 8px, 3 12px, 4 16px, 6 24px, 8 32px
 Radius: sm 6px, md 8px, full 9999px, frame 16px (the workspace frame only)
 Don't:
 - Don't lay out feature code with flex (`display: flex`, `flex-direction`, `flex-wrap`, growth, `space-between`).
-- Don't set a font size that isn't a type role, or anything under 12px.
+- Don't set a font size that isn't a type role, or anything under 12px (the one exception: `chip--sm` at 11px, design spec §1.4).
 - Don't join structured values with " · ", " — " or " → ", in the UI or in titles Raven generates.
 - Don't make an action a grey text link.
 - Don't use amber at rest for an action, or more than one amber control at rest per screen.

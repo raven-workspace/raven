@@ -149,7 +149,7 @@ The Manual is the one reading surface, and it adds two reading roles that nothin
 
 ### Named Rules
 
-- **The floor.** Nothing is below 12px. Only `text-label`, `Chip` and `Kbd` use 12px. Anything read as a sentence, a value or a warning is at least 13px.
+- **The floor.** Nothing is below 12px, with one exception: the small chip, `chip--sm` (18 tall, 11px type), for access chips in the Explorer, on Board cards and on Network nodes (design spec §1.4, §2.6, §5.2; owner decision, RAV-249). Only `text-label`, `Chip` and `Kbd` use 12px. Anything read as a sentence, a value or a warning is at least 13px.
 - **No arbitrary sizes.** In `src/features/**` and `src/ui/**` a font size comes only from a type role (`@include type(<role>)`, or `var(--text-<role>)`): no literal `font-size`, and no `font` shorthand.
 - **Warnings are never smaller than what they warn about.** Guard and warning lines are `text-meta` in `--warn`.
 - **Uppercase is for sections, not fields.** A form field's label is `text-meta` in sentence case ("Timebox start"), in `--muted-2`. Uppercase `text-label` is only for section headings, so a field label and a section heading never look alike.
@@ -418,7 +418,7 @@ One `CommandBlock` everywhere a command appears:
 
 ### Don't:
 - **Don't** lay out feature code with flex (`display: flex`, `flex-direction`, `flex-wrap`, growth, `space-between`).
-- **Don't** set a font size that isn't a type role, or anything under 12px.
+- **Don't** set a font size that isn't a type role, or anything under 12px (the one exception: `chip--sm` at 11px, design spec §1.4).
 - **Don't** join structured values with " · ", " — " or " → ", in the UI or in titles Raven generates. They're for prose only.
 - **Don't** make an action a grey text link.
 - **Don't** use amber at rest for an action, or more than one amber control at rest per screen.
