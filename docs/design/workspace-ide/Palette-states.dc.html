@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Raven Workspace: search palette states</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="raven-tokens.css">
+<link rel="stylesheet" href="ds/raven/components/bundle.css">
+<script src="ds/raven/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.toggle.toggle--sm{height:24px;padding-inline:8px;font-size:13px;line-height:18px}
+.chip.chip--sm{height:18px;padding-inline:6px;font-size:11px;line-height:14px}
+body{margin:0;background:#000}
+a{color:#c4c4c4}a:hover{color:#ffffff}
+.mono{font-family:var(--font-mono);font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
+.rail-btn{display:inline-grid;place-items:center;width:28px;height:28px;padding:0;margin:0;border:0;border-radius:6px;background:transparent;color:#a8a8a8}
+.rail-btn:hover{background:#111111;color:#ffffff}
+.tab{display:grid;grid-template-columns:max-content 28px;align-items:center;gap:4px;height:40px;padding:0 4px 0 12px;border:0;background:transparent;color:#a8a8a8;font:inherit;font-size:13px;line-height:18px;position:relative}
+.term-tab{display:grid;grid-template-columns:16px max-content;align-items:center;gap:8px;height:36px;padding:0 12px;border:0;background:transparent;color:#a8a8a8;font:inherit;font-size:13px;line-height:18px;position:relative}
+.tree-row{display:grid;grid-template-columns:16px minmax(0,1fr) max-content;align-items:center;gap:8px;min-height:36px;padding:0 12px 0 16px;position:relative;color:#e8e8e8;font-size:14px;line-height:20px}
+.ic{display:block;flex-shrink:0}
+.mark{position:absolute;left:8px;right:8px;bottom:-1px;height:2px;background:#c6ff00}
+.fg-head{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:8px;min-height:28px;padding:0;border:0;background:transparent;color:#e8e8e8;font:inherit;text-align:left;width:100%}
+.fg-sum{display:block;padding-left:24px;font-size:13px;line-height:18px;color:#c4c4c4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;align-items:start;min-height:28px;padding-top:4px;font-size:13px;line-height:18px}
+.vec{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center;min-height:36px;border-bottom:1px solid #1f1f1f}
+.htab{position:relative;display:inline-grid;grid-auto-flow:column;align-items:center;height:36px;padding:0 12px;border:0;background:transparent;color:#c4c4c4;font:inherit;font-size:14px;line-height:20px;font-weight:500}
+.htab[aria-selected="true"]{color:#ffffff}
+.goal{display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px;align-items:start;padding:12px 0;border-bottom:1px solid #1f1f1f}
+.cmd{display:grid;grid-template-columns:minmax(0,1fr) 28px 28px;align-items:start;gap:8px;padding:8px;border:1px solid #1f1f1f;border-radius:6px;background:#0b0b0b}
+.cmd__t{margin:0;padding-top:4px;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#e8e8e8;white-space:pre-wrap;overflow-wrap:anywhere}
+.tab__label{min-width:0;max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab{min-width:0}
+.lanes{display:grid;grid-template-columns:repeat(6,minmax(232px,1fr));grid-template-rows:auto 1fr;gap:12px;align-content:start;min-height:100%}
+.lane{grid-row:span 2;display:grid;grid-template-rows:subgrid;min-height:10rem;min-width:0;gap:8px;padding:8px;border:1px solid transparent;border-radius:8px;background:#0b0b0b}
+.lane__header{container-type:inline-size}
+.lane__heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:8px}
+.lane__title{min-width:0;white-space:nowrap}
+.lane__count{font-family:var(--font-mono);font-size:13px;line-height:16px;color:#c4c4c4;font-variant-numeric:tabular-nums}
+.lane__count--empty{color:#8a8a8a}
+.lane__body{container-type:inline-size;display:grid;min-width:0;align-content:start;gap:8px}
+.chip.chip--sm{height:18px;padding-inline:6px;font-size:11px;line-height:14px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.bc{display:grid;min-width:0;padding:12px 12px 0;border:1px solid #2a2a2a;border-radius:8px;background:#000;color:#fff;text-decoration:none;transition:border-color .15s,background-color .15s}
+.bc:hover{border-color:#3a3a3a;background:#0b0b0b}
+.bc:focus-visible{outline:2px solid #c6ff00;outline-offset:2px}
+.bc__head{display:flex;align-items:center;gap:8px;min-width:0;height:20px}
+.bc__name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px;font-weight:600}
+.bc__head .chip{margin-left:auto;flex:none}
+.bc__ip{margin-top:2px;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#c4c4c4}
+.bc__foot{display:flex;align-items:center;gap:8px;min-width:0;height:36px;margin-top:10px;border-top:1px solid #1f1f1f}
+.bc__os{display:grid;min-width:0;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:6px;font-size:13px;line-height:18px;color:#e8e8e8}
+.bc__os--none{grid-template-columns:minmax(0,1fr);color:#8a8a8a}
+.bc__os-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bc__count{display:inline-grid;grid-auto-flow:column;align-items:center;gap:4px;margin-left:auto;font-size:13px;line-height:18px;color:#c4c4c4}
+.bc__count>span:first-child{display:grid;color:#8a8a8a}
+.thread-dot{flex:none;width:6px;height:6px;border-radius:9999px;background:#e8e8e8}
+.pk-overlay{position:absolute;inset:0;z-index:50;background:rgba(0,0,0,.8)}
+.pk{position:absolute;z-index:51;top:0;right:0;width:max(100%,560px);display:grid;grid-template-rows:auto minmax(0,1fr);max-height:873px;border:1px solid #3a3a3a;border-radius:8px;background:#0b0b0b;color:#e8e8e8;box-sizing:border-box;overflow:hidden;box-shadow:0 16px 48px rgba(0,0,0,.6);text-align:left}
+.pal{display:grid;gap:12px;min-height:0;overflow-y:auto;padding:12px 16px 16px}
+.sbar{display:grid;grid-template-columns:16px minmax(0,1fr) max-content;align-items:center;gap:8px;height:30px;padding:0 8px 0 12px;border-bottom:1px solid #1f1f1f}
+.sbar-esc{display:grid}
+.sbar-icon{display:grid;color:#8a8a8a}
+.sbar-input{min-width:0;height:100%;margin:0;padding:0;border:0;background:transparent;font-family:var(--font-ui);font-size:14px;line-height:20px;color:#fff;outline:0}
+.sbar-input::placeholder{color:#a8a8a8}
+.pal-chips{display:grid;grid-auto-flow:column;grid-auto-columns:max-content;justify-content:start;gap:8px;min-width:0}
+.pal-chip{display:grid;min-width:0;max-width:100%}
+.pal-results{display:grid;max-height:44vh;overflow-y:auto}
+.pr{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.pr-group{display:grid;grid-template-columns:minmax(0,1fr);padding-top:8px;border-top:1px solid #1f1f1f}
+.pr-group:first-child{padding-top:0;border-top-width:0}
+.pr-label{padding:0 8px 4px}
+.pr-row{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:4px 8px;border-radius:6px;font-size:14px;line-height:20px;color:#e8e8e8;cursor:default}
+.pr-row[aria-selected="true"]{background:#111111;color:#ffffff;border-radius:0 6px 6px 0}
+.pr-row[aria-selected="true"]::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:#c6ff00}
+.pr-row[aria-selected="false"]:hover{background:#111111}
+.pr-row--stack{grid-template-columns:minmax(0,1fr);align-items:normal;gap:0}
+.pr-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-tag{min-width:0;max-width:10rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;color:#a8a8a8}
+.pr-tag--mono{font-family:var(--font-mono);font-variant-ligatures:none}
+.pr-tag--stack{max-width:none;white-space:pre}
+.cpv{display:grid;gap:8px;padding-top:12px;border-top:1px solid #1f1f1f}
+.cpv-pre{margin:0;max-height:12rem;overflow:auto;white-space:pre-wrap;padding:8px;border:1px solid #1f1f1f;border-radius:6px;background:#0b0b0b;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#fff}
+.tk-warn{color:#e0a030}
+.fb-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));column-gap:16px;row-gap:8px}
+.fb-field{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;min-width:0}
+.fb-tok{display:grid;grid-auto-flow:column;justify-content:space-between;gap:8px;font-family:var(--font-mono);font-size:13px;line-height:18px;color:#c4c4c4}
+.fb-field--unfilled .fb-tok{color:#e0a030}
+.fb-input{width:100%;min-width:0;height:28px;box-sizing:border-box;padding:0 10px;border:1px solid #2a2a2a;border-radius:6px;background:#000;font-family:var(--font-mono);font-size:13px;line-height:20px;color:#e8e8e8;outline:0}
+.fb-input--unfilled{border-color:#e0a030;color:#fff}
+
+.ps{box-sizing:border-box;min-height:1300px;padding:48px 56px;background:#000;color:#e8e8e8;font-family:var(--font-ui);font-size:14px;line-height:20px}
+.ps-head{display:grid;gap:4px;margin-bottom:32px}
+.ps-h1{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#fff}
+.ps-sub{margin:0;font-size:13px;line-height:18px;color:#a8a8a8}
+.ps-grid{display:grid;grid-template-columns:633px 633px;justify-content:space-between;align-items:start;row-gap:48px}
+.ps-state{display:grid;gap:12px;align-content:start}
+.ps-cap{display:grid;gap:4px}
+.ps-title{margin:0}
+.ps-text{margin:0;font-size:13px;line-height:18px;color:#a8a8a8;text-wrap:pretty}
+.pk.pk--static{position:relative;top:auto;right:auto;width:633px;max-height:none;z-index:auto}
+.pr-lead{display:grid;grid-template-columns:minmax(0,1fr);padding:0 8px 4px}
+.pr-lead-code{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#fff}
+.pr-lead-text{min-width:0;font-size:13px;line-height:18px;color:#c4c4c4}
+.pal-empty{margin:0;padding:8px 4px;font-size:13px;line-height:18px;color:#a8a8a8}
+.pal-notice{margin:0;font-size:13px;line-height:18px;color:#e0a030}
+.fb-input--focus{outline:1px solid #c6ff00;outline-offset:1px}
+.pr-tag .kbd{font-size:13px}
+
+.pr-title--mono{font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px}</style>
+</helmet>
+
+<div class="ps"><header class="ps-head"><h1 class="ps-h1">Search palette states</h1><p class="ps-sub">Each panel as it drops from the chrome bar field at 1440 (633 wide), for forge. Results come from develop's search on the synthetic data.</p></header><div class="ps-grid"><section class="ps-state" aria-label="Manual lookup"><header class="ps-cap"><h2 class="section-label ps-title">Manual lookup</h2><p class="ps-text">&quot;NOPASSWD&quot;: a row of a Manual lookup table matches by its key, so its commands come first, under the key and what it means.</p></header><div role="dialog" aria-label="Search" class="pk pk--static"><div role="search" aria-label="Search" class="sbar"><span class="sbar-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"></path></svg></span><input type="text" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="lk-results" aria-activedescendant="lk-r0" autocomplete="off" class="sbar-input" value="NOPASSWD" placeholder="Search commands, cards, this engagement, the Manual"><span class="sbar-esc"><x-import component-from-global-scope="Raven.Kbd" variant="inline">Esc</x-import></span></div><div class="pal"><div class="pal-chips"><div class="pal-chip"><x-import component-from-global-scope="Raven.PickerTrigger" prefix="Host" value="forge"></x-import></div><div class="pal-chip"><x-import component-from-global-scope="Raven.PickerTrigger" prefix="Credential" value="forge_db"></x-import></div></div><div class="pal-results"><div id="lk-results" role="listbox" aria-label="Results" class="pr"><div role="group" aria-labelledby="lk-g-nopasswd-code lk-g-nopasswd-text" class="pr-group"><div class="pr-lead"><code id="lk-g-nopasswd-code" class="pr-lead-code">NOPASSWD</code><span id="lk-g-nopasswd-text" class="pr-lead-text">Runs without asking for the user&#x27;s password.</span></div><div id="lk-r0" role="option" aria-selected="true" title="ls -l /opt/scripts/backup.py" class="pr-row"><span class="pr-title pr-title--mono">ls -l /opt/scripts/backup.py</span><span class="pr-tag pr-tag--mono">ls</span></div></div><div role="group" aria-labelledby="lk-g-manual" class="pr-group"><div id="lk-g-manual" class="section-label pr-label">Manual</div><div id="lk-r1" role="option" aria-selected="false" title="Reading sudo -l" class="pr-row pr-row--stack"><span class="pr-title">Reading sudo -l</span><span class="pr-tag pr-tag--stack">NOPASSWD  Runs without asking for the user&#x27;s password.  Check each command it allows. A script: ls -l /opt/scripts/backup.py tells you who can write it.</span></div></div></div></div><div class="cpv"><pre class="cpv-pre" tabindex="0" role="group" aria-label="Command: ls -l /opt/scripts/backup.py">ls -l /opt/scripts/backup.py</pre></div></div></div></section><section class="ps-state" aria-label="Action"><header class="ps-cap"><h2 class="section-label ps-title">Action</h2><p class="ps-text">&quot;lock&quot;: an app action, listed only when the query names it. ↵ runs it; there is no command to show.</p></header><div role="dialog" aria-label="Search" class="pk pk--static"><div role="search" aria-label="Search" class="sbar"><span class="sbar-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"></path></svg></span><input type="text" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="ac-results" aria-activedescendant="ac-r0" autocomplete="off" class="sbar-input" value="lock" placeholder="Search commands, cards, this engagement, the Manual"><span class="sbar-esc"><x-import component-from-global-scope="Raven.Kbd" variant="inline">Esc</x-import></span></div><div class="pal"><div class="pal-chips"><div class="pal-chip"><x-import component-from-global-scope="Raven.PickerTrigger" prefix="Host" value="forge"></x-import></div><div class="pal-chip"><x-import component-from-global-scope="Raven.PickerTrigger" prefix="Credential" value="forge_db"></x-import></div></div><div class="pal-results"><div id="ac-results" role="listbox" aria-label="Results" class="pr"><div role="group" aria-labelledby="ac-g-actions" class="pr-group"><div id="ac-g-actions" class="section-label pr-label">Actions</div><div id="ac-r0" role="option" aria-selected="true" title="Lock and clear" class="pr-row"><span class="pr-title">Lock and clear</span><span class="pr-tag pr-tag--mono"><x-import component-from-global-scope="Raven.Kbd" variant="inline">⌥⌘L</x-import></span></div></div></div></div></div></div></section><section class="ps-state" aria-label="Nothing matches"><header class="ps-cap"><h2 class="section-label ps-title">Nothing matches</h2><p class="ps-text">&quot;kerbrute&quot;: no command, card, engagement item or Manual note. The chips stay, so you can still change the host.</p></header><div role="dialog" aria-label="Search" class="pk pk--static"><div role="search" aria-label="Search" class="sbar"><span class="sbar-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"></path></svg></span><input type="text" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="nm-results" autocomplete="off" class="sbar-input" value="kerbrute" placeholder="Search commands, cards, this engagement, the Manual"><span class="sbar-esc"><x-import component-from-global-scope="Raven.Kbd" variant="inline">Esc</x-import></span></div><div class="pal"><div class="pal-chips"><div class="pal-chip"><x-import component-from-global-scope="Raven.PickerTrigger" prefix="Host" value="forge"></x-import></div><div class="pal-chip"><x-import component-from-global-scope="Raven.PickerTrigger" prefix="Credential" value="forge_db"></x-import></div></div><div class="pal-results"><p class="pal-empty">Nothing matches, the Manual included</p><div id="nm-results" role="listbox" aria-label="Results" class="pr"></div></div></div></div></section><section class="ps-state" aria-label="Copy held back"><header class="ps-cap"><h2 class="section-label ps-title">Copy held back</h2><p class="ps-text">↵ on &quot;Run it as root&quot; with SCRIPT empty: nothing is copied, logged or closed. Focus goes to the field and the line says why; ↵ again copies as it is.</p></header><div role="dialog" aria-label="Search" class="pk pk--static"><div role="search" aria-label="Search" class="sbar"><span class="sbar-icon"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 256 256" aria-hidden="true"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"></path></svg></span><input type="text" aria-label="Search" role="combobox" aria-expanded="true" aria-controls="hb-results" aria-activedescendant="hb-r2" autocomplete="off" class="sbar-input" value="sudo" placeholder="Search commands, cards, this engagement, the Manual"><span class="sbar-esc"><x-import component-from-global-scope="Raven.Kbd" variant="inline">Esc</x-import></span></div><div class="pal"><div class="pal-chips"><div class="pal-chip"><x-import component-from-global-scope="Raven.PickerTrigger" prefix="Host" value="forge"></x-import></div><div class="pal-chip"><x-import component-from-global-scope="Raven.PickerTrigger" prefix="Credential" value="forge_db"></x-import></div></div><div class="pal-results"><div id="hb-results" role="listbox" aria-label="Results" class="pr"><div role="group" aria-labelledby="hb-g-privesc" class="pr-group"><div id="hb-g-privesc" class="section-label pr-label">PrivEsc Linux</div><div id="hb-r0" role="option" aria-selected="false" title="Sudo rights" class="pr-row"><span class="pr-title">Sudo rights</span><span class="pr-tag">card</span></div><div id="hb-r1" role="option" aria-selected="false" title="List what you can run" class="pr-row"><span class="pr-title">List what you can run</span><span class="pr-tag pr-tag--mono">sudo</span></div><div id="hb-r2" role="option" aria-selected="true" title="Run it as root" class="pr-row"><span class="pr-title">Run it as root</span><span class="pr-tag pr-tag--mono">sudo</span></div></div><div role="group" aria-labelledby="hb-g-engagement" class="pr-group"><div id="hb-g-engagement" class="section-label pr-label">This engagement</div><div id="hb-r3" role="option" aria-selected="false" title="What can www-data run with sudo?" class="pr-row"><span class="pr-title">What can www-data run with sudo?</span><span class="pr-tag">log</span></div></div><div role="group" aria-labelledby="hb-g-manual" class="pr-group"><div id="hb-g-manual" class="section-label pr-label">Manual</div><div id="hb-r4" role="option" aria-selected="false" title="Reading sudo -l" class="pr-row pr-row--stack"><span class="pr-title">Reading sudo -l</span><span class="pr-tag pr-tag--stack">sudo -l lists what the current user may run as someone else.</span></div><div id="hb-r5" role="option" aria-selected="false" title="File permissions" class="pr-row pr-row--stack"><span class="pr-title">File permissions</span><span class="pr-tag pr-tag--stack">A script that root runs through sudo is only as safe as its write bits.</span></div></div></div></div><div class="cpv"><pre class="cpv-pre" tabindex="0" role="group" aria-label="Command: Run it as root">sudo /usr/bin/python3 <span class="tk-warn">{SCRIPT}</span></pre><div class="fb-grid" aria-label="Fill values"><label class="fb-field fb-field--unfilled"><span class="fb-tok"><span>SCRIPT</span></span><input class="fb-input fb-input--unfilled fb-input--focus" value="" placeholder=""></label></div><p role="status" class="pal-notice">{SCRIPT} not filled. Press ↵ again to copy anyway</p></div></div></div></section></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"frameRadius":{"editor":"enum","options":[8,12,16,20],"default":16,"section":"Frame"},"terminalHeight":{"editor":"range","min":200,"max":520,"step":4,"unit":"px","default":360,"section":"Frame"},"$preview":{"width":1440,"height":1300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      noop: () => {},
+      yes: true,
+      frameRadius: this.props.frameRadius ?? 16,
+      terminalHeight: this.props.terminalHeight ?? 360
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Raven Workspace: archive, close-out</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="raven-tokens.css">
+<link rel="stylesheet" href="ds/raven/components/bundle.css">
+<script src="ds/raven/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#000}
+.mono{font-family:var(--font-mono);font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
+.slabel{margin:0;font-size:12px;line-height:16px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#a8a8a8}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.card{grid-row:span 5/span 5;display:grid;grid-template-rows:subgrid;min-width:0;padding:12px 16px;border:1px solid #1f1f1f;border-radius:8px;background:#000;color:inherit;text-decoration:none}
+.card:hover{border-color:#3a3a3a;background:#0b0b0b}
+.card h3{margin:0;font-size:15px;line-height:22px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .about,.card .when{display:grid;grid-auto-flow:column;grid-auto-columns:max-content;justify-content:start;align-items:baseline;gap:16px;margin:0;font-size:13px;line-height:18px;color:#c4c4c4;min-width:0}
+.stats{display:grid;grid-auto-flow:column;justify-content:start;gap:16px;margin:0;font-size:13px;line-height:18px}
+.stat{display:grid;grid-auto-flow:column;align-items:baseline;gap:4px}
+.stat__l{color:#c4c4c4}.stat__v{font-family:var(--font-mono);font-size:13px;line-height:20px;color:#fff;font-variant-numeric:tabular-nums}
+.pips{display:grid;grid-auto-flow:column;grid-auto-columns:10px;justify-content:start;gap:4px}
+.pip{width:10px;height:10px;box-sizing:border-box;border:1px solid #3a3a3a}.pip--on{border:0;background:#c6ff00}
+.prog{display:grid;align-content:start;gap:8px}
+.last{display:grid;grid-auto-flow:column;justify-content:start;align-self:end;gap:4px;margin:0;padding-top:8px;border-top:1px solid #1f1f1f;font-size:13px;line-height:18px;color:#a8a8a8}
+.ago{font-family:var(--font-mono);color:#c4c4c4}
+.tbar{height:3px;border-radius:9999px;background:#2a2a2a;overflow:hidden}.tbar>i{display:block;height:100%;border-radius:9999px;background:#c6ff00}
+.past{width:100%;table-layout:fixed;border-collapse:collapse;font-size:14px;line-height:20px}
+.past th{padding:0 12px 8px;text-align:left;font-size:12px;line-height:16px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#a8a8a8;border-bottom:1px solid #2a2a2a}
+.past td{padding:8px 12px;text-align:left;vertical-align:baseline;color:#e8e8e8;border-bottom:1px solid #1f1f1f}
+.past td.n{padding-block:4px}.past td.mu{color:#c4c4c4}.past td.no{color:#8a8a8a}
+.past tr:hover td{background:#0b0b0b}
+.past .nm{display:block;padding-block:4px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.past .cl{display:block;font-size:13px;line-height:18px;color:#a8a8a8}
+.res{display:grid;grid-auto-flow:column;justify-content:start;gap:16px;font-size:13px;line-height:18px}
+.res .stat__v{color:#e8e8e8}.res .all{color:#c6ff00}
+.rail-btn{display:inline-grid;place-items:center;width:28px;height:28px;padding:0;margin:0;border:0;border-radius:6px;background:transparent;color:#a8a8a8}
+.rail-btn:hover{background:#111111;color:#ffffff}
+.rail-btn:disabled,.rail-btn:disabled:hover{color:#3a3a3a;background:transparent;cursor:not-allowed}
+nav .icon-button:disabled{color:#3a3a3a}
+.card{position:relative}.card__link{color:inherit;text-decoration:none}.card__link::after{content:"";position:absolute;inset:0;border-radius:8px}.card__top .icon-button{position:relative;z-index:1}
+.card__top{display:grid;grid-template-columns:minmax(0,1fr) 28px;align-items:center;gap:8px;min-width:0}
+.card__top .icon-button{margin:-4px -8px -4px 0;visibility:hidden}
+.card.is-hover{border-color:#3a3a3a;background:#0b0b0b}.card.is-hover .card__top .icon-button{visibility:visible}
+.past td.act{padding:0 4px 0 0;vertical-align:middle;text-align:right}.past td.act .icon-button{visibility:hidden}
+.past tr.is-hover td{background:#0b0b0b}.past tr.is-hover td.act .icon-button{visibility:visible}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 300px max-content;align-items:center;gap:32px;padding:20px 24px;border:1px solid #2a2a2a;border-radius:8px;background:#0b0b0b}
+.hero h2{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero__meta{display:grid;grid-auto-flow:column;grid-auto-columns:max-content;justify-content:start;align-items:baseline;gap:16px;margin:4px 0 0;font-size:13px;line-height:18px;color:#c4c4c4}
+.hero__meta b{font-weight:400;color:#e8e8e8}
+.wm-hero{height:40px}
+.ed-overlay{position:absolute;inset:0;z-index:50;background:rgba(0,0,0,.8)}
+.ed{position:absolute;z-index:51;top:72px;left:50%;translate:-50% 0;display:flex;flex-direction:column;width:min(560px,calc(100% - 32px));max-height:calc(100% - 96px);border:1px solid #2a2a2a;border-radius:8px;background:#0b0b0b;color:#e8e8e8;box-sizing:border-box;text-align:left}
+.ed-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px;padding:12px 16px;border-bottom:1px solid #1f1f1f}
+.ed-title{margin:0;font-size:15px;line-height:22px;font-weight:600;color:#fff}
+.ed-body{min-height:0;overflow-y:auto;padding:16px}
+.ed--tall .ed-body{display:flex;flex-direction:column-reverse}
+.ed-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid #1f1f1f}
+.ed-del{margin-right:auto;display:grid}
+.co{display:grid;gap:12px}
+.co p{margin:0}
+.co-q{font-size:14px;line-height:20px;color:#fff}
+.co-path{font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#e8e8e8;overflow-wrap:anywhere}
+.co-note{font-size:13px;line-height:18px;color:#a8a8a8}
+.co-warn{font-size:13px;line-height:18px;color:#e0a030}
+.co-group,.co-block{display:grid;gap:8px}
+.co-list,.co-sess{display:grid;margin:0;padding:0;list-style:none;border:1px solid #1f1f1f;border-radius:8px}
+.co-item,.co-sess li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:4px 8px}
+.co-item+.co-item,.co-sess li+li{border-top:1px solid #1f1f1f}
+.co-ipath,.co-sname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#e8e8e8}
+.co-imeta,.co-smeta{font-size:13px;line-height:18px;color:#a8a8a8;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ed-form{display:grid;gap:16px;margin:0}
+.ed-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.ed-group{display:grid;gap:4px}
+.ed-glabel{font-size:13px;line-height:18px;color:#c4c4c4}
+.ed-kind{display:grid;grid-auto-flow:column;width:fit-content;height:32px;border:1px solid #2a2a2a;border-radius:6px;overflow:hidden}
+.ed-kopt{height:100%;padding:0 12px;border:0;background:transparent;font:inherit;font-size:14px;line-height:20px;color:#e8e8e8;cursor:default}
+.ed-kopt+.ed-kopt{border-left:1px solid #2a2a2a}
+.ed-kopt[aria-checked="true"]{background:#111111;color:#fff;box-shadow:inset 0 -2px 0 #c6ff00}
+.ed-dur{display:grid;grid-template-columns:4.5rem auto 4.5rem auto;align-items:center;justify-content:start;gap:8px}
+.ed-unit{font-size:13px;line-height:18px;color:#a8a8a8}
+.ef{display:grid;gap:4px}
+.ef p{margin:0}
+.ef-path{font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#a8a8a8}
+.ef-note{font-size:13px;line-height:18px;color:#a8a8a8}
+.sf{display:grid;gap:8px}
+.sf p{margin:0}
+.sf-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px}
+.sf-total,.sf-note{font-size:13px;line-height:18px;color:#a8a8a8}
+.sf-list{display:grid;max-height:16rem;overflow-y:auto;margin:0;padding:0;list-style:none;border:1px solid #1f1f1f;border-radius:8px}
+.sf-item{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;min-height:32px;padding:0 4px 0 8px}
+.sf-item+.sf-item{border-top:1px solid #1f1f1f}
+.sf-path{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#e8e8e8}
+.sf-meta{font-size:13px;line-height:18px;color:#a8a8a8}
+.sf-dl{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:6px;background:transparent;color:#c4c4c4}
+</style>
+</helmet>
+
+<div style="position: relative; width: 100%; height: 900px; box-sizing: border-box; padding: 0 8px 8px 0; display: grid; grid-template-rows: 38px minmax(0, 1fr); background: #000000; color: #e8e8e8; font-family: var(--font-ui); font-size: 14px; line-height: 20px;">
+  <!-- Chrome bar outside an engagement: window controls, empty picker track, search, empty actions -->
+  <header data-tauri-drag-region="" style="display: grid; grid-template-columns: 312px minmax(0, max-content) minmax(20rem, 1fr) max-content; align-items: center; gap: 16px;">
+    <div style="padding-left: 20px;"><div aria-hidden="true" title="macOS window controls, drawn by the system" style="display: grid; grid-template-columns: 12px 12px 12px; gap: 8px; align-items: center;"><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span></div></div>
+    <div></div>
+    <div style="display: grid;">
+        <button style="display: grid; grid-template-columns: 16px minmax(0, 1fr) max-content; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px 0 12px; border: 1px solid #2a2a2a; border-radius: 6px; background: #000000; color: #8a8a8a; font: inherit; font-size: 14px; text-align: left;">
+          <x-import component-from-global-scope="Raven.Icon" name="MagnifyingGlass"></x-import>
+          <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Search commands, cards, this engagement, the Manual</span>
+          <x-import component-from-global-scope="Raven.Kbd" variant="inline">⌘K</x-import>
+        </button>
+      </div>
+    <div></div>
+  </header>
+<div style="display: grid; grid-template-columns: 56px minmax(0, 1fr); min-height: 0;">
+
+  <!-- Rail at home: engagement items disabled until an engagement is open; Arsenal, Manual, Shortcuts, Lock and Settings work -->
+  <nav aria-label="Workspace" style="display: grid; grid-template-rows: max-content max-content minmax(0, 1fr) max-content; justify-items: center; padding: 0; gap: 16px;">
+    <a href="#" aria-label="Raven home" style="display: grid; place-items: center; width: 40px; height: 40px; border-radius: 6px;"><svg role="img" aria-label="Raven" width="20" height="15" viewBox="290 36 287.7 213.3"><path fill="#ffffff" d="M290.03 36 L507.88 36 A61.73 61.73 0 0 1 507.88 159.45 L495.26 159.45 L577.72 249.3 L529.66 249.3 L447.2 159.45 L342.4 159.45 L342.4 249.3 L305.4 249.3 L305.4 125.85 L502.27 125.85 A28.13 28.13 0 0 0 502.27 69.6 L318.24 69.6Z"></path></svg></a>
+
+    <div style="display: grid; gap: 8px; justify-items: center; width: 56px;">
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Explorer" disabled="disabled" title="Explorer: open an engagement first"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M176,152h32a16,16,0,0,0,16-16V104a16,16,0,0,0-16-16H176a16,16,0,0,0-16,16v8H88V80h8a16,16,0,0,0,16-16V32A16,16,0,0,0,96,16H64A16,16,0,0,0,48,32V64A16,16,0,0,0,64,80h8V192a24,24,0,0,0,24,24h64v8a16,16,0,0,0,16,16h32a16,16,0,0,0,16-16V192a16,16,0,0,0-16-16H176a16,16,0,0,0-16,16v8H96a8,8,0,0,1-8-8V128h72v8A16,16,0,0,0,176,152ZM64,32H96V64H64ZM176,192h32v32H176Zm0-88h32v32H176Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Terminals" disabled="disabled" title="Terminals: open an engagement first"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"></rect><path d="M4.5 6l2 2-2 2"></path><path d="M8.5 10.5h3"></path></svg></button>
+      </div>
+      <div aria-hidden="true" style="display: grid; grid-template-columns: repeat(3, 4px); gap: 4px; justify-content: center; height: 8px; align-items: center;"><span style="width: 4px; height: 4px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 4px; height: 4px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 4px; height: 4px; border-radius: 9999px; background: #3a3a3a;"></span></div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Board" disabled="disabled" title="Board: open an engagement first"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M216,48H40a8,8,0,0,0-8,8V208a16,16,0,0,0,16,16H88a16,16,0,0,0,16-16V160h48v16a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V56A8,8,0,0,0,216,48ZM88,208H48V128H88Zm0-96H48V64H88Zm64,32H104V64h48Zm56,32H168V128h40Zm0-64H168V64h40Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Log" disabled="disabled" title="Log: open an engagement first"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M80,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H88A8,8,0,0,1,80,64Zm136,56H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm0,64H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16ZM44,52A12,12,0,1,0,56,64,12,12,0,0,0,44,52Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,116Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,180Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <x-import component-from-global-scope="Raven.IconButton" icon="Key" label="Credentials: open an engagement first" disabled="{{yes}}"></x-import>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Findings" disabled="disabled" title="Findings: open an engagement first"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M32,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H40A8,8,0,0,1,32,64Zm8,72h72a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16Zm88,48H40a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16Zm109.66,13.66a8,8,0,0,1-11.32,0L206,177.36A40,40,0,1,1,217.36,166l20.3,20.3A8,8,0,0,1,237.66,197.66ZM184,168a24,24,0,1,0-24-24A24,24,0,0,0,184,168Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Network" disabled="disabled" title="Network: open an engagement first"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M176,160a39.89,39.89,0,0,0-28.62,12.09l-46.1-29.63a39.8,39.8,0,0,0,0-28.92l46.1-29.63a40,40,0,1,0-8.66-13.45l-46.1,29.63a40,40,0,1,0,0,55.82l46.1,29.63A40,40,0,1,0,176,160Zm0-128a24,24,0,1,1-24,24A24,24,0,0,1,176,32ZM64,152a24,24,0,1,1,24-24A24,24,0,0,1,64,152Zm112,72a24,24,0,1,1,24-24A24,24,0,0,1,176,224Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Engagement checklist" disabled="disabled" title="Engagement checklist: open an engagement first"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128ZM128,72h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm88,112H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16ZM82.34,42.34,56,68.69,45.66,58.34A8,8,0,0,0,34.34,69.66l16,16a8,8,0,0,0,11.32,0l32-32A8,8,0,0,0,82.34,42.34Zm0,64L56,132.69,45.66,122.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Zm0,64L56,196.69,45.66,186.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Field notes" disabled="disabled" title="Field notes: open an engagement first"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,58.34l-32-32a8,8,0,0,0-11.32,0l-96,96A8,8,0,0,0,88,128v32a8,8,0,0,0,8,8h32a8,8,0,0,0,5.66-2.34l96-96A8,8,0,0,0,229.66,58.34ZM124.69,152H104V131.31l64-64L188.69,88ZM200,76.69,179.31,56,192,43.31,212.69,64ZM224,128v80a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32h80a8,8,0,0,1,0,16H48V208H208V128a8,8,0,0,1,16,0Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Arsenal"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Payloads"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M223.68,66.15,135.68,18a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32l80.34,44-29.77,16.3-80.35-44ZM128,120,47.66,76l33.9-18.56,80.34,44ZM40,90l80,43.78v85.79L40,175.82Zm176,85.78h0l-80,43.79V133.82l32-17.51V152a8,8,0,0,0,16,0V107.55L216,90v85.77Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <x-import component-from-global-scope="Raven.IconButton" icon="BookOpenText" label="Manual" shortcut="M"></x-import>
+      </div>
+    </div>
+
+    <div></div>
+
+    <div style="display: grid; justify-items: center; gap: 16px; padding-bottom: 8px;">
+      <div style="display: grid; gap: 8px; justify-items: center;">
+        <x-import component-from-global-scope="Raven.IconButton" icon="Question" label="Shortcuts" shortcut="?"></x-import>
+        <x-import component-from-global-scope="Raven.IconButton" icon="Lock" label="Lock" shortcut="⌘L"></x-import>
+        <x-import component-from-global-scope="Raven.IconButton" icon="Gear" label="Settings" shortcut="⌘,"></x-import>
+      </div>
+    </div>
+  </nav>
+
+  <!-- The page, in the engagement's curved frame, with no Explorer, terminal or status bar -->
+  <main aria-label="Engagements" style="min-height: 0; overflow: auto; border: 1px solid #1f1f1f; border-radius: 16px; background: #000000;">
+    <div style="display: grid; gap: 24px; max-width: 1120px; margin: 0 auto; padding: 24px 32px 32px; box-sizing: border-box;">
+      <header style="display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px;">
+        <h1 style="margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; color: #ffffff;">Engagements</h1>
+        <x-import component-from-global-scope="Raven.Button" variant="ghost" size="md">New engagement <x-import component-from-global-scope="Raven.Kbd" variant="inline">⌘N</x-import></x-import>
+      </header>
+
+      <section aria-labelledby="eng-resume" style="display: grid; gap: 12px;">
+        <h2 id="eng-resume" class="slabel">Resume</h2>
+        <div class="hero">
+          <div style="min-width: 0;">
+            <h2>OSCP exam sim 2</h2>
+            <p class="hero__meta"><span>exam sim</span><span>Left off on <b>forge</b></span><span>Last activity <span class="ago">4m ago</span></span></p>
+          </div>
+          <div style="display: grid; gap: 8px;">
+            <p class="stats"><span class="stat"><span class="stat__l">Timebox</span><span class="stat__v">24h 0m</span></span><span class="mono" style="font-size: 13px; line-height: 20px; color: #c6ff00;">21h 14m left</span></p>
+            <div class="tbar"><i style="width: 12%;"></i></div>
+            <p class="stats"><span class="stat"><span class="stat__l">Rooted</span><span class="stat__v">0/3</span></span><span class="stat"><span class="stat__l">Flags</span><span class="stat__v">2/6</span></span><span class="stat"><span class="stat__l">Threads</span><span class="stat__v">2</span></span></p>
+          </div>
+          <x-import component-from-global-scope="Raven.Button" variant="primary" size="md">Resume <x-import component-from-global-scope="Raven.Kbd" variant="inline">↩</x-import></x-import>
+        </div>
+      </section>
+
+      <section aria-labelledby="eng-active" style="display: grid; gap: 12px;">
+        <h2 id="eng-active" class="slabel">Active</h2>
+        <div class="cards">
+        <div class="card is-hover">
+          <div class="card__top"><h3><a class="card__link" href="#">Dante</a></h3><x-import component-from-global-scope="Raven.IconButton" icon="DotsThree" label="Actions for Dante"></x-import></div>
+          <p class="about"><span>lab</span><span>HTB Pro Labs</span></p>
+          <p class="when"><span>Nov 18 – Dec 18</span><span class="mono">10.10.110.0/24</span></p>
+          <div class="prog"><span class="pips" aria-hidden="true"><span class="pip pip--on"></span><span class="pip pip--on"></span><span class="pip pip--on"></span><span class="pip pip--on"></span><span class="pip pip--on"></span><span class="pip pip--on"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span><span class="pip"></span></span><p class="stats"><span class="stat"><span class="stat__l">Rooted</span><span class="stat__v">6/14</span></span><span class="stat"><span class="stat__l">Flags</span><span class="stat__v">11/27</span></span></p></div>
+          <p class="last"><span>Last activity</span><span class="ago">2d ago</span></p>
+        </div>
+        <div class="card">
+          <div class="card__top"><h3><a class="card__link" href="#">Northwind external</a></h3><x-import component-from-global-scope="Raven.IconButton" icon="DotsThree" label="Actions for Northwind external"></x-import></div>
+          <p class="about"><span>client</span><span>Northwind Traders</span></p>
+          <p class="when"><span>Dec 1 – Dec 12</span><span class="mono">203.0.113.0/24 +2</span></p>
+          <div class="prog"><p class="stats"><span class="stat"><span class="stat__l">Threads</span><span class="stat__v">3</span></span><span class="stat"><span class="stat__l">Cleanup</span><span class="stat__v">1</span></span></p></div>
+          <p class="last"><span>Last activity</span><span class="ago">1h ago</span></p>
+        </div>
+        <div class="card">
+          <div class="card__top"><h3><a class="card__link" href="#">Zephyr</a></h3><x-import component-from-global-scope="Raven.IconButton" icon="DotsThree" label="Actions for Zephyr"></x-import></div>
+          <p class="about"><span>lab</span><span>HTB Pro Labs</span></p>
+          <p class="when"><span>From Dec 8</span></p>
+          <div class="prog"><p class="stats"><span style="color: #a8a8a8;">No hosts yet</span></p></div>
+          <p class="last"><span>No activity yet</span></p>
+        </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="eng-past" style="display: grid; gap: 12px; padding-top: 32px; border-top: 1px solid #1f1f1f;">
+        <div style="display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px;">
+          <h2 id="eng-past" class="slabel">Past</h2>
+          <div style="width: 16rem;"><x-import component-from-global-scope="Raven.Input" type="search" aria-label="Search past engagements" placeholder="Search name or client"></x-import></div>
+        </div>
+        <table class="past">
+          <colgroup><col style="width: 31%;"><col style="width: 12%;"><col style="width: 19%;"><col style="width: 25%;"><col><col style="width: 40px;"></colgroup>
+          <thead><tr><th scope="col">Engagement</th><th scope="col">Kind</th><th scope="col">Dates</th><th scope="col">Result</th><th scope="col">Report</th><th scope="col"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);">Actions</span></th></tr></thead>
+          <tbody>
+          <tr><td class="n"><a class="nm" href="#">OSCP exam sim 1</a></td><td class="mu">exam sim</td><td class="mu">Nov 8 – Nov 9</td><td><span class="res"><span class="stat"><span class="stat__l">Rooted</span><span class="stat__v all">3/3</span></span><span class="stat"><span class="stat__l">Flags</span><span class="stat__v">5/6</span></span></span></td><td class="no">—</td><td class="act"><x-import component-from-global-scope="Raven.IconButton" icon="DotsThree" label="Actions for OSCP exam sim 1"></x-import></td></tr>
+          <tr><td class="n"><a class="nm" href="#">Contoso internal</a><span class="cl">Contoso Ltd</span></td><td class="mu">client</td><td class="mu">Oct 20 – Oct 31</td><td><span style="color: #8a8a8a;">—</span></td><td class="no">—</td><td class="act"><x-import component-from-global-scope="Raven.IconButton" icon="DotsThree" label="Actions for Contoso internal"></x-import></td></tr>
+          <tr class="is-hover"><td class="n"><a class="nm" href="#">Wreath</a></td><td class="mu">lab</td><td class="mu">Sep 14 – Sep 21</td><td><span class="res"><span class="stat"><span class="stat__l">Rooted</span><span class="stat__v all">3/3</span></span><span class="stat"><span class="stat__l">Flags</span><span class="stat__v">3/3</span></span></span></td><td class="no">—</td><td class="act"><x-import component-from-global-scope="Raven.IconButton" icon="DotsThree" label="Actions for Wreath"></x-import></td></tr>
+          <tr><td class="n"><a class="nm" href="#">Offshore</a></td><td class="mu">lab</td><td class="mu">Jul 2 – Aug 15</td><td><span class="res"><span class="stat"><span class="stat__l">Rooted</span><span class="stat__v">17/21</span></span><span class="stat"><span class="stat__l">Flags</span><span class="stat__v">24/29</span></span></span></td><td class="no">—</td><td class="act"><x-import component-from-global-scope="Raven.IconButton" icon="DotsThree" label="Actions for Offshore"></x-import></td></tr>
+          <tr><td class="n"><a class="nm" href="#">PG Practice set 1</a></td><td class="mu">lab</td><td class="mu">Jun 3 – Jun 30</td><td><span class="res"><span class="stat"><span class="stat__l">Rooted</span><span class="stat__v">8/10</span></span><span class="stat"><span class="stat__l">Flags</span><span class="stat__v">14/20</span></span></span></td><td class="no">—</td><td class="act"><x-import component-from-global-scope="Raven.IconButton" icon="DotsThree" label="Actions for PG Practice set 1"></x-import></td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="ed-overlay"></div><div role="dialog" aria-modal="true" aria-labelledby="ed-title" class="ed"><header class="ed-head"><h2 id="ed-title" class="ed-title">Archive Northwind external</h2><x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close" shortcut="Esc"></x-import></header><div class="ed-body"><div class="co"><p class="co-q">Move 138 files (64.2 MB) into the vault and delete the folder?</p><p class="co-path" title="/Users/kali/Raven.noindex/Northwind external">~/Raven.noindex/Northwind external</p><p class="co-note">The files are stored encrypted in the vault, and you can export them again from Edit engagement. Keep the folder archives the engagement and leaves the folder as it is.</p><section aria-label="Won't be moved" class="co-group"><p class="co-warn">This stays out of the vault, and Move and delete deletes it with the folder:</p><ul class="co-list"><li class="co-item"><span class="co-ipath">loot/fs01-share-mirror.tar</span><span class="co-imeta">412 MB, over 200 MB</span></li></ul></section><div role="status" class="co-block"><p class="co-warn">Close the engagement's 2 open terminal sessions first. Raven won't move files a running tool may still be writing.</p><ul class="co-sess"><li><span class="co-sname">kali</span><span class="co-smeta">idle</span></li><li><span class="co-sname">responder</span><span class="co-smeta">running, 1h 12m</span></li></ul></div></div></div><footer class="ed-foot"><x-import component-from-global-scope="Raven.Button">Cancel</x-import><x-import component-from-global-scope="Raven.Button">Keep the folder</x-import><x-import component-from-global-scope="Raven.Button" variant="danger" disabled="disabled">Move and delete</x-import></footer></div>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { noop: () => {}, yes: true };
+  }
+}
+</script>
+</body>
+</html>

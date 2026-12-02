@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Raven Workspace: network</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="raven-tokens.css">
+<link rel="stylesheet" href="ds/raven/components/bundle.css">
+<script src="ds/raven/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.toggle.toggle--sm{height:24px;padding-inline:8px;font-size:13px;line-height:18px}
+.chip.chip--sm{height:18px;padding-inline:6px;font-size:11px;line-height:14px}
+body{margin:0;background:#000}
+a{color:#c4c4c4}a:hover{color:#ffffff}
+.mono{font-family:var(--font-mono);font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
+.rail-btn{display:inline-grid;place-items:center;width:28px;height:28px;padding:0;margin:0;border:0;border-radius:6px;background:transparent;color:#a8a8a8}
+.rail-btn:hover{background:#111111;color:#ffffff}
+.tab{display:grid;grid-template-columns:max-content 28px;align-items:center;gap:4px;height:40px;padding:0 4px 0 12px;border:0;background:transparent;color:#a8a8a8;font:inherit;font-size:13px;line-height:18px;position:relative}
+.term-tab{display:grid;grid-template-columns:16px max-content;align-items:center;gap:8px;height:36px;padding:0 12px;border:0;background:transparent;color:#a8a8a8;font:inherit;font-size:13px;line-height:18px;position:relative}
+.tree-row{display:grid;grid-template-columns:16px minmax(0,1fr) max-content;align-items:center;gap:8px;min-height:36px;padding:0 12px 0 16px;position:relative;color:#e8e8e8;font-size:14px;line-height:20px}
+.ic{display:block;flex-shrink:0}
+.mark{position:absolute;left:8px;right:8px;bottom:-1px;height:2px;background:#c6ff00}
+.fg-head{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:8px;min-height:28px;padding:0;border:0;background:transparent;color:#e8e8e8;font:inherit;text-align:left;width:100%}
+.fg-sum{display:block;padding-left:24px;font-size:13px;line-height:18px;color:#c4c4c4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;align-items:start;min-height:28px;padding-top:4px;font-size:13px;line-height:18px}
+.vec{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center;min-height:36px;border-bottom:1px solid #1f1f1f}
+.htab{position:relative;display:inline-grid;grid-auto-flow:column;align-items:center;height:36px;padding:0 12px;border:0;background:transparent;color:#c4c4c4;font:inherit;font-size:14px;line-height:20px;font-weight:500}
+.htab[aria-selected="true"]{color:#ffffff}
+.goal{display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px;align-items:start;padding:12px 0;border-bottom:1px solid #1f1f1f}
+.cmd{display:grid;grid-template-columns:minmax(0,1fr) 28px 28px;align-items:start;gap:8px;padding:8px;border:1px solid #1f1f1f;border-radius:6px;background:#0b0b0b}
+.cmd__t{margin:0;padding-top:4px;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#e8e8e8;white-space:pre-wrap;overflow-wrap:anywhere}
+.tab__label{min-width:0;max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab{min-width:0}
+.lanes{display:grid;grid-template-columns:repeat(6,minmax(232px,1fr));grid-template-rows:auto 1fr;gap:12px;align-content:start;min-height:100%}
+.lane{grid-row:span 2;display:grid;grid-template-rows:subgrid;min-height:10rem;min-width:0;gap:8px;padding:8px;border:1px solid transparent;border-radius:8px;background:#0b0b0b}
+.lane__header{container-type:inline-size}
+.lane__heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:8px}
+.lane__title{min-width:0;white-space:nowrap}
+.lane__count{font-family:var(--font-mono);font-size:13px;line-height:16px;color:#c4c4c4;font-variant-numeric:tabular-nums}
+.lane__count--empty{color:#8a8a8a}
+.lane__body{container-type:inline-size;display:grid;min-width:0;align-content:start;gap:8px}
+.chip.chip--sm{height:18px;padding-inline:6px;font-size:11px;line-height:14px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.bc{display:grid;min-width:0;padding:12px 12px 0;border:1px solid #2a2a2a;border-radius:8px;background:#000;color:#fff;text-decoration:none;transition:border-color .15s,background-color .15s}
+.bc:hover{border-color:#3a3a3a;background:#0b0b0b}
+.bc:focus-visible{outline:2px solid #c6ff00;outline-offset:2px}
+.bc__head{display:flex;align-items:center;gap:8px;min-width:0;height:20px}
+.bc__name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px;font-weight:600}
+.bc__head .chip{margin-left:auto;flex:none}
+.bc__ip{margin-top:2px;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#c4c4c4}
+.bc__foot{display:flex;align-items:center;gap:8px;min-width:0;height:36px;margin-top:10px;border-top:1px solid #1f1f1f}
+.bc__os{display:grid;min-width:0;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:6px;font-size:13px;line-height:18px;color:#e8e8e8}
+.bc__os--none{grid-template-columns:minmax(0,1fr);color:#8a8a8a}
+.bc__os-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bc__count{display:inline-grid;grid-auto-flow:column;align-items:center;gap:4px;margin-left:auto;font-size:13px;line-height:18px;color:#c4c4c4}
+.bc__count>span:first-child{display:grid;color:#8a8a8a}
+.thread-dot{flex:none;width:6px;height:6px;border-radius:9999px;background:#e8e8e8}
+.ls__filters{display:grid;align-items:center;justify-content:start;gap:12px}
+.ls__order{justify-self:end}
+.lf{display:grid;grid-template-columns:auto auto;align-items:center;gap:8px}
+.lf__label{font-size:13px;line-height:18px;color:#c4c4c4;white-space:nowrap}
+.lf .select-trigger{width:auto}
+.ls__list{display:grid;align-content:start;gap:4px;min-height:0;overflow-y:auto;padding-bottom:24px}
+.ld{display:grid;gap:4px}
+.ld__heading{margin:0;padding-top:8px}
+.ld__list{margin:0;padding:0;list-style:none;border-top:1px solid #1f1f1f}
+.lr{border-bottom:1px solid #1f1f1f}
+.lr__line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.lr__line:hover{background:#0b0b0b}
+.lr--open{background:#0b0b0b}
+.lr--open>.lr__line:hover{background:transparent}
+.lr__row{display:grid;grid-template-columns:2.75rem 6rem minmax(0,1fr);align-items:center;gap:12px;width:100%;padding:8px 4px;border:0;background:transparent;color:inherit;font:inherit;text-align:left}
+.lr__row--extras{grid-template-columns:2.75rem 6rem minmax(0,1fr) auto}
+.lr__time{font-family:var(--font-mono);font-size:13px;line-height:20px;color:#a8a8a8}
+.lr__kind{font-size:13px;line-height:18px;color:#a8a8a8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr__title{font-size:14px;line-height:20px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr__extras{display:grid;grid-auto-flow:column;grid-auto-columns:max-content;align-items:center;gap:8px}
+.lr__host{max-width:16ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;color:#c4c4c4}
+.lr__more{font-size:13px;line-height:18px;color:#a8a8a8}
+.lr__nothing{font-size:13px;line-height:18px;color:#8a8a8a;white-space:nowrap}
+.lr__actions{display:grid;grid-auto-flow:column;gap:4px;padding-left:8px;padding-right:12px}
+.lr__body{display:grid;grid-template-columns:2.75rem minmax(0,1fr);gap:12px;padding:12px 16px 16px 4px;border-top:1px solid #1f1f1f}
+.lr__body-content{grid-column-start:2;display:grid;gap:12px;min-width:0}
+.lb__unit{display:grid;min-width:0}
+.cmd.cmd--attached{border-bottom-left-radius:0;border-bottom-right-radius:0;grid-template-columns:minmax(0,1fr) 28px;background:#111111;border-color:#2a2a2a}
+.cmd--attached .cmd__t{font-weight:600;color:#ffffff}
+.lb__pre{margin:0;padding:8px;border:1px solid #2a2a2a;border-top:0;border-radius:0 0 6px 6px;background:#000000;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#c4c4c4;white-space:pre-wrap;overflow-wrap:break-word}
+.xl{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.xl__line{margin:0;font-size:13px;line-height:18px;color:#a8a8a8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xl__win{color:#c6ff00}
+.nm{position:relative;overflow:hidden;min-height:0;min-width:0;background-color:#000;background-image:radial-gradient(circle,#262626 1px,transparent 1.25px);cursor:grab}
+.nm__world{position:absolute;left:0;top:0;width:1160px;height:370px;transform-origin:0 0}
+.nm__top{position:absolute;left:0;right:0;top:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:16px 24px 0}
+.nm__top h3{margin:0}
+.nm__actions{display:grid;grid-auto-flow:column;gap:8px}
+.nm__legend{position:absolute;left:16px;bottom:16px;display:grid;grid-auto-flow:column;align-items:center;gap:16px;margin:0;padding:6px 12px;list-style:none;border:1px solid #2a2a2a;border-radius:8px;background:#0b0b0b;font-size:13px;line-height:18px;color:#a8a8a8}
+.nm__legend li{display:grid;grid-auto-flow:column;align-items:center;gap:8px}
+.nm__zoom{position:absolute;right:16px;bottom:16px;display:grid;grid-auto-flow:column;align-items:center;gap:2px;padding:3px;border:1px solid #2a2a2a;border-radius:8px;background:#0b0b0b}
+.nm__pct{min-width:48px;height:28px;padding:0 4px;border:0;border-radius:6px;background:transparent;font-family:var(--font-mono);font-size:13px;line-height:20px;color:#e8e8e8;font-variant-numeric:tabular-nums}
+.nm__pct:hover,.nm__fit:hover{background:#111111;color:#fff}
+.nm__fit{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:#a8a8a8}
+.nm__sep{width:1px;height:16px;margin:0 4px;background:#2a2a2a}
+.zn{position:absolute;box-sizing:border-box;border:1px solid #1f1f1f;border-radius:12px;background:color-mix(in oklab,#0b0b0b 70%,transparent)}
+.zn__label{display:grid;grid-auto-flow:column;justify-content:start;align-items:baseline;gap:8px;padding:12px 16px 0}
+.zn__cidr{font-family:var(--font-mono);font-size:13px;line-height:20px;color:#c4c4c4}
+.zn__meta{font-size:13px;line-height:18px;color:#8a8a8a}
+.zn--empty{display:grid;grid-template-rows:auto minmax(0,1fr)}
+.zn__empty{display:grid;place-items:center;margin:0;padding-bottom:28px;font-size:13px;line-height:18px;color:#8a8a8a}
+.edges{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+.edge{fill:none;stroke-width:1}
+.edge--hop{stroke:#5a5a5a}
+.edge--unrecorded{stroke-dasharray:4 4}
+.edge--tunnel{stroke:#c6ff00;stroke-opacity:.55;stroke-width:1.5}
+.edge__pulse{fill:#c6ff00}
+@media (prefers-reduced-motion: reduce){.edge__pulse{display:none}}
+.pn{position:absolute;display:grid;width:256px;box-sizing:border-box;gap:4px;padding:8px 12px 10px;border:1px solid #2a2a2a;border-radius:8px;background:#0b0b0b;box-shadow:0 1px 0 #000,0 8px 24px -12px #000}
+.pn--kali{width:208px}
+.pn__head{display:grid;grid-template-columns:16px minmax(0,max-content) max-content;justify-content:start;align-items:center;gap:8px;min-height:20px}
+.pn__head--kali{grid-template-columns:24px minmax(0,1fr)}
+.pn__glyph{display:grid;place-items:center;width:16px;height:20px;color:#c4c4c4}
+.pn__name{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:13px;line-height:20px;color:#fff;text-decoration:none}
+.pn__kali{font-size:14px;line-height:20px;font-weight:600;color:#fff}
+.pn__ip{padding-left:24px;font-size:13px;line-height:18px;color:#a8a8a8;font-variant-numeric:tabular-nums}
+.pn__ip--kali{padding-left:32px}
+.pn__via,.pn__add-hop{display:block;min-width:0;margin-left:24px;padding:0;border:0;border-radius:6px;background:transparent;font:inherit;font-size:13px;line-height:18px;text-align:left;color:#a8a8a8}
+.pn__via-text{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.pn__add-hop{display:grid;grid-auto-flow:column;justify-content:start;gap:6px;color:#8a8a8a}
+.pn__add-hop-act{color:#e8e8e8}
+.pn__chips{display:flex;flex-wrap:wrap;gap:8px;min-width:0;padding-top:4px;padding-left:24px}
+.pn__chip-btn{display:grid;align-items:center;min-height:28px;padding:0;border:0;border-radius:9999px;background:transparent}
+.pn__chip-btn--tunnel{min-width:0;max-width:100%;grid-template-columns:minmax(0,1fr);justify-items:start}
+.pn__tunnel{max-width:100%}
+.pn__rule{flex-shrink:0;width:1px;height:12px;background:#3a3a3a}
+.pn__subnet{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono)}
+.pn__more{flex-shrink:0}
+.zn--seg{border-top-width:2px}
+.zn--public{border-top-color:#5a5a5a}
+.zn--dmz{border-top-color:#a8a8a8}
+.zn--internal{border-top-color:#e8e8e8}
+.zn__name{white-space:nowrap;font-size:13px;line-height:18px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#e8e8e8}
+.zn__label{min-width:0}
+.zn__meta{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nm__legend-sep{width:1px;height:16px;background:#2a2a2a}
+.lg-sw{display:inline-block;width:16px;height:10px;box-sizing:border-box;border:1px solid #2a2a2a;border-top:2px solid;border-radius:3px}
+.lg-sw--public{border-top-color:#5a5a5a}.lg-sw--dmz{border-top-color:#a8a8a8}.lg-sw--internal{border-top-color:#e8e8e8}
+</style>
+</helmet>
+
+<div style="width: 100%; height: 900px; box-sizing: border-box; padding: 0 8px 8px 0; display: grid; grid-template-rows: 38px minmax(0, 1fr); background: #000000; color: #e8e8e8; font-family: var(--font-ui); font-size: 14px; line-height: 20px;">
+  <!-- Window chrome: system controls, then the old top bar's content (drag region) -->
+  <header data-tauri-drag-region="" style="display: grid; grid-template-columns: 312px max-content minmax(0, 1fr) max-content; align-items: center; gap: 16px; padding-right: 0;">
+    <div style="padding-left: 20px;"><div aria-hidden="true" title="macOS window controls, drawn by the system" style="display: grid; grid-template-columns: 12px 12px 12px; gap: 8px; align-items: center;"><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span></div></div>
+      <div style="display: grid; grid-template-columns: max-content max-content; gap: 8px; align-items: center;">
+        <x-import component-from-global-scope="Raven.PickerTrigger" prefix="Engagement" value="OSCP exam sim 2"></x-import>
+        <x-import component-from-global-scope="Raven.PickerTrigger" prefix="Target" value="forge"></x-import>
+      </div>
+      <div style="display: grid;">
+        <button style="display: grid; grid-template-columns: 16px minmax(0, 1fr) max-content; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px 0 12px; border: 1px solid #2a2a2a; border-radius: 6px; background: #000000; color: #8a8a8a; font: inherit; font-size: 14px; text-align: left;">
+          <x-import component-from-global-scope="Raven.Icon" name="MagnifyingGlass"></x-import>
+          <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Search commands, cards, this engagement, the Manual</span>
+          <x-import component-from-global-scope="Raven.Kbd" variant="inline">⌘K</x-import>
+        </button>
+      </div>
+      <x-import component-from-global-scope="Raven.Button" variant="primary" size="md">Build report</x-import>
+      </header>
+<div style="display: grid; grid-template-columns: 56px minmax(0, 1fr); min-height: 0;">
+
+  <!-- Rail: sits in the gutter, outside the curved frame -->
+  <nav aria-label="Workspace" style="display: grid; grid-template-rows: max-content max-content minmax(0, 1fr) max-content; justify-items: center; padding: 0; gap: 16px;">
+    <a href="#" aria-label="Raven home" style="display: grid; place-items: center; width: 40px; height: 40px; border-radius: 6px;"><svg role="img" aria-label="Raven" width="20" height="15" viewBox="290 36 287.7 213.3"><path fill="#ffffff" d="M290.03 36 L507.88 36 A61.73 61.73 0 0 1 507.88 159.45 L495.26 159.45 L577.72 249.3 L529.66 249.3 L447.2 159.45 L342.4 159.45 L342.4 249.3 L305.4 249.3 L305.4 125.85 L502.27 125.85 A28.13 28.13 0 0 0 502.27 69.6 L318.24 69.6Z"></path></svg></a>
+
+    <div style="display: grid; gap: 8px; justify-items: center; width: 56px;">
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Explorer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M176,152h32a16,16,0,0,0,16-16V104a16,16,0,0,0-16-16H176a16,16,0,0,0-16,16v8H88V80h8a16,16,0,0,0,16-16V32A16,16,0,0,0,96,16H64A16,16,0,0,0,48,32V64A16,16,0,0,0,64,80h8V192a24,24,0,0,0,24,24h64v8a16,16,0,0,0,16,16h32a16,16,0,0,0,16-16V192a16,16,0,0,0-16-16H176a16,16,0,0,0-16,16v8H96a8,8,0,0,1-8-8V128h72v8A16,16,0,0,0,176,152ZM64,32H96V64H64ZM176,192h32v32H176Zm0-88h32v32H176Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Terminals"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"></rect><path d="M4.5 6l2 2-2 2"></path><path d="M8.5 10.5h3"></path></svg></button>
+      </div>
+      <div aria-hidden="true" style="display: grid; grid-template-columns: repeat(3, 4px); gap: 4px; justify-content: center; height: 8px; align-items: center;"><span style="width: 4px; height: 4px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 4px; height: 4px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 4px; height: 4px; border-radius: 9999px; background: #3a3a3a;"></span></div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Board"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M216,48H40a8,8,0,0,0-8,8V208a16,16,0,0,0,16,16H88a16,16,0,0,0,16-16V160h48v16a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V56A8,8,0,0,0,216,48ZM88,208H48V128H88Zm0-96H48V64H88Zm64,32H104V64h48Zm56,32H168V128h40Zm0-64H168V64h40Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Log"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M80,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H88A8,8,0,0,1,80,64Zm136,56H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm0,64H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16ZM44,52A12,12,0,1,0,56,64,12,12,0,0,0,44,52Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,116Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,180Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <x-import component-from-global-scope="Raven.IconButton" icon="Key" label="Credentials" shortcut="3"></x-import>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Findings"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M32,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H40A8,8,0,0,1,32,64Zm8,72h72a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16Zm88,48H40a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16Zm109.66,13.66a8,8,0,0,1-11.32,0L206,177.36A40,40,0,1,1,217.36,166l20.3,20.3A8,8,0,0,1,237.66,197.66ZM184,168a24,24,0,1,0-24-24A24,24,0,0,0,184,168Z"></path></svg></button>
+      </div>
+      <div style="position: relative; display: grid; place-items: center; width: 56px; height: 36px;">
+        <div style="position: absolute; left: 0; top: 8px; width: 2px; height: 20px; background: #c6ff00; border-radius: 0 2px 2px 0;"></div>
+        <button class="rail-btn" aria-label="Network" aria-current="page" style="color: #ffffff;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M176,160a39.89,39.89,0,0,0-28.62,12.09l-46.1-29.63a39.8,39.8,0,0,0,0-28.92l46.1-29.63a40,40,0,1,0-8.66-13.45l-46.1,29.63a40,40,0,1,0,0,55.82l46.1,29.63A40,40,0,1,0,176,160Zm0-128a24,24,0,1,1-24,24A24,24,0,0,1,176,32ZM64,152a24,24,0,1,1,24-24A24,24,0,0,1,64,152Zm112,72a24,24,0,1,1,24-24A24,24,0,0,1,176,224Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Engagement checklist"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128ZM128,72h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm88,112H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16ZM82.34,42.34,56,68.69,45.66,58.34A8,8,0,0,0,34.34,69.66l16,16a8,8,0,0,0,11.32,0l32-32A8,8,0,0,0,82.34,42.34Zm0,64L56,132.69,45.66,122.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Zm0,64L56,196.69,45.66,186.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Field notes"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,58.34l-32-32a8,8,0,0,0-11.32,0l-96,96A8,8,0,0,0,88,128v32a8,8,0,0,0,8,8h32a8,8,0,0,0,5.66-2.34l96-96A8,8,0,0,0,229.66,58.34ZM124.69,152H104V131.31l64-64L188.69,88ZM200,76.69,179.31,56,192,43.31,212.69,64ZM224,128v80a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32h80a8,8,0,0,1,0,16H48V208H208V128a8,8,0,0,1,16,0Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Arsenal"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Payloads"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M223.68,66.15,135.68,18a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32l80.34,44-29.77,16.3-80.35-44ZM128,120,47.66,76l33.9-18.56,80.34,44ZM40,90l80,43.78v85.79L40,175.82Zm176,85.78h0l-80,43.79V133.82l32-17.51V152a8,8,0,0,0,16,0V107.55L216,90v85.77Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <x-import component-from-global-scope="Raven.IconButton" icon="BookOpenText" label="Manual" shortcut="M"></x-import>
+      </div>
+    </div>
+
+    <div></div>
+
+    <div style="display: grid; justify-items: center; gap: 16px; padding-bottom: 8px;">
+      <div style="display: grid; gap: 8px; justify-items: center;">
+        <x-import component-from-global-scope="Raven.IconButton" icon="Question" label="Shortcuts" shortcut="?"></x-import>
+        <x-import component-from-global-scope="Raven.IconButton" icon="Lock" label="Lock" shortcut="⌘L"></x-import>
+        <x-import component-from-global-scope="Raven.IconButton" icon="Gear" label="Settings" shortcut="⌘,"></x-import>
+      </div>
+    </div>
+  </nav>
+
+  <!-- The curved frame -->
+  <div style="display: grid; grid-template-rows: minmax(0, 1fr) 36px; border: 1px solid #1f1f1f; border-radius: {{frameRadius}}px; overflow: hidden; background: #000000; min-width: 0;">
+
+
+    <!-- Body -->
+    <div class="ws-body" style="display: grid; grid-template-columns: 264px minmax(0, 1fr); min-height: 0;">
+
+      <!-- Explorer: a tree. The engagement at the root, its own items under it, then each host as a folder of its items. -->
+      <aside class="ws-explorer" aria-label="Explorer" style="display: grid; grid-template-rows: 40px minmax(0, 1fr); border-right: 1px solid #3a3a3a; min-height: 0;">
+        <div style="display: grid; grid-template-columns: minmax(0, 1fr) 28px; align-items: center; padding: 0 8px 0 16px; border-bottom: 1px solid #1f1f1f;">
+          <h2 class="section-label">Explorer</h2>
+          <x-import component-from-global-scope="Raven.IconButton" icon="Plus" label="Add"></x-import>
+        </div>
+        <div role="tree" aria-label="Engagement" style="display: grid; align-content: start; padding: 8px 0; overflow: auto;">
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px minmax(0, 1fr) max-content; padding-left: 16px;">
+              <x-import component-from-global-scope="Raven.Icon" name="CaretDown"></x-import>
+              <span style="color: #ffffff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">OSCP exam sim 2</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px;">
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M80,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H88A8,8,0,0,1,80,64Zm136,56H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm0,64H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16ZM44,52A12,12,0,1,0,56,64,12,12,0,0,0,44,52Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,116Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,180Z"></path></svg></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Log</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px;">
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,58.34l-32-32a8,8,0,0,0-11.32,0l-96,96A8,8,0,0,0,88,128v32a8,8,0,0,0,8,8h32a8,8,0,0,0,5.66-2.34l96-96A8,8,0,0,0,229.66,58.34ZM124.69,152H104V131.31l64-64L188.69,88ZM200,76.69,179.31,56,192,43.31,212.69,64ZM224,128v80a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32h80a8,8,0,0,1,0,16H48V208H208V128a8,8,0,0,1,16,0Z"></path></svg></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Notes</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px; margin-top: 8px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretDown"></x-import></span>
+              <span role="img" aria-label="Privilege escalation" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M8 8V3A5 5 0 1 1 3 8Z"></path></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="display: flex; align-items: center; gap: 8px; min-width: 0;"><span style="color: #ffffff; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">forge</span><x-import component-from-global-scope="Raven.Chip" variant="accent" class-name="chip--sm">user</x-import></span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">10.10.11.42</span></span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 48px;">
+              <span aria-hidden="true" style="position: absolute; left: 39.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M80,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H88A8,8,0,0,1,80,64Zm136,56H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm0,64H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16ZM44,52A12,12,0,1,0,56,64,12,12,0,0,0,44,52Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,116Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,180Z"></path></svg></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Log</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 48px;">
+              <span aria-hidden="true" style="position: absolute; left: 39.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,58.34l-32-32a8,8,0,0,0-11.32,0l-96,96A8,8,0,0,0,88,128v32a8,8,0,0,0,8,8h32a8,8,0,0,0,5.66-2.34l96-96A8,8,0,0,0,229.66,58.34ZM124.69,152H104V131.31l64-64L188.69,88ZM200,76.69,179.31,56,192,43.31,212.69,64ZM224,128v80a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32h80a8,8,0,0,1,0,16H48V208H208V128a8,8,0,0,1,16,0Z"></path></svg></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Notes</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 48px;">
+              <span aria-hidden="true" style="position: absolute; left: 39.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <x-import component-from-global-scope="Raven.Icon" name="CaretDown"></x-import>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M32,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H40A8,8,0,0,1,32,64Zm8,72h72a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16Zm88,48H40a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16Zm109.66,13.66a8,8,0,0,1-11.32,0L206,177.36A40,40,0,1,1,217.36,166l20.3,20.3A8,8,0,0,1,237.66,197.66ZM184,168a24,24,0,1,0-24-24A24,24,0,0,0,184,168Z"></path></svg></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Findings</span>
+              <span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">2</span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 64px;">
+              <span aria-hidden="true" style="position: absolute; left: 39.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span aria-hidden="true" style="position: absolute; left: 55.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><x-import component-from-global-scope="Raven.Icon" name="FileMagnifyingGlass"></x-import></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">SSRF in upload URL fetch</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 64px;">
+              <span aria-hidden="true" style="position: absolute; left: 39.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span aria-hidden="true" style="position: absolute; left: 55.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><x-import component-from-global-scope="Raven.Icon" name="FileMagnifyingGlass"></x-import></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Sudo rule allows script edit</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretRight"></x-import></span>
+              <span role="img" aria-label="Initial foothold" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M8 8V3A5 5 0 0 1 8 13Z"></path></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="display: flex; align-items: center; gap: 8px; min-width: 0;"><span style="color: #ffffff; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">web02</span><x-import component-from-global-scope="Raven.Chip" variant="accent" class-name="chip--sm">user</x-import></span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">10.10.11.51</span></span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretRight"></x-import></span>
+              <span role="img" aria-label="Information gathering" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="color: #ffffff; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">db01</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">10.10.11.60</span></span>
+              <span></span>
+            </div>
+<div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretRight"></x-import></span>
+              <span role="img" aria-label="Information gathering" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="color: #ffffff; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="sql-reporting-prod-replica-02">sql-reporting-prod-replica-02</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">10.10.11.75</span></span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretRight"></x-import></span>
+              <span role="img" aria-label="Information gathering" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="color: #ffffff; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">dc01</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">172.16.20.10</span></span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretRight"></x-import></span>
+              <span role="img" aria-label="Information gathering" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="color: #ffffff; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">app02</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">172.16.20.12</span></span>
+              <span></span>
+            </div>
+        </div>
+      </aside>
+
+      <!-- Work area: editor over terminal -->
+      <div style="display: grid; grid-template-rows: 40px minmax(0, 1fr) 37px; min-width: 0; min-height: 0;">
+
+        <!-- Editor tabs -->
+        <div role="tablist" aria-label="Open editors" style="display: grid; grid-auto-flow: column; justify-content: start; align-items: end; border-bottom: 1px solid #1f1f1f; padding-left: 4px; min-width: 0;">
+          <div class="tab" role="tab" aria-selected="false">
+            <span class="tab__label" title="Board">Board</span>
+            <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close tab" shortcut="⌘W"></x-import>
+          </div>
+          <div class="tab" role="tab" aria-selected="false">
+            <span class="tab__label" title="Log">Log</span>
+            <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close tab" shortcut="⌘W"></x-import>
+          </div>
+          <div class="tab" role="tab" aria-selected="true" style="color: #ffffff;">
+            <span class="tab__label" title="Network">Network</span>
+            <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close tab" shortcut="⌘W"></x-import>
+            <div style="position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; background: #c6ff00;"></div>
+          </div>
+          <div class="tab" role="tab" aria-selected="false">
+            <span class="tab__label" title="forge">forge</span>
+            <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close tab" shortcut="⌘W"></x-import>
+          </div>
+        </div>
+
+        <!-- Editor: the network (NetworkSection as a map: hosts in subnet zones, hops and tunnels as edges, pan and zoom) -->
+        <main aria-label="Network" class="nm" style="background-size: 22.080000000000002px 22.080000000000002px; background-position: 21.6px 13.8px;">
+          <div class="nm__world" role="group" aria-label="Network map" style="width: 920px; height: 668px; transform: translate(132px, 58px) scale(0.92);"><section class="zn" aria-label="10.10.11.0/24" style="left: 248px; top: 0px; width: 304px; height: 366px;"><header class="zn__label"><span class="zn__cidr">10.10.11.0/24</span><span class="zn__meta">3 hosts</span></header></section><section class="zn zn--seg zn--dmz" aria-label="DMZ" style="left: 248px; top: 398px; width: 304px; height: 190px;"><header class="zn__label"><span class="zn__name">DMZ</span><span class="zn__cidr">10.10.11.0/24</span></header></section><section class="zn zn--seg zn--internal" aria-label="Internal network" style="left: 616px; top: 408px; width: 304px; height: 260px;"><header class="zn__label"><span class="zn__name">Internal network</span><span class="zn__cidr">172.16.20.0/24</span></header></section><svg class="edges" width="920" height="668" viewBox="0 0 920 668" aria-hidden="true">
+<path class="edge edge--hop" d="M208,265 H220 Q228,265 228,257 V74 Q228,66 236,66 H272"></path><path class="edge edge--hop" d="M208,265 H220 Q228,265 228,257 V180 Q228,172 236,172 H272"></path><path class="edge edge--hop" d="M208,265 H220 Q228,265 228,273 V456 Q228,464 236,464 H272"></path>
+<path class="edge edge--tunnel" d="M528,538 H616" id="tun0"></path>
+<circle class="edge__pulse" r="2.5"><animateMotion dur="2.4s" repeatCount="indefinite" path="M528,538 H616"></animateMotion></circle>
+</svg><div class="pn pn--kali" style="left: 0px; top: 247px;"><div class="pn__head pn__head--kali"><x-import component-from-global-scope="Raven.BrandIcon" brand="kali" large="large"></x-import><span class="pn__kali">Kali</span></div><span class="pn__ip pn__ip--kali">192.168.45.181</span></div><div class="pn" data-host-node="web02" style="left: 272px; top: 48px;"><div class="pn__head"><span role="img" aria-label="Initial foothold" class="pn__glyph"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M8 8V3A5 5 0 0 1 8 13Z"></path></svg></span><a class="pn__name" title="web02">web02</a><x-import component-from-global-scope="Raven.Chip" variant="accent" class-name="chip--sm">user</x-import></div><span class="pn__ip">10.10.11.51</span><button type="button" class="pn__via" title="Edit hop"><span class="pn__via-text">via plugin upload, shell as www-data</span></button></div><div class="pn" data-host-node="forge" style="left: 272px; top: 154px;"><div class="pn__head"><span role="img" aria-label="Privilege escalation" class="pn__glyph"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M8 8V3A5 5 0 1 1 3 8Z"></path></svg></span><a class="pn__name" title="forge">forge</a><x-import component-from-global-scope="Raven.Chip" variant="accent" class-name="chip--sm">user</x-import></div><span class="pn__ip">10.10.11.42</span><button type="button" class="pn__via" title="Edit hop"><span class="pn__via-text">via SSRF, then a reverse shell</span></button></div><div class="pn" data-host-node="db01" style="left: 272px; top: 260px;"><div class="pn__head"><span role="img" aria-label="Information gathering" class="pn__glyph"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span><a class="pn__name" title="db01">db01</a></div><span class="pn__ip">10.10.11.60</span><button type="button" class="pn__add-hop" title="Add a hop into db01">No hop yet<span aria-hidden="true">·</span><span class="pn__add-hop-act">Add hop</span></button></div><div class="pn" data-host-node="sql-reporting-prod-replica-02" style="left: 272px; top: 446px;"><div class="pn__head"><span role="img" aria-label="Information gathering" class="pn__glyph"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span><a class="pn__name" title="sql-reporting-prod-replica-02">sql-reporting-prod-replica-02</a></div><span class="pn__ip">10.10.11.75</span><button type="button" class="pn__via" title="Edit hop"><span class="pn__via-text">via WinRM as reporting</span></button><div class="pn__chips"><button type="button" class="pn__chip-btn pn__chip-btn--tunnel" aria-label="Ligolo tunnel to 172.16.20.0/24, up" title="Edit tunnel · 172.16.20.0/24"><x-import component-from-global-scope="Raven.Chip" class-name="pn__tunnel"><span>Ligolo</span><span aria-hidden="true" class="pn__rule"></span><span class="pn__subnet">172.16.20.0/24</span><span aria-hidden="true" class="pn__rule"></span><span>up</span></x-import></button></div></div><div class="pn" data-host-node="dc01" style="left: 640px; top: 456px;"><div class="pn__head"><span role="img" aria-label="Information gathering" class="pn__glyph"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span><a class="pn__name" title="dc01">dc01</a></div><span class="pn__ip">172.16.20.10</span><button type="button" class="pn__add-hop" title="Add a hop into db01">No hop yet<span aria-hidden="true">·</span><span class="pn__add-hop-act">Add hop</span></button></div><div class="pn" data-host-node="app02" style="left: 640px; top: 562px;"><div class="pn__head"><span role="img" aria-label="Information gathering" class="pn__glyph"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span><a class="pn__name" title="app02">app02</a></div><span class="pn__ip">172.16.20.12</span><button type="button" class="pn__add-hop" title="Add a hop into db01">No hop yet<span aria-hidden="true">·</span><span class="pn__add-hop-act">Add hop</span></button></div></div>
+          <header class="nm__top"><h3 class="section-label">Network</h3><span class="nm__actions"><x-import component-from-global-scope="Raven.Button">Add hop</x-import><x-import component-from-global-scope="Raven.Button">Add tunnel</x-import></span></header>
+          <ul class="nm__legend" aria-label="Legend"><li><svg width="24" height="8" aria-hidden="true"><path d="M0,4 H24" class="edge edge--hop"></path></svg>Hop</li><li><svg width="24" height="8" aria-hidden="true"><path d="M0,4 H24" class="edge edge--hop edge--unrecorded"></path></svg>Hop not recorded</li><li><svg width="24" height="8" aria-hidden="true"><path d="M0,4 H24" class="edge edge--tunnel"></path></svg>Tunnel</li><li class="nm__legend-sep" aria-hidden="true"></li><li><span class="lg-sw lg-sw--dmz"></span>DMZ</li><li><span class="lg-sw lg-sw--internal"></span>Internal</li></ul>
+          <div class="nm__zoom" role="toolbar" aria-label="Zoom">
+            <x-import component-from-global-scope="Raven.IconButton" icon="Minus" label="Zoom out" shortcut="⌘−"></x-import>
+            <button type="button" class="nm__pct" title="Zoom to 100% · ⌘0">92%</button>
+            <x-import component-from-global-scope="Raven.IconButton" icon="Plus" label="Zoom in" shortcut="⌘="></x-import>
+            <span aria-hidden="true" class="nm__sep"></span>
+            <button type="button" class="nm__fit" aria-label="Zoom to fit" title="Zoom to fit · ⇧1"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M216,48V88a8,8,0,0,1-16,0V56H168a8,8,0,0,1,0-16h40A8,8,0,0,1,216,48ZM88,200H56V168a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H88a8,8,0,0,0,0-16Zm120-40a8,8,0,0,0-8,8v32H168a8,8,0,0,0,0,16h40a8,8,0,0,0,8-8V168A8,8,0,0,0,208,160ZM88,40H48a8,8,0,0,0-8,8V88a8,8,0,0,0,16,0V56H88a8,8,0,0,0,0-16Z"></path></svg></button>
+          </div>
+        </main>
+
+        <!-- Terminal panel -->
+        <section aria-label="Terminal" style="display: grid; grid-template-rows: 36px; border-top: 1px solid #3a3a3a; min-height: 0; min-width: 0;" data-minimized="true">
+          <div style="display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; padding-right: 8px;">
+            <div role="tablist" aria-label="Terminals" style="display: grid; grid-auto-flow: column; justify-content: start; align-items: center;">
+              <button class="term-tab" role="tab" aria-selected="true" style="color: #ffffff;">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3"></path><path d="M8 11h5"></path></svg>
+                <span>kali</span>
+                <span style="position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; background: #c6ff00;"></span>
+              </button>
+              <button class="term-tab" role="tab" aria-selected="false">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3"></path><path d="M8 11h5"></path></svg>
+                <span>nc 4444</span>
+              </button>
+              <button class="term-tab" role="tab" aria-selected="false">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3"></path><path d="M8 11h5"></path></svg>
+                <span>python3 8008</span>
+              </button>
+              <x-import component-from-global-scope="Raven.IconButton" icon="Plus" label="New terminal" shortcut="⌃⇧`"></x-import>
+            </div>
+            <div style="display: grid; grid-auto-flow: column; gap: 8px; align-items: center;">
+              <x-import component-from-global-scope="Raven.Toggle" class-name="toggle--sm" on="{{yes}}" on-change="{{noop}}"><x-import component-from-global-scope="Raven.Icon" name="Circle" weight="fill" size="12"></x-import>Session Capture</x-import>
+              <button class="icon-button" aria-label="Screenshot pane" title="Screenshot pane · ⌘⇧S"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M208,56H180.28L166.65,35.56A8,8,0,0,0,160,32H96a8,8,0,0,0-6.65,3.56L75.71,56H48A24,24,0,0,0,24,80V192a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V80A24,24,0,0,0,208,56Zm8,136a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V80a8,8,0,0,1,8-8H80a8,8,0,0,0,6.66-3.56L100.28,48h55.43l13.63,20.44A8,8,0,0,0,176,72h32a8,8,0,0,1,8,8ZM128,88a44,44,0,1,0,44,44A44.05,44.05,0,0,0,128,88Zm0,72a28,28,0,1,1,28-28A28,28,0,0,1,128,160Z"></path></svg></button>
+              <button class="icon-button" aria-label="Split pane"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40ZM56,56h64V200H56ZM200,200H136V56h64V200Z"></path></svg></button>
+              <x-import component-from-global-scope="Raven.IconButton" icon="CaretUp" label="Restore terminal"></x-import>
+              <x-import component-from-global-scope="Raven.IconButton" icon="ArrowsOut" label="Maximize terminal" shortcut="⌃⇧M"></x-import>
+              <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Hide terminal" shortcut="⌃`"></x-import>
+            </div>
+          </div>
+
+        </section>
+      </div>
+    </div>
+
+    <!-- Status bar -->
+    <footer style="display: grid; grid-template-columns: repeat(7, max-content) minmax(0, 1fr) max-content max-content; align-items: center; gap: 24px; padding: 0 8px 0 16px; border-top: 1px solid #1f1f1f; font-size: 13px; line-height: 18px; color: #a8a8a8; white-space: nowrap; overflow: hidden;">
+      <div style="display: grid; grid-template-columns: 16px max-content max-content 28px; gap: 8px; align-items: center;">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#c6ff00" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"><path d="M8 1.75 13.25 3.5v4c0 3.25-2.25 5.5-5.25 6.75C5 13 2.75 10.75 2.75 7.5v-4z"></path><path d="M5.75 8 7.25 9.5 10.25 6.5"></path></svg>
+        <span class="section-label">LHOST</span>
+        <span class="mono" style="color: #ffffff;">192.168.45.181</span>
+        <x-import component-from-global-scope="Raven.IconButton" icon="Copy" label="Copy LHOST" shortcut="⌘⇧L"></x-import>
+      </div>
+      <span>2 listeners</span>
+      <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Rooted</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #ffffff;">0/6</span></span>
+      <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Flags</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #ffffff;">2/6</span></span>
+      <button style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap; height: 28px; padding: 0 8px; margin: 0 -8px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit;"><span style="color: #e8e8e8;"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.353 0h1.368q4.19.218 8.144 1.616.217.077.216.309-.015 4.033-.002 12.102 0 .81-.093 1.173c-.217.845-.76 1.635-1.326 2.325q-.318.388-1.024 1.046-2.955 2.75-6.01 5.094-.183.14-.516.335h-.17q-.627-.42-.945-.673-3.992-3.184-5.442-4.459-1.348-1.185-2.169-2.611c-.369-.64-.466-1.287-.465-2.099q.01-6.048.002-12.218c0-.183.09-.264.261-.325Q7.145.227 11.352 0ZM7.474 7.864q0-.094.069-.031l2.797 2.516a.374.372 21.2 0 1 .122.276l-.006 4.333a.182.182 0 0 0 .183.184l2.524-.018a.11.11 89.8 0 0 .108-.11q-.007-2.201.01-4.461.002-.173.146-.29 1.397-1.145 2.946-2.393.068-.055.068.032v10.881q0 .092.063.024.794-.865 1.628-1.838.71-.83.984-1.87.26-.989.262-1.997.007-4.754.009-9.768a.136.136 0 0 0-.137-.136q-1.15.004-2.424 0c-.287-.002-.441-.022-.619.149Q14.16 5.317 11.982 7.4a.046.046 0 0 1-.062 0Q9.782 5.437 7.769 3.525c-.234-.222-.515-.381-.843-.373q-1.09.026-2.33.005-.184-.004-.184.18-.003 4.54.005 9.032.002.536.036 1.027c.076 1.093.2 2.126.803 3.021.574.852 1.329 1.656 2.126 2.405q.023.022.054.026.04.006.04-.034z"></path></svg></span><span class="section-label">Metasploit</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #c4c4c4;">unused</span></button>
+      <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Threads</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #ffffff;">3</span></span>
+      <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Cleanup</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #ffffff;">1</span></span>
+      <span></span>
+      <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Timebox</span><button class="icon-button" aria-label="Pause timebox" style="margin: 0 -4px;"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z"></path></svg></button><svg role="img" aria-label="12% of 24 hours used" width="16" height="16" viewBox="0 0 16 16" style="display: block; transform: rotate(-90deg);"><circle cx="8" cy="8" r="6" fill="none" stroke="#2a2a2a" stroke-width="2"></circle><circle cx="8" cy="8" r="6" fill="none" stroke="#c6ff00" stroke-width="2" stroke-dasharray="4.52 37.7"></circle></svg><span class="mono" style="font-size: 13px; line-height: 18px; color: #c6ff00;">21h 14m left</span></span>
+      <!-- Notifications (new): Bell, regular, nothing unread. -->
+      <button class="icon-button" aria-label="Notifications" title="Notifications" style="margin: 0 -4px 0 -8px;"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" style="color: inherit;"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z"></path></svg></button>
+    </footer>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"frameRadius":{"editor":"enum","options":[8,12,16,20],"default":16,"section":"Frame"},"terminalHeight":{"editor":"range","min":200,"max":520,"step":4,"unit":"px","default":360,"section":"Frame"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      noop: () => {},
+      optHost: [{ value: "all", label: "All" }, { value: "forge", label: "forge" }, { value: "web02", label: "web02" }, { value: "db01", label: "db01" }, { value: "none", label: "No host" }],
+      optKind: [{ value: "all", label: "All" }, { value: "command", label: "Command" }, { value: "screenshot", label: "Screenshot" }, { value: "http", label: "HTTP" }, { value: "note", label: "Other" }, { value: "flag", label: "Flag" }],
+      optRanon: [{ value: "all", label: "All" }, { value: "kali", label: "kali" }],
+      yes: true,
+      frameRadius: this.props.frameRadius ?? 16,
+      terminalHeight: this.props.terminalHeight ?? 360
+    };
+  }
+}
+</script>
+</body>
+</html>

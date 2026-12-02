@@ -42,11 +42,11 @@ a{color:#e8e8e8}a:hover{color:#ffffff}
 .swatch{width:16px;height:16px;border-radius:4px;border:1px solid #3a3a3a;box-sizing:border-box}
 </style>
 </helmet>
-<div class="sp" style="width: 1440px; min-height: 2760px;">
+<div class="sp" style="width: 1440px; min-height: 2800px;">
   <header style="display: grid; gap: 8px;">
-    <span class="num">SPEC 3 OF 3</span>
+    <span class="num">SPEC 3 OF 6</span>
     <h1>Keys, focus and open questions</h1>
-    <p class="lede">The keys shown on the Working copy, how they live beside Raven's single-letter keys once a terminal can take focus, and every open question from Specs 1 and 2 in one list. Shift is written <span class="mono">󰜷</span> (U+F0737, Ioskeley Mono Term's Nerd Font bold up arrow), never ⇧: only the mono font has it, so every key hint renders in <span class="code">--font-mono</span>.</p>
+    <p class="lede">The keys shown on the Working copy, how they live beside Raven's single-letter keys once a terminal can take focus, and every open question from Specs 1 and 2 in one list. Shift is written ⇧ here and in key data. On screen it is always Phosphor <span class="code">ArrowFatUp</span>, drawn by develop's <span class="code">KeyText</span>: a 1em square, so it scales with the key, with ⇧ kept for screen readers. It is never a font glyph, so it looks the same in every font.</p>
   </header>
 
   <section class="sec">
@@ -54,16 +54,18 @@ a{color:#e8e8e8}a:hover{color:#ffffff}
     <div class="tbl">
       <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="th">Key</span><span class="th">Action</span><span class="th">Where it's shown</span></div>
       <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘K</span><span>Open search (palette)</span><span class="meta">Chrome bar search field (inline Kbd)</span></div>
-      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘N</span><span>Add host</span><span class="meta">Explorer, Hosts row tooltip</span></div>
+      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">?+</span><span>Close a thread as panned out (✓)</span><span class="meta">Notes, typed right after the ? of an open thread line (Spec 2, 2.8)</span></div>
+      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">?x</span><span>Close a thread as a dead end: popover with Reason</span><span class="meta">Notes, typed the same way; Esc puts the ? back</span></div>
+      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘N</span><span>Add host</span><span class="meta">Explorer Add menu, Host item</span></div>
       <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘W</span><span>Close editor tab</span><span class="meta">Tab close tooltips</span></div>
       <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌃`</span><span>Hide (and show) the terminal</span><span class="meta">Terminal header, Hide tooltip</span></div>
-      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌃󰜷`</span><span>New terminal session</span><span class="meta">Terminal header, Plus tooltip</span></div>
-      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌃󰜷M</span><span>Maximize terminal</span><span class="meta">Terminal header</span></div>
-      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘󰜷C</span><span>Toggle Capture to engagement</span><span class="meta">Terminal header toggle (inline key)</span></div>
-      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘󰜷W</span><span>Close split pane</span><span class="meta">Split pane header</span></div>
-      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘󰜷L</span><span>Copy LHOST</span><span class="meta">Status bar, LHOST cell</span></div>
-      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘󰜷S</span><span>Screenshot the focused terminal pane</span><span class="meta">Terminal header, Screenshot tooltip</span></div>
-      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">L</span><span>Open the capture tab (existing key, new place)</span><span class="meta">Explorer, Logs Plus tooltip</span></div>
+      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌃⇧`</span><span>New terminal session</span><span class="meta">Terminal header, Plus tooltip</span></div>
+      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌃⇧M</span><span>Maximize terminal</span><span class="meta">Terminal header</span></div>
+      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘⇧C</span><span>Toggle Session Capture</span><span class="meta">Terminal header toggle (key in its tooltip, not on the button)</span></div>
+      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘⇧W</span><span>Close split pane</span><span class="meta">Split pane header</span></div>
+      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘⇧L</span><span>Copy LHOST</span><span class="meta">Status bar, LHOST cell</span></div>
+      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘⇧S</span><span>Screenshot the focused terminal pane</span><span class="meta">Terminal header, Screenshot tooltip. Scoped by focus: in the report editor ⌘⇧S is strikethrough (Ctrl+Shift+S on Linux); everywhere else it is Screenshot pane (Ctrl+Alt+S on Linux), which never fires from the editor (RAV-147, <span class="code">src/lib/shortcuts.ts</span>).</span></div>
+      <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">L</span><span>Open the capture tab (existing key, new place)</span><span class="meta">Explorer Add menu, Log entry item</span></div>
       <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘↩</span><span>Send command to terminal (no Enter)</span><span class="meta">Command block, Send to terminal tooltip</span></div>
       <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">? ⌘L ⌘,</span><span>Shortcuts, Lock, Settings</span><span class="meta">Rail foot (existing keys)</span></div>
       <div class="tr" style="grid-template-columns: 160px 280px minmax(0, 1fr);"><span class="code">⌘C</span><span>Copy command</span><span class="meta">Command block</span></div>
@@ -73,12 +75,12 @@ a{color:#e8e8e8}a:hover{color:#ffffff}
 
   <section class="sec">
     <div class="sec__head"><span class="num">3.2</span><h2>When the terminal has focus</h2></div>
-    <p class="meta">Raven's single-letter keys (L, N, A, P, M, H, J, F, S, ?, 1–7) and Esc are needed by the shell. Rule: <b style="color: #ffffff;">while a terminal pane has focus, every key without ⌘ goes to the shell</b>, except ⌃` and ⌃󰜷`.</p>
+    <p class="meta">Raven's single-letter keys (L, N, A, P, M, H, J, F, S, ?, 1–7) and Esc are needed by the shell. Rule: <b style="color: #ffffff;">while a terminal pane has focus, every key without ⌘ goes to the shell</b>, except ⌃`, ⌃⇧` and ⌃⇧M (Maximize terminal; most shells read ⌃⇧M as Ctrl+M, Enter, so the shell loses nothing; RAV-134).</p>
     <div class="tbl">
       <div class="tr" style="grid-template-columns: 240px minmax(0, 1fr);"><span class="th">Case</span><span class="th">What to build</span></div>
       <div class="tr" style="grid-template-columns: 240px minmax(0, 1fr);"><span>Single letters, digits, ?</span><span class="meta">No change needed: xterm.js types into a hidden <span class="code">textarea</span>, so <span class="code">isTypingTarget()</span> is true and <span class="code">isFreeKey()</span> already refuses them. Add a test that proves it.</span></div>
       <div class="tr" style="grid-template-columns: 240px minmax(0, 1fr);"><span>Esc</span><span class="meta"><b style="color: #ffffff;">Code change.</b> <span class="code">useEscapeTo</span> and <span class="code">useEscapeBack</span> in <span class="code">src/lib/keys.ts</span> blur a typing target on Esc, which would throw focus out of the terminal mid-vim. Return early, without blurring, when <span class="code">e.target</span> is inside <span class="code">[data-terminal]</span>.</span></div>
-      <div class="tr" style="grid-template-columns: 240px minmax(0, 1fr);"><span>⌘ chords</span><span class="meta">In xterm's <span class="code">attachCustomKeyEventHandler</span>, return <span class="code">false</span> for <span class="code">metaKey</span> events (except ⌘C and ⌘V) so ⌘K, ⌘N, ⌘W, ⌘󰜷C, ⌘󰜷L, ⌘L and ⌘, reach Raven.</span></div>
+      <div class="tr" style="grid-template-columns: 240px minmax(0, 1fr);"><span>⌘ chords</span><span class="meta">In xterm's <span class="code">attachCustomKeyEventHandler</span>, return <span class="code">false</span> for <span class="code">metaKey</span> events (except ⌘C and ⌘V) so ⌘K, ⌘N, ⌘W, ⌘⇧C, ⌘⇧L, ⌘L and ⌘, reach Raven.</span></div>
       <div class="tr" style="grid-template-columns: 240px minmax(0, 1fr);"><span>⌘C / ⌘V</span><span class="meta">Copy the terminal selection; paste as bracketed paste. ⌃C goes to the shell.</span></div>
       <div class="tr" style="grid-template-columns: 240px minmax(0, 1fr);"><span>⌃`</span><span class="meta">From the page: show the panel if hidden and focus the last pane. From the terminal: hide it and return focus to what had it before.</span></div>
       <div class="tr" style="grid-template-columns: 240px minmax(0, 1fr);"><span>? key</span><span class="meta">The terminal root carries <span class="code">data-hint-surface</span>, so <span class="code">?</span> types a question mark instead of opening Shortcuts.</span></div>
@@ -118,18 +120,19 @@ a{color:#e8e8e8}a:hover{color:#ffffff}
       <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">7</span><span style="color: #a8a8a8;">Host names or IPs? <span class="tag">settled</span></span><span class="meta">Explorer host rows: name over IP. Tabs, Notes, Logs and Target: name only. The IP stays on the host header and in Target's menu.</span></div>
       <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">8</span><span style="color: #a8a8a8;">Notes and Evidence <span class="tag">settled</span></span><span class="meta">Notes match Raven: the engagement note plus one per host. Evidence is replaced by Logs, arranged like Notes: the engagement's log, then one per host.</span></div>
       <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">9</span><span style="color: #a8a8a8;">Tabs or one page at a time? <span class="tag">settled</span></span><span class="meta">Tabs. Selecting in the Explorer opens a page in a new tab, or focuses its tab if it's already open; there are never duplicates. Raven routes one page at a time today, so this is a routing change.</span></div>
-      <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">10</span><span style="color: #a8a8a8;">Capture to engagement <span class="tag">settled</span></span><span class="meta">Automatic. With the toggle on, every finished command and its output goes to the log, and the interpreters file what it proves. PRODUCT.md predates the terminal and needs updating to say so.</span></div>
+      <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">10</span><span style="color: #a8a8a8;">Session Capture (was "Capture to engagement") <span class="tag">settled</span></span><span class="meta">Automatic. With the toggle on, every finished command and its output goes to the log, and the interpreters file what it proves. PRODUCT.md predates the terminal and needs updating to say so.</span></div>
       <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">11</span><span>LHOST, listeners and Send to terminal <span class="tag">settled</span></span><span class="meta">LHOST keeps Raven's cell and warns when tun0 differs (Spec 1, 1.5). Listeners count sessions with a listening socket. Send to terminal types without Enter, ⌘↩. The Arsenal suggestion is an Insert button, no key (Spec 2, 2.3).</span></div>
       <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">12</span><span style="color: #a8a8a8;">Lock with live shells <span class="tag">settled</span></span><span class="meta">Shells keep running; the page drops scrollback; each session's scrollback, capped at 2 MiB, stays in Rust memory and replays on unlock, unless Lock and clear or the engagement's clear-on-lock setting wiped it (3.4, RAV-83).</span></div>
       <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">13</span><span style="color: #a8a8a8;">Terminal colours and sizes <span class="tag">settled</span></span><span class="meta">ANSI palette in Spec 2, 2.4, with red allowed in the terminal only. Height 360, range 200–520. Captured-line mark at 8px.</span></div>
       <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">14</span><span style="color: #a8a8a8;">Timebox states <span class="tag">settled</span></span><span class="meta">Running, paused, over time and not started use Raven's existing colours and wording (Spec 1, 1.6).</span></div>
       <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">15</span><span>Narrow windows <span class="tag">settled</span></span><span class="meta">The minimum is 1100px, so there's no 1000px layout. The Explorer toggles with its rail button or ⌘B; the split divider drags, with a 480px floor for the main pane (Spec 1, 1.7).</span></div>
-      <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">16</span><span>Screenshots <span class="tag">settled</span></span><span class="meta">Capture is a tab, not a sheet: anything from outside Raven is pasted there (Spec 2, 2.5). The terminal screenshots its pane with ⌘󰜷S, and Capture takes the proof screenshot itself when a flag prints, warning if the IP isn't in it (Spec 2, 2.3).</span>
+      <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">16</span><span>Screenshots <span class="tag">settled</span></span><span class="meta">Capture is a tab, not a sheet: anything from outside Raven is pasted there (Spec 2, 2.5). The terminal screenshots its pane with ⌘⇧S, and Capture takes the proof screenshot itself when a flag prints, warning if the IP isn't in it (Spec 2, 2.3).</span>
     </div>
+      <div class="tr" style="grid-template-columns: 48px 300px minmax(0, 1fr);"><span class="num">17</span><span>Adding to the tree <span class="tag">settled</span></span><span class="meta">The Explorer header's Plus opens an Add menu: Host ⌘N, Note, Finding, Log entry L (Spec 1, 1.4). New notes, findings and log entries go on the Target host, or on the engagement when its row is selected.</span></div>
   </div></section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2760}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2800}}'>
 class Component extends DCLogic { renderVals() { return {}; } }
 </script>
 </body>
