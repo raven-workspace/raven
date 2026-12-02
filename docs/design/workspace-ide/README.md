@@ -4,7 +4,7 @@
 
 The design files for Raven Workspace's IDE-style layout, exported as-is from the design canvas "Raven Workspace IDE layout" (version `1796244924-3bad`, 2026-12-02). This export replaces the 2026-11-30 one. It was checked against `raven-workspace/raven` at `develop@453ef4b` (2026-12-01): every owner override below is now in the specs and drawn on the mockups, and the repo's own edits to Spec 2 (RAV-124, RAV-141) and Spec 3 (RAV-83) are kept.
 
-**The mockups are the visual authority.** They were tuned board by board. Where the app looks different from a mockup, the app changes, not the mockup, unless an owner override below says otherwise.
+**The mockups are the authority.** They were tuned board by board. Where the app looks different from a mockup, the app changes, not the mockup, unless an owner override below says otherwise. Where a spec's text disagrees with a mockup, the mockup wins (owner override, 2026-12-02).
 
 ## What's here
 
@@ -40,12 +40,14 @@ In the repo, `ds/` and `canvas.json` don't need to be kept: the repo's own `src/
 
 ## Which source wins
 
+> **Owner override, 2026-12-02: the artboards win over the spec text.** The written specs contain errors the design tool inserted. Where a spec row and an artboard disagree, build the artboard. This replaces the order this section gave before.
+
 The [owner overrides](#owner-overrides) win over all of these.
 
-1. **The specs say how to build it.** Grid tracks, sizes, tokens, keys, states, copy and behaviour are written out in Specs 1–6. Read them first. When a spec and a mockup disagree, the spec wins.
-2. **"New" in a spec marks a change to develop** as it stood when that row was written. For Specs 1–3, the rows listed under [Changed since the 2026-11-30 export](#changed-since-the-2026-11-30-export) are what changed since develop built them, tagged or not.
-3. **The `.dc.html` mockups give the structure.** Every component is named outright, and the layout is the real grid markup.
-4. **`rendered/` shows what it looks like.** Use it for the visual check: colour, type, spacing and copy.
+1. **The `.dc.html` mockups give the structure.** Every component is named outright, and the layout is the real grid markup: its tracks, sizes, spacing and copy are what to build.
+2. **`rendered/` shows what it looks like.** Colour, type, spacing and copy, as the visual check.
+3. **The specs are the fallback, for what no artboard shows:** keys, focus, lifecycle, timing, and behaviour on click. Spec text that disagrees with an artboard loses. Spec text that looks wrong, even where no artboard covers it, goes to the owner as a question, citing the §; don't build it on a guess.
+4. **"New" in a spec marks a change to develop** as it stood when that row was written. For Specs 1–3, the rows listed under [Changed since the 2026-11-30 export](#changed-since-the-2026-11-30-export) are what changed since develop built them, tagged or not. Check each against its artboard.
 5. **The repo's `DESIGN.md` and `src/ui` still govern anything these files don't cover.**
 
 ## Rules that hold everywhere
@@ -68,6 +70,7 @@ The owner changed these after earlier hand-offs. **They win over the specs and t
 
 | Where | Build this | Issue |
 |---|---|---|
+| Every spec and mockup | **The artboards win over the spec text.** Build what the `.dc.html` mockup and `rendered/` draw. The spec text is the fallback for what no artboard shows (keys, focus, lifecycle, timing); spec text that looks wrong goes to the owner, citing the §. | 2026-12-02 |
 | §2.2 Host page, Facts | A hairline (`--line`) between every fact group and the next, whatever the group holds, empty ones included, with 12 under it. **These are the only lines in the column:** the Privesc vectors list has no line on top and none under its rows (develop draws both; remove them). No tooltip on the group toggles: the label is on screen. Services' `S` is in the Shortcuts popover. | RAV-101 |
 | §2.2 Host page, Header | 16 (`--space-lg`) between the details. The OS icon and its label keep their 4. | RAV-101 |
 | §3.2 When the terminal has focus | Every key without ⌘ goes to the shell, except ⌃\`, ⌃⇧\` and ⌃⇧M (Maximize terminal). Most shells read ⌃⇧M as Ctrl+M (Enter), so the shell loses nothing. | RAV-134 |
