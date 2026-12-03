@@ -9,8 +9,9 @@
     @include type(body);
   }
 
+  // 31 / 12 / 19 / 25 / the rest (Report) / 40px for the actions (design §4.5).
   .past-table__col--name {
-    width: 32%;
+    width: 31%;
   }
 
   .past-table__col--kind {
@@ -18,15 +19,15 @@
   }
 
   .past-table__col--dates {
-    width: 20%;
+    width: 19%;
   }
 
   .past-table__col--result {
-    width: 26%;
+    width: 25%;
   }
 
-  .past-table__col--report {
-    width: 10%;
+  .past-table__col--actions {
+    width: 40px;
   }
 
   .past-table__head-row {
@@ -42,6 +43,22 @@
 
   .past-table__th {
     padding-bottom: var(--space-sm);
+  }
+
+  // The actions column's header: for screen readers only, held inside its cell so it can't escape the scroll pane.
+  .past-table__th--actions {
+    position: relative;
+  }
+
+  .past-table__sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .past-table__row {
@@ -64,6 +81,24 @@
   // The link carries half the cell's padding, so it is a 28px target and the row keeps its height.
   .past-table__cell--name {
     padding-block: var(--space-xs);
+  }
+
+  // The actions button, right-aligned with 4 on its right, shown while the row is hovered or has focus within, or its
+  // menu is open. Transparent, not hidden, so it stays focusable: closing Edit or Duplicate gives focus back to it.
+  .past-table__cell--actions {
+    padding: 0 var(--space-xs) 0 0;
+    vertical-align: middle;
+    text-align: right;
+  }
+
+  .past-table__actions {
+    opacity: 0;
+  }
+
+  .past-table__row:hover .past-table__actions,
+  .past-table__row:focus-within .past-table__actions,
+  .past-table__actions[aria-expanded="true"] {
+    opacity: 1;
   }
 
   .past-table__cell--muted {

@@ -1,0 +1,25 @@
+@use "@/styles/abstracts" as *;
+
+// An engagement's actions menu (design §4.6). No artboard draws it open, so it is the Lock menu's look (owner,
+// 2026-12-02): the app's popover menu, its 28px items, with an icon slot in --muted and the key in mono --muted.
+@layer features {
+  // Icon, label, key.
+  .engagement-actions__item {
+    grid-template-columns: 16px minmax(0, 1fr) max-content;
+    gap: var(--space-sm);
+  }
+
+  .engagement-actions__icon {
+    color: var(--muted);
+  }
+
+  .engagement-actions__label {
+    @include truncate;
+  }
+
+  .engagement-actions__key {
+    padding-left: var(--space-sm);
+    @include mono;
+    color: var(--muted);
+  }
+}
