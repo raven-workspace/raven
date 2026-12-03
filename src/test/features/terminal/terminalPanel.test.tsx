@@ -730,7 +730,7 @@ describe("deleting the Target host moves Target to the one before it, and the te
     expect(useTargetStore.getState().byEngagement.e1).toBeUndefined();
     expect(await screen.findByRole("button", { name: "Target" })).toBeInTheDocument();
     await waitFor(() => expect(within(screen.getByRole("complementary", { name: "Explorer" })).getByRole("treeitem", { name: /^zzweb01/ })).toBeInTheDocument());
-    expect(explorerSelected()).toEqual(["Lab Zz"]);
+    await waitFor(() => expect(explorerSelected()).toEqual(["Lab Zz"]));
     expect(await termTabs()).toEqual(["[zzdb02]"]);
     expect(notice()).toBeNull();
     expect(paneInput()).not.toHaveFocus();
