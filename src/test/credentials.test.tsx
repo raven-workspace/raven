@@ -764,6 +764,20 @@ describe("credentials dock page", () => {
     expect(screen.getByRole("separator", { name: "Resize credential dock" })).toBeInTheDocument();
   });
 
+  it("Close on a credential the open tab doesn't list moves focus to that tab, not <body>", async () => {
+    const user = userEvent.setup();
+    const ticket = cred({ id: "t1", type: "ticket", username: "tkt", secret: "doIF...", createdAt: 1 });
+    mount({ creds: [...TEN, ticket], services: SMB });
+    await findDock();
+    const dock = await selectInInventory(user, "tkt");
+    expect(within(dock).getByTitle("tkt")).toBeInTheDocument();
+    // The matrix lists only sprayable credentials: the ticket has no row there.
+    await user.click(screen.getByRole("tab", { name: "Matrix" }));
+    expect(screen.queryByRole("button", { name: "Select tkt" })).not.toBeInTheDocument();
+    await user.click(within(await findDock()).getByRole("button", { name: "Close credential" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Matrix" })).toHaveFocus());
+  });
+
   it("Esc in the dock closes it; opening the page again picks the default", async () => {
     const user = userEvent.setup();
     const first = mount({ creds: TEN, services: SMB });

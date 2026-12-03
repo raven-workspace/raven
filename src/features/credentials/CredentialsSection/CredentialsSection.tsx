@@ -96,12 +96,15 @@ export function CredentialsSection() {
     setCracked({ hashId: fromId, passwordId: password.id, since: listed ? -1 : Math.max(q?.dataUpdatedAt ?? 0, q?.errorUpdatedAt ?? 0) });
   };
   const onCracked = (hash: Credential) => (password: Credential) => follow(hash.id, password);
-  // The dock goes with focus inside it: focus moves to the row it showed, so the next key isn't lost.
+  // The dock goes with focus inside it: focus moves to the row it showed, so the next key isn't lost. When that row
+  // isn't on screen (a hash picked in Inventory, then Matrix opened: the matrix lists only sprayable credentials),
+  // focus goes to the open Matrix or Inventory tab, which is always there.
   const onClose = (cid: string) => {
     setClosed(true);
     requestAnimationFrame(() => {
       const row = root.current?.querySelector<HTMLElement>(`[data-cred-id="${CSS.escape(cid)}"]`);
-      (row?.querySelector<HTMLElement>("[data-row-select]") ?? row)?.focus();
+      const tab = root.current?.querySelector<HTMLElement>(".credentials-section__bar [role='tab'][aria-selected='true']");
+      (row?.querySelector<HTMLElement>("[data-row-select]") ?? row ?? tab)?.focus();
     });
   };
 
