@@ -126,6 +126,8 @@ export function HostsCombobox({ hosts, linked, onLinked, label = "Hosts", classN
                   tabIndex={-1}
                   aria-label={`Unlink ${h.name}`}
                   className="hosts-combobox__unlink"
+                  data-audit-allow="small-target"
+                  data-audit-reason="Design spec §2.5, Hosts field: a 16px remove button inside a 24px tag; ⌫ in the input unlinks from the keyboard"
                   // The input keeps focus, so ⌫ and typing still go to it.
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onLinked(linked.filter((id) => id !== h.id))}
