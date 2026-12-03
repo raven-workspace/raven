@@ -11,11 +11,18 @@ const KALI = "kali";
 
 const hostName = (hosts: Host[], id: string | null) => (id === null ? "Kali" : (hosts.find((h) => h.id === id)?.name ?? "?"));
 
-export function HopForm({ engagementId, hosts, hop, onClose }: { engagementId: string; hosts: Host[]; hop?: Hop; onClose: () => void }) {
+/** Add or edit a hop. `toHostId` presets the target of a new hop (a node's "No hop yet · Add hop"). */
+export function HopForm({ engagementId, hosts, hop, toHostId, onClose }: {
+  engagementId: string;
+  hosts: Host[];
+  hop?: Hop;
+  toHostId?: string;
+  onClose: () => void;
+}) {
   const formId = useId();
   const { create, update, remove } = useHopMutations(engagementId);
   const [from, setFrom] = useState(hop ? (hop.fromHostId ?? KALI) : KALI);
-  const [to, setTo] = useState(hop?.toHostId ?? hosts[0]?.id ?? "");
+  const [to, setTo] = useState(hop?.toHostId ?? toHostId ?? hosts[0]?.id ?? "");
   const [via, setVia] = useState(hop?.via ?? "");
   const [errors, setErrors] = useState<Partial<Record<"via" | "toHostId" | "form", string>>>({});
   const [deleting, setDeleting] = useState(false);

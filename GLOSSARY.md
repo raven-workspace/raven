@@ -54,6 +54,10 @@ _Avoid_: AD host, domain hosts
 The one AD set member with Kerberos (88) and LDAP (389) both `open`. An exam AD set has three machines and exactly one DC; with none or several such members, there is no DC. Domain admin means an admin result on it.
 _Avoid_: AD host, domain controller host
 
+**Zone**:
+A box on the Network map holding the hosts of one subnet: the tunnel subnet that holds a host's IP, else the IP's /24. A tunnel's subnet is a zone even before any host in it is found.
+_Avoid_: network, segment (a segment is Public, DMZ or Internal, and groups zones)
+
 **Store change**:
 What one write did to the vault, named by the kind of thing it touched, its id and what happened: "host h1 deleted", "entry e5 saved". A write reports only its own store change; what else that makes out of date is not its business.
 _Avoid_: event, mutation (a mutation is the call; the store change is what it did)

@@ -1,57 +1,188 @@
 @use "@/styles/abstracts/index" as *;
 
+// The network map (design §5.2): the whole editor area, flush to the terminal and the frame. The world (zones, edges,
+// nodes) moves under three overlays that stay put: the top bar and the legend. `--grid-step`, `--grid-x` and
+// `--grid-y` (set inline) keep the dot grid in step with the world's scale and offset.
 @layer features {
-  // The Network section; sets `--node-w`, the tree's shared node width, inline.
-  .network-section {
-    display: grid;
+  .network-map {
+    position: relative;
+    height: 100%;
+    min-height: 0;
     min-width: 0;
-    gap: var(--space-xl);
+    overflow: hidden;
+    background-color: var(--bg);
+    background-image: radial-gradient(circle, var(--map-dot) 1px, transparent 1.25px);
+    background-size: var(--grid-step, 24px) var(--grid-step, 24px);
+    background-position: var(--grid-x, 0) var(--grid-y, 0);
   }
 
-  // Label, Add hop, Add tunnel.
-  .network-section__head {
+  .network-map__world {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+  }
+
+  // A subnet: `--surface` at 70%, a hairline, radius 12, labelled at its top left.
+  .network-map__zone {
+    position: absolute;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    box-sizing: border-box;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background-color: color-mix(in oklab, var(--surface) 70%, transparent);
+  }
+
+  .network-map__zone-label {
+    display: grid;
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: baseline;
+    gap: var(--space-sm);
+    min-width: 0;
+    padding: var(--space-md) var(--space-lg) 0;
+  }
+
+  .network-map__zone-cidr {
+    @include type(code);
+    @include mono;
+    color: var(--muted-2);
+  }
+
+  .network-map__zone-meta {
+    @include truncate;
+    @include type(meta);
+    color: var(--faint);
+  }
+
+  // A tunnel's subnet with nothing found in it yet.
+  .network-map__zone-empty {
+    display: grid;
+    place-items: center;
+    padding-bottom: 28px;
+    @include type(meta);
+    color: var(--faint);
+  }
+
+  // Under the nodes; edges never take the pointer.
+  .network-map__edges {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .network-map__edge {
+    fill: none;
+    stroke-width: 1px;
+    transition-property: stroke, stroke-opacity, opacity;
+    transition-timing-function: var(--ease-standard);
+    transition-duration: var(--duration-fast);
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-property: none;
+    }
+  }
+
+  .network-map__edge--hop,
+  .network-map__edge--unrecorded {
+    stroke: var(--map-edge);
+  }
+
+  // The only dashed thing on the map.
+  .network-map__edge--unrecorded {
+    stroke-dasharray: 4 4;
+  }
+
+  .network-map__edge--tunnel {
+    stroke: var(--accent);
+    stroke-opacity: 0.55;
+    stroke-width: 1.5px;
+
+    &[data-status="down"] {
+      stroke: var(--warn);
+    }
+  }
+
+  .network-map__pulse {
+    fill: var(--accent);
+
+    @media (prefers-reduced-motion: reduce) {
+      display: none;
+    }
+  }
+
+  // Hovering a node: its way back to Kali lights up (`--fg-2` hops, full-strength tunnels), every other edge fades.
+  [data-state="lit"] > .network-map__edge--hop,
+  [data-state="lit"] > .network-map__edge--unrecorded {
+    stroke: var(--fg-2);
+  }
+
+  [data-state="lit"] > .network-map__edge--tunnel {
+    stroke-opacity: 1;
+  }
+
+  .network-map__edges [data-state="faded"] {
+    opacity: 0.4;
+  }
+
+  // Top: the section label at 16 24, Add hop and Add tunnel at the right.
+  .network-map__top {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
     gap: var(--space-sm);
+    padding: var(--space-lg) var(--space-xl) 0;
   }
 
-  // 4px of room (padding, cancelled by the margin) so a focused node's outline is not clipped by the scroller.
-  .network-section__path {
-    margin: calc(var(--space-xs) * -1);
+  // Bottom left, 16 in: each edge kind with its line sample.
+  .network-map__legend {
+    position: absolute;
+    bottom: var(--space-lg);
+    left: var(--space-lg);
     display: grid;
-    gap: var(--space-md);
-    overflow-x: auto;
-    padding: var(--space-xs);
+    grid-auto-flow: column;
+    align-items: center;
+    gap: var(--space-lg);
+    margin: 0;
+    padding: 6px var(--space-md);
+    list-style-type: none;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background-color: var(--surface);
+    @include type(meta);
+    color: var(--muted);
   }
 
-  .network-section__empty {
+  .network-map__legend-item {
+    display: grid;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: var(--space-sm);
+  }
+
+  // No hosts: Kali alone in the middle of the pane, the hint under it.
+  .network-map__empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: var(--space-md);
+  }
+
+  .network-map__empty .map-node {
+    position: static;
+  }
+
+  .network-map__empty-text {
     @include type(meta);
     color: var(--muted-2);
-  }
-
-  .network-section__unreached {
-    display: grid;
-    gap: var(--space-md);
-  }
-
-  // Tree: the tree's node width. List: as wide as the list, so both end on the same edge.
-  .network-section__tray {
-    display: grid;
-    gap: var(--space-md);
-    list-style-type: none;
-  }
-
-  .network-section__tray--tree {
-    grid-template-columns: repeat(auto-fill, var(--node-w));
-  }
-
-  .network-section__tray--list {
-    max-width: 36rem;
-    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
-  }
-
-  .network-section__tray-item {
-    display: grid;
   }
 }
