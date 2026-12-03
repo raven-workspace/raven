@@ -264,6 +264,56 @@ describe("Explorer tree (design §1.4)", () => {
     expect(await item(ENGAGEMENT)).toHaveAttribute("aria-expanded", "false");
   });
 
+  it("revealing a row scrolls it into view once, so a scroll by hand afterwards holds", async () => {
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const user = userEvent.setup();
+      renderAt("/e/e1/f/f2");
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+      expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scroll.mock.contexts[0]).toBe(rowOf(await item("SSRF in upload URL fetch")));
+      // A fold, an unfold and a re-render don't scroll again; another page does.
+      const forge = await host("forge");
+      await user.click(forge.querySelector(".explorer__caret")!);
+      await user.click(forge.querySelector(".explorer__caret")!);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      await user.click(rowOf(await host("db01")));
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(2));
+      expect(scroll.mock.contexts[1]).toBe(rowOf(await host("db01")));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it("type-ahead moves focus to the next row starting with what's typed; selection, the tab and shortcuts stay", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/s/credentials");
+    await host("db01");
+    const root = await item(ENGAGEMENT);
+    root.focus();
+    await user.keyboard("w");
+    expect(await host("web02")).toHaveFocus();
+    // Typed together, characters make one prefix: "we" stays on web02, "wd" matches nothing.
+    await user.keyboard("e");
+    expect(await host("web02")).toHaveFocus();
+    // After a pause, a new search starts.
+    await new Promise((r) => setTimeout(r, 550));
+    await user.keyboard("d");
+    expect(await host("db01")).toHaveFocus();
+    await new Promise((r) => setTimeout(r, 550));
+    // N is Field notes elsewhere; in the tree it finds the Notes row, and no page opens.
+    await user.keyboard("n");
+    expect(tree().getAllByRole("treeitem", { name: "Notes" })[0]).toHaveFocus();
+    expect(where().textContent).toBe("/e/e1/s/credentials");
+    expect(selected()).toEqual([]);
+    // Nothing starts with z: focus stays.
+    await new Promise((r) => setTimeout(r, 550));
+    await user.keyboard("z");
+    expect(tree().getAllByRole("treeitem", { name: "Notes" })[0]).toHaveFocus();
+  });
+
   it("the header's Plus, Add, opens the Add host dialog", async () => {
     const user = userEvent.setup();
     renderAt("/e/e1");

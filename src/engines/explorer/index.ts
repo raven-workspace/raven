@@ -11,25 +11,30 @@ import { pageOf } from "../tabs/index";
  * page.
  */
 
-export type TreeNodeKind = "engagement" | "log" | "notes" | "host" | "findings" | "finding";
-
-export interface TreeNode {
+/** What every row has: where it sits and what it shows. */
+interface NodeBase {
   /** Unique in the tree, and stable while the item exists: it keys the row and its open state. */
   id: string;
-  kind: TreeNodeKind;
   /** 0 the engagement, 1 its items and the hosts, 2 a host's items, 3 the findings inside Findings. */
   depth: number;
   label: string;
-  /** The host the row belongs to, or null for the engagement and its own items. */
-  hostId: string | null;
-  /** A finding row's finding. */
-  findingId?: string;
-  /** The Findings folder's trailing count. */
-  count?: number;
   /** The page this row stands for (`selectionKey`): it is selected while that page's tab is active. Null: none. */
   selects: string | null;
-  /** A folder's rows (the engagement, a host, Findings); absent on a leaf. */
-  children?: TreeNode[];
+}
+
+/** One row of the tree, by kind: a host's own items carry its id, the engagement's carry null. */
+export type TreeNode =
+  | (NodeBase & { kind: "engagement"; children: TreeNode[] })
+  | (NodeBase & { kind: "log" | "notes"; hostId: string | null })
+  | (NodeBase & { kind: "host"; hostId: string; children: TreeNode[] })
+  | (NodeBase & { kind: "findings"; hostId: string; count: number; children: TreeNode[] })
+  | (NodeBase & { kind: "finding"; hostId: string; findingId: string });
+
+export type TreeNodeKind = TreeNode["kind"];
+
+/** A folder's rows (the engagement, a host, Findings), or undefined for a leaf. */
+export function childrenOf(node: TreeNode): TreeNode[] | undefined {
+  return "children" in node ? node.children : undefined;
 }
 
 /** What a row calls its host: the name as the caller shows it (the Explorer shortens it), else the IP, else the id. */
@@ -99,7 +104,6 @@ export function explorerTree({ engagementId, engagementName, hosts, notes, log, 
     kind: "engagement",
     depth: 0,
     label: engagementName,
-    hostId: null,
     selects: "board",
     children: [
       { id: "log", kind: "log", depth: 1, label: "Log", hostId: null, selects: "log" },
@@ -125,9 +129,10 @@ export interface VisibleRow {
 export function visibleRows(root: TreeNode, isOpen: (node: TreeNode) => boolean): VisibleRow[] {
   const out: VisibleRow[] = [];
   const walk = (node: TreeNode, parentId: string | null) => {
-    const open = node.children !== undefined && isOpen(node);
+    const children = childrenOf(node);
+    const open = children !== undefined && isOpen(node);
     out.push({ node, parentId, open });
-    if (open) for (const c of node.children!) walk(c, node.id);
+    if (open) for (const c of children!) walk(c, node.id);
   };
   walk(root, null);
   return out;
@@ -171,8 +176,48 @@ export function revealPath(root: TreeNode, key: string): string[] | null {
       any = true;
       for (const a of ancestors) if (!found.includes(a)) found.push(a);
     }
-    for (const c of node.children ?? []) walk(c, [...ancestors, node.id]);
+    for (const c of childrenOf(node) ?? []) walk(c, [...ancestors, node.id]);
   };
   walk(root, []);
   return any ? found : null;
+}
+
+/**
+ * The route a row opens, the inverse of `selectionKey`: a host's page, the engagement's or a host's log (`?host=`), a
+ * note, a finding. Null for a row with no page of its own (the engagement and a Findings folder only fold).
+ */
+export function pageRoute(engagementId: string, node: TreeNode): string | null {
+  const base = `/e/${engagementId}`;
+  const id = encodeURIComponent;
+  switch (node.kind) {
+    case "host":
+      return `${base}/h/${id(node.hostId)}`;
+    case "log":
+      return node.hostId ? `${base}/s/log?host=${id(node.hostId)}` : `${base}/s/log`;
+    case "notes":
+      return node.hostId ? `${base}/notes/${id(node.hostId)}` : `${base}/notes`;
+    case "finding":
+      return `${base}/f/${id(node.findingId)}`;
+    case "engagement":
+    case "findings":
+      return null;
+  }
+}
+
+/**
+ * Type-ahead (the WAI-ARIA tree pattern, VS Code's Explorer): the index of the next visible row whose label starts with
+ * `typed`, case aside, searching on from the focused row `at` and wrapping round; null when none does. A first
+ * character, or the same one typed again ("ww"), starts after the focused row, so repeating it steps through the
+ * matches; a longer prefix ("we") may stay on the focused row.
+ */
+export function typeAhead(rows: readonly VisibleRow[], at: number, typed: string): number | null {
+  const text = typed.toLowerCase();
+  const repeated = [...text].every((c) => c === text[0]);
+  const prefix = repeated ? text[0]! : text;
+  const from = repeated ? at + 1 : at;
+  for (let i = 0; i < rows.length; i++) {
+    const n = (from + i) % rows.length;
+    if (rows[n]!.node.label.toLowerCase().startsWith(prefix)) return n;
+  }
+  return null;
 }

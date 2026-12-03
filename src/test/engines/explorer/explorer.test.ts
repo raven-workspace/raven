@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  childrenOf,
   explorerTree,
+  pageRoute,
+  typeAhead,
   openByDefault,
   revealPath,
   selectionKey,
@@ -39,7 +42,7 @@ const tree = (over: Partial<Parameters<typeof explorerTree>[0]> = {}) =>
 
 /** The tree as indented labels, every folder open. */
 function outline(node: TreeNode): string[] {
-  return visibleRows(node, () => true).map((r) => `${"  ".repeat(r.node.depth)}${r.node.label}${r.node.count ? ` (${r.node.count})` : ""}`);
+  return visibleRows(node, () => true).map((r) => `${"  ".repeat(r.node.depth)}${r.node.label}${r.node.kind === "findings" ? ` (${r.node.count})` : ""}`);
 }
 
 describe("Explorer tree (design §1.4)", () => {
@@ -77,7 +80,7 @@ describe("Explorer tree (design §1.4)", () => {
 
   it("each visible row knows its parent and whether it is an open folder", () => {
     const rows = visibleRows(tree(), () => true);
-    const ssrf = rows.find((r) => r.node.findingId === "f2")!;
+    const ssrf = rows.find((r) => r.node.kind === "finding" && r.node.findingId === "f2")!;
     expect(ssrf.parentId).toBe("h:h1:findings");
     expect(rows[0]).toMatchObject({ parentId: null, open: true });
     expect(rows.find((r) => r.node.id === "log")!.open).toBe(false);
@@ -108,5 +111,48 @@ describe("selection follows the active tab (design §1.4)", () => {
     expect(revealPath(t, "host:h2")).toEqual(["e:e1"]);
     expect(revealPath(t, "board")).toEqual([]);
     expect(revealPath(t, "finding:nope")).toBeNull();
+  });
+});
+
+describe("each row opens the page that selects it (design §1.4)", () => {
+  it("pageRoute and selectionKey round-trip for every row with a page; the engagement and Findings open none", () => {
+    const rows = visibleRows(tree(), () => true);
+    const kinds = new Set<string>();
+    for (const { node } of rows) {
+      kinds.add(node.kind);
+      const route = pageRoute("e1", node);
+      if (node.kind === "engagement" || node.kind === "findings") expect(route).toBeNull();
+      else expect(selectionKey("e1", route!)).toBe(node.selects);
+    }
+    expect([...kinds].sort()).toEqual(["engagement", "finding", "findings", "host", "log", "notes"]);
+    expect(pageRoute("e1", rows.find((r) => r.node.kind === "log" && r.node.hostId)!.node)).toBe("/e/e1/s/log?host=h1");
+  });
+
+  it("childrenOf: folders have rows, leaves none", () => {
+    const t = tree();
+    expect(childrenOf(t)?.map((c) => c.label)).toEqual(["Log", "Notes", "forge", "web02", "192.0.2.9"]);
+    expect(childrenOf(childrenOf(t)![0]!)).toBeUndefined();
+  });
+});
+
+describe("type-ahead (WAI-ARIA tree pattern, VS Code's Explorer)", () => {
+  const rows = visibleRows(tree(), openByDefault); // OSCP…, Log, Notes, forge, web02, 192.0.2.9
+
+  it("moves to the next row starting with the character, wrapping round, case aside", () => {
+    expect(typeAhead(rows, 0, "w")).toBe(4);
+    expect(typeAhead(rows, 4, "F")).toBe(3);
+    expect(typeAhead(rows, 5, "o")).toBe(0);
+  });
+
+  it("the same character again steps to the next match; a longer prefix narrows from the focused row", () => {
+    expect(typeAhead(rows, 0, "n")).toBe(2);
+    expect(typeAhead(rows, 1, "l")).toBe(1);
+    expect(typeAhead(rows, 1, "ll")).toBe(1);
+    expect(typeAhead(rows, 4, "we")).toBe(4);
+    expect(typeAhead(rows, 0, "19")).toBe(5);
+  });
+
+  it("nothing matching leaves focus where it is", () => {
+    expect(typeAhead(rows, 2, "z")).toBeNull();
   });
 });

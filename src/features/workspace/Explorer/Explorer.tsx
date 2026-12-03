@@ -2,10 +2,13 @@ import { FileMagnifyingGlass, ListBullets, ListMagnifyingGlass, NotePencil, Plus
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useNavigate } from "react-router";
 import {
+  childrenOf,
   explorerTree,
   openByDefault,
+  pageRoute,
   revealPath,
   selectionKey,
+  typeAhead,
   visibleRows,
   type TreeNode,
   type VisibleRow,
@@ -15,7 +18,6 @@ import { shortHostLabel } from "../../../lib/hostName";
 import type { Host } from "../../../types/host";
 import { Chip, Collapse, DisclosureCaret, IconButton, labelClass } from "../../../ui/index";
 import { useEngagement } from "../../engagements/queries";
-import { sectionPath } from "../../engagements/sections/sections";
 import { useFindings } from "../../findings/queries";
 import { COLUMN_LABELS } from "../../hosts/columns";
 import { HostGlyph } from "../../hosts/HostGlyph/HostGlyph";
@@ -29,6 +31,8 @@ import "./Explorer.scss";
 
 const NO_HOSTS: Host[] = [];
 const NONE: never[] = [];
+/** How long typed characters keep adding to one type-ahead search, as the WAI-ARIA tree pattern's examples do. */
+const TYPE_AHEAD_MS = 500;
 
 /** The rail's icons for the items (design §1.2, §1.4). */
 const ITEM_ICONS: Partial<Record<TreeNode["kind"], Icon>> = {
@@ -58,18 +62,19 @@ function hostName(host: Host, short: string): string {
 
 function accessibleName(node: TreeNode, host: Host | undefined): string {
   if (node.kind === "host" && host) return hostName(host, node.label);
-  if (node.kind === "findings") return `Findings, ${node.count ?? 0}`;
+  if (node.kind === "findings") return `Findings, ${node.count}`;
   return node.label;
 }
 
 /** One tree item: its row, then (a folder, open) its rows in a group. Indent guides run down every row under a host. */
 function TreeItem({ node, ctx, firstHost = false }: { node: TreeNode; ctx: TreeContext; firstHost?: boolean }) {
-  const folder = node.children !== undefined;
-  const open = folder && ctx.isOpen(node);
-  const host = node.kind === "host" && node.hostId ? ctx.hostsById.get(node.hostId) : undefined;
+  const children = childrenOf(node);
+  const open = children !== undefined && ctx.isOpen(node);
+  const host = node.kind === "host" ? ctx.hostsById.get(node.hostId) : undefined;
   const selected = node.selects !== null && node.selects === ctx.selected;
   const ItemIcon = ITEM_ICONS[node.kind];
-  const title = node.kind === "finding" ? node.label : node.kind === "host" ? host?.name : undefined;
+  const title = node.kind === "finding" ? node.label : host?.name;
+  const firstHostId = children?.find((c) => c.kind === "host")?.id;
 
   const onCaret = (e: MouseEvent) => {
     // The caret only folds: the row's own click (opening its page) doesn't follow.
@@ -83,7 +88,7 @@ function TreeItem({ node, ctx, firstHost = false }: { node: TreeNode; ctx: TreeC
       className={cx("explorer__item", firstHost && "explorer__item--first-host")}
       data-node={node.id}
       aria-label={accessibleName(node, host)}
-      aria-expanded={folder ? open : undefined}
+      aria-expanded={children ? open : undefined}
       aria-selected={node.selects !== null ? selected : undefined}
       tabIndex={ctx.tabStop === node.id ? 0 : -1}
       onFocus={(e) => {
@@ -100,10 +105,10 @@ function TreeItem({ node, ctx, firstHost = false }: { node: TreeNode; ctx: TreeC
         {Array.from({ length: Math.max(0, node.depth - 1) }, (_, i) => (
           <span key={i} aria-hidden className={`explorer__guide explorer__guide--${i + 1}`} />
         ))}
-        <span className="explorer__caret" aria-hidden onClick={folder ? onCaret : undefined}>
-          {folder && <DisclosureCaret open={open} />}
+        <span className="explorer__caret" aria-hidden onClick={children ? onCaret : undefined}>
+          {children && <DisclosureCaret open={open} />}
         </span>
-        {node.kind === "host" && host ? (
+        {host ? (
           <>
             <span className="explorer__glyph">
               <HostGlyph column={host.boardColumn} />
@@ -124,15 +129,15 @@ function TreeItem({ node, ctx, firstHost = false }: { node: TreeNode; ctx: TreeC
           <>
             {ItemIcon && <ItemIcon size={16} aria-hidden className="explorer__icon" />}
             <span className="explorer__label">{node.label}</span>
-            {node.count !== undefined && <span className="explorer__count">{node.count}</span>}
+            {node.kind === "findings" && <span className="explorer__count">{node.count}</span>}
           </>
         )}
       </div>
-      {folder && (
+      {children && (
         <Collapse open={open}>
           <div role="group" className="explorer__group">
-            {node.children!.map((c) => (
-              <TreeItem key={c.id} node={c} ctx={ctx} firstHost={c.kind === "host" && c === node.children!.find((x) => x.kind === "host")} />
+            {children.map((c) => (
+              <TreeItem key={c.id} node={c} ctx={ctx} firstHost={c.id === firstHostId} />
             ))}
           </div>
         </Collapse>
@@ -145,9 +150,10 @@ function TreeItem({ node, ctx, firstHost = false }: { node: TreeNode; ctx: TreeC
  * The Explorer (design §1.4): a tree of the engagement, its Log and Notes, then each host as a folder of its own Log,
  * Notes and Findings. The row whose tab is active is selected (the Board selects the engagement); selection never
  * follows the mouse or the keyboard's focus. A row opens its page by its route, so a page already open has its tab
- * focused, never a second one; a caret only folds. Opening a page reveals its row, as VS Code's Explorer does. The keys
- * are the WAI-ARIA tree's: Up and Down move, Right opens or steps in, Left folds or steps out, Home and End, Enter or
- * Space opens.
+ * focused, never a second one; a caret only folds. Opening a page reveals its row, as VS Code's Explorer does: its
+ * folders open and it scrolls into view. The keys are the WAI-ARIA tree's: Up and Down move, Right opens or steps in,
+ * Left folds or steps out, Home and End, Enter or Space opens, and typing a name moves to the next row that starts with
+ * it.
  */
 export function Explorer({ engagementId }: { engagementId: string }) {
   const navigate = useNavigate();
@@ -168,16 +174,29 @@ export function Explorer({ engagementId }: { engagementId: string }) {
   const isOpen = useMemo(() => (node: TreeNode) => folders[node.id] ?? openByDefault(node), [folders]);
   const rows = useMemo(() => visibleRows(root, isOpen), [root, isOpen]);
   const selected = selectionKey(engagementId, route);
+  const treeRef = useRef<HTMLDivElement>(null);
 
-  // Opening a page reveals its row: its folders open, once per page, so a fold by hand afterwards holds.
+  // Opening a page reveals its row: its folders open, once per page, so a fold by hand afterwards holds. The row then
+  // scrolls into view once its folders have rendered (the effect below), again once per page.
   const revealed = useRef<string | null>(null);
+  const scrollTo = useRef<string | null>(null);
   useEffect(() => {
     if (!selected || revealed.current === selected) return;
     const path = revealPath(root, selected);
     if (!path) return;
     revealed.current = selected;
+    scrollTo.current = selected;
     useExplorerStore.getState().openFolders(path);
   }, [selected, root]);
+  useEffect(() => {
+    const key = scrollTo.current;
+    const row = key ? rows.find((r) => r.node.selects === key) : undefined;
+    if (!row) return;
+    scrollTo.current = null;
+    treeRef.current
+      ?.querySelector<HTMLElement>(`[data-node="${CSS.escape(row.node.id)}"] > .explorer__row`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [rows, selected]);
 
   // The keyboard's place in the tree (roving tabindex): the row last focused while it shows, else the selected row.
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -185,7 +204,6 @@ export function Explorer({ engagementId }: { engagementId: string }) {
   const tabStop =
     (shown(focusId) ? focusId : rows.find((r) => r.node.selects !== null && r.node.selects === selected)?.node.id) ?? root.id;
 
-  const treeRef = useRef<HTMLDivElement>(null);
   const focusRow = (id: string) => {
     setFocusId(id);
     treeRef.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`)?.focus();
@@ -195,30 +213,21 @@ export function Explorer({ engagementId }: { engagementId: string }) {
   const toggle = (node: TreeNode) => setFolder(node, !isOpen(node));
 
   const openPage = (node: TreeNode) => {
-    const base = `/e/${engagementId}`;
-    switch (node.kind) {
-      case "host":
-        useTargetStore.getState().pick(engagementId, node.hostId!);
-        return void navigate(`${base}/h/${encodeURIComponent(node.hostId!)}`);
-      case "log": {
-        const path = sectionPath(engagementId, "log");
-        return void navigate(node.hostId ? `${path}?host=${encodeURIComponent(node.hostId)}` : path);
-      }
-      case "notes":
-        return void navigate(node.hostId ? `${base}/notes/${encodeURIComponent(node.hostId)}` : `${base}/notes`);
-      case "finding":
-        return void navigate(`${base}/f/${encodeURIComponent(node.findingId!)}`);
-      default:
-        // The engagement row and the Findings folder have no page of their own: they fold, like a caret.
-        return toggle(node);
-    }
+    const to = pageRoute(engagementId, node);
+    // The engagement row and the Findings folder have no page of their own: they fold, like a caret.
+    if (!to) return toggle(node);
+    if (node.kind === "host") useTargetStore.getState().pick(engagementId, node.hostId);
+    void navigate(to);
   };
+
+  // Type-ahead: characters typed within TYPE_AHEAD_MS of each other make one search.
+  const typed = useRef({ text: "", at: 0 });
 
   const onKeyDown = (e: KeyboardEvent) => {
     const at = rows.findIndex((r) => r.node.id === tabStop);
     const row: VisibleRow | undefined = rows[at];
     if (!row || e.metaKey || e.ctrlKey || e.altKey) return;
-    const folder = row.node.children !== undefined;
+    const children = childrenOf(row.node);
     const go = (to: VisibleRow | undefined) => to && focusRow(to.node.id);
     switch (e.key) {
       case "ArrowDown":
@@ -234,19 +243,28 @@ export function Explorer({ engagementId }: { engagementId: string }) {
         go(rows[rows.length - 1]);
         break;
       case "ArrowRight":
-        if (folder && !row.open) setFolder(row.node, true);
-        else if (folder && row.node.children!.length > 0) go(rows[at + 1]);
+        if (children && !row.open) setFolder(row.node, true);
+        else if (children && children.length > 0) go(rows[at + 1]);
         break;
       case "ArrowLeft":
-        if (folder && row.open) setFolder(row.node, false);
+        if (children && row.open) setFolder(row.node, false);
         else if (row.parentId) focusRow(row.parentId);
         break;
       case "Enter":
       case " ":
         openPage(row.node);
         break;
-      default:
-        return;
+      default: {
+        if (e.key.length !== 1 || !/\S/.test(e.key)) return;
+        const now = e.timeStamp;
+        const text = now - typed.current.at < TYPE_AHEAD_MS ? typed.current.text + e.key : e.key;
+        typed.current = { text, at: now };
+        const match = typeAhead(rows, at, text);
+        if (match !== null) go(rows[match]);
+        // A typed character is the tree's while it has focus, as in VS Code's Explorer: the app's one-key shortcuts
+        // (L, N, the section numbers) don't fire under it.
+        e.stopPropagation();
+      }
     }
     e.preventDefault();
   };
