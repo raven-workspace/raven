@@ -98,7 +98,7 @@ The owner's own clean house style, not a copy of OffSec's Word template:
 The owner's real window is about 1400px wide in WKWebView, often with the sidebar expanded.
 - Under ~1200px of pane width, the evidence rail becomes a drawer from the right (same slide as Notes/stuck view), toggled by E and the **Evidence** button at the right of the tab row.
 - Under ~1000px, the outline collapses to a single target picker above the page; checks move into a "Checks" disclosure above the page.
-- The page has a max width (~720–760px) and is centred in its pane; it never scales its type with width.
+- The page is a US Letter sheet at the PDF's measure (design spec §5.7, RAV-255): the export's page and margins at 1pt = 1.4px, so 857px wide with 87px margins and a 683px text measure, centred in its pane. A narrower pane shrinks the sheet and keeps the margins; it never scales its type with width.
 Use container queries on the pane (DESIGN.md layout rule 6).
 
 ### 4.5 States

@@ -128,6 +128,47 @@ export function pageTypst(doc: ReportNode, opts: TypstOptions): string {
 /* ------------------------------------------------------------------ The whole report */
 
 /**
+ * The printed page: US Letter (8.5in wide in Typst's "us-letter"), its margins in millimetres, and the body size in
+ * points. The template below is set from these, and the editor draws its sheet from them (`sheetGeometry`), so a line
+ * on screen breaks about where it will on paper.
+ */
+export const PAGE = { paper: "us-letter", widthIn: 8.5, marginXMm: 22, marginTopMm: 22, marginBottomMm: 24, bodyPt: 10 } as const;
+
+const PT_PER_IN = 72;
+const MM_PER_IN = 25.4;
+
+/** The editor's body size: page.css sets the page's text from it (`--sheet-body`, SHEET_STYLE). */
+export const EDITOR_BODY_PX = 14;
+
+/** The editor's sheet in whole px (design spec §5.7, Page): the printed page scaled so its body is the editor's. */
+export interface SheetGeometry {
+  width: number;
+  marginX: number;
+  marginTop: number;
+  marginBottom: number;
+  /** The text measure: the printed line length at this scale. */
+  measure: number;
+}
+
+/**
+ * The sheet's bottom margin as the Report artboard draws it. 24mm at the editor's scale works out at 95.2px; the artboard
+ * wins (RAV-255; open question RAV-289). It moves no line break, only the space under the last block.
+ */
+const DRAWN_BOTTOM_PX = 94;
+
+/**
+ * The printed page at the editor's scale. At the editor's 14px body, 1pt is 1.4px: the sheet is 857 wide with 87px side
+ * and top margins and a 683px measure, the printed line length.
+ */
+export function sheetGeometry(): SheetGeometry {
+  const pxPerPt = EDITOR_BODY_PX / PAGE.bodyPt;
+  const mm = (value: number) => Math.round((value / MM_PER_IN) * PT_PER_IN * pxPerPt);
+  const width = Math.round(PAGE.widthIn * PT_PER_IN * pxPerPt);
+  const marginX = mm(PAGE.marginXMm);
+  return { width, marginX, marginTop: mm(PAGE.marginTopMm), marginBottom: DRAWN_BOTTOM_PX, measure: width - 2 * marginX };
+}
+
+/**
  * The page style the owner chose in the page-style round (2026-11-23, docs/adr/0002): style A, the house style on
  * paper, on US Letter. Ink on white; code on a warm grey panel with no ligatures (`->` stays two characters, so every
  * command copies as typed); figures with a hairline and a numbered caption, never split from it; the OSID and the page
@@ -138,14 +179,14 @@ export const EXPORT_TEMPLATE = `
 #let muted = rgb("#66655f")
 #let rule = rgb("#d6d3cb")
 #let code-bg = rgb("#efede7")
-#set page(paper: "us-letter", margin: (x: 22mm, top: 22mm, bottom: 24mm),
+#set page(paper: "${PAGE.paper}", margin: (x: ${PAGE.marginXMm}mm, top: ${PAGE.marginTopMm}mm, bottom: ${PAGE.marginBottomMm}mm),
   footer: context {
     if counter(page).get().first() > 1 {
       set text(size: 8pt, fill: muted)
       grid(columns: (1fr, auto), rv-footer, [#counter(page).display() of #counter(page).final().first()])
     }
   })
-#set text(font: "Jost*", size: 10pt, fill: ink, lang: "en", hyphenate: false)
+#set text(font: "Jost*", size: ${PAGE.bodyPt}pt, fill: ink, lang: "en", hyphenate: false)
 #set par(leading: 0.62em, spacing: 0.9em, justify: false)
 #show raw: set text(font: "Ioskeley Mono Term", size: 8pt, ligatures: false, features: ("calt": 0))
 #show heading: set text(weight: 600)
