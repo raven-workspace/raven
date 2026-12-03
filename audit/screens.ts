@@ -192,10 +192,10 @@ export const SCREENS: Screen[] = [
   },
   { id: "credentials-inventory", path: `${E}/s/credentials?tab=inventory`, ready: "role=tab[name='Inventory'][selected]" },
   {
-    id: "credentials-folded", path: `${E}/s/credentials`, ready: "role=tab[name='Matrix'][selected]",
+    id: "credentials-nodock", path: `${E}/s/credentials`, ready: "role=tab[name='Matrix'][selected]",
     setup: async (page) => {
-      await page.getByRole("button", { name: "Fold credential" }).click();
-      await page.getByRole("button", { name: "Open credential" }).waitFor();
+      await page.getByRole("button", { name: "Close credential" }).click();
+      await page.getByRole("region", { name: "Credential" }).waitFor({ state: "detached" });
     },
   },
   {

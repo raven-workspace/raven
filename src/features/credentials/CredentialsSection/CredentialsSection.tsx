@@ -1,17 +1,16 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "react-router";
-import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
 import { Plus } from "@phosphor-icons/react";
 import { credLabel, dedupeHashCaptures, foldCrackedHashes, isSprayable } from "../../../engines/credentials/index";
 import type { Credential } from "../../../types/credentials";
 import type { Host } from "../../../types/host";
 import { Button, IconButton, queryState } from "../../../ui/index";
-import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "../../../ui/shadcn/resizable";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../ui/shadcn/tabs";
 import { ConfirmDelete } from "../../checklist/ConfirmDelete/ConfirmDelete";
 import { useEngagementServices } from "../../services/queries";
 import { useHosts } from "../../hosts/queries";
+import { ResizeEdge } from "../../terminal/ResizeEdge/ResizeEdge";
 import { CredentialDock } from "../CredentialDock/CredentialDock";
 import { CredentialForm } from "../CredentialForm/CredentialForm";
 import { InventoryList } from "../InventoryList/InventoryList";
@@ -26,18 +25,11 @@ import {
 } from "../queries";
 import { TestGrid } from "../TestGrid/TestGrid";
 import { useCredentialSelection } from "../useCredentialSelection";
+import { DOCK_WIDTH, useDockWidth } from "../useDockWidth";
 import "./CredentialsSection.scss";
 
 const NO_HOSTS: Host[] = [];
 const NO_CREDS: Credential[] = [];
-
-/*
- * The dock's header row is 44px (28px icon buttons in 8px padding) plus its 1px border top and bottom. The dock panel
- * also holds the 12px gap above the dock. Folded, the panel is exactly that; open, it keeps 160px of body under it.
- */
-const DOCK_GAP_PX = 12;
-const DOCK_FOLDED_PX = DOCK_GAP_PX + 46;
-const DOCK_MIN_PX = DOCK_FOLDED_PX + 160;
 
 type Tab = "matrix" | "inventory";
 
@@ -54,9 +46,10 @@ export function CredentialsSection() {
   const { remove } = useCredentialMutations(id);
   const [form, setForm] = useState<{ edit?: Credential } | null>(null);
   const [deleting, setDeleting] = useState<Credential>();
-  const [folded, setFolded] = useState(false);
-  const dockRef = usePanelRef();
-  const layout = useDefaultLayout({ id: `raven.credDock.${id}` });
+  // Close (X or Esc) dismisses the dock until a row is picked again, or the page opens again (design spec §2.9).
+  const [closed, setClosed] = useState(false);
+  const [dockWidth, setDockWidth] = useDockWidth(id);
+  const root = useRef<HTMLElement>(null);
 
   // After Record plaintext the selection moves to the new password. Until both the URL names it and the refetch lists
   // it, the hash it came from stays docked and `ready` holds off the fallback that would otherwise pick the default.
@@ -87,11 +80,13 @@ export function CredentialsSection() {
   if (picked !== undefined && !picking) setPicked(undefined);
 
   const choose = useCallback((cid: string) => {
+    setClosed(false);
     setPicked(cid);
     select(cid);
   }, [select]);
   // Move the selection to a credential just made (Record plaintext, Add credential), holding the old one docked until it is listed.
   const follow = (fromId: string, password: Credential) => {
+    setClosed(false);
     select(password.id);
     // Read live, not from this render: the refetch may already have landed.
     const q = qc.getQueryState<Credential[]>(credentialsKey(id));
@@ -101,13 +96,21 @@ export function CredentialsSection() {
     setCracked({ hashId: fromId, passwordId: password.id, since: listed ? -1 : Math.max(q?.dataUpdatedAt ?? 0, q?.errorUpdatedAt ?? 0) });
   };
   const onCracked = (hash: Credential) => (password: Credential) => follow(hash.id, password);
-  const onFold = (fold: boolean) => (fold ? dockRef.current?.collapse() : dockRef.current?.expand());
+  // The dock goes with focus inside it: focus moves to the row it showed, so the next key isn't lost.
+  const onClose = (cid: string) => {
+    setClosed(true);
+    requestAnimationFrame(() => {
+      const row = root.current?.querySelector<HTMLElement>(`[data-cred-id="${CSS.escape(cid)}"]`);
+      (row?.querySelector<HTMLElement>("[data-row-select]") ?? row)?.focus();
+    });
+  };
 
   const state = queryState([hostsQ, credsQ, usersQ, grantsQ, attemptsQ, servicesQ], "credentials");
   if (state || !loaded) return state;
   const usernames = usersQ.data!;
   const byId = (cid?: string) => shown.creds.find((c) => c.id === cid);
-  const selected = picking ? byId(picked) : waiting ? (byId(cracked!.passwordId) ?? byId(cracked!.hashId)) : byId(selectedId);
+  const resolved = picking ? byId(picked) : waiting ? (byId(cracked!.passwordId) ?? byId(cracked!.hashId)) : byId(selectedId);
+  const selected = closed ? undefined : resolved;
   const hidden = shown.creds.filter((c) => !isSprayable(c)).length;
 
   const panes = (
@@ -151,6 +154,7 @@ export function CredentialsSection() {
   return (
     <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} asChild>
       <section
+        ref={root}
         aria-label="Credentials"
         className="credentials-section"
       >
@@ -161,36 +165,30 @@ export function CredentialsSection() {
           </TabsList>
           {/* One of the two shows: the cells own the display, since Button's own inline-flex outranks `hidden`. */}
           <div className="credentials-section__add-wide">
-            <Button variant="primary" onClick={() => setForm({})}>Add credential</Button>
+            <Button variant="primary" size="md" onClick={() => setForm({})}>Add credential</Button>
           </div>
           <div className="credentials-section__add-narrow">
             <IconButton icon={Plus} label="Add credential" onClick={() => setForm({})} />
           </div>
         </div>
 
-        {selected ? (
-          <ResizablePanelGroup
-            id={`raven.credDock.${id}`}
-            orientation="vertical"
-            defaultLayout={layout.defaultLayout}
-            onLayoutChanged={(next, meta) => {
-              layout.onLayoutChanged(next, meta);
-              setFolded(dockRef.current?.isCollapsed() ?? false);
-            }}
-            className="credentials-section__split"
-          >
-            <ResizablePanel id="list" minSize="30%" className="credentials-section__list-panel">{panes}</ResizablePanel>
-            <ResizableHandle aria-label="Resize credential dock" />
-            <ResizablePanel
-              id="dock"
-              panelRef={dockRef}
-              collapsible
-              collapsedSize={DOCK_FOLDED_PX}
-              minSize={DOCK_MIN_PX}
-              maxSize="70%"
-              defaultSize="38%"
-              className="credentials-section__dock-panel"
-            >
+        <div
+          className={selected ? "credentials-section__split credentials-section__split--docked" : "credentials-section__split"}
+          style={selected ? ({ "--credentials-dock-width": `${dockWidth}px` } as CSSProperties) : undefined}
+        >
+          <div className="credentials-section__list">{panes}</div>
+          {selected && (
+            <>
+              <ResizeEdge
+                edge="left"
+                label="Resize credential dock"
+                value={dockWidth}
+                min={DOCK_WIDTH.min}
+                max={DOCK_WIDTH.max}
+                step={24}
+                onResize={setDockWidth}
+                className="credentials-section__handle"
+              />
               <CredentialDock
                 eid={id}
                 cred={selected}
@@ -200,17 +198,14 @@ export function CredentialsSection() {
                 servicesByHost={servicesByHost}
                 attempts={shown.attempts}
                 usernames={usernames}
-                folded={folded}
-                onFold={onFold}
+                onClose={() => onClose(selected.id)}
                 onEdit={() => setForm({ edit: selected })}
                 onDelete={() => setDeleting(selected)}
                 onCracked={onCracked(selected)}
               />
-            </ResizablePanel>
-          </ResizablePanelGroup>
-        ) : (
-          <div className="credentials-section__panes">{panes}</div>
-        )}
+            </>
+          )}
+        </div>
 
         {form && <CredentialForm eid={id} hosts={hosts} edit={form.edit} onClose={() => setForm(null)} onSaved={form.edit ? undefined : (c) => follow(selected?.id ?? "", c)} />}
         {deleting && (

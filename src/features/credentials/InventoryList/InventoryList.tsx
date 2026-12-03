@@ -85,6 +85,7 @@ function Group({ label, creds, crack, typed, ...ctx }: {
               <TableRow
                 key={c.id}
                 data-cred-row
+                data-cred-id={c.id}
                 tabIndex={0}
                 aria-selected={selected}
                 data-state={selected ? "selected" : undefined}

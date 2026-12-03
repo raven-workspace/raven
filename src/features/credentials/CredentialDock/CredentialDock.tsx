@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { CaretDown, CaretUp, PencilSimple, Trash } from "@phosphor-icons/react";
+import { useMemo, useState, type KeyboardEvent } from "react";
+import { PencilSimple, Trash, X } from "@phosphor-icons/react";
 import {
   cellFor,
   credLabel,
@@ -17,8 +17,6 @@ import type { CredAttempt, Credential, Username } from "../../../types/credentia
 import type { Host } from "../../../types/host";
 import type { Service } from "../../../types/service";
 import { Button, Chip, IconButton } from "../../../ui/index";
-import { ScrollArea } from "../../../ui/shadcn/scroll-area";
-import { Separator } from "../../../ui/shadcn/separator";
 import { AccessGrantDialog } from "../AccessGrants/AccessGrants";
 import { DockWork } from "../DockWork/DockWork";
 import { StateChip } from "../InventoryList/InventoryList";
@@ -39,8 +37,8 @@ interface Props {
   servicesByHost: Map<string, Service[]>;
   attempts: CredAttempt[];
   usernames: Username[];
-  folded: boolean;
-  onFold: (folded: boolean) => void;
+  /** Close (X or Esc): deselects, and the dock goes. */
+  onClose: () => void;
   onEdit: () => void;
   onDelete: () => void;
   onCracked: (password: Credential) => void;
@@ -73,16 +71,22 @@ function reusedOn(cred: Credential, hosts: Host[], attempts: CredAttempt[]): str
   return hosts.filter((h) => on.has(h.id)).map((h) => hostLabel(h));
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+/** One fact: a 72px label, then the value on one line (a line per entry for a list), truncating with a tooltip. */
+function Fact({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
   return (
     <div className="credential-dock__fact">
       <dt className="credential-dock__fact-label">{label}</dt>
-      <dd className="credential-dock__fact-value">{children}</dd>
+      <dd className="credential-dock__fact-value" title={title}>{children}</dd>
     </div>
   );
 }
 
-export function CredentialDock({ eid, cred, all, creds, hosts, servicesByHost, attempts, usernames, folded, onFold, onEdit, onDelete, onCracked }: Props) {
+/**
+ * The selected credential, docked to the right of the list (design spec §2.9). Top to bottom: the header (name, best
+ * result, Edit, Delete, Close), the secret row (type · scope, the masked secret), the facts, then the work tabs over
+ * their commands, the only part that scrolls.
+ */
+export function CredentialDock({ eid, cred, all, creds, hosts, servicesByHost, attempts, usernames, onClose, onEdit, onDelete, onCracked }: Props) {
   const [converting, setConverting] = useState(false);
   const label = credLabel(cred);
   const name = credName(cred);
@@ -93,118 +97,83 @@ export function CredentialDock({ eid, cred, all, creds, hosts, servicesByHost, a
   const tabs = useMemo(() => dockTabs(cred, { hosts, servicesByHost, usernames }), [cred, hosts, servicesByHost, usernames]);
   const matched = ownerless ? all.filter((c) => c.fromSecretId === cred.id) : [];
   const scopeHost = cred.scope === "local" && cred.localHostId ? hostLabel(hosts.find((h) => h.id === cred.localHostId)) : "";
+  const scope = `${scopeLabel(cred)}${scopeHost ? ` on ${scopeHost}` : ""}`;
 
-  const header = useRef<HTMLElement>(null);
+  // Esc closes the dock, after any overlay and never from a field (Esc only escapes).
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.key !== "Escape" || folded || e.defaultPrevented || isDialogOpen() || isTypingTarget(e.target)) return;
+    if (e.key !== "Escape" || e.defaultPrevented || isDialogOpen() || isTypingTarget(e.target)) return;
     e.preventDefault();
-    onFold(true);
-    // The focused tab goes away with the body; leave focus on the fold button so the next Esc doesn't leave the engagement.
-    header.current?.querySelector<HTMLElement>("[data-dock-fold]")?.focus();
+    onClose();
   };
 
-  const facts = (
-    <dl
-      data-testid="dock-facts"
-      data-layout={tabs.length > 0 ? "column" : "row"}
-      className="credential-dock__facts"
-    >
-      <Fact label="Source">{cred.source || <span className="credential-dock__muted">unknown</span>}</Fact>
-      <Fact label="Scope">
-        {scopeLabel(cred)}
-        {scopeHost && <span className="credential-dock__scope-host" title={scopeHost}>{scopeHost}</span>}
-      </Fact>
-      <Fact label="Works on">
-        {works.length === 0 ? (
-          <span className="credential-dock__muted">nothing yet</span>
-        ) : (
-          <ul className="credential-dock__works">
-            {works.map((w) => <li key={w.where} className="credential-dock__work-cell" title={w.where}>{w.where}</li>)}
-          </ul>
-        )}
-      </Fact>
-      {reused.length > 0 && (
-        <Fact label="Reused on">
-          <ul className="credential-dock__works">
-            {reused.map((h) => <li key={h} className="credential-dock__work-cell" title={`same password, reused on ${h}`}>{h}</li>)}
-          </ul>
-        </Fact>
-      )}
-      {ownerless && (
-        <Fact label="Matched users">
-          {matched.length > 0 ? matched.map((c) => usernameLabel(c)).join(", ") : <span className="credential-dock__muted">no user matched yet</span>}
-        </Fact>
-      )}
-      {placeholder && !ownerless && (
-        <Button className="credential-dock__convert" onClick={() => setConverting(true)}>Convert to access-only</Button>
-      )}
-    </dl>
-  );
-
   return (
-    <section
-      aria-label="Credential"
-      onKeyDown={onKeyDown}
-      className={folded ? "credential-dock credential-dock--folded" : "credential-dock"}
-    >
-      {/* Folded, the dock is this row alone: its height (44px + border) is DOCK_FOLDED_PX in CredentialsSection. Keep them in step. */}
-      <header ref={header} data-testid="dock-header" className="credential-dock__header">
+    <section aria-label="Credential" onKeyDown={onKeyDown} className="credential-dock">
+      <header data-testid="dock-header" className="credential-dock__header">
         <div className="credential-dock__title">
           <span className="credential-dock__name" title={name}>{name}</span>
-          <span className="credential-dock__type">{cred.type}</span>
-          <span className="credential-dock__scope">{scopeLabel(cred)}</span>
           {works.length > 0 ? (
             // Only the best level: where it works is listed once, under Works on.
-            <Chip variant="accent" className="credential-dock__level">{works[0].level}</Chip>
+            <Chip variant="accent">{works[0].level}</Chip>
           ) : (
             <StateChip state={overallState(cred, hosts, servicesByHost, attempts)} />
           )}
         </div>
         <div className="credential-dock__actions">
-          {placeholder ? (
-            <span className="credential-dock__muted">no secret</span>
-          ) : (
-            <MaskedSecret secret={cred.secret} label={`secret for ${label}`} hideMaskBelow="credential-dock__mask" />
-          )}
           <IconButton icon={PencilSimple} label={`Edit ${label}`} onClick={onEdit} />
           <IconButton icon={Trash} tone="destructive" label={`Delete ${label}`} onClick={onDelete} />
-          <IconButton
-            data-dock-fold=""
-            icon={folded ? CaretUp : CaretDown}
-            label={folded ? "Open credential" : "Fold credential"}
-            onClick={() => onFold(!folded)}
-          />
+          <IconButton icon={X} label="Close credential" shortcut="Esc" onClick={onClose} />
         </div>
       </header>
-      {!folded && (
-        <>
-          <Separator />
-          <div className={tabs.length > 0 ? "credential-dock__body credential-dock__body--tabs" : "credential-dock__body"}>
-            {facts}
-            {tabs.length > 0 && (
-              <>
-                <Separator className="credential-dock__rule-across" />
-                <Separator orientation="vertical" className="credential-dock__rule-down" />
-                <ScrollArea className="credential-dock__work">
-                  <div className="credential-dock__work-inner">
-                    <DockWork
-                      key={cred.id}
-                      eid={eid}
-                      cred={cred}
-                      tabs={tabs}
-                      hosts={hosts}
-                      servicesByHost={servicesByHost}
-                      attempts={attempts}
-                      usernames={usernames}
-                      creds={creds}
-                      onCracked={onCracked}
-                    />
-                  </div>
-                </ScrollArea>
-              </>
+      <div data-testid="dock-secret" className="credential-dock__secret">
+        <span data-testid="dock-kind" className="credential-dock__kind" title={`${cred.type}, ${scope}`}>
+          {cred.type}
+          <span aria-hidden className="credential-dock__dot">·</span>
+          {scope}
+        </span>
+        {placeholder ? (
+          <span className="credential-dock__muted">no secret</span>
+        ) : (
+          <MaskedSecret secret={cred.secret} label={`secret for ${label}`} />
+        )}
+      </div>
+      <div className="credential-dock__about">
+        <dl data-testid="dock-facts" className="credential-dock__facts">
+          <Fact label="Source" title={cred.source ?? undefined}>{cred.source || <span className="credential-dock__muted">unknown</span>}</Fact>
+          <Fact label="Works on">
+            {works.length === 0 ? (
+              <span className="credential-dock__muted">nothing yet</span>
+            ) : (
+              works.map((w) => <span key={w.where} className="credential-dock__line" title={w.where}>{w.where}</span>)
             )}
-          </div>
-        </>
+          </Fact>
+          {reused.length > 0 && (
+            <Fact label="Reused on">
+              {reused.map((h) => <span key={h} className="credential-dock__line" title={`same password, reused on ${h}`}>{h}</span>)}
+            </Fact>
+          )}
+          {ownerless && (
+            <Fact label="Matched users" title={matched.map((c) => usernameLabel(c)).join(", ") || undefined}>
+              {matched.length > 0 ? matched.map((c) => usernameLabel(c)).join(", ") : <span className="credential-dock__muted">no user matched yet</span>}
+            </Fact>
+          )}
+        </dl>
+        {placeholder && !ownerless && (
+          <Button className="credential-dock__convert" onClick={() => setConverting(true)}>Convert to access-only</Button>
+        )}
+      </div>
+      {tabs.length > 0 && (
+        <DockWork
+          key={cred.id}
+          eid={eid}
+          cred={cred}
+          tabs={tabs}
+          hosts={hosts}
+          servicesByHost={servicesByHost}
+          attempts={attempts}
+          usernames={usernames}
+          creds={creds}
+          onCracked={onCracked}
+        />
       )}
       {converting && <ConvertDialog eid={eid} cred={cred} hosts={hosts} onClose={() => setConverting(false)} />}
     </section>
