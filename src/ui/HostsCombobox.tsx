@@ -86,9 +86,11 @@ export function HostsCombobox({ hosts, linked, onLinked, label = "Hosts", classN
       e.stopPropagation();
       if (!expanded) setOpen(true);
       else if (shown[at]) toggle(shown[at]);
-    } else if (e.key === "Backspace" && e.currentTarget.value === "" && linked.length > 0) {
+    } else if (e.key === "Backspace" && e.currentTarget.value === "" && tags.length > 0) {
+      // The last tag drawn, not the last id: a link to a host not (yet) in the list has no tag to unlink.
       e.preventDefault();
-      onLinked(linked.slice(0, -1));
+      const last = tags.at(-1)!.id;
+      onLinked(linked.filter((id) => id !== last));
     } else if (e.key === "Tab") {
       setOpen(false);
     }
@@ -118,8 +120,11 @@ export function HostsCombobox({ hosts, linked, onLinked, label = "Hosts", classN
           onMouseDown={onFieldMouseDown}
         >
           {tags.map((h) => (
-            <span key={h.id} className="hosts-combobox__tag" title={h.name}>
-              <span className="hosts-combobox__tag-name">{h.name}</span>
+            <span key={h.id} className="hosts-combobox__tag">
+              {/* The title sits on the name only, so the unlink button shows just its own tooltip. */}
+              <span className="hosts-combobox__tag-name" title={h.name}>
+                {h.name}
+              </span>
               <Tooltip content={`Unlink ${h.name}`}>
                 <button
                   type="button"

@@ -126,6 +126,24 @@ describe("HostsCombobox (design §2.5, Hosts field)", () => {
     expect(tags()).toEqual(["forge"]);
   });
 
+  it("⌫ unlinks the last tag drawn, never a link to a host not in the list (hosts still loading)", async () => {
+    const user = userEvent.setup();
+    const spy = vi.fn();
+    render(<Harness start={["h1", "gone"]} spy={spy} />);
+    input().focus();
+    await user.keyboard("{Backspace}");
+    expect(spy).toHaveBeenLastCalledWith(["gone"]);
+    await user.keyboard("{Backspace}");
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("the tag's name carries the title, not the unlink button", () => {
+    render(<Harness start={["h1"]} />);
+    const unlink = screen.getByRole("button", { name: "Unlink forge" });
+    expect(unlink.closest("[title]")).toBeNull();
+    expect(screen.getByTitle("forge")).toHaveTextContent("forge");
+  });
+
   it("Esc closes the list and does nothing else", async () => {
     const user = userEvent.setup();
     const spy = vi.fn();
