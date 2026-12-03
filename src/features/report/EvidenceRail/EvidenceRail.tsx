@@ -140,7 +140,12 @@ function RailItem({ row, onAct }: { row: RailRow; onAct(row: RailRow, from: HTML
           </time>{" "}
           <span className="evidence-rail__row-what">{lead}</span>
         </span>
-        <span className="evidence-rail__row-line" title={line}>
+        <span
+          className="evidence-rail__row-line"
+          title={line}
+          data-audit-allow="tiny-text"
+          data-audit-reason="The first output line is code at 12, as the Report artboards draw it (design spec §5.7)"
+        >
           {line}
         </span>
         {note && <span className="evidence-rail__row-note">{NOTE_TEXT[note]}</span>}

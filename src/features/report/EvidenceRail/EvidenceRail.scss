@@ -1,4 +1,5 @@
 @use "@/styles/abstracts/index" as *;
+@use "../rail" as *;
 
 @layer features {
   // The evidence column's tabs (design spec §5.7), 16 under To do and 16 over their content: underlined like the
@@ -123,27 +124,30 @@
     color: var(--fg);
   }
 
-  // An unused log entry, with + add at the right. Focusable; ↵ adds it, ↑↓ move. Its text lines up with the phase
-  // label: the row's padding hangs out into the column's.
+  // An unused log entry, with + add at the right. Focusable; ↵ adds it, ↑↓ move. Hovered or focused, its surface hangs
+  // 8 out each side into the column's padding (side shadows, so nothing overflows the column), as the To do rows'.
   .evidence-rail__row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
     gap: var(--space-sm);
-    margin-inline: calc(var(--space-sm) * -1);
-    padding: var(--space-sm);
+    padding-block: var(--space-sm);
     border-radius: var(--radius-sm);
     outline-style: none;
 
     @media (hover: hover) {
       &:hover {
-        background-color: var(--surface-hi);
+        @include hanging-surface;
       }
     }
 
     &:focus-visible {
-      background-color: var(--surface-hi);
-      box-shadow: inset 0 0 0 1px var(--accent);
+      @include hanging-surface;
+      box-shadow:
+        calc(var(--space-sm) * -1) 0 0 var(--surface-hi),
+        var(--space-sm) 0 0 var(--surface-hi),
+        calc(var(--space-sm) * -1) 0 0 1px var(--accent),
+        var(--space-sm) 0 0 1px var(--accent);
     }
   }
 

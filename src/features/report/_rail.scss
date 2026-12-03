@@ -1,0 +1,9 @@
+// Shared by the evidence column's rows (To do's checks, the log's entries): the row's raised surface, 8 wider each side
+// than the row, hanging into the column's padding. Drawn as the row and two copies of its rounded box shifted 8 left and
+// right: a shadow paints without widening anything, where a negative margin would make the column's content overflow it.
+@mixin hanging-surface {
+  background-color: var(--surface-hi);
+  box-shadow:
+    calc(var(--space-sm) * -1) 0 0 var(--surface-hi),
+    var(--space-sm) 0 0 var(--surface-hi);
+}
