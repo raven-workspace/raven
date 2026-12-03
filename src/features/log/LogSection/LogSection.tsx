@@ -41,7 +41,7 @@ export function LogSection() {
   const state = queryState([log], "the log");
   if (state) return state;
   if (log.isSuccess && entries.length === 0) {
-    return <EmptyState title="Nothing logged yet. Press L to capture." />;
+    return <EmptyState title="Nothing logged yet. Press L to add a log entry." />;
   }
   const ranOns = Array.from(new Set(entries.map((e) => e.ranOn).filter((r): r is string => !!r)));
   // A selection that no longer exists in the data falls back to All.
