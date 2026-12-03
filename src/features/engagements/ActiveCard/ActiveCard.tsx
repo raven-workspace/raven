@@ -19,6 +19,7 @@ import {
   timeboxState,
   type TimeboxState,
 } from "../format";
+import { EngagementActions, type OpenEngagementDialog } from "../EngagementActions/EngagementActions";
 import "./ActiveCard.scss";
 
 /** Text colour of a timebox's time left: accent while it runs, muted while paused, amber once the time is up. */
@@ -70,8 +71,22 @@ function HostPips({ rooted, total }: { rooted: number; total: number }) {
  * An active engagement. Five rows, one per job, laid on the parent grid's subgrid so every card's rows line up:
  * name, what it is, when and where, progress, last activity. Rooted and Flags are lab and exam-sim scores, so a client
  * engagement's card leaves out the host pips and both stats, with nothing in their place (RAV-173).
+ *
+ * The name row ends in the actions button (design §4.4), shown while the card is hovered or has focus within. A button
+ * can't sit inside a link, so the card is a `div` and the name is the link, its `::after` covering the card so a click
+ * anywhere still opens it; the button sits above that layer.
  */
-export function ActiveCard({ engagement: e, now }: { engagement: Engagement; now: number }) {
+export function ActiveCard({
+  engagement: e,
+  now,
+  onEdit,
+  onDuplicate,
+}: {
+  engagement: Engagement;
+  now: number;
+  onEdit: OpenEngagementDialog;
+  onDuplicate: OpenEngagementDialog;
+}) {
   const scope = scopeSummary(e.scopeCidrs);
   const lastActivity = e.lastActivityAt;
   const progress = useProgress().data?.[e.id] ?? EMPTY_PROGRESS;
@@ -83,11 +98,20 @@ export function ActiveCard({ engagement: e, now }: { engagement: Engagement; now
   const about = [e.kind === "client" ? e.client : null, e.subLabel].filter((v): v is string => !!v);
 
   return (
-    <Link
-      to={`/e/${e.id}`}
-      className="active-card"
-    >
-      <h3 className="active-card__name" title={e.name}>{e.name}</h3>
+    <div className="active-card">
+      <div className="active-card__top">
+        <h3 className="active-card__name" title={e.name}>
+          <Link
+            to={`/e/${e.id}`}
+            className="active-card__link"
+            data-audit-allow="small-target"
+            data-audit-reason="Design spec §4.4: the name is the card's link, and its ::after covers the whole card, so the card is the target"
+          >
+            {e.name}
+          </Link>
+        </h3>
+        <EngagementActions engagement={e} onEdit={onEdit} onDuplicate={onDuplicate} className="active-card__actions" />
+      </div>
 
       <p
         className={cx(
@@ -143,7 +167,7 @@ export function ActiveCard({ engagement: e, now }: { engagement: Engagement; now
           </>
         )}
       </p>
-    </Link>
+    </div>
   );
 }
 

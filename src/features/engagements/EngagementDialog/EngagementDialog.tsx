@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { api } from "../../../lib/api";
 import type { Engagement, EngagementInput, EngagementKind } from "../../../types/engagement";
@@ -66,6 +66,26 @@ function draftFrom(e: Engagement | undefined): Draft {
     timeboxStart: toDateTimeInput(e?.timeboxStart ?? null),
     hours: String(Math.floor(tb / 60)),
     minutes: String(tb % 60),
+  };
+}
+
+/**
+ * Duplicate as new… (design §4.6): a new engagement filled from another, for a retake. It copies the kind, client,
+ * sub-label, scope and timebox length, and names it "<name> copy"; nothing else (no dates, domain or timebox start, and
+ * none of its hosts, log, notes, findings or credentials, which a new engagement never has).
+ */
+function duplicateDraft(e: Engagement): Draft {
+  const blank = draftFrom(undefined);
+  const copy = draftFrom(e);
+  return {
+    ...blank,
+    name: `${e.name} copy`,
+    kind: copy.kind,
+    client: copy.client,
+    subLabel: copy.subLabel,
+    scope: copy.scope,
+    hours: copy.hours,
+    minutes: copy.minutes,
   };
 }
 
@@ -170,17 +190,40 @@ export interface EngagementDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Edit this engagement; create when absent. */
   engagement?: Engagement;
+  /** Create, filled from this engagement (Duplicate as new…, design §4.6), with the name selected. */
+  duplicateOf?: Engagement;
+  /** Radix's focus return on close, for a dialog opened from something other than a trigger (an actions menu). */
+  onCloseAutoFocus?: (e: Event) => void;
 }
 
-export function EngagementDialog({ open, onOpenChange, engagement }: EngagementDialogProps) {
+export function EngagementDialog({ open, onOpenChange, engagement, duplicateOf, onCloseAutoFocus }: EngagementDialogProps) {
   // Mounted only while open, so every open starts from a fresh draft.
   if (!open) return null;
-  return <EngagementForm engagement={engagement} onClose={() => onOpenChange(false)} />;
+  return (
+    <EngagementForm
+      engagement={engagement}
+      duplicateOf={duplicateOf}
+      onCloseAutoFocus={onCloseAutoFocus}
+      onClose={() => onOpenChange(false)}
+    />
+  );
 }
 
-function EngagementForm({ engagement, onClose }: { engagement: Engagement | undefined; onClose: () => void }) {
+function EngagementForm({
+  engagement,
+  duplicateOf,
+  onCloseAutoFocus,
+  onClose,
+}: {
+  engagement: Engagement | undefined;
+  duplicateOf: Engagement | undefined;
+  onCloseAutoFocus: ((e: Event) => void) | undefined;
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
-  const [initial] = useState(() => draftFrom(engagement));
+  const [initial] = useState(() => (duplicateOf && !engagement ? duplicateDraft(duplicateOf) : draftFrom(engagement)));
+  // A duplicate's name ("<name> copy") is selected when the dialog first focuses it, ready to be typed over.
+  const selectName = useRef(!engagement && !!duplicateOf);
   const [d, setD] = useState(initial);
   const [errors, setErrors] = useState<Partial<Record<FieldName | "form", string>>>({});
   const [deleting, setDeleting] = useState(false);
@@ -232,6 +275,7 @@ function EngagementForm({ engagement, onClose }: { engagement: Engagement | unde
       onOpenChange={(o) => !o && onClose()}
       title={engagement ? "Edit engagement" : "New engagement"}
       size="lg"
+      {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
       footer={
         <>
           {engagement && (
@@ -248,7 +292,17 @@ function EngagementForm({ engagement, onClose }: { engagement: Engagement | unde
     >
       <form id={formId} onSubmit={submit} noValidate className="engagement-dialog__form">
         <Field label="Name" error={err("name")}>
-          <Input autoFocus value={d.name} onChange={(e) => set("name", e.target.value)} placeholder="Mock exam" />
+          <Input
+            autoFocus
+            value={d.name}
+            onChange={(e) => set("name", e.target.value)}
+            onFocus={(e) => {
+              if (!selectName.current) return;
+              selectName.current = false;
+              e.currentTarget.select();
+            }}
+            placeholder="Mock exam"
+          />
         </Field>
 
         <div className="engagement-dialog__pair engagement-dialog__pair--kind">

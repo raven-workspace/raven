@@ -1,9 +1,11 @@
 import { useId, useState } from "react";
 import { isDialogOpen, isTypingTarget, useKeydown, useNow } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
+import type { Engagement } from "../../../types/engagement";
 import { Button, DASHBOARD_COLUMN, EmptyState, Input, Kbd, labelClass, queryState, KeyText } from "../../../ui/index";
 import { ActiveCard } from "../ActiveCard/ActiveCard";
 import { EngagementDialog } from "../EngagementDialog/EngagementDialog";
+import type { OpenEngagementDialog } from "../EngagementActions/EngagementActions";
 import { PastTable, matchesSearch } from "../PastTable/PastTable";
 import { useEngagements } from "../queries";
 import "./Dashboard.scss";
@@ -11,6 +13,11 @@ import "./Dashboard.scss";
 export function Dashboard() {
   const list = useEngagements();
   const [creating, setCreating] = useState(false);
+  // The dialog an actions menu's Edit… or Duplicate as new… opened (design §4.6), and the menu's button, which gets
+  // focus back when it closes.
+  const [acting, setActing] = useState<{ mode: "edit" | "duplicate"; engagement: Engagement; trigger: HTMLElement | null } | null>(null);
+  const onEdit: OpenEngagementDialog = (engagement, trigger) => setActing({ mode: "edit", engagement, trigger });
+  const onDuplicate: OpenEngagementDialog = (engagement, trigger) => setActing({ mode: "duplicate", engagement, trigger });
   const [q, setQ] = useState("");
   const now = useNow();
   const activeId = useId();
@@ -65,7 +72,7 @@ export function Dashboard() {
               ) : (
                 <div className="dashboard__cards">
                   {active.map((e) => (
-                    <ActiveCard key={e.id} engagement={e} now={now} />
+                    <ActiveCard key={e.id} engagement={e} now={now} onEdit={onEdit} onDuplicate={onDuplicate} />
                   ))}
                 </div>
               )}
@@ -90,7 +97,7 @@ export function Dashboard() {
                 <p className="dashboard__note">Archived engagements show here.</p>
               ) : (
                 <>
-                  <PastTable engagements={shown} now={now} />
+                  <PastTable engagements={shown} now={now} onEdit={onEdit} onDuplicate={onDuplicate} />
                   {shown.length === 0 && (
                     <p className="dashboard__note dashboard__note--inset">No matches for “{q.trim()}”.</p>
                   )}
@@ -102,6 +109,18 @@ export function Dashboard() {
       )}
 
       <EngagementDialog open={creating} onOpenChange={setCreating} />
+      {acting && (
+        <EngagementDialog
+          key={`${acting.mode}:${acting.engagement.id}`}
+          open
+          onOpenChange={() => setActing(null)}
+          {...(acting.mode === "edit" ? { engagement: acting.engagement } : { duplicateOf: acting.engagement })}
+          onCloseAutoFocus={(ev) => {
+            ev.preventDefault();
+            acting.trigger?.focus();
+          }}
+        />
+      )}
     </div>
   );
 }

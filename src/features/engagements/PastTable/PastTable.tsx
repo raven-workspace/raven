@@ -4,6 +4,7 @@ import type { Engagement } from "../../../types/engagement";
 import { labelClass } from "../../../ui/index";
 import { useProgress } from "../../hosts/queries";
 import { EMPTY_PROGRESS, KIND_LABEL, dateRange, hasFlags } from "../format";
+import { EngagementActions, type OpenEngagementDialog } from "../EngagementActions/EngagementActions";
 import "./PastTable.scss";
 
 /** Case-insensitive match on name and client. */
@@ -41,7 +42,21 @@ function Result({ engagement: e }: { engagement: Engagement }) {
   );
 }
 
-export function PastTable({ engagements, now }: { engagements: Engagement[]; now: number }) {
+/**
+ * Archived engagements. A click on a row opens it; the last column holds its actions button (design §4.5), shown while
+ * the row is hovered or has focus within.
+ */
+export function PastTable({
+  engagements,
+  now,
+  onEdit,
+  onDuplicate,
+}: {
+  engagements: Engagement[];
+  now: number;
+  onEdit: OpenEngagementDialog;
+  onDuplicate: OpenEngagementDialog;
+}) {
   const navigate = useNavigate();
   return (
     <table className="past-table">
@@ -50,7 +65,8 @@ export function PastTable({ engagements, now }: { engagements: Engagement[]; now
         <col className="past-table__col--kind" />
         <col className="past-table__col--dates" />
         <col className="past-table__col--result" />
-        <col className="past-table__col--report" />
+        <col />
+        <col className="past-table__col--actions" />
       </colgroup>
       <thead>
         <tr className="past-table__head-row">
@@ -59,6 +75,9 @@ export function PastTable({ engagements, now }: { engagements: Engagement[]; now
               {c}
             </th>
           ))}
+          <th scope="col" className="past-table__th past-table__th--actions">
+            <span className="past-table__sr-only">Actions</span>
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -86,6 +105,9 @@ export function PastTable({ engagements, now }: { engagements: Engagement[]; now
               <Result engagement={e} />
             </td>
             <td className="past-table__cell past-table__cell--none">—</td>
+            <td className="past-table__cell past-table__cell--actions">
+              <EngagementActions engagement={e} onEdit={onEdit} onDuplicate={onDuplicate} className="past-table__actions" />
+            </td>
           </tr>
         ))}
       </tbody>

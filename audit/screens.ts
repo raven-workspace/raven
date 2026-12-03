@@ -678,6 +678,27 @@ function logEntryScreen(name: string, terminal: boolean, ready: string, fill: (p
  */
 export const WORKSPACE_SCREENS: Screen[] = [
   { id: "workspace-dashboard", path: workspace("/"), ready: ".chrome-bar >> role=button[name='Search hosts, notes and commands']", widths: [1100, 1440] },
+  {
+    // An active card hovered: its actions button shows at the end of the name row (design §4.4).
+    id: "workspace-dashboard-card-hover", path: workspace("/"), ready: "role=region[name='Active'] >> role=button[name^='Actions for']",
+    widths: [1100, 1440],
+    setup: async (page) => { await page.locator(".active-card").first().hover(); },
+  },
+  {
+    // A Past row hovered: its actions button shows in the last column (design §4.5).
+    id: "workspace-dashboard-row-hover", path: workspace("/"), ready: "role=table >> role=button[name^='Actions for']",
+    widths: [1100, 1440],
+    setup: async (page) => { await page.locator(".past-table__row").first().hover(); },
+  },
+  {
+    // An active card's actions menu, open under its button: Open ↵, Edit…, Duplicate as new… (design §4.6).
+    id: "workspace-dashboard-actions-menu", path: workspace("/"), ready: "role=menu[name^='Actions for']",
+    widths: [1100, 1440],
+    setup: async (page) => {
+      await page.locator(".active-card").first().hover();
+      await page.locator(".active-card").first().getByRole("button", { name: /^Actions for/ }).click();
+    },
+  },
   { id: "workspace-board", path: workspace(E), ready: "section[aria-label='Information gathering']", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-host", path: workspace(H), ready: "role=tab[name='Next'][selected]", widths: [1100, 1440], setup: chromeReady },
   // The host page in an editor tab (design §2.2), as on the Host View: a foothold, so Who am I and Privesc vectors open
