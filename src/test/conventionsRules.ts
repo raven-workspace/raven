@@ -186,9 +186,19 @@ const TYPE_ROLES = new Set(
   [...readFileSync(join(ROOT, "src/styles/tokens.css"), "utf8").matchAll(/--text-([\w-]+?):/g)].map((m) => m[1]),
 );
 
+/** The documented exceptions to the type roles and the 12px floor, per file: the exact declarations allowed, and why. */
+const TYPE_ALLOWED: Record<string, { declarations: string[]; reason: string }> = {
+  "src/ui/Chip.scss": {
+    declarations: ["font-size: 11px"],
+    reason: "chip--sm, the small access chip on the Explorer's host rows: 11px as the artboard draws it (design spec §1.4, owner decision RAV-249)",
+  },
+};
+
 /** A font size that is not a type role (`var(--text-meta)`); `inherit` and `1em` keep the parent's role. */
-function offRoleSize(scss: string): string[] {
+function offRoleSize(scss: string, file = ""): string[] {
+  const allowed = TYPE_ALLOWED[file]?.declarations ?? [];
   return declarations(scss)
+    .filter(([p, v]) => !allowed.includes(`${p}: ${v}`))
     .filter(([p, v]) => p === "font-size" || (p === "font" && v !== "inherit"))
     .filter(([p, v]) => {
       if (p === "font") return true;
@@ -355,7 +365,7 @@ export function breaks(rule: RuleId, file: string, src: string): boolean {
   if (STYLE_RULES.includes(rule) !== isStyle(file)) return false;
   switch (rule) {
     case "tiny-type":
-      return offRoleSize(src).length > 0;
+      return offRoleSize(src, file).length > 0;
     case "feature-flex":
       return file.startsWith("src/features/") && featureFlex(src).length > 0;
     case "joined-strings":

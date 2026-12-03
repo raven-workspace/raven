@@ -14,6 +14,14 @@
     color: var(--fg-2);
   }
 
+  // The small size (design §1.4): 18 tall, 6px sides, 11px type. Under DESIGN.md's 12px floor by owner decision (RAV-249).
+  .chip--sm {
+    height: 18px;
+    padding-inline: 6px;
+    font-size: 11px;
+    line-height: 14px;
+  }
+
   .chip--mono {
     @include mono;
   }
