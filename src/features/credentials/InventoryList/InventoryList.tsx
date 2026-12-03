@@ -1,11 +1,11 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { credName, identifyHash, isMachineAccount, isOwnerless, overallState, scopeLabel, usernameLabel, type OverallState } from "../../../engines/credentials/index";
 import type { AccessGrant, CredAttempt, Credential, Username } from "../../../types/credentials";
 import type { Host } from "../../../types/host";
 import type { Service } from "../../../types/service";
 import { Chip, labelClass } from "../../../ui/index";
 import { cx } from "../../../lib/cx";
-import { revealRow } from "../../../lib/revealRow";
+import { useRevealSelected } from "../useRevealSelected";
 import { ScrollArea } from "../../../ui/shadcn/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "../../../ui/shadcn/toggle-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../ui/shadcn/table";
@@ -56,7 +56,7 @@ function Group({ label, creds, crack, typed, ...ctx }: {
   attempts: CredAttempt[];
   selectedId?: string;
   onSelect: (id: string) => void;
-  root: React.RefObject<HTMLDivElement | null>;
+  root: HTMLDivElement | null;
 }) {
   if (creds.length === 0) return null;
   const hostName = (hid: string | null) => (hid ? hostLabel(ctx.hosts.find((h) => h.id === hid)) : "");
@@ -95,7 +95,7 @@ function Group({ label, creds, crack, typed, ...ctx }: {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     ctx.onSelect(c.id);
-                  } else moveRowFocus(e, ctx.root.current);
+                  } else moveRowFocus(e, ctx.root);
                 }}
               >
                 <TableCell className="inventory-list__cell">
@@ -143,13 +143,9 @@ export function InventoryList({ eid, creds, all, hosts, servicesByHost, attempts
   selectedId?: string;
   onSelect: (id: string) => void;
 }) {
-  const root = useRef<HTMLDivElement>(null);
-  // The selected row stays in view inside the list's own scroller (never the page).
-  useEffect(() => {
-    const row = root.current?.querySelector("tr[aria-selected='true']");
-    const viewport = root.current?.closest<HTMLElement>("[data-slot=scroll-area-viewport]");
-    if (selectedId && row && viewport) revealRow(viewport, row);
-  }, [selectedId]);
+  const [root, setRoot] = useState<HTMLDivElement | null>(null);
+  // The selected row stays in view inside the list's own scroller: when the selection moves, and when it shrinks back.
+  useRevealSelected(root?.closest<HTMLElement>("[data-slot=scroll-area-viewport]"), selectedId);
   const people = creds.filter((c) => !isMachineAccount(c));
   const ctx = { all, hosts, servicesByHost, attempts, selectedId, onSelect, root };
   const groups: { kind: InventoryKind; label: string; creds: Credential[]; crack?: boolean; typed?: boolean }[] = [
@@ -167,18 +163,12 @@ export function InventoryList({ eid, creds, all, hosts, servicesByHost, attempts
   const kind = present.some((k) => k.kind === requested) ? requested : "all";
   const show = (k: InventoryKind) => kind === "all" || kind === k;
   return (
-    <div
-      className="inventory-list"
-      // Beside the credential dock (design spec §2.9) a small window leaves the pane under its tables' width, and they
-      // clip until RAV-233 fits them to the pane.
-      data-audit-allow="overflow overlap"
-      data-audit-reason="RAV-233: the Inventory beside the dock fits its columns to the pane; until then a narrow pane clips"
-    >
+    <div className="inventory-list">
       <div className="inventory-list__filter">
         <ToggleGroup type="single" aria-label="Show kind" value={kind} onValueChange={(v) => v && setKind(v as InventoryKind | "all")} className="inventory-list__kinds">
-          <ToggleGroupItem value="all" className="inventory-list__kind">All</ToggleGroupItem>
+          <ToggleGroupItem value="all">All</ToggleGroupItem>
           {present.map((k) => (
-            <ToggleGroupItem key={k.kind} value={k.kind} className="inventory-list__kind">
+            <ToggleGroupItem key={k.kind} value={k.kind}>
               {k.label}
               <span className="inventory-list__kind-count">{k.count}</span>
             </ToggleGroupItem>
@@ -186,7 +176,7 @@ export function InventoryList({ eid, creds, all, hosts, servicesByHost, attempts
         </ToggleGroup>
       </div>
       <ScrollArea className="inventory-list__scroll">
-        <div ref={root} className="inventory-list__groups">
+        <div ref={setRoot} className="inventory-list__groups">
           {groups.filter((g) => show(g.kind)).map(({ kind: k, ...g }) => <Group key={k} {...g} {...ctx} />)}
           {show("usernames") && <UsernamesList eid={eid} usernames={usernames} grants={grants} hosts={hosts} />}
         </div>

@@ -17,10 +17,10 @@ export function CopySecretButton({ secret, label, copy = copySecret }: { secret:
  * A secret as a fixed 8-dot mask that never wraps. The eye reveals it in place; Copy is its own track
  * (omit it with `copy={false}` when the row has Copy in its action cell).
  */
-export function MaskedSecret({ secret, label, copy = true, hideMaskBelow }: { secret: string; label: string; copy?: boolean; /** A class (with a container query) that hides the at-rest dots in a narrow container; a revealed secret always shows. */ hideMaskBelow?: string }) {
+export function MaskedSecret({ secret, label, copy = true, fit = false, hideMaskBelow }: { secret: string; label: string; copy?: boolean; /** Shrink to a narrow column: the dots end in an ellipsis before the buttons give way. */ fit?: boolean; /** A class (with a container query) that hides the at-rest dots in a narrow container; a revealed secret always shows. */ hideMaskBelow?: string }) {
   const [shown, setShown] = useState(false);
   return (
-    <span className={cx("masked-secret", copy && "masked-secret--copy")}>
+    <span className={cx("masked-secret", copy && "masked-secret--copy", fit && "masked-secret--fit")}>
       <span
         className={cx("masked-secret__text", shown ? "masked-secret__text--shown" : hideMaskBelow)}
         data-testid="secret-text"

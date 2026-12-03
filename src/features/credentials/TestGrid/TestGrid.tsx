@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cellFor, cellModes, credLabel, credName, hostSprayServices, isSprayable, type CellState, type SprayService } from "../../../engines/credentials/index";
 import type { Cell } from "../../../engines/credentials/index";
 import type { CredAttempt, Credential, TriedPair } from "../../../types/credentials";
@@ -9,7 +9,7 @@ import { Trash } from "@phosphor-icons/react";
 import { ConfirmDelete } from "../../checklist/ConfirmDelete/ConfirmDelete";
 import { useForgetTried } from "../queries";
 import { CellPopover } from "../CellPopover/CellPopover";
-import { revealRow } from "../../../lib/revealRow";
+import { useRevealSelected } from "../useRevealSelected";
 import { MaskedSecret } from "../MaskedSecret/MaskedSecret";
 import { hostLabel } from "../../../lib/hostName";
 import { cx } from "../../../lib/cx";
@@ -114,10 +114,16 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
   /** With fill: shown right of the legend, on the same row. */
   note?: React.ReactNode;
 }) {
-  const scroller = useRef<HTMLDivElement>(null);
+  // The scroller in state as well as a ref: an empty grid has none, and the observers below must attach when it appears.
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const attachScroller = useCallback((el: HTMLDivElement | null) => {
+    scrollerRef.current = el;
+    setScroller(el);
+  }, []);
   const [fade, setFade] = useState(false);
   const measure = () => {
-    const el = scroller.current;
+    const el = scrollerRef.current;
     if (!el) return;
     setFade(el.scrollWidth - el.scrollLeft - el.clientWidth > 1);
     // Snap and scroll-into-view stop below the sticky header, never under it.
@@ -129,8 +135,9 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
     return () => window.removeEventListener("resize", measure);
   });
   // Snap proximity does not re-run when the scroller itself resizes (the dock folding): realign a row cut by the header.
+  // Declared before useRevealSelected, so its observer realigns first and the selected row is revealed after.
   useEffect(() => {
-    const el = scroller.current;
+    const el = scroller;
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const head = el.querySelector("thead")?.getBoundingClientRect().bottom ?? 0;
@@ -142,15 +149,9 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
-  // The selected row stays in view inside the grid's own scroller (never the page): on mount and when the selection moves.
-  const selectable = !!onSelect;
-  useEffect(() => {
-    if (!selectable || !selectedId) return;
-    const box = scroller.current;
-    const row = box?.querySelector("tr[aria-selected='true']");
-    if (box && row) revealRow(box, row, box.querySelector("thead")?.getBoundingClientRect().height ?? 0);
-  }, [selectable, selectedId]);
+  }, [scroller]);
+  // The selected row stays in view below the sticky header: when the selection moves, and when the box shrinks back.
+  useRevealSelected(scroller, onSelect ? selectedId : undefined, (el) => el.querySelector("thead")?.getBoundingClientRect().height ?? 0);
   const [open, setOpen] = useState<{ credId: string; hostId: string; service: SprayService }>();
   const rows = useMemo(() => creds.filter(isSprayable), [creds]);
   const triedList = useMemo(() => triedRows(tried), [tried]);
@@ -211,7 +212,7 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
         </>
       )}
       <div className={cx("test-grid__box", docked && "test-grid__box--docked")}>
-        <div ref={scroller} onScroll={measure} className="test-grid__scroller">
+        <div ref={attachScroller} onScroll={measure} className="test-grid__scroller">
         <table aria-label="Test grid" className="test-grid__table">
           <thead className="test-grid__head">
             <tr>
@@ -219,7 +220,7 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
               {groups.map(({ host, services }) => (
                 <th key={host.id} colSpan={services.length} scope="colgroup" className="test-grid__host">
                   <span className="test-grid__host-name" title={host.ip && host.ip !== hostLabel(host) ? `${hostLabel(host)} ${host.ip}` : hostLabel(host)}>{hostLabel(host)}</span>
-                  {host.ip && host.ip !== hostLabel(host) && <span className="test-grid__host-ip">{host.ip}</span>}
+                  {host.ip && host.ip !== hostLabel(host) && <span className="test-grid__host-ip" data-audit-allow="tiny-text" data-audit-reason="Design spec §2.9: the host IP in mono 11/16, owner decision (DESIGN.md)">{host.ip}</span>}
                 </th>
               ))}
             </tr>
@@ -303,7 +304,7 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
                       {t.kind === "hash" ? (
                         <span className="test-grid__tried-hash" aria-label={`tried hash for ${who}`}>{truncatedHash(t.secret)}</span>
                       ) : (
-                        <MaskedSecret secret={t.secret} label={`secret tried for ${who}`} />
+                        <MaskedSecret fit secret={t.secret} label={`secret tried for ${who}`} />
                       )}
                     </div>
                     <div className="test-grid__tried-foot">
