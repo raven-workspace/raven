@@ -5,8 +5,9 @@ import { AUDIT_IDS, AUDIT_NOW } from "./fixtures";
 /*
  * The exam sim as the "Network" artboard draws it (design §5.2), served in place of the exam engagement's own hosts,
  * hops and tunnels when the audit opens with `?network=exam-sim`: three standalones on the exam subnet, and an AD set
- * whose one external host (dual-homed, Ligolo up) leads to an internal subnet listed up front. Synthetic names and
- * documentation-style addresses, as on the artboard.
+ * whose one external host (dual-homed, Ligolo up) leads to an internal subnet listed up front. The names and
+ * addresses are the artboard's own synthetic ones, kept so the screenshot compares like for like; 10.10.11.x and
+ * 172.16.20.x are lab-style ranges, not documentation ranges. Only the callback, 192.0.2.10, is a documentation address.
  */
 
 const E = AUDIT_IDS.examEngagement;

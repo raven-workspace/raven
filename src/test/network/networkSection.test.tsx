@@ -29,7 +29,7 @@ const hop = (id: string, from: string | null, to: string, via: string, at: numbe
   id, engagementId: "e1", fromHostId: from, toHostId: to, via, logEntryId: null, at, updatedAt: at,
 });
 const TUNNEL: Tunnel = {
-  id: "t1", engagementId: "e1", kind: "ligolo", viaHostId: "h1", subnets: ["172.16.5.0/24"], callbackIp: "10.10.14.9",
+  id: "t1", engagementId: "e1", kind: "ligolo", viaHostId: "h1", subnets: ["172.16.5.0/24"], callbackIp: "192.0.2.9",
   status: "up", notes: null, createdAt: 1, updatedAt: 1,
 };
 
@@ -51,7 +51,7 @@ beforeEach(() => {
   localStorage.clear();
   vi.resetAllMocks();
   m.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
-  m.settingsGet.mockResolvedValue({ autoLockMinutes: 30, backupRetention: 14, machines: ["Kali (VM)"], attackerIp: "10.10.14.9", listenerPort: "4444", kaliUser: "kali", windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: false, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [] });
+  m.settingsGet.mockResolvedValue({ autoLockMinutes: 30, backupRetention: 14, machines: ["Kali (VM)"], attackerIp: "192.0.2.9", listenerPort: "4444", kaliUser: "kali", windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: false, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [] });
   m.engagementsList.mockResolvedValue([E1]);
   m.engagementsProgress.mockResolvedValue({});
   m.servicesListEngagement.mockResolvedValue([]);
@@ -80,7 +80,7 @@ describe("Network section", () => {
     const s = await section();
     const map = await within(s).findByRole("group", { name: "Network map" });
     expect(within(map).getByText("Kali")).toBeInTheDocument();
-    expect(within(map).getByText("10.10.14.9")).toBeInTheDocument();
+    expect(within(map).getByText("192.0.2.9")).toBeInTheDocument();
     // WEB01 and FILES share 10.10.10.0/24; DB01 sits in the tunnel's subnet, labelled with its pivot.
     const lab = within(map).getByRole("region", { name: "10.10.10.0/24" });
     expect(lab).toHaveTextContent("2 hosts");
