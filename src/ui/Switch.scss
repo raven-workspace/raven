@@ -21,7 +21,7 @@
     background-color: var(--surface-hi);
     cursor: default;
     transition-property: background-color, border-color;
-    transition-timing-function: ease;
+    transition-timing-function: var(--ease-switch);
     transition-duration: var(--duration-switch);
 
     &[aria-checked="true"] {
@@ -32,6 +32,17 @@
     &:focus-visible {
       outline: 2px solid var(--accent);
       outline-offset: 2px;
+    }
+
+    // As a disabled Toggle: faint, and the pointer says no. On stays readable as on: a faint fill, not the accent.
+    &:disabled {
+      border-color: var(--line-2);
+      cursor: not-allowed;
+    }
+
+    &:disabled[aria-checked="true"] {
+      border-color: var(--faint);
+      background-color: var(--faint);
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -49,12 +60,16 @@
     border-radius: var(--radius-full);
     background-color: var(--muted);
     transition-property: transform, background-color;
-    transition-timing-function: ease;
+    transition-timing-function: var(--ease-switch);
     transition-duration: var(--duration-switch);
 
     .switch[aria-checked="true"] > & {
       transform: translateX(14px);
       background-color: var(--bg);
+    }
+
+    .switch:disabled[aria-checked="false"] > & {
+      background-color: var(--faint);
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -70,6 +85,11 @@
     @include type(body);
     color: var(--fg-2);
     cursor: default;
+  }
+
+  .switch:disabled + .switch-row__label {
+    color: var(--faint);
+    cursor: not-allowed;
   }
 
   .switch-row__note {

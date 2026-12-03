@@ -2,7 +2,7 @@ import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cx } from "../lib/cx";
 import "./Switch.scss";
 
-export interface SwitchProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onChange" | "children" | "role"> {
+export interface SwitchProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "onChange" | "children" | "role" | "type" | "aria-checked"> {
   on: boolean;
   onChange: (on: boolean) => void;
   /** The text to the switch's right. It names the switch, and clicking it flips the switch. */
@@ -24,6 +24,7 @@ export function Switch({ on, onChange, label, note, className, id, onClick, "ari
   return (
     <div className={cx("switch-row", className)}>
       <button
+        {...rest}
         type="button"
         role="switch"
         id={switchId}
@@ -34,7 +35,6 @@ export function Switch({ on, onChange, label, note, className, id, onClick, "ari
           onClick?.(e);
           if (!e.defaultPrevented) onChange(!on);
         }}
-        {...rest}
       >
         <span className="switch__knob" aria-hidden />
       </button>

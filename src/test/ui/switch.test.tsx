@@ -91,6 +91,19 @@ describe("Switch", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("keeps its own type, role and state over a caller's attributes", () => {
+    const forced = { type: "submit", role: "checkbox", "aria-checked": true } as object;
+    render(<Switch on={false} onChange={() => {}} label="Dual-homed" {...forced} />);
+    expect(sw()).toHaveAttribute("type", "button");
+    expect(sw()).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("looks disabled when disabled: faint, and the pointer says no, on the switch and its label", () => {
+    const scss = readFileSync("src/ui/Switch.scss", "utf8");
+    expect(scss).toMatch(/&:disabled \{[^}]*cursor:\s*not-allowed;/);
+    expect(scss).toMatch(/\.switch:disabled \+ \.switch-row__label \{[^}]*color:\s*var\(--faint\);[^}]*cursor:\s*not-allowed;/);
+  });
+
   it("keeps a caller's own description alongside the note", () => {
     render(
       <>
@@ -105,6 +118,7 @@ describe("Switch", () => {
     const scss = readFileSync("src/ui/Switch.scss", "utf8");
     const tokens = readFileSync("src/styles/tokens.css", "utf8");
     expect(tokens).toMatch(/--duration-switch:\s*120ms;/);
+    expect(tokens).toMatch(/--ease-switch:\s*ease;/);
     const block = (sel: string) => {
       const start = scss.indexOf(`${sel} {`);
       expect(start).toBeGreaterThan(-1);
@@ -118,7 +132,7 @@ describe("Switch", () => {
     for (const sel of [".switch", ".switch__knob"]) {
       const rule = block(sel);
       expect(rule).toMatch(/transition-duration:\s*var\(--duration-switch\)/);
-      expect(rule).toMatch(/transition-timing-function:\s*ease;/);
+      expect(rule).toMatch(/transition-timing-function:\s*var\(--ease-switch\)/);
       expect(rule).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*transition-property:\s*none;/);
     }
     expect(block(".switch__knob")).toMatch(/transform:\s*translateX\(14px\)/);

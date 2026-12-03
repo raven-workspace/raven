@@ -43,7 +43,8 @@
   --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
   --duration-turn: 150ms;
   --duration-glide: 180ms;
-  /* A switch's knob sliding and its track filling (design §6.2). */
+  /* A switch's knob sliding and its track filling (design §6.2): the artboard's plain ease at 120ms. */
+  --ease-switch: ease;
   --duration-switch: 120ms;
 
   /* Stacking, by role. */
