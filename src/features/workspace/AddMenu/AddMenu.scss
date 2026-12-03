@@ -1,0 +1,39 @@
+@use "@/styles/abstracts" as *;
+
+// The Explorer's Add menu (design §1.4, drawn in Spec 1): the app's popover menu at 200 wide, on the softer --line-2
+// hairline with the popover's radius 8 and shadow, its items 32 tall with no gap between them.
+@layer features {
+  .add-menu {
+    width: 200px;
+    min-width: 0;
+    gap: 0;
+    border-color: var(--line-2);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-popover);
+  }
+
+  // Icon, label, key.
+  .add-menu__item {
+    grid-template-columns: 16px minmax(0, 1fr) max-content;
+    gap: var(--space-sm);
+    height: auto;
+    min-height: 32px;
+    border-radius: var(--radius-sm);
+  }
+
+  .add-menu__icon {
+    color: var(--muted);
+  }
+
+  // The host glyph keeps its own --muted-2, as in the tree.
+  .add-menu__glyph {
+    display: grid;
+    place-items: center;
+  }
+
+  .add-menu__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

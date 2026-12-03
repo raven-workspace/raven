@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addMenuHost,
   childrenOf,
   explorerTree,
   pageRoute,
@@ -154,5 +155,14 @@ describe("type-ahead (WAI-ARIA tree pattern, VS Code's Explorer)", () => {
 
   it("nothing matching leaves focus where it is", () => {
     expect(typeAhead(rows, 2, "z")).toBeNull();
+  });
+});
+
+describe("where the Add menu puts a new note, finding or log entry (design §1.4, §3.5 question 17)", () => {
+  it("on the Target host, or on the engagement while the engagement row is selected or nothing is Target", () => {
+    expect(addMenuHost("host:h1", "h2")).toBe("h2");
+    expect(addMenuHost(null, "h2")).toBe("h2");
+    expect(addMenuHost("board", "h2")).toBeNull();
+    expect(addMenuHost("log", null)).toBeNull();
   });
 });

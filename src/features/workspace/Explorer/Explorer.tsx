@@ -1,4 +1,4 @@
-import { FileMagnifyingGlass, ListBullets, ListMagnifyingGlass, NotePencil, Plus, type Icon } from "@phosphor-icons/react";
+import { FileMagnifyingGlass, ListBullets, ListMagnifyingGlass, NotePencil, type Icon } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -16,7 +16,7 @@ import {
 import { cx } from "../../../lib/cx";
 import { shortHostLabel } from "../../../lib/hostName";
 import type { Host } from "../../../types/host";
-import { Chip, Collapse, DisclosureCaret, IconButton, labelClass } from "../../../ui/index";
+import { Chip, Collapse, DisclosureCaret, labelClass } from "../../../ui/index";
 import { useEngagement } from "../../engagements/queries";
 import { useFindings } from "../../findings/queries";
 import { COLUMN_LABELS } from "../../hosts/columns";
@@ -24,6 +24,7 @@ import { HostGlyph } from "../../hosts/HostGlyph/HostGlyph";
 import { useHosts } from "../../hosts/queries";
 import { useLog } from "../../log/queries";
 import { useNotes } from "../../notes/queries";
+import { AddMenu } from "../AddMenu/AddMenu";
 import { useExplorerStore } from "../useExplorerStore";
 import { useRoute } from "../useRoute";
 import { useTargetStore } from "../useTargetStore";
@@ -153,7 +154,7 @@ function TreeItem({ node, ctx, firstHost = false }: { node: TreeNode; ctx: TreeC
  * focused, never a second one; a caret only folds. Opening a page reveals its row, as VS Code's Explorer does: its
  * folders open and it scrolls into view. The keys are the WAI-ARIA tree's: Up and Down move, Right opens or steps in,
  * Left folds or steps out, Home and End, Enter or Space opens, and typing a name moves to the next row that starts with
- * it.
+ * it. The header's Plus opens the Add menu (AddMenu).
  */
 export function Explorer({ engagementId }: { engagementId: string }) {
   const navigate = useNavigate();
@@ -164,7 +165,6 @@ export function Explorer({ engagementId }: { engagementId: string }) {
   const log = useLog(engagementId).data ?? NONE;
   const findings = useFindings(engagementId).data ?? NONE;
   const folders = useExplorerStore((s) => s.folders);
-  const setAddingHost = useExplorerStore((s) => s.setAddingHost);
 
   const root = useMemo(
     () => explorerTree({ engagementId, engagementName, hosts, notes, log, findings, nameOf: shortHostLabel }),
@@ -283,7 +283,7 @@ export function Explorer({ engagementId }: { engagementId: string }) {
     <aside aria-label="Explorer" className="explorer">
       <div className="explorer__header">
         <h2 className={labelClass}>Explorer</h2>
-        <IconButton icon={Plus} label="Add" onClick={() => setAddingHost(true)} />
+        <AddMenu engagementId={engagementId} selected={selected} />
       </div>
       <div ref={treeRef} role="tree" aria-label="Engagement" className="explorer__tree" onKeyDown={onKeyDown}>
         <TreeItem node={root} ctx={ctx} />

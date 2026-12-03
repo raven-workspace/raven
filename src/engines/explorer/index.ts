@@ -221,3 +221,12 @@ export function typeAhead(rows: readonly VisibleRow[], at: number, typed: string
   }
   return null;
 }
+
+/**
+ * The host a new note, finding or log entry from the Add menu goes on (design §1.4, §3.5 question 17): the Target host,
+ * or none (the engagement) while the engagement row is selected (`selected` is "board", `selectionKey`) or no host is
+ * Target.
+ */
+export function addMenuHost(selected: string | null, target: string | null): string | null {
+  return selected === "board" ? null : target;
+}

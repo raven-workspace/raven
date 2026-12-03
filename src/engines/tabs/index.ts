@@ -13,6 +13,8 @@ export type TabPage =
   | { kind: "host"; hostId: string }
   | { kind: "notes"; hostId: string | null }
   | { kind: "finding"; findingId: string }
+  /** A finding not yet saved (the Explorer's Add menu, design §1.4, §5.1), on a host or on the engagement. */
+  | { kind: "new-finding"; hostId: string | null }
   | { kind: "reference"; page: ReferencePage }
   | { kind: "log-entry" };
 
@@ -36,6 +38,13 @@ export const boardRoute = (engagementId: string) => `/e/${engagementId}`;
 /** The log entry tab's route ("New log entry", design §2.5): one per engagement, so one tab. */
 export const logEntryRoute = (engagementId: string) => `/e/${engagementId}/log-entry`;
 
+/**
+ * A new finding's tab (the Explorer's Add menu, design §5.1): on a host, or with no host on the engagement. One per host
+ * and one for the engagement, as a finding's draft is kept per host.
+ */
+export const newFindingRoute = (engagementId: string, hostId: string | null) =>
+  hostId ? `/e/${engagementId}/new-finding/${encodeURIComponent(hostId)}` : `/e/${engagementId}/new-finding`;
+
 /** The log entry tab's page key. */
 export const LOG_ENTRY_KEY = "log-entry";
 
@@ -55,6 +64,7 @@ export function pageOf(engagementId: string, route: string): TabPage | null {
   if (head === "h" && id && rest.length === 0) return { kind: "host", hostId: id };
   if (head === "f" && id && rest.length === 0) return { kind: "finding", findingId: id };
   if (head === "notes" && rest.length === 0) return { kind: "notes", hostId: id ?? null };
+  if (head === "new-finding" && rest.length === 0) return { kind: "new-finding", hostId: id ?? null };
   if (head === "log-entry" && id === undefined) return { kind: "log-entry" };
   if (head && (REFERENCES as readonly string[]).includes(head)) {
     // The Manual keeps the note being read in its route (`manual/:noteId`); the others have no id.
@@ -82,6 +92,8 @@ export function pageKey(page: TabPage): string {
       return page.hostId ? `notes:${page.hostId}` : "notes";
     case "finding":
       return `f:${page.findingId}`;
+    case "new-finding":
+      return page.hostId ? `new-finding:${page.hostId}` : "new-finding";
     case "reference":
       return page.page;
     case "log-entry":

@@ -48,7 +48,7 @@ interface LogEntryState {
   open: boolean;
   /**
    * Opens the log entry tab in place of the sheet: the workspace shell sets it while it is mounted (useDrawerTabs), so
-   * L and the Explorer's Plus open the tab there.
+   * L opens the tab there.
    */
   openTab: ((engagementId: string) => void) | null;
   engagementId: string | null;
@@ -62,7 +62,7 @@ interface LogEntryState {
   drafts: Record<string, LogEntryDraft>;
   /** Shown in the form after a partial save. */
   notice: string | null;
-  /** L or the Explorer's Plus: the log entry tab where the workspace shell set `openTab`, else the sheet. */
+  /** L: the log entry tab where the workspace shell set `openTab`, else the sheet. */
   openLogEntry: (o: { engagementId: string; hostId?: string | null }) => void;
   setOpenTab: (openTab: ((engagementId: string) => void) | null) => void;
   /**
