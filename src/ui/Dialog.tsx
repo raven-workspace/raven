@@ -13,15 +13,21 @@ export interface DialogProps {
   children?: ReactNode;
   /** Action row, right-aligned (e.g. Cancel + primary Button). */
   footer?: ReactNode;
-  /** `lg` is for forms: wider, higher on screen; `xl` is for forms with embedded lists and code. The body scrolls when it doesn't fit. */
-  size?: "md" | "lg" | "xl";
+  /**
+   * `lg` is for forms: wider, higher on screen; `xl` is for forms with embedded lists and code. The body scrolls when it
+   * doesn't fit. `window` covers the window 48 in from each edge (Settings, design §6.1): its body lays out and scrolls
+   * its own content.
+   */
+  size?: "md" | "lg" | "xl" | "window";
+  /** The Close button's name, when "Close" alone doesn't say what closes ("Close settings"). */
+  closeLabel?: string;
   className?: string;
   /** Radix's focus return on close: `preventDefault()` when the caller has already moved focus somewhere else. */
   onCloseAutoFocus?: (e: Event) => void;
 }
 
 /** Modal on Radix: hairline border, `--surface` panel, Esc closes. */
-export function Dialog({ open, onOpenChange, title, description, children, footer, size = "md", className, onCloseAutoFocus }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, children, footer, size = "md", className, onCloseAutoFocus, closeLabel = "Close" }: DialogProps) {
   // The open animation's clock starts when the panel is styled, but a heavy body (⌘K search) can hold the first paint
   // back for most of it: the panel would first appear nearly settled. Rewind both animations on the frame that paints.
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -41,11 +47,13 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
     <RD.Root open={open} onOpenChange={onOpenChange}>
       <RD.Portal>
         {/* Overlay and panel share one layer, so a dialog opened from a dialog (a delete confirm) dims the one below. */}
-        <RD.Overlay ref={overlayRef} className="raven-overlay dialog-overlay" />
+        <RD.Overlay ref={overlayRef} className={cx("raven-overlay dialog-overlay", `dialog-overlay--${size}`)} />
         <RD.Content
           ref={contentRef}
           {...(description ? {} : { "aria-describedby": undefined })}
           {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
+          // Radix hides the rest of the page from assistive tech; the window-sized one says it outright (design §6.1).
+          {...(size === "window" ? { "aria-modal": true } : {})}
           // Start on the first control in the body or footer, never the Close button: its tooltip would
           // open on focus and swallow the first Esc.
           onOpenAutoFocus={(e) => {
@@ -66,7 +74,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
               )}
             </div>
             <RD.Close asChild>
-              <IconButton icon={X} label="Close" shortcut="Esc" />
+              <IconButton icon={X} label={closeLabel} shortcut="Esc" />
             </RD.Close>
           </header>
           {children !== undefined && <div data-popup-bounds="" className="dialog__body">{children}</div>}

@@ -59,6 +59,11 @@ export function useVaultLock(): (() => void) | null {
   return useContext(VaultContext)?.lock ?? null;
 }
 
+/** Move the UI to locked after the backend locked itself (a restore), or nothing outside VaultGate. */
+export function useVaultMarkLocked(): (() => void) | null {
+  return useContext(VaultContext)?.markLocked ?? null;
+}
+
 /** Lock and clear, or nothing outside VaultGate. */
 export function useVaultLockAndClear(): (() => void) | null {
   return useContext(VaultContext)?.lockAndClear ?? null;

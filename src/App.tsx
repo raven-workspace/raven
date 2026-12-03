@@ -1,5 +1,5 @@
-import { lazy, Suspense } from "react";
-import { Route, Routes } from "react-router";
+import { lazy, Suspense, useEffect } from "react";
+import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { Dashboard } from "./features/engagements/Dashboard/Dashboard";
 import { SectionView } from "./features/engagements/sections/sections";
 import { EngagementShell, HostRoute, SectionRoute } from "./features/engagements/EngagementShell/EngagementShell";
@@ -7,6 +7,7 @@ import { ArsenalBrowse } from "./features/arsenal/ArsenalBrowse/ArsenalBrowse";
 import { ManualPage } from "./features/manual/ManualPage/ManualPage";
 import { PayloadsWorkbench } from "./features/payloads/PayloadsWorkbench/PayloadsWorkbench";
 import { SettingsPage } from "./features/settings/SettingsPage/SettingsPage";
+import { sectionOfHash, useSettingsOverlay } from "./features/settings/settingsOverlay";
 import { useEscapeTo } from "./lib/keys";
 import { TooltipProvider } from "./ui";
 import { useVault, VaultGate } from "./features/vault/VaultGate/VaultGate";
@@ -29,6 +30,22 @@ const ReportCompare = import.meta.env.MODE === "audit" ? lazy(() => import("./de
 function SettingsRoute() {
   useEscapeTo("/");
   return <SettingsPage onRestored={useVault().markLocked} />;
+}
+
+/**
+ * /settings in the workspace shell, for anything that still links there: Settings opens over the window (design §6.1),
+ * at the section the hash names, and the route goes back to the page that linked here (home, if none did).
+ */
+function SettingsRedirect() {
+  const { hash } = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    useSettingsOverlay.getState().open(sectionOfHash(hash) ?? undefined, null);
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) void navigate(-1);
+    else void navigate("/", { replace: true });
+  }, [hash, navigate]);
+  return null;
 }
 
 /** Capture (terminal spec §7) files finished terminal commands while the vault is open. */
@@ -62,7 +79,7 @@ export default function App() {
       <Route path="arsenal" element={<ArsenalBrowse />} />
       <Route path="manual/:noteId?" element={<ManualPage />} />
       <Route path="payloads" element={<PayloadsWorkbench />} />
-      <Route path="settings" element={<SettingsRoute />} />
+      <Route path="settings" element={WORKSPACE_SHELL ? <SettingsRedirect /> : <SettingsRoute />} />
       {ReportCompare && (
         <Route
           path="__compare/garnet"

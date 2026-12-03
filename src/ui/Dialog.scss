@@ -83,4 +83,40 @@
     padding: var(--space-md) var(--space-lg);
     border-top: 1px solid var(--line);
   }
+
+  // Over the whole window, 48 in from each edge (Settings, design §6.1): a darker backdrop, the frame's corners, and a
+  // body that lays out and scrolls its own content.
+  .dialog-overlay--window {
+    background-color: color-mix(in oklab, var(--bg) 72%, transparent);
+  }
+
+  .dialog--window {
+    top: 50%;
+    translate: -50% -50%;
+    width: min(1120px, calc(100vw - 96px));
+    height: calc(100vh - 96px);
+    overflow: hidden;
+    border-color: var(--line-strong);
+    border-radius: var(--radius-frame);
+    background-color: var(--bg);
+    box-shadow: var(--shadow-dialog);
+
+    .dialog__header {
+      height: 56px;
+      align-items: center;
+      padding: 0 14px 0 var(--space-xl);
+    }
+
+    .dialog__title {
+      @include type(title);
+    }
+
+    .dialog__body {
+      display: grid;
+      flex: 1;
+      grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+      overflow: hidden;
+      padding: 0;
+    }
+  }
 }

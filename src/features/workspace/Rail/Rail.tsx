@@ -22,6 +22,7 @@ import { ariaKeys, matches, SHORTCUTS, type Keys } from "../../../lib/shortcuts"
 import { IconButton, RavenMark, TitleBarShortcuts, type Hint } from "../../../ui/index";
 import { TabMarker } from "../../../ui/TabMarker";
 import { SECTIONS, sectionPath } from "../../engagements/sections/sections";
+import { useOpenSettings } from "../../settings/settingsOverlay";
 import { useTerminalPanelStore } from "../../terminal/useTerminalPanelStore";
 import { useVaultLock, useVaultLockAndClear } from "../../vault/VaultGate/VaultGate";
 import { LockButton } from "../LockButton/LockButton";
@@ -136,7 +137,7 @@ export function Rail({ engagementId }: { engagementId?: string }) {
   const { openReference, openNotes } = useOpenView();
   const lock = useVaultLock();
   const lockAndClear = useVaultLockAndClear();
-  const openSettings = () => void navigate("/settings");
+  const openSettings = useOpenSettings();
 
   // ⌘, opens Settings. A chord, so `isFreeKey` doesn't apply; a dialog, or the report editor's own ⌘, (subscript),
   // still wins.
@@ -210,7 +211,7 @@ export function Rail({ engagementId }: { engagementId?: string }) {
           shortcut={SHORTCUTS.settings}
           tooltipSide="right"
           aria-keyshortcuts={ariaKeys(SHORTCUTS.settings)}
-          onClick={openSettings}
+          onClick={(e) => openSettings(undefined, e.currentTarget)}
         />
       </div>
     </nav>

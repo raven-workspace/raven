@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../../../lib/api";
 import { Button, Dialog, Panel, queryState } from "../../../ui/index";
+import { sectionPanelId } from "../settingsOverlay";
 import "./AboutSection.scss";
 
 /** Settings › About: Raven's licence, and the open source licences of everything it ships (THIRD_PARTY_NOTICES). */
@@ -9,6 +10,7 @@ export function AboutSection() {
   const [open, setOpen] = useState(false);
   return (
     <Panel
+      id={sectionPanelId("about")}
       title="About"
       actions={
         <Button size="sm" onClick={() => setOpen(true)}>

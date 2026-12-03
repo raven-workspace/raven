@@ -9,6 +9,7 @@ import { reportError } from "../../../lib/lockSignal";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { IconButton, labelClass, Tooltip, useFlash } from "../../../ui/index";
 import { setCachedSettings, useSettings } from "../../settings/queries";
+import { useSettingsLink } from "../../settings/settingsOverlay";
 import { useTun0 } from "../queries";
 import "./LhostCell.scss";
 
@@ -23,6 +24,7 @@ export function LhostCell() {
   const s = useSettings().data;
   const tun0 = useTun0().data ?? null;
   const [copied, flash] = useFlash(1500);
+  const settingsLink = useSettingsLink("attacker");
   const adopt = useMutation({
     mutationFn: (ip: string) => api.settingsUpdate({ attackerIp: ip }),
     onSuccess: (saved) => setCachedSettings(qc, saved),
@@ -60,7 +62,7 @@ export function LhostCell() {
         </Tooltip>
       ) : (
         <Link
-          to="/settings"
+          {...settingsLink}
           aria-label={`LHOST ${value}`}
           title="Filled into checklist commands as LHOST. Change it in Settings."
           className={cx("lhost-cell__value", ip ? "lhost-cell__value--set" : "lhost-cell__value--warn")}

@@ -718,6 +718,25 @@ export const WORKSPACE_SCREENS: Screen[] = [
     },
   },
   {
+    // Settings over the window (design §6.1, the "Settings" artboard), opened by the rail's Gear: the section nav beside
+    // the panels, the board underneath.
+    id: "workspace-settings", path: workspace(E), ready: "role=dialog[name='Settings'] >> role=heading[name='Field Manual']",
+    widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Settings" }).click();
+    },
+  },
+  {
+    // Opened at Field Manual, as the Manual's empty state opens it: the nav starts on Field Manual.
+    id: "workspace-settings-field-manual", path: workspace(`${E}/manual?audit=empty`), ready: "role=dialog[name='Settings'] >> button[aria-current='location'] >> text=Field Manual",
+    widths: [1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.getByRole("button", { name: "Open Field Manual settings" }).click();
+    },
+  },
+  {
     // The rail's Lock button's context menu: Lock, and Lock and clear (RAV-83, the README's owner override for §1.2).
     id: "workspace-lock-menu", path: workspace(E), ready: "role=menu[name='Lock']", widths: [1100, 1440],
     setup: async (page) => {

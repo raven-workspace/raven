@@ -8,6 +8,7 @@ import { Button, Chip, Dialog, EmptyState, Field, Input, Panel, SETTINGS_COLUMN,
 import { AboutSection } from "../AboutSection/AboutSection";
 import { FieldManualSection } from "../FieldManualSection/FieldManualSection";
 import { DISK_ENCRYPTION, settingsKey, useDiskEncryption, useSettings } from "../queries";
+import { sectionPanelId } from "../settingsOverlay";
 import { RavenError } from "../../../types/errors";
 import "./SettingsPage.scss";
 
@@ -245,8 +246,11 @@ function ReportDetails({
   );
 }
 
-/** `onRestored` runs whenever the backend ends up locked (after a restore, or a failed one). */
-export function SettingsPage({ onRestored }: { onRestored: () => void }) {
+/**
+ * Settings' panels, in the order the overlay's section nav lists them (design §6.1). `onRestored` runs whenever the
+ * backend ends up locked (after a restore, or a failed one).
+ */
+export function SettingsPanels({ onRestored }: { onRestored: () => void }) {
   const qc = useQueryClient();
   const settings = useSettings();
   const backups = useQuery({ queryKey: ["backups"], queryFn: api.backupsList });
@@ -290,37 +294,11 @@ export function SettingsPage({ onRestored }: { onRestored: () => void }) {
   });
 
   return (
-    <div data-testid="settings-root" className="raven-page settings-page" style={{ maxWidth: SETTINGS_COLUMN.max, paddingInline: SETTINGS_COLUMN.inset }}>
-      <h1 className="settings-page__title">Settings</h1>
+    <>
       {error && <p role="alert" className="settings-page__error">{error}</p>}
       {queryState([settings], "settings")}
       {settings.data && (
-        <Panel title="Security and backups">
-          <div className="settings-page__fields">
-            <NumberSetting
-              key={settings.data.autoLockMinutes}
-              label="Auto-lock (minutes)"
-              value={settings.data.autoLockMinutes}
-              min={1}
-              max={240}
-              error={fieldError?.field === "autoLockMinutes" ? fieldError.msg : undefined}
-              onSave={(n) => update.mutate({ autoLockMinutes: n })}
-            />
-            <NumberSetting
-              key={settings.data.backupRetention}
-              label="Backups to keep"
-              value={settings.data.backupRetention}
-              min={1}
-              max={200}
-              error={fieldError?.field === "backupRetention" ? fieldError.msg : undefined}
-              onSave={(n) => update.mutate({ backupRetention: n })}
-            />
-          </div>
-          <DiskEncryptionSetting />
-        </Panel>
-      )}
-      {settings.data && (
-        <Panel title="Attacker">
+        <Panel id={sectionPanelId("attacker")} title="Attacker">
           <div className="settings-page__fields">
             <TextSetting
               key={`ip-${settings.data.attackerIp}`}
@@ -371,25 +349,32 @@ export function SettingsPage({ onRestored }: { onRestored: () => void }) {
         </Panel>
       )}
       {settings.data && (
-        <Panel title="CVE lookup">
-          <NvdKeySetting
-            set={settings.data.nvdKeySet}
-            pending={update.isPending}
-            error={fieldError?.field === "nvdApiKey" ? fieldError.msg : undefined}
-            onSave={(key, done) => update.mutate({ nvdApiKey: key }, { onSuccess: done })}
-          />
-        </Panel>
-      )}
-      {settings.data && (
-        <Panel title="Report details">
-          <ReportDetails
-            settings={settings.data}
-            fieldError={fieldError}
-            onSave={(patch) => update.mutate(patch)}
-          />
+        <Panel id={sectionPanelId("security")} title="Security and backups">
+          <div className="settings-page__fields">
+            <NumberSetting
+              key={settings.data.autoLockMinutes}
+              label="Auto-lock (minutes)"
+              value={settings.data.autoLockMinutes}
+              min={1}
+              max={240}
+              error={fieldError?.field === "autoLockMinutes" ? fieldError.msg : undefined}
+              onSave={(n) => update.mutate({ autoLockMinutes: n })}
+            />
+            <NumberSetting
+              key={settings.data.backupRetention}
+              label="Backups to keep"
+              value={settings.data.backupRetention}
+              min={1}
+              max={200}
+              error={fieldError?.field === "backupRetention" ? fieldError.msg : undefined}
+              onSave={(n) => update.mutate({ backupRetention: n })}
+            />
+          </div>
+          <DiskEncryptionSetting />
         </Panel>
       )}
       <Panel
+        id={sectionPanelId("backups")}
         title="Backups"
         actions={
           <Button
@@ -424,6 +409,25 @@ export function SettingsPage({ onRestored }: { onRestored: () => void }) {
           ))}
         </ul>
       </Panel>
+      {settings.data && (
+        <Panel id={sectionPanelId("cve")} title="CVE lookup">
+          <NvdKeySetting
+            set={settings.data.nvdKeySet}
+            pending={update.isPending}
+            error={fieldError?.field === "nvdApiKey" ? fieldError.msg : undefined}
+            onSave={(key, done) => update.mutate({ nvdApiKey: key }, { onSuccess: done })}
+          />
+        </Panel>
+      )}
+      {settings.data && (
+        <Panel id={sectionPanelId("report")} title="Report details">
+          <ReportDetails
+            settings={settings.data}
+            fieldError={fieldError}
+            onSave={(patch) => update.mutate(patch)}
+          />
+        </Panel>
+      )}
       <FieldManualSection />
       <AboutSection />
       <Dialog
@@ -454,6 +458,16 @@ export function SettingsPage({ onRestored }: { onRestored: () => void }) {
           to continue.
         </p>
       </Dialog>
+    </>
+  );
+}
+
+/** Settings as a page (/settings), in the engagement shell. The workspace shell opens it over the window instead. */
+export function SettingsPage({ onRestored }: { onRestored: () => void }) {
+  return (
+    <div data-testid="settings-root" className="raven-page settings-page" style={{ maxWidth: SETTINGS_COLUMN.max, paddingInline: SETTINGS_COLUMN.inset }}>
+      <h1 className="settings-page__title">Settings</h1>
+      <SettingsPanels onRestored={onRestored} />
     </div>
   );
 }

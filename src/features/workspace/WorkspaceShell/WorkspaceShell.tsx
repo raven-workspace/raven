@@ -5,6 +5,7 @@ import { cx } from "../../../lib/cx";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { HostDialog } from "../../hosts/HostDialog/HostDialog";
+import { SettingsOverlay } from "../../settings/SettingsOverlay/SettingsOverlay";
 import { TerminalEngagementContext } from "../../terminal/sendToTerminal";
 import { TerminalPanel } from "../../terminal/TerminalPanel/TerminalPanel";
 import { useTerminalPanelStore } from "../../terminal/useTerminalPanelStore";
@@ -130,8 +131,9 @@ function HomeFrame() {
 /**
  * The workspace shell (`npm run tauri:overhaul`, src/lib/shell.ts): the chrome bar over the page. Inside an engagement
  * the page sits in the frame, under its editor tab; at home (/, the Engagements view) it sits in the same frame beside
- * the rail, with no Explorer, terminal or status bar. Elsewhere outside an engagement (Settings, the full-page Arsenal,
- * Manual and Payloads) it fills the window under the chrome bar (docs/specs/terminal.md §8). There are no drawers: what
+ * the rail, with no Explorer, terminal or status bar. Elsewhere outside an engagement (the full-page Arsenal, Manual and
+ * Payloads) it fills the window under the chrome bar (docs/specs/terminal.md §8). Settings opens over all of it
+ * (design §6.1). There are no drawers: what
  * opened one opens its tab or full page (useDrawerTabs).
  */
 export function WorkspaceShell() {
@@ -160,6 +162,7 @@ export function WorkspaceShell() {
           <Outlet />
         </div>
       )}
+      <SettingsOverlay />
     </div>
   );
 }

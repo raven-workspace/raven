@@ -26,6 +26,8 @@
 
   /* What lifts a popover or toast off the page (the hand-off's raven-tokens.css). */
   --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.6);
+  /* What lifts the Settings overlay off the window (design §6.1). */
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.6);
 
   /* Spacing (DESIGN.md: a 4px base, steps of 4, 8, 12, 16, 24 and 32; nothing else). */
   --space-xs: 0.25rem;
@@ -58,7 +60,8 @@
   --radius: 8px;
   --radius-sm: 6px;
   --radius-full: 9999px;
-  /* The workspace frame's corners only (design §1.1); the conventions test keeps it there. */
+  /* The workspace frame's corners (design §1.1) and the overlay over it (Settings, §6.1) only; the conventions test
+   * keeps it there. */
   --radius-frame: 16px;
 
   --font-ui: "Jost", "Ioskeley Mono Term Keys", "Jost Fallback", -apple-system, system-ui, sans-serif;
