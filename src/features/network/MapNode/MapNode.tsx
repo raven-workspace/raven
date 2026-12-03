@@ -66,13 +66,11 @@ const VIA_CH = 40;
 function ViaLine({ host, node, ctx }: { host: Host; node: PathNode | null; ctx: NodeContext }) {
   if (!node) {
     return (
-      <Tooltip content={`Add a hop into ${host.name}`}>
-        <button type="button" onClick={() => ctx.onAddHop(host)} className="map-node__add-hop">
-          <span className="map-node__add-hop-none">No hop yet</span>
-          <span aria-hidden className="map-node__add-hop-none">·</span>
-          <span className="map-node__add-hop-act">Add hop</span>
-        </button>
-      </Tooltip>
+      <button type="button" onClick={() => ctx.onAddHop(host)} className="map-node__add-hop">
+        <span className="map-node__add-hop-none">No hop yet</span>
+        <span aria-hidden className="map-node__add-hop-none">·</span>
+        <span className="map-node__add-hop-act">Add hop</span>
+      </button>
     );
   }
   if (!node.hop) return <span className="map-node__no-hop">not recorded</span>;
