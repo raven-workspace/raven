@@ -6,7 +6,7 @@
 
 web
 
-(The UI is web technology inside a Tauri 2 desktop shell on macOS. The design language is the app's own, not native macOS.)
+(The UI is web technology inside a Tauri 2 desktop shell on Kali Linux and macOS. The design language is the app's own, not native macOS.)
 
 ## Users
 
@@ -23,7 +23,7 @@ Raven is the user's personal work surface for penetration testing. It has four j
 3. Produce a **polished report** afterwards from what was recorded.
 4. Hold the **command and technique references** needed for the exam and for real work.
 
-It replaces an older web app and their Obsidian engagement notes. Success means recording everything by hand as it happens, fast enough that nothing is lost and nothing slows the attack.
+It replaces an older web app and their Obsidian engagement notes. Success means everything is recorded as it happens, by Session Capture in the terminal and by hand for the rest, fast enough that nothing is lost and nothing slows the attack.
 
 ## Positioning
 
@@ -35,7 +35,7 @@ The engagement is the unit of work, and Raven fills in what it can:
 
 ## Operating Context
 
-**Screens.** The attack VM (Kali) usually has a full screen of its own. Raven sits on another screen, rarely full screen and often sharing it with other apps. It must look good across a wide range of window widths.
+**Where it runs.** Raven runs on Kali, where the tools are (a `.deb` for amd64 and arm64), and on macOS at parity. The shells run inside Raven: its terminal is the attack terminal, so commands, their output and the notes about them share one window, and Session Capture files each command as it finishes. It must look good across a wide range of window widths, down to 1100px (design spec §1.7).
 
 **Host page needs.** The owner opens a host's page for three jobs:
 - log information;
@@ -48,11 +48,12 @@ The checklist (what they've done, what their options are next) and the host fact
 
 | Key | Action |
 |---|---|
-| `L` | capture |
+| `L` | log entry tab (anything from outside the terminal) |
+| ⌘⇧C | Session Capture on or off |
 | `N` | field notes |
 | ⌘K | search |
-| `A` | Arsenal drawer |
-| `P` | Payloads drawer |
+| `A` | Arsenal tab |
+| `P` | Payloads tab |
 | `M` | the Manual, at the last note read |
 | `H` | stuck view (on a host) |
 | number keys | engagement sections |
@@ -85,11 +86,12 @@ The checklist (what they've done, what their options are next) and the host fact
 - **Stuck view (`H`).** Before a foothold it shows skipped and N/A steps, unidentified services with filled-in nudges, unlogged services and open threads. After a foothold it shows applicable commands, notes and threads.
 
 **Capture and log**
-- **Capture.** One step per entry. Kinds: command (terminal paste parsed into command and output), screenshot, HTTP (Burp), note, and flag proof.
+- **Session Capture (automatic).** While Session Capture is on, every command that finishes in Raven's terminal goes to the engagement log with its output by itself, and the interpreters file what it proves. Nothing is pasted, and there's no keystroke per command. It's per engagement and on by default, toggled from the terminal panel's header or with ⌘⇧C (Ctrl+Alt+C on Linux). Each entry is filed on the host the command ran against, and the output lines Raven filed are marked in the pane. A notice says what was captured, with Undo. When a flag prints, Raven saves it with a screenshot of the pane as proof, and warns if the host's IP isn't in the shot.
+- **Log entry tab (`L`).** For what comes from outside the terminal, such as a Burp request, a browser screenshot or another tool's output. One step per entry. Kinds: command (pasted terminal text, parsed into command and output), screenshot, HTTP (Burp), other, and flag proof.
 - **Auto-filled fields:** title, host and "ran on". Also available: Observations, "returned nothing", and a report/private marker.
 - **Auto-tick.** Saving ticks checklist goals, with evidence links and exact undo.
 - **Log.** The engagement-wide story, filterable by host, kind and machine.
-- **What Save files (binding).** Saving a pasted output runs Raven's interpreters over it:
+- **What Save files (binding).** Saving an output, whether Session Capture filed it or it was pasted, runs Raven's interpreters over it:
   - The raw output is always saved to the log, unchanged.
   - Only proven information is filed. A successful login becomes a credential with its access, and dumps (secretsdump, mimikatz, lsassy) become credentials and hashes. Cracked output upgrades an existing hash to its password, and username lists become usernames. Only PEAS's red-on-yellow findings become privesc vectors, and SUID, `sudo -l` and capability binaries only when GTFOBins has an entry for that mechanism. Everything else stays in the raw log.
   - A failed attempt never creates a credential. It's marked Failed in the test matrix, or kept as a tried pair (username plus secret) when the secret isn't stored, so it isn't sprayed again. A later proven success turns a tried pair into a real credential.
@@ -136,15 +138,12 @@ The checklist (what they've done, what their options are next) and the host fact
 - **Arsenal.** The command library: built-in commands plus the owner's Field Manual vault (cards by stage and category), imported read-only. Decided by the owner (binding):
   - It's a full reference. The host only fills values in; nothing ranks or hides by host fit.
   - Search results are grouped by category, cards and commands together. Category aliases match like names: "lateral movement" finds Pivoting.
-  - In full-screen browse, cards come first, then built-in commands under tool headings. Field Manual commands are reached through their card; search still returns them one by one.
+  - In the Arsenal tab, cards come first, then built-in commands under tool headings. Field Manual commands are reached through their card; search still returns them one by one.
   - **Copy guard:** with a placeholder still unfilled, ↵ or Copy moves focus to the first empty field instead of copying. A second ↵ in that empty field copies anyway.
 - **Manual.** The Field Manual's Foundations, Tools and Reporting notes as a full-screen reader (`M`): a filterable rail, the note with its commands filled for the host, and an outline; it reopens at the last note and scroll position.
-- **Ways in:**
-  - a drawer (`A`);
-  - full-screen browse with stage and category filters;
-  - card links from checklist steps.
+- **Ways in:** the Arsenal editor tab (`A`, or the rail): a search bar over a category tree. A card link in the Manual, a checklist step or a ⌘K hit opens the tab at that card. There's no drawer.
 - **Generators:** "Transfer a file".
-- **Payloads (`P`).** A right-edge drawer, with a full-screen workbench, that builds payloads for the host in view. Generators: Shell, Transfer, SQL injection, msfvenom, Encode and Upgrade. Each fits the payload to the host's OS, the paste context (bash prompt, injected command, URL parameter, PHP `system()`, cmd.exe, PowerShell, web shell, SQL string, Office macro), whether callbacks are blocked, filters and the tools on the target. Values Raven doesn't know are flagged in amber. Exam-sim rules (the Metasploit lock) apply.
+- **Payloads (`P`).** An editor tab, one per engagement, that builds payloads for the host in view. `P`, the rail, a generator hit in ⌘K and the Arsenal's "Open in Payloads" open it; there's no drawer. Generators: Shell, Transfer, SQL injection, msfvenom, Encode and Upgrade. Each fits the payload to the host's OS, the paste context (bash prompt, injected command, URL parameter, PHP `system()`, cmd.exe, PowerShell, web shell, SQL string, Office macro), whether callbacks are blocked, filters and the tools on the target. Values Raven doesn't know are flagged in amber. Exam-sim rules (the Metasploit lock) apply.
   - **Works as pasted (binding).** Every payload comes already wrapped and encoded for its paste context: `bash -c '…'` outside a real bash prompt, mkfifo plus nc as the Linux fallback (never `nc -e`), `powershell -nop -w hidden -e <UTF-16LE base64>` as the Windows default (Raven does the encoding), quotes doubled inside SQL strings, and URL encoding in URLs. Large payloads are hosted and fetched with a cradle, with the serve command supplied. Each payload lists what every part does. 443 and 80 are suggested first, the listener defaults to `penelope -O -p <port>` (fallback `rlwrap nc -lvnp`), and a file with LHOST baked in warns when LHOST has changed since it was built.
   - **The owner stays in control (binding).** The reliable payloads (Linux `bash-tcp`, `mkfifo-nc`, `mkfifo-nc-bg`, `python3`, `php-exec`; Windows `ps-b64`, `powercat-cradle`, `nishang-cradle`, `nc-exe`) are never folded away when they work in the chosen OS and paste context. Toggles (callbacks blocked, filter, tools) are the owner's: Raven never flips one, and only turns the chip amber with the clue it saw. Inference only pre-fills OS, paste context, port and toggles, and an override sticks for that host. Payloads are organised by where you paste them.
 - **Placeholders** fill from the host, the engagement, settings and the Toolkit.
@@ -217,7 +216,7 @@ The checklist (what they've done, what their options are next) and the host fact
 
 1. **What's needed stays in view.** Never put it below the fold, and never make it a scroll away.
 2. **Raven fills in what it can.** Never make the user retype a fact Raven already knows.
-3. **Capture is one paste and a keystroke.** Every core flow is keyboard-first.
+3. **Capture costs nothing.** Session Capture files each command as it finishes; anything from outside the terminal is one paste and a keystroke. Every core flow is keyboard-first.
 4. **Nothing competes for attention.** One accent, no duplicated information and no decorative noise.
 5. **Layouts are predictable.** Use CSS grid with explicit tracks by default. Use flexbox only for single-line runs.
 
