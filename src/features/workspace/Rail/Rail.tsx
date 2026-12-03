@@ -61,6 +61,18 @@ const EVERYWHERE: Hint[] = [
   { keys: SHORTCUTS.settings, label: "settings", priority: 1 },
 ];
 
+/**
+ * The same list on the Engagements view (design §4.1), where every view is disabled: only the keys that work there, as
+ * VS Code's keybindings follow their context. ⌘N is New engagement here (§4.8); inside an engagement it adds a host.
+ */
+const AT_HOME: Hint[] = [
+  { keys: SHORTCUTS.newEngagement, label: "new engagement", priority: 1 },
+  { keys: SHORTCUTS.search, label: "search", priority: 1 },
+  { keys: SHORTCUTS.lock, label: "lock", priority: 1 },
+  { keys: SHORTCUTS.lockAndClear, label: "lock and clear", priority: 1 },
+  { keys: SHORTCUTS.settings, label: "settings", priority: 1 },
+];
+
 /** What the current-view bar follows: the slot marked current. */
 const FOLLOW_CURRENT = { selected: '[data-rail-slot][data-current="true"]', items: "[data-rail-slot]", attributes: ["data-current"] };
 
@@ -190,7 +202,7 @@ export function Rail({ engagementId }: { engagementId?: string }) {
         <Slot view="manual" current={current} icon={BookOpenText} label="Manual" keys="M" needsEngagement={home} onClick={() => openReference("manual")} />
       </div>
       <div className="rail__app">
-        <TitleBarShortcuts everywhere={EVERYWHERE} place="rail" />
+        <TitleBarShortcuts everywhere={home ? AT_HOME : EVERYWHERE} place="rail" />
         <LockButton onLock={() => lock?.()} onLockAndClear={() => lockAndClear?.()} />
         <IconButton
           icon={Gear}

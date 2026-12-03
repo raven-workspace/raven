@@ -319,6 +319,25 @@ describe("the rail at home (design §4.1)", () => {
     expect(where()).toBe("/");
   });
 
+  it("? lists only the keys that work here, with ⌘N as New engagement (design §4.8)", async () => {
+    renderAt("/");
+    await userEvent.keyboard("?");
+    const everywhere = await screen.findByRole("region", { name: "Everywhere" });
+    const text = everywhere.textContent ?? "";
+    for (const label of ["new engagement", "search", "lock", "lock and clear", "settings"]) expect(text).toContain(label);
+    for (const label of ["add host", "Explorer", "terminal", "sections", "Report", "Field notes", "log entry", "Arsenal", "Payloads", "Manual", "close tab"]) {
+      expect(text).not.toContain(label);
+    }
+  });
+
+  it("inside an engagement ? still lists ⌘N as add host and the views' keys", async () => {
+    renderAt("/e/e1");
+    await userEvent.keyboard("?");
+    const text = (await screen.findByRole("region", { name: "Everywhere" })).textContent ?? "";
+    for (const label of ["add host", "Explorer", "sections", "Arsenal"]) expect(text).toContain(label);
+    expect(text).not.toContain("new engagement");
+  });
+
   it("Settings and ⌘, open Settings from here (design §4.8)", async () => {
     renderAt("/");
     await userEvent.keyboard("{Meta>},{/Meta}");
