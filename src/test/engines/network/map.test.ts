@@ -161,4 +161,22 @@ describe("layoutMap", () => {
     expect([...pathBack(m, "dc01")].sort()).toEqual(["hop:dc01", "hop:sql", "tunnel:t1:172.16.20.0/24"]);
     expect([...pathBack(m, "db01")]).toEqual([]);
   });
+
+  it("a host in a tunnel's zone with no hop lights the tunnel, then the pivot's way back", () => {
+    const m = map(EXAM, EXAM_HOPS, [LIGOLO]);
+    expect([...pathBack(m, "dc01")].sort()).toEqual(["hop:sql", "tunnel:t1:172.16.20.0/24"]);
+  });
+
+  it("every tunnel into a subnet draws its edge; the oldest places and names the zone", () => {
+    const chisel = tunnel("t0", "forge", ["172.16.20.0/24"], { kind: "chisel", status: "down", createdAt: 0 });
+    const m = map(EXAM, EXAM_HOPS, [LIGOLO, chisel]);
+    const z = zone(m, "172.16.20.0/24");
+    expect(z.via).toEqual({ tunnelId: "t0", pivotId: "forge" });
+    expect(z.tunnels.map((t) => t.tunnelId)).toEqual(["t0", "t1"]);
+    expect(m.edges.filter((e) => e.kind === "tunnel").map((e) => [e.id, e.status])).toEqual([
+      ["tunnel:t0:172.16.20.0/24", "down"],
+      ["tunnel:t1:172.16.20.0/24", "up"],
+    ]);
+    expect([...pathBack(m, "app02")].sort()).toEqual(["hop:forge", "hop:sql", "tunnel:t0:172.16.20.0/24", "tunnel:t1:172.16.20.0/24"]);
+  });
 });

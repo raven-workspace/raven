@@ -52,6 +52,8 @@ export interface MapZone {
   hostIds: string[];
   /** Set when the zone is a tunnel's subnet (it does not hold the pivot itself). */
   via: { tunnelId: string; pivotId: string } | null;
+  /** Every tunnel into the zone, the one it is placed by (`via`) first; each draws its own edge. */
+  tunnels: { tunnelId: string; pivotId: string }[];
 }
 
 export interface MapNode {
@@ -172,12 +174,11 @@ export function layoutMap({ hosts, tunnels, path, size, kaliHeight }: MapInput):
 
   // Zones: every tunnel subnet (even with no hosts yet), then each host's.
   const zoneHosts = new Map<string, string[]>();
-  const tunnelOf = new Map<string, Tunnel>();
+  const tunnelsInto = new Map<string, Tunnel[]>();
   for (const s of subnets) {
-    if (!zoneHosts.has(s.cidr)) {
-      zoneHosts.set(s.cidr, []);
-      tunnelOf.set(s.cidr, s.tunnel);
-    }
+    if (!zoneHosts.has(s.cidr)) zoneHosts.set(s.cidr, []);
+    const into = tunnelsInto.get(s.cidr) ?? [];
+    if (!into.includes(s.tunnel)) tunnelsInto.set(s.cidr, [...into, s.tunnel]);
   }
   const zoneOfHost = new Map<string, string>();
   for (const h of hosts) {
@@ -186,8 +187,17 @@ export function layoutMap({ hosts, tunnels, path, size, kaliHeight }: MapInput):
     if (!zoneHosts.has(z)) zoneHosts.set(z, []);
     zoneHosts.get(z)!.push(h.id);
   }
-  // A tunnel subnet that holds its own pivot is just where the pivot sits: no tunnel into it.
-  for (const [z, t] of tunnelOf) if (zoneOfHost.get(t.viaHostId) === z) tunnelOf.delete(z);
+  // A tunnel subnet that holds its own pivot is just where the pivot sits: no tunnel into it. Of the rest, the oldest
+  // tunnel places the zone and names it; every one draws its edge.
+  const tunnelOf = new Map<string, Tunnel>();
+  for (const [z, ts] of tunnelsInto) {
+    const into = ts.filter((t) => zoneOfHost.get(t.viaHostId) !== z);
+    if (into.length === 0) tunnelsInto.delete(z);
+    else {
+      tunnelsInto.set(z, into);
+      tunnelOf.set(z, into[0]);
+    }
+  }
 
   // Each zone's grid: reached hosts by hop depth inside the zone (a host's first child shares its row), then hosts
   // with no hop yet in the next free cells, reading order.
@@ -348,12 +358,13 @@ export function layoutMap({ hosts, tunnels, path, size, kaliHeight }: MapInput):
     edges.push({ id: `hop:${n.host.id}`, kind: n.node.recorded ? "hop" : "unrecorded", d });
   }
   for (const z of tunnelZones) {
-    const t = tunnelOf.get(z)!;
-    const pivot = nodeAt.get(t.viaHostId)!;
     const zp = pos.get(z)!;
     const zl = local.get(z)!;
-    const d = elbow(pivot.x + NODE_W, chipLine(t), zp.x - ZONE_GAP_X / 2, zp.x, zp.y + zl.h / 2);
-    edges.push({ id: `tunnel:${t.id}:${z}`, kind: "tunnel", d, status: t.status });
+    for (const t of tunnelsInto.get(z)!) {
+      const pivot = nodeAt.get(t.viaHostId)!;
+      const d = elbow(pivot.x + NODE_W, chipLine(t), zp.x - ZONE_GAP_X / 2, zp.x, zp.y + zl.h / 2);
+      edges.push({ id: `tunnel:${t.id}:${z}`, kind: "tunnel", d, status: t.status });
+    }
   }
 
   const zones: MapZone[] = [...zoneHosts.keys()]
@@ -364,28 +375,35 @@ export function layoutMap({ hosts, tunnels, path, size, kaliHeight }: MapInput):
         id: z, cidr: z === NO_IP ? null : z, ...pos.get(z)!, w: local.get(z)!.w, h: local.get(z)!.h,
         hostIds: zoneHosts.get(z)!,
         via: t ? { tunnelId: t.id, pivotId: t.viaHostId } : null,
+        tunnels: (tunnelsInto.get(z) ?? []).map((x) => ({ tunnelId: x.id, pivotId: x.viaHostId })),
       };
     });
   return { kali, zones, nodes, edges, width, height };
 }
 
 /**
- * The edges on a host's way back to Kali: each hop up its chain, and the tunnel into each zone on it. Hovering a node
- * lights these and fades the rest.
+ * The edges on a host's way back to Kali: each hop up its chain, and every tunnel into a zone on it. A host in a
+ * tunnel's zone with no hop of its own is reached through the tunnel, so the way runs on from each pivot. Hovering a
+ * node lights these and fades the rest.
  */
 export function pathBack(map: NetworkMap, hostId: string): Set<string> {
   const lit = new Set<string>();
   const nodeOf = new Map(map.nodes.map((n) => [n.host.id, n]));
   const zoneOf = new Map(map.zones.map((z) => [z.id, z]));
-  let cur = nodeOf.get(hostId);
   const seen = new Set<string>();
-  while (cur && !seen.has(cur.host.id)) {
+  const todo = [hostId];
+  while (todo.length > 0) {
+    const cur = nodeOf.get(todo.pop()!);
+    if (!cur || seen.has(cur.host.id)) continue;
     seen.add(cur.host.id);
-    const via = zoneOf.get(cur.zoneId)?.via;
-    if (via) lit.add(`tunnel:${via.tunnelId}:${cur.zoneId}`);
-    if (!cur.parentId) break;
+    // In a tunnel's zone: the tunnels in light up. With no hop of its own, the way back runs on through each pivot.
+    for (const t of zoneOf.get(cur.zoneId)?.tunnels ?? []) {
+      lit.add(`tunnel:${t.tunnelId}:${cur.zoneId}`);
+      if (!cur.parentId) todo.push(t.pivotId);
+    }
+    if (!cur.parentId) continue;
     lit.add(`hop:${cur.host.id}`);
-    cur = cur.parentId === "kali" ? undefined : nodeOf.get(cur.parentId);
+    if (cur.parentId !== "kali") todo.push(cur.parentId);
   }
   return lit;
 }
