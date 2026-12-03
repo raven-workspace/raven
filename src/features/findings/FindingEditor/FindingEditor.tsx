@@ -1,5 +1,5 @@
 import { X } from "@phosphor-icons/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { isCveId, nvdFill, scoreCvss, scoreToSeverity, type NvdFillResult } from "../../../engines/findings/index";
 import { api } from "../../../lib/api";
 import { copyPlain } from "../../../lib/clipboard";
@@ -21,6 +21,7 @@ import { useFindingMutations } from "../queries";
 import { useFindingDraftStore } from "../useFindingDraftStore";
 import { RefSuggestions } from "../RefSuggestions/RefSuggestions";
 import { ServicePicker } from "../ServicePicker/ServicePicker";
+import { SCROLL_PANE } from "../../../ui/controlStyles";
 import "./FindingEditor.scss";
 
 const SEVERITIES: Severity[] = ["critical", "high", "medium", "low", "info"];
@@ -197,15 +198,13 @@ function useNvdLookup(draft: Draft, update: (fn: (d: Draft) => Draft) => void) {
  * The finding form, inline in the split. The draft is owned by the split (it outlives the form); this edits it.
  * ⌘↵ saves; the split's Esc closes and keeps the draft.
  */
-export function FindingEditor({ eid, hosts, servicesByHost, servicesError, edit, hostName, draft: d, base, update, onSaved, onClose, onDiscard, onFileDirty, draftKey, onBusy, notice }: {
+export function FindingEditor({ eid, hosts, servicesByHost, servicesError, edit, draft: d, base, update, onSaved, onClose, onDiscard, onFileDirty, draftKey, onBusy, notice }: {
   eid: string;
   hosts: Host[];
   servicesByHost: Map<string, Service[]>;
   servicesError?: string;
   /** The finding being edited; undefined for a new one. */
   edit?: Finding;
-  /** The host page it was opened from, for the heading. */
-  hostName?: string;
   draft: Draft;
   /** The draft as opened, to tell whether anything changed. */
   base: Draft;
@@ -227,6 +226,7 @@ export function FindingEditor({ eid, hosts, servicesByHost, servicesError, edit,
   const newRef = d.newRef;
   const setNewRef = (v: string) => update((p) => ({ ...p, newRef: v }));
   const [titleError, setTitleError] = useState<string>();
+  const titleErrorId = useId();
   const [formError, setFormError] = useState<string>();
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [builder, setBuilder] = useState(false);
@@ -340,11 +340,18 @@ export function FindingEditor({ eid, hosts, servicesByHost, servicesError, edit,
 
   return (
     <form aria-label={title} onSubmit={(e) => e.preventDefault()} className="finding-editor">
-      <header className="finding-editor__header">
-        <div className="finding-editor__heading">
-          <h2 className="finding-editor__title">{title}</h2>
-          {hostName && <span className="finding-editor__host" title={hostName}>{hostName}</span>}
-        </div>
+      {/* The column's fixed bar (design §5.1): the title is both the heading and the Title field. */}
+      <header className="finding-editor__bar">
+        <Input
+          aria-label="Title"
+          placeholder="Finding title"
+          autoFocus={!edit}
+          value={d.title}
+          aria-invalid={titleError ? true : undefined}
+          aria-describedby={titleError ? titleErrorId : undefined}
+          onChange={(e) => set("title", e.target.value)}
+          className="finding-editor__title"
+        />
         <ActionCell>
           {dirty && (
             <Button size="sm" onClick={() => setConfirmDiscard(true)}>Discard changes</Button>
@@ -354,11 +361,9 @@ export function FindingEditor({ eid, hosts, servicesByHost, servicesError, edit,
         </ActionCell>
       </header>
 
-      <div className="finding-editor__body">
+      <div className={`finding-editor__body ${SCROLL_PANE}`}>
+        {titleError && <p id={titleErrorId} role="alert" className="finding-editor__error">{titleError}</p>}
         {notice && <p role="status" className="finding-editor__hint">{notice}</p>}
-        <Field label="Title" error={titleError}>
-          <Input autoFocus value={d.title} onChange={(e) => set("title", e.target.value)} />
-        </Field>
         <div className="finding-editor__pair">
           <Field label="Severity">
             <Select

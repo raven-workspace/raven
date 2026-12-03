@@ -29,8 +29,11 @@
     column-gap: var(--space-md);
   }
 
+  // Every host's attempts, on the Findings tab (design §5.1): columns 16 apart under a hairline, as the findings table.
   .attempts-list__list--hosts {
     grid-template-columns: minmax(0, 1fr) max-content max-content;
+    column-gap: var(--space-lg);
+    border-top: 1px solid var(--line);
   }
 
   .attempts-list__row {

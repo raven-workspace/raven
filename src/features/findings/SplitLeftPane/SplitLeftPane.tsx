@@ -57,7 +57,7 @@ export function SplitLeftPane({ eid, hosts, hostIds, preferredHostId, tab, onTab
   return (
     <div className={cx("split-left-pane", affected.length > 1 && "split-left-pane--switcher")}>
       {affected.length > 1 && (
-        <ChipSet role="group" aria-label="Host">
+        <ChipSet role="group" aria-label="Host" className="split-left-pane__hosts">
           {affected.map((h) => (
             <button
               key={h.id}
@@ -72,28 +72,31 @@ export function SplitLeftPane({ eid, hosts, hostIds, preferredHostId, tab, onTab
           ))}
         </ChipSet>
       )}
-      <div role="tablist" aria-label="Finding context" className="split-left-pane__tabs">
-        <TabMarker className={TAB_MARK} />
-        {TABS.map((t) => {
-          const disabled = t.id === "facts" && !active;
-          return (
-            // aria-disabled, not disabled: the tab stays focusable, so its reason shows from the keyboard too.
-            <Tooltip key={t.id} content={disabled ? "Pick an affected host to see its facts" : <span>{t.title}{t.id === "notes" && <span className="tooltip__key">N</span>}</span>}>
-              <button
-                role="tab"
-                type="button"
-                aria-selected={tab === t.id}
-                aria-disabled={disabled || undefined}
-                onClick={() => {
-                  if (!disabled) onTab(t.id);
-                }}
-                className="split-left-pane__tab"
-              >
-                {t.label}
-              </button>
-            </Tooltip>
-          );
-        })}
+      {/* The column's 36px bar: the workspace tabs, lined up with the editor's bar. */}
+      <div className="split-left-pane__bar">
+        <div role="tablist" aria-label="Finding context" className="split-left-pane__tabs">
+          <TabMarker className={TAB_MARK} />
+          {TABS.map((t) => {
+            const disabled = t.id === "facts" && !active;
+            return (
+              // aria-disabled, not disabled: the tab stays focusable, so its reason shows from the keyboard too.
+              <Tooltip key={t.id} content={disabled ? "Pick an affected host to see its facts" : <span>{t.title}{t.id === "notes" && <span className="tooltip__key">N</span>}</span>}>
+                <button
+                  role="tab"
+                  type="button"
+                  aria-selected={tab === t.id}
+                  aria-disabled={disabled || undefined}
+                  onClick={() => {
+                    if (!disabled) onTab(t.id);
+                  }}
+                  className="split-left-pane__tab"
+                >
+                  {t.label}
+                </button>
+              </Tooltip>
+            );
+          })}
+        </div>
       </div>
       <div
         ref={panelRef}

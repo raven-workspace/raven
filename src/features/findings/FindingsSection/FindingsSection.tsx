@@ -70,73 +70,76 @@ export function FindingsSection() {
   const names = (f: Finding) => f.hostIds.map((hid) => hostLabel(hosts.find((h) => h.id === hid))).join(", ");
 
   return (
-    <section aria-label="Findings" className="findings-section">
-      <div className="findings-section__header">
-        <h3 className={labelClass}>Findings <span className="findings-section__count">{sorted.length}</span></h3>
-        <Button variant="primary" onClick={() => setEditor({})}>Add finding</Button>
-      </div>
-
-      {sorted.length === 0 ? (
-        <EmptyState title="No findings yet" />
-      ) : (
-        // One grid for the header and the rows, so every column lines up with its name.
-        <div className="findings-section__table">
-          <div aria-hidden className={`findings-section__head ${labelClass}`}>
-            <span>Severity</span>
-            <span>Finding</span>
-            <span>Status</span>
-            <span className="findings-section__head-score">CVSS</span>
-            <span />
-          </div>
-          <ul className="findings-section__rows">
-            {sorted.map((f) => (
-              <li key={f.id} className="findings-section__row">
-                <span className="findings-section__severity"><SeverityChip severity={f.severity} /></span>
-                <span className="findings-section__main">
-                  {/* The title opens the finding: the whole name is the target, not only the pencil. */}
-                  <button
-                    type="button"
-                    data-testid="finding-title"
-                    title={f.title}
-                    onClick={() => openFinding(f)}
-                    className="findings-section__title"
-                  >
-                    {f.title}
-                  </button>
-                  {f.hostIds.length > 0 && (
-                    <span className="findings-section__hosts" title={names(f)}>
-                      <span className="findings-section__host">{hostLabel(hosts.find((h) => h.id === f.hostIds[0]))}</span>
-                      {f.hostIds.length > 1 && <span>{`+${f.hostIds.length - 1}`}</span>}
-                    </span>
-                  )}
-                </span>
-                {/* A draft is still unconfirmed, so it sits a step quieter than confirmed and reported. */}
-                <span className={f.status === "draft" ? "findings-section__status findings-section__status--draft" : "findings-section__status"}>{f.status}</span>
-                <span className="findings-section__score">{f.cvssScore !== null ? f.cvssScore.toFixed(1) : ""}</span>
-                {/* 28px buttons centred on the 20px first line. */}
-                <span className="findings-section__actions">
-                  <ActionCell>
-                    <IconButton icon={PencilSimple} label={`Edit ${f.title}`} onClick={() => openFinding(f)} />
-                    <IconButton icon={Trash} tone="destructive" label={`Delete ${f.title}`} onClick={() => setDeleting(f)} />
-                  </ActionCell>
-                </span>
-              </li>
-            ))}
-          </ul>
+    // One scroll pane for the whole page (design §5.1): two groups, Findings then Attempts; nothing is pinned.
+    <div role="region" aria-label="Findings and attempts" className="findings-section">
+      <section aria-label="Findings" className="findings-section__group">
+        <div className="findings-section__header">
+          <h3 className={labelClass}>Findings <span className="findings-section__count">{sorted.length}</span></h3>
+          <Button variant="primary" onClick={() => setEditor({})}>Add finding</Button>
         </div>
-      )}
 
-      {deleting && (
-        <ConfirmDelete
-          title={`Delete ${deleting.title}?`}
-          pending={remove.isPending}
-          error={remove.error?.message}
-          label="Delete finding"
-          onCancel={() => setDeleting(undefined)}
-          onConfirm={() => remove.mutate(deleting.id, { onSuccess: () => setDeleting(undefined) })}
-        />
-      )}
+        {sorted.length === 0 ? (
+          <EmptyState title="No findings yet" />
+        ) : (
+          // One grid for the header and the rows, so every column lines up with its name.
+          <div className="findings-section__table">
+            <div aria-hidden className={`findings-section__head ${labelClass}`}>
+              <span>Severity</span>
+              <span>Finding</span>
+              <span>Status</span>
+              <span className="findings-section__head-score">CVSS</span>
+              <span />
+            </div>
+            <ul className="findings-section__rows">
+              {sorted.map((f) => (
+                <li key={f.id} className="findings-section__row">
+                  <span className="findings-section__severity"><SeverityChip severity={f.severity} /></span>
+                  <span className="findings-section__main">
+                    {/* The title opens the finding: the whole name is the target, not only the pencil. */}
+                    <button
+                      type="button"
+                      data-testid="finding-title"
+                      title={f.title}
+                      onClick={() => openFinding(f)}
+                      className="findings-section__title"
+                    >
+                      {f.title}
+                    </button>
+                    {f.hostIds.length > 0 && (
+                      <span className="findings-section__hosts" title={names(f)}>
+                        <span className="findings-section__host">{hostLabel(hosts.find((h) => h.id === f.hostIds[0]))}</span>
+                        {f.hostIds.length > 1 && <span>{`+${f.hostIds.length - 1}`}</span>}
+                      </span>
+                    )}
+                  </span>
+                  {/* A draft is still unconfirmed, so it sits a step quieter than confirmed and reported. */}
+                  <span className={f.status === "draft" ? "findings-section__status findings-section__status--draft" : "findings-section__status"}>{f.status}</span>
+                  <span className="findings-section__score">{f.cvssScore !== null ? f.cvssScore.toFixed(1) : ""}</span>
+                  {/* 28px buttons centred on the 20px first line. */}
+                  <span className="findings-section__actions">
+                    <ActionCell>
+                      <IconButton icon={PencilSimple} label={`Edit ${f.title}`} onClick={() => openFinding(f)} />
+                      <IconButton icon={Trash} tone="destructive" label={`Delete ${f.title}`} onClick={() => setDeleting(f)} />
+                    </ActionCell>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {deleting && (
+          <ConfirmDelete
+            title={`Delete ${deleting.title}?`}
+            pending={remove.isPending}
+            error={remove.error?.message}
+            label="Delete finding"
+            onCancel={() => setDeleting(undefined)}
+            onConfirm={() => remove.mutate(deleting.id, { onSuccess: () => setDeleting(undefined) })}
+          />
+        )}
+      </section>
       <AttemptsList eid={id} onOpenEntry={() => void navigate(sectionPath(id, "log"))} />
-    </section>
+    </div>
   );
 }

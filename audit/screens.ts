@@ -903,6 +903,8 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.keyboard.press("Control+Shift+M");
     },
   },
+  // The Findings tab (design §5.1): findings and attempts in one scroll pane, ending 24 above the terminal.
+  { id: "workspace-findings", path: workspace(`${E}/s/findings`), ready: "role=region[name='Findings and attempts']", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-finding-tab", path: workspace(`${E}/f/f-3`), ready: "role=tab[name='SNMP community string public'][selected]", widths: [1100, 1440], setup: chromeReady },
   // The status bar (design §1.5–§1.7) on the exam sim, which has every cell: at 1100 the cells drop in their order.
   { id: "workspace-exam-host", path: workspace(EXAM_DC), ready: TIMEBOX, widths: [1100, 1440], setup: chromeReady },

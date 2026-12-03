@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { SCROLL_PANE } from "../../../ui/controlStyles";
-import { shortHostName, hostLabel } from "../../../lib/hostName";
 import { isDialogOpen, isFreeKey, isTypingTarget } from "../../../lib/keys";
 import { keyLabel, matches, SHORTCUTS } from "../../../lib/shortcuts";
 import type { Finding } from "../../../types/findings";
@@ -23,7 +21,8 @@ const isFlipChord = (e: KeyboardEvent) => matches(SHORTCUTS.flipSplit, e);
  * is on the right. A temporary mode, never a modal. The draft outlives closing (Esc, ×, H, navigating away) in
  * memory only, and comes back when the same finding (or "Add finding" on the same host) opens again.
  *
- * Narrow (below the host page's two-column width) one pane shows at a time and ⌘\ flips between them.
+ * Laid out like the host page (design §5.1): two columns with a hairline between them, each a 36px bar over its own
+ * scroll pane. Narrow (below the host page's two-column width) one pane shows at a time and ⌘\ flips between them.
  */
 export function FindingSplit({ eid, hostId, edit, onClose }: {
   eid: string;
@@ -109,7 +108,6 @@ export function FindingSplit({ eid, hostId, edit, onClose }: {
   };
 
   const allHosts = hosts.data ?? [];
-  const pageHost = allHosts.find((h) => h.id === hostId);
   const discard = () => {
     useFindingDraftStore.getState().drop(key);
     onClose();
@@ -149,9 +147,10 @@ export function FindingSplit({ eid, hostId, edit, onClose }: {
           onPick={(id) => setD((p) => (p.stepEntryIds.includes(id) ? p : { ...p, stepEntryIds: [...p.stepEntryIds, id] }))}
         />
       </section>
+      <div aria-hidden className="finding-split__rule" />
       <section
         aria-label="Finding"
-        className={`finding-split__editor ${SCROLL_PANE}`}
+        className="finding-split__editor"
       >
         <FindingEditor
           eid={eid}
@@ -159,7 +158,6 @@ export function FindingSplit({ eid, hostId, edit, onClose }: {
           servicesByHost={servicesByHost}
           servicesError={servicesQ.error?.message}
           edit={finding}
-          hostName={pageHost ? shortHostName(hostLabel(pageHost)) : undefined}
           draft={d}
           base={base}
           update={setD}

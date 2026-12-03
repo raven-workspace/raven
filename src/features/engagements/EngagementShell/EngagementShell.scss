@@ -31,6 +31,15 @@
     padding: var(--space-xl);
   }
 
+  // Workspace pages that scroll inside their own panes, flush to the terminal (the Findings tab, a finding): no padding
+  // at the foot and no scroll of their own; the panes keep 24 at their foot.
+  .engagement-shell__main--flush {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    padding-bottom: 0;
+    overflow: hidden;
+  }
+
   // Not found, loading and error states.
   .engagement-shell__state {
     padding: var(--space-xl) var(--space-2xl);
