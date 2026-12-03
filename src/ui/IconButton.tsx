@@ -1,4 +1,4 @@
-import type { Icon } from "@phosphor-icons/react";
+import type { Icon, IconWeight } from "@phosphor-icons/react";
 import type { ButtonHTMLAttributes } from "react";
 import { cx } from "../lib/cx";
 import type { Keys } from "../lib/shortcuts";
@@ -13,6 +13,8 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   shortcut?: Keys;
   tone?: "default" | "destructive";
   active?: boolean;
+  /** The glyph's weight: regular, or fill for a state the icon itself shows (the status bar's Bell while unread). */
+  weight?: IconWeight;
   /** Where the tooltip opens; above by default (the rail's open to the right). */
   tooltipSide?: "top" | "right" | "bottom" | "left";
 }
@@ -23,6 +25,7 @@ export function IconButton({
   shortcut,
   tone = "default",
   active,
+  weight = "regular",
   tooltipSide,
   type = "button",
   className,
@@ -45,7 +48,7 @@ export function IconButton({
         className={cx("icon-button", tone === "destructive" && "icon-button--destructive", className)}
         {...rest}
       >
-        <Glyph size={16} weight="regular" aria-hidden />
+        <Glyph size={16} weight={weight} aria-hidden />
       </button>
     </Tooltip>
   );

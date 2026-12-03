@@ -1,0 +1,139 @@
+@use "@/styles/abstracts" as *;
+
+// Notifications (design spec §1.5, cell 10): the Bell at the status bar's right end, the toast above it and the popover
+// that opens in the toast's place. Both sit 8px over the status bar at the frame's right, right edges aligned.
+@layer features {
+  // 16 from the Timebox (the bar's 24 gap, less 8), its glyph 4 past the bar's 8px right padding.
+  // Its resting colours apply only while it is neither hovered nor open, so IconButton's hover (--surface-hi, --fg)
+  // still brightens the glyph, as every other icon button's does.
+  .notifications-bell {
+    margin: 0 calc(var(--space-xs) * -1) 0 calc(var(--space-sm) * -1);
+
+    &:not([data-state="open"], :hover) {
+      color: var(--muted);
+    }
+
+    &.notifications-bell--unread:not([data-state="open"], :hover) {
+      color: var(--accent);
+    }
+  }
+
+  // Pressed while its popover is open.
+  .notifications-bell[data-state="open"] {
+    background-color: var(--surface-hi);
+    color: var(--fg);
+  }
+
+  // The place the toast and the popover share, in the status bar's cell: a point 8px over the bar, 8px in from the
+  // frame's right. The popover opens above it, its right edge on it.
+  .notifications__place {
+    position: absolute;
+    right: var(--space-sm);
+    bottom: calc(100% + var(--space-sm));
+    width: 0;
+    height: 0;
+  }
+
+  .notice-toast,
+  .notifications {
+    z-index: var(--z-popover);
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background-color: var(--surface);
+    box-shadow: var(--shadow-popover);
+  }
+
+  // Icon and text, then one track per action (Undo; Edit and Retake to come), then X.
+  .notice-toast {
+    position: absolute;
+    right: var(--space-sm);
+    bottom: calc(100% + var(--space-sm));
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    grid-auto-columns: max-content;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: var(--space-sm);
+    max-width: 28rem;
+    padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
+    white-space: nowrap;
+  }
+
+  .notice-toast__text {
+    @include type(meta);
+    @include truncate;
+    color: var(--muted-2);
+  }
+
+  .notice-toast__icon--accent {
+    color: var(--accent);
+  }
+
+  .notice-toast__icon--muted {
+    color: var(--muted);
+  }
+
+  .notifications {
+    display: grid;
+    gap: var(--space-xs);
+    width: 400px;
+    padding: var(--space-sm);
+    outline: none;
+  }
+
+  .notifications__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: center;
+    min-height: 28px;
+    padding-left: var(--space-sm);
+  }
+
+  // The three most recent, newest first, 4 apart, no lines between.
+  .notifications__list {
+    display: grid;
+    gap: var(--space-xs);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  // Icon, the text over when, then one track per action.
+  .notice-row {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    grid-auto-columns: max-content;
+    grid-auto-flow: column;
+    align-items: start;
+    gap: var(--space-sm);
+    padding: 6px var(--space-xs) 6px var(--space-sm);
+  }
+
+  .notice-row__icon {
+    margin-top: 1px;
+  }
+
+  .notice-row__icon--accent {
+    color: var(--accent);
+  }
+
+  .notice-row__icon--muted {
+    color: var(--muted);
+  }
+
+  .notice-row__body {
+    display: grid;
+    min-width: 0;
+  }
+
+  .notice-row__text {
+    @include type(meta);
+    @include truncate;
+    color: var(--fg-2);
+  }
+
+  .notice-row__when {
+    @include type(meta);
+    color: var(--faint);
+  }
+}

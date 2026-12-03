@@ -606,6 +606,18 @@ const TIMEBOX = ".status-bar >> role=group[name='Timebox']";
 /** The chrome bar, ready once the Engagement picker shows its value. */
 const chromeReady = (page: Page) => page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
 
+/** Opens the terminal panel and runs `nmap` in the audit session, which Capture files: its marks and its toast show. */
+async function captureNmap(page: Page) {
+  await chromeReady(page);
+  await focusBody(page);
+  await page.keyboard.press("Control+Backquote");
+  await page.locator(".terminal-view .xterm").waitFor();
+  await page.keyboard.type("nmap -sC -sV -p- 10.10.20.15");
+  await page.keyboard.press("Enter");
+  await page.locator(".terminal-view__mark").first().waitFor();
+  await page.locator(".notice-toast").waitFor();
+}
+
 /**
  * A log entry tab screen (`workspace-log-entry-<name>`, `-terminal` with the terminal panel open): L from the host page,
  * the paste area focused, then `fill` pastes or types into it.
@@ -755,18 +767,23 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.locator(".terminal-view .xterm").waitFor();
     },
   },
-  // Capture's feedback in the pane (design §2.3, RAV-130): `nmap` in the audit session prints a canned scan of the
-  // web host, which Capture files, so its output rows carry the 2px accent mark and the capture notice sits under them.
+  // Capture's feedback (design §2.3, RAV-130): `nmap` in the audit session prints a canned scan of the web host, which
+  // Capture files, so its output rows carry the 2px accent mark, and its notice toasts above the status bar's Bell
+  // (§1.5, cell 10; RAV-217), held under the pointer so it outlasts its 5s. Artboard: First-version.
   {
-    id: "workspace-terminal-captured", path: workspace(H), ready: ".terminal-view .capture-notice", widths: [1100, 1440],
+    id: "workspace-terminal-captured", path: workspace(H), ready: ".notice-toast", widths: [1100, 1440],
     setup: async (page) => {
-      await chromeReady(page);
-      await focusBody(page);
-      await page.keyboard.press("Control+Backquote");
-      await page.locator(".terminal-view .xterm").waitFor();
-      await page.keyboard.type("nmap -sC -sV -p- 10.10.20.15");
-      await page.keyboard.press("Enter");
-      await page.locator(".terminal-view__mark").first().waitFor();
+      await captureNmap(page);
+      await page.locator(".notice-toast").hover();
+    },
+  },
+  // The Bell open (§1.5, cell 10; RAV-217): after the capture above, a click on the Bell opens Notifications, which
+  // marks it read and presses the Bell. Artboard: Notifications.
+  {
+    id: "workspace-notifications", path: workspace(H), ready: "role=dialog[name='Notifications']", widths: [1100, 1440],
+    setup: async (page) => {
+      await captureNmap(page);
+      await page.getByRole("button", { name: /^Notifications/ }).click();
     },
   },
   // The mismatch notice (RAV-138): a session pinned to the web host, then fs01 made Target from the Explorer. fs01 has

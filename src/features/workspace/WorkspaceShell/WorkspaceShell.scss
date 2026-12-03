@@ -108,7 +108,9 @@
   }
 
   // The status bar (StatusBar) draws its own top border.
+  // Positioned: the Bell's toast and popover place (Notifications) sits just above it.
   .workspace-shell__status {
+    position: relative;
     display: grid;
     min-width: 0;
     min-height: 0;

@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { api } from "../../../lib/api";
 import { onLockedError, reportError } from "../../../lib/lockSignal";
 import { useCaptureStore } from "../../capture/useCaptureStore";
+import { useNotificationStore } from "../../workspace/useNotificationStore";
 import { useSaveSummaryStore } from "../../capture/useSaveSummaryStore";
 import { useLogEntryStore } from "../../capture/useLogEntryStore";
 import { useCredPickStore } from "../../checklist/credPick";
@@ -138,6 +139,8 @@ export function VaultGate({ children, chrome = "title-bar" }: { children: ReactN
     useSaveSummaryStore.getState().close();
     // What Capture filed names engagement entries too.
     useCaptureStore.getState().reset();
+    // And so do the notices about it (the status bar's Bell).
+    useNotificationStore.getState().reset();
     // Finding drafts too: they live in memory only and never outlive the session.
     useFindingDraftStore.getState().clearAll();
     // Which credential fills commands is session state too.

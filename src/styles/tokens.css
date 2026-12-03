@@ -24,6 +24,9 @@
   --accent: #c6ff00;
   --warn: #e0a030;
 
+  /* What lifts a popover or toast off the page (the hand-off's raven-tokens.css). */
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.6);
+
   /* Spacing (DESIGN.md: a 4px base, steps of 4, 8, 12, 16, 24 and 32; nothing else). */
   --space-xs: 0.25rem;
   --space-sm: 0.5rem;
