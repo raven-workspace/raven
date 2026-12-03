@@ -38,7 +38,8 @@
   background: var(--page-paper);
   color: var(--page-ink);
   font-family: var(--page-sans);
-  font-size: 14px;
+  /* The body size the sheet is scaled from (EDITOR_BODY_PX, typst.ts): one value sets both. */
+  font-size: var(--sheet-body);
   line-height: 22px;
 }
 

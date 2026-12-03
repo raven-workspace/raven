@@ -137,7 +137,7 @@ export const PAGE = { paper: "us-letter", widthIn: 8.5, marginXMm: 22, marginTop
 const PT_PER_IN = 72;
 const MM_PER_IN = 25.4;
 
-/** The editor's body size: page.css sets the page's text at 14px. */
+/** The editor's body size: page.css sets the page's text from it (`--sheet-body`, SHEET_STYLE). */
 export const EDITOR_BODY_PX = 14;
 
 /** The editor's sheet in whole px (design spec §5.7, Page): the printed page scaled so its body is the editor's. */

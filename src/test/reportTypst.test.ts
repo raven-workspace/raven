@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { GARNET_HOST, garnetFixtures } from "../audit/examFixtures";
 import { buildPlainTarget, keptFromReport, targetNumbers, type ReportNode } from "../engines/report";
-import { EXPORT_TEMPLATE, inline, pageTypst, PAGE, printedDate, reportTypst, sheetGeometry, typstString, withoutEmptySections, type ExportFront } from "../engines/report/typst";
+import { readFileSync } from "node:fs";
+import { SHEET_STYLE } from "../features/report/editor/sheet";
+import { EDITOR_BODY_PX, EXPORT_TEMPLATE, inline, pageTypst, PAGE, printedDate, reportTypst, sheetGeometry, typstString, withoutEmptySections, type ExportFront } from "../engines/report/typst";
 
 const text = (t: string, marks: { type: string; attrs?: Record<string, unknown> }[] = []): ReportNode => ({ type: "text", text: t, ...(marks.length ? { marks } : {}) });
 const para = (...content: ReportNode[]): ReportNode => ({ type: "paragraph", content });
@@ -132,5 +134,10 @@ describe("the editor's sheet is the printed page (design spec §5.7, Page)", () 
 
   it("draws it at 1.4px a point: 857 wide, 87 margins, 94 at the bottom as drawn, a 683 measure", () => {
     expect(sheetGeometry()).toEqual({ width: 857, marginX: 87, marginTop: 87, marginBottom: 94, measure: 683 });
+  });
+
+  it("sets the page's body from the same size the sheet is scaled from", () => {
+    expect((SHEET_STYLE as Record<string, string>)["--sheet-body"]).toBe(`${EDITOR_BODY_PX}px`);
+    expect(readFileSync("src/features/report/page.css", "utf8")).toMatch(/\.report-page \{[^}]*font-size: var\(--sheet-body\);/);
   });
 });
