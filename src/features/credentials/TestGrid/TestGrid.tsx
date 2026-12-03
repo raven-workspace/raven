@@ -9,7 +9,7 @@ import { Trash } from "@phosphor-icons/react";
 import { ConfirmDelete } from "../../checklist/ConfirmDelete/ConfirmDelete";
 import { useForgetTried } from "../queries";
 import { CellPopover } from "../CellPopover/CellPopover";
-import { revealRow } from "../../../lib/revealRow";
+import { useRevealSelected } from "../useRevealSelected";
 import { MaskedSecret } from "../MaskedSecret/MaskedSecret";
 import { hostLabel } from "../../../lib/hostName";
 import { cx } from "../../../lib/cx";
@@ -129,32 +129,23 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
     return () => window.removeEventListener("resize", measure);
   });
   // Snap proximity does not re-run when the scroller itself resizes (the dock folding): realign a row cut by the header.
-  // The box follows the editor's room (design spec §2.9): when it shrinks back, the selected row stays in view.
+  // Declared before useRevealSelected, so its observer realigns first and the selected row is revealed after.
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      const thead = el.querySelector("thead");
-      const head = thead?.getBoundingClientRect().bottom ?? 0;
+      const head = el.querySelector("thead")?.getBoundingClientRect().bottom ?? 0;
       const cut = [...el.querySelectorAll("tbody tr")].find((tr) => {
         const r = tr.getBoundingClientRect();
         return r.top < head - 0.5 && r.bottom > head + 0.5;
       });
       if (cut) el.scrollTop += cut.getBoundingClientRect().top - head;
-      const selectedRow = el.querySelector("tr[aria-selected='true']");
-      if (selectedRow) revealRow(el, selectedRow, thead?.getBoundingClientRect().height ?? 0);
     });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // The selected row stays in view inside the grid's own scroller (never the page): on mount and when the selection moves.
-  const selectable = !!onSelect;
-  useEffect(() => {
-    if (!selectable || !selectedId) return;
-    const box = scroller.current;
-    const row = box?.querySelector("tr[aria-selected='true']");
-    if (box && row) revealRow(box, row, box.querySelector("thead")?.getBoundingClientRect().height ?? 0);
-  }, [selectable, selectedId]);
+  // The selected row stays in view below the sticky header: when the selection moves, and when the box shrinks back.
+  useRevealSelected(() => scroller.current, onSelect ? selectedId : undefined, (el) => el.querySelector("thead")?.getBoundingClientRect().height ?? 0);
   const [open, setOpen] = useState<{ credId: string; hostId: string; service: SprayService }>();
   const rows = useMemo(() => creds.filter(isSprayable), [creds]);
   const triedList = useMemo(() => triedRows(tried), [tried]);
@@ -303,11 +294,11 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
                 <tr key={t.key} data-tried="" className="test-grid__row test-grid__row--tried">
                   <th scope="row" className="test-grid__row-head">
                     <div className="test-grid__tried-name" title={who}>{t.username}</div>
-                    <div data-testid="tried-secret" className="test-grid__tried-secret">
+                    <div data-testid="tried-secret">
                       {t.kind === "hash" ? (
                         <span className="test-grid__tried-hash" aria-label={`tried hash for ${who}`}>{truncatedHash(t.secret)}</span>
                       ) : (
-                        <MaskedSecret secret={t.secret} label={`secret tried for ${who}`} />
+                        <MaskedSecret fit secret={t.secret} label={`secret tried for ${who}`} />
                       )}
                     </div>
                     <div className="test-grid__tried-foot">

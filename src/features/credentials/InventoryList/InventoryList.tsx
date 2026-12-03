@@ -1,11 +1,11 @@
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent } from "react";
 import { credName, identifyHash, isMachineAccount, isOwnerless, overallState, scopeLabel, usernameLabel, type OverallState } from "../../../engines/credentials/index";
 import type { AccessGrant, CredAttempt, Credential, Username } from "../../../types/credentials";
 import type { Host } from "../../../types/host";
 import type { Service } from "../../../types/service";
 import { Chip, labelClass } from "../../../ui/index";
 import { cx } from "../../../lib/cx";
-import { revealRow } from "../../../lib/revealRow";
+import { useRevealSelected } from "../useRevealSelected";
 import { ScrollArea } from "../../../ui/shadcn/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "../../../ui/shadcn/toggle-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../ui/shadcn/table";
@@ -144,23 +144,8 @@ export function InventoryList({ eid, creds, all, hosts, servicesByHost, attempts
   onSelect: (id: string) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
-  // The selected row stays in view inside the list's own scroller (never the page): when the selection moves, and when
-  // the list shrinks back with the editor's room (design spec §2.9).
-  useEffect(() => {
-    const row = root.current?.querySelector("tr[aria-selected='true']");
-    const viewport = root.current?.closest<HTMLElement>("[data-slot=scroll-area-viewport]");
-    if (selectedId && row && viewport) revealRow(viewport, row);
-  }, [selectedId]);
-  useEffect(() => {
-    const viewport = root.current?.closest<HTMLElement>("[data-slot=scroll-area-viewport]");
-    if (!viewport) return;
-    const ro = new ResizeObserver(() => {
-      const row = root.current?.querySelector("tr[aria-selected='true']");
-      if (row) revealRow(viewport, row);
-    });
-    ro.observe(viewport);
-    return () => ro.disconnect();
-  }, []);
+  // The selected row stays in view inside the list's own scroller: when the selection moves, and when it shrinks back.
+  useRevealSelected(() => root.current?.closest<HTMLElement>("[data-slot=scroll-area-viewport]"), selectedId);
   const people = creds.filter((c) => !isMachineAccount(c));
   const ctx = { all, hosts, servicesByHost, attempts, selectedId, onSelect, root };
   const groups: { kind: InventoryKind; label: string; creds: Credential[]; crack?: boolean; typed?: boolean }[] = [
