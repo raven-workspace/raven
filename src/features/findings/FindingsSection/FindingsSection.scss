@@ -4,15 +4,19 @@
 // a heading row with the list 8 under it. The Findings group is one grid for the column names and the rows.
 @layer features {
   // With .scroll-pane, pulled out over the page padding by the pane's own 4 (top, left) and 12 (right), so the content
-  // sits where the artboard draws it while focus rings and the overlay scrollbar keep their room. 24 at the foot when
-  // the page runs flush to the terminal (--flush-foot, EngagementShell).
+  // sits where the artboard draws it while focus rings and the overlay scrollbar keep their room.
   .findings-section {
     display: grid;
     align-content: start;
     gap: var(--space-2xl);
     height: calc(100% + var(--space-xs));
     margin: calc(var(--space-xs) * -1) calc(var(--space-md) * -1) 0 calc(var(--space-xs) * -1);
-    padding-bottom: var(--flush-foot, 0);
+    padding-bottom: 0;
+  }
+
+  // 24 at the foot where the page runs flush to the terminal (EngagementShell's flush main, so two classes).
+  .engagement-shell__main--flush .findings-section {
+    padding-bottom: var(--space-xl);
   }
 
   .findings-section__group {

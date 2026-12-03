@@ -43,15 +43,20 @@
     }
   }
 
-  // With .scroll-pane: 16 under the bar, 4 at the right (the pane's 4 at the left keeps focus rings), and 24 at the foot
-  // when the page runs flush to the terminal (--flush-foot, EngagementShell).
+  // With .scroll-pane: 16 under the bar, 4 at the right (the pane's 4 at the left keeps focus rings).
   .finding-editor__body {
     display: grid;
     align-content: start;
     gap: var(--space-xl);
     padding-top: var(--space-lg);
     padding-right: var(--space-xs);
-    padding-bottom: var(--flush-foot, 0);
+    padding-bottom: 0;
+  }
+
+  // 24 at the foot where the page runs flush to the terminal (EngagementShell's flush main, so two classes); under a
+  // padded main (the host page) the main's own 24 is the foot.
+  .engagement-shell__main--flush .finding-editor__body {
+    padding-bottom: var(--space-xl);
   }
 
   .finding-editor__pair {

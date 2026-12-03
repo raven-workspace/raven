@@ -88,15 +88,19 @@
     }
   }
 
-  // The tab panel (with .scroll-pane): 4 at the right, and 24 at its foot when the page runs flush to the terminal
-  // (--flush-foot, EngagementShell). LogEntryRow's container queries read the ctx container.
+  // The tab panel (with .scroll-pane): 4 at the right. LogEntryRow's container queries read the ctx container.
   .split-left-pane__panel {
     container-type: inline-size;
     container-name: ctx;
     display: grid;
     grid-template-rows: minmax(min-content, 1fr);
     padding-right: var(--space-xs);
-    padding-bottom: var(--flush-foot, 0);
+    padding-bottom: 0;
+  }
+
+  // 24 at the foot where the page runs flush to the terminal (EngagementShell's flush main, so two classes).
+  .engagement-shell__main--flush .split-left-pane__panel {
+    padding-bottom: var(--space-xl);
   }
 
   .split-left-pane__hint {
