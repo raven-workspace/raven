@@ -1,0 +1,81 @@
+@use "@/styles/abstracts" as *;
+
+// The settings switch (design §6.2, reused by §6.4 Dual-homed): the Settings and Host-add artboards' row.
+@layer components {
+  // Switch, then label 12 to its right; the note under the label, 4 below and aligned to its left edge.
+  .switch-row {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-md);
+    row-gap: var(--space-xs);
+  }
+
+  // Track 32×18, radius full, a 1px --line-strong hairline on --surface-hi.
+  .switch {
+    position: relative;
+    width: 32px;
+    height: 18px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-full);
+    background-color: var(--surface-hi);
+    cursor: default;
+    transition-property: background-color, border-color;
+    transition-timing-function: ease;
+    transition-duration: var(--duration-switch);
+
+    &[aria-checked="true"] {
+      border-color: var(--accent);
+      background-color: var(--accent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-property: none;
+    }
+  }
+
+  // Knob 12 in --muted, 2 from the left; on, #000 slid 14 right.
+  .switch__knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: var(--radius-full);
+    background-color: var(--muted);
+    transition-property: transform, background-color;
+    transition-timing-function: ease;
+    transition-duration: var(--duration-switch);
+
+    .switch[aria-checked="true"] > & {
+      transform: translateX(14px);
+      background-color: var(--bg);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-property: none;
+    }
+  }
+
+  // Body --fg-2. The 2px of padding the negative margin takes back make the label 24 tall to the pointer without
+  // moving the row, so the switch and its label together meet the 24px target the audit asks of controls.
+  .switch-row__label {
+    margin-block: -2px;
+    padding-block: 2px;
+    @include type(body);
+    color: var(--fg-2);
+    cursor: default;
+  }
+
+  .switch-row__note {
+    grid-column: 2;
+    @include type(meta);
+    color: var(--muted);
+    text-wrap: pretty;
+  }
+}

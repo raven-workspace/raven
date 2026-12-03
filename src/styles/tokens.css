@@ -43,6 +43,8 @@
   --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
   --duration-turn: 150ms;
   --duration-glide: 180ms;
+  /* A switch's knob sliding and its track filling (design §6.2). */
+  --duration-switch: 120ms;
 
   /* Stacking, by role. */
   --z-drawer: 30;

@@ -83,6 +83,13 @@ export function collectUxIssues(): RawIssue[] {
     return false;
   };
 
+  /** The box around several elements' boxes: what the pointer can hit when any of them flips one control. */
+  const union = (els: Element[]): { width: number; height: number } => {
+    const rs = els.map((e) => e.getBoundingClientRect());
+    const left = Math.min(...rs.map((b) => b.left));
+    const top = Math.min(...rs.map((b) => b.top));
+    return { width: Math.max(...rs.map((b) => b.right)) - left, height: Math.max(...rs.map((b) => b.bottom)) - top };
+  };
   const px = (v: number) => `${Math.round(v * 10) / 10}px`;
   const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE"]);
 
@@ -210,7 +217,9 @@ export function collectUxIssues(): RawIssue[] {
   for (const el of Array.from(document.body.querySelectorAll(INTERACTIVE)).filter(isVisible)) {
     // A checkbox or radio inside its <label> is clicked through the label: the label is the target.
     const owner = el.matches('input[type="checkbox"], input[type="radio"]') ? el.closest("label") : null;
-    const r = (owner ?? el).getBoundingClientRect();
+    // A switch (src/ui Switch) is clicked through its label beside it too: the target is the two together.
+    const labels = el.matches('button[role="switch"]') ? Array.from((el as HTMLButtonElement).labels) : [];
+    const r = labels.length > 0 ? union([el, ...labels]) : (owner ?? el).getBoundingClientRect();
     if ((r.width >= 24 && r.height >= 24) || allowed(el, "small-target")) continue;
     if (el.tagName === "A" && style(el).display.startsWith("inline") && ownText(el.parentElement ?? el) !== "") {
       const inRunningText = Array.from(el.parentElement?.childNodes ?? []).some(
