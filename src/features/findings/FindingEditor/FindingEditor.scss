@@ -43,14 +43,13 @@
     }
   }
 
-  // With .scroll-pane: 16 under the bar, 24 at the foot. Pulled out by the pane's side padding, less 4 on the right, so
-  // the fields line up with the bar while focus rings keep their room.
+  // With .scroll-pane: 16 under the bar, 24 at the foot, 4 at the right (the pane's 4 at the left keeps focus rings).
   .finding-editor__body {
     display: grid;
     align-content: start;
     gap: var(--space-xl);
-    margin-inline: calc(var(--space-xs) * -1) calc(var(--space-sm) * -1);
     padding-top: var(--space-lg);
+    padding-right: var(--space-xs);
     padding-bottom: var(--space-xl);
   }
 

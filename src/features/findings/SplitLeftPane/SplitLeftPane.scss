@@ -109,14 +109,13 @@
     }
   }
 
-  // The tab panel (with .scroll-pane), 24 at its foot, pulled out by the pane's side padding (less 4 on the right) so the
-  // rows line up with the bar. LogEntryRow's container queries read the ctx container.
+  // The tab panel (with .scroll-pane): 24 at its foot, 4 at the right. LogEntryRow's container queries read the ctx container.
   .split-left-pane__panel {
     container-type: inline-size;
     container-name: ctx;
     display: grid;
     grid-template-rows: minmax(min-content, 1fr);
-    margin-inline: calc(var(--space-xs) * -1) calc(var(--space-sm) * -1);
+    padding-right: var(--space-xs);
     padding-bottom: var(--space-xl);
   }
 
