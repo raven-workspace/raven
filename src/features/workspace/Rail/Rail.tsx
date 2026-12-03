@@ -110,9 +110,9 @@ function Slot({ view, current, icon, label, keys, onClick, expanded, needsEngage
  * what its key does: the sections navigate, A, M, P and N open or focus their tab, and Explorer toggles the Explorer
  * as ⌘B does. Terminals shows and hides the terminal panel, as ^` does.
  *
- * With no engagement open (the Engagements view, design §4.1) there is no current-view bar, and the engagement items
- * (Explorer, Terminals, the sections, Field notes) are disabled; the mark, Arsenal, Payloads, Manual and the app group
- * stay live.
+ * With no engagement open (the Engagements view, design §4.1) there is no current-view bar, and every view is disabled,
+ * Arsenal, Payloads and Manual included (owner, 2026-12-02: there is nothing for them to show, which overrides the
+ * artboard's live Payloads); only the mark and the app group stay live.
  */
 export function Rail({ engagementId }: { engagementId?: string }) {
   const navigate = useNavigate();
@@ -185,9 +185,9 @@ export function Rail({ engagementId }: { engagementId?: string }) {
           />
         ))}
         <Slot view="notes" current={current} icon={NotePencil} label="Field notes" keys="N" needsEngagement={home} onClick={openNotes} />
-        <Slot view="arsenal" current={current} icon={Stack} label="Arsenal" keys="A" onClick={() => openReference("arsenal")} />
-        <Slot view="payloads" current={current} icon={Package} label="Payloads" keys="P" onClick={() => openReference("payloads")} />
-        <Slot view="manual" current={current} icon={BookOpenText} label="Manual" keys="M" onClick={() => openReference("manual")} />
+        <Slot view="arsenal" current={current} icon={Stack} label="Arsenal" keys="A" needsEngagement={home} onClick={() => openReference("arsenal")} />
+        <Slot view="payloads" current={current} icon={Package} label="Payloads" keys="P" needsEngagement={home} onClick={() => openReference("payloads")} />
+        <Slot view="manual" current={current} icon={BookOpenText} label="Manual" keys="M" needsEngagement={home} onClick={() => openReference("manual")} />
       </div>
       <div className="rail__app">
         <TitleBarShortcuts everywhere={EVERYWHERE} place="rail" />

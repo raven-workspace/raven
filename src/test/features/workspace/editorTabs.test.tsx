@@ -258,14 +258,13 @@ describe("drawers become tabs", () => {
     expect(document.activeElement).toHaveAttribute("id", "arsenal-search");
   });
 
-  it("from the Dashboard the Arsenal is a full page with no tabs", async () => {
+  it("at home A, P and M open nothing: the Engagements view stays (owner, 2026-12-02; design §4.1)", async () => {
     const user = userEvent.setup();
     await mount("/");
     await screen.findByRole("button", { name: "Search hosts, notes and commands" });
-    await user.keyboard("a");
-    await screen.findByRole("main", { name: "Arsenal" });
-    expect(nav.path).toBe("/arsenal");
-    expect(screen.queryByRole("tablist", { name: "Open editors" })).toBeNull();
+    for (const key of ["a", "p", "m"]) await user.keyboard(key);
+    expect(nav.path).toBe("/");
+    expect(screen.queryByRole("main", { name: "Arsenal" })).toBeNull();
   });
 });
 

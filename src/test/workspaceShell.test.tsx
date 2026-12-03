@@ -268,16 +268,16 @@ describe("the rail (design §1.2)", () => {
 describe("the rail at home (design §4.1)", () => {
   const rail = () => screen.getByRole("navigation", { name: "Workspace" });
   const where = () => screen.getByTestId("where").textContent;
-  const ENGAGEMENT_ITEMS = ["Explorer", "Terminals", "Board", "Log", "Credentials", "Findings", "Network", "Engagement checklist", "Field notes"];
+  const ENGAGEMENT_ITEMS = [
+    "Explorer", "Terminals", "Board", "Log", "Credentials", "Findings", "Network", "Engagement checklist", "Field notes",
+    "Arsenal", "Payloads", "Manual",
+  ];
 
-  it("disables the engagement items, with no current view, and keeps the rest live", () => {
+  it("disables every view, Arsenal, Payloads and Manual included, with no current view; the app group stays live", () => {
     renderAt("/");
     const buttons = within(rail()).getAllByRole("button");
     expect(buttons.map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-disabled")])).toEqual([
       ...ENGAGEMENT_ITEMS.map((item) => [`${item}: open an engagement first`, "true"]),
-      ["Arsenal", null],
-      ["Payloads", null],
-      ["Manual", null],
       ["Shortcuts", null],
       ["Lock", null],
       ["Settings", null],
@@ -305,10 +305,17 @@ describe("the rail at home (design §4.1)", () => {
     expect(useExplorerStore.getState().open).toBe(explorer);
   });
 
-  it("the number keys do nothing", async () => {
+  it("the number keys and A, P and M do nothing", async () => {
     renderAt("/");
-    await userEvent.keyboard("1");
-    await userEvent.keyboard("6");
+    for (const key of ["1", "6", "a", "p", "m"]) await userEvent.keyboard(key);
+    expect(where()).toBe("/");
+  });
+
+  it("Arsenal, Payloads and Manual don't open from the rail", async () => {
+    renderAt("/");
+    for (const page of ["Arsenal", "Payloads", "Manual"]) {
+      await userEvent.click(within(rail()).getByRole("button", { name: `${page}: open an engagement first` }));
+    }
     expect(where()).toBe("/");
   });
 
