@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -325,7 +325,7 @@ describe("Explorer tree (design §1.4)", () => {
     expect(localStorage.getItem(EXPLORER_KEY)).toBe("0");
     await user.keyboard("{Meta>}n{/Meta}");
     expect(useExplorerStore.getState().addingHost).toBe(true);
-    useExplorerStore.getState().setAddingHost(false);
+    act(() => useExplorerStore.getState().setAddingHost(false));
     await user.keyboard("{Meta>}b{/Meta}");
     expect(await screen.findByRole("complementary", { name: "Explorer" })).toBeInTheDocument();
     expect(localStorage.getItem(EXPLORER_KEY)).toBe("1");
@@ -389,6 +389,10 @@ describe("Add menu (design §1.4, §3.5 question 17)", () => {
     await user.click(menuItem(/^Host/));
     expect(screen.queryByRole("menu")).toBeNull();
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    // Closing the dialog gives focus back to the Plus.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(async () => expect(await plus()).toHaveFocus());
   });
 
   it("Note, Finding and Log entry go on the Target host", async () => {
@@ -441,6 +445,20 @@ describe("Add menu (design §1.4, §3.5 question 17)", () => {
     await user.keyboard("{Meta>}n{/Meta}");
     expect(screen.queryByRole("menu")).toBeNull();
     expect(useExplorerStore.getState().addingHost).toBe(true);
+  });
+});
+
+describe("the Add host dialog gives focus back as it closes", () => {
+  it("to the tree row ⌘N was pressed on", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/s/credentials");
+    const forge = await host("forge");
+    forge.focus();
+    await user.keyboard("{Meta>}n{/Meta}");
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(forge).toHaveFocus());
   });
 });
 

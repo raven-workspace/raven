@@ -67,7 +67,7 @@ export function AddMenu({ engagementId, selected }: { engagementId: string; sele
   };
   const addHost = () =>
     pick(() => {
-      // Focus goes back to the Plus first, so the dialog gives it back there when it closes.
+      // Focus goes back to the Plus first, so closing the dialog gives it back there (WorkspaceShell).
       plus.current?.focus();
       useExplorerStore.getState().setAddingHost(true);
     });
