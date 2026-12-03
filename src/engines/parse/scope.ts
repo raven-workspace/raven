@@ -1,6 +1,7 @@
 const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
 
-function ipToInt(ip: string): number | null {
+/** An IPv4 address as an unsigned 32-bit number; null when it is not one. */
+export function ipToInt(ip: string): number | null {
   const m = IPV4.exec(ip);
   if (!m) return null;
   let n = 0;
@@ -12,7 +13,8 @@ function ipToInt(ip: string): number | null {
   return n >>> 0;
 }
 
-function parseCidr(entry: string): { base: number; mask: number } | null {
+/** An IPv4 address or CIDR as its network base and mask (a bare address is a /32); null when it is neither. */
+export function parseCidr(entry: string): { base: number; mask: number } | null {
   const [addr, bits, extra] = entry.split('/');
   if (extra !== undefined) return null;
   const base = ipToInt(addr);

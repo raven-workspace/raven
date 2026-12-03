@@ -1,38 +1,64 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
-import { buildPath, type NetworkPath } from "../../../engines/network/path";
-import { cx } from "../../../lib/cx";
-import { useWidth } from "../../../lib/useWidth";
+import { NODE_W, layoutMap, pathBack, type MapEdge, type MapZone, type NodeSize } from "../../../engines/network/map";
+import { buildPath } from "../../../engines/network/path";
+import { centreOn, fitView, type Size } from "../../../engines/network/view";
+import { shortHostLabel } from "../../../lib/hostName";
 import type { Host } from "../../../types/host";
 import type { Hop, Tunnel } from "../../../types/network";
 import { Button, labelClass, queryState } from "../../../ui/index";
-import { useHops, useTunnels } from "../queries";
-import { useHosts } from "../../hosts/queries";
-import { HopForm } from "../HopForm/HopForm";
-import { CONNECTOR_PX, HostNode, NODE_MAX_PX, NODE_PX, PathTree, type NodeContext } from "../PathTree/PathTree";
-import { TunnelForm } from "../TunnelForm/TunnelForm";
-import { useSettings } from "../../settings/queries";
 import { prefersReducedMotion } from "../../../ui/motion";
+import { useHosts } from "../../hosts/queries";
+import { useSettings } from "../../settings/queries";
+import { HopForm } from "../HopForm/HopForm";
+import { HostNode, KaliNode, type NodeContext } from "../MapNode/MapNode";
+import { useHops, useTunnels } from "../queries";
+import { TunnelForm } from "../TunnelForm/TunnelForm";
 import "./NetworkSection.scss";
 
 /** How long an arrival's node keeps its accent outline. */
 const FOCUS_MS = 2000;
+/** The dot grid's step, in map px. */
+const GRID = 24;
+/** Kali's height before it is measured: head, IP. */
+const KALI_H = 64;
 
 type Dialog =
-  | { kind: "hop"; hop?: Hop }
+  | { kind: "hop"; hop?: Hop; toHostId?: string }
   | { kind: "tunnel"; tunnel?: Tunnel; viaHostId?: string };
 
-/** The tree's narrowest width: one node per column (Kali plus each hop depth), a connector between columns. */
-const treeWidth = (columns: number) => (columns + 1) * NODE_PX + columns * CONNECTOR_PX;
+/** The pane's size, kept current as it resizes; undefined until measured (and in tests, which have no layout). */
+function usePaneSize() {
+  const [size, setSize] = useState<Size>();
+  const ref = useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    const set = (width: number, height: number) => {
+      if (width > 0 && height > 0) setSize((s) => (s && s.width === width && s.height === height ? s : { width, height }));
+    };
+    const r = el.getBoundingClientRect();
+    set(r.width, r.height);
+    const ro = new ResizeObserver(([e]) => set(e.contentRect.width, e.contentRect.height));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, size] as const;
+}
 
-/** The shared node width: the pane's spare room goes to the nodes (up to NODE_MAX_PX), so fewer names and subnets truncate. */
-const nodeWidth = (width: number | undefined, columns: number) =>
-  width === undefined ? NODE_PX : Math.max(NODE_PX, Math.min(NODE_MAX_PX, Math.floor((width - columns * CONNECTOR_PX) / (columns + 1))));
+/** A node's size as drawn: its height, and each tunnel chip's middle from its top. */
+function measure(el: HTMLElement): NodeSize {
+  const chipY: Record<string, number> = {};
+  for (const chip of el.querySelectorAll<HTMLElement>("[data-tunnel-chip]")) {
+    chipY[chip.dataset.tunnelChip!] = chip.offsetTop + chip.offsetHeight / 2;
+  }
+  return { height: el.offsetHeight, chipY };
+}
+
+const sameSize = (a: NodeSize | undefined, b: NodeSize) =>
+  !!a && a.height === b.height && Object.keys(b.chipY).every((k) => a.chipY[k] === b.chipY[k]) && Object.keys(a.chipY).length === Object.keys(b.chipY).length;
 
 /**
- * The attack path: Kali, then hosts by hop depth, each node saying how it was reached and carrying its tunnels, with
- * the hosts not yet reached in a tray below. When the section is narrower than the tree (`treeWidth`: four columns need
- * 952px), or the drawn tree still overflows it, the same path reads as an indented list.
+ * Network (design §5.2): one map of every host in its subnet zone, Kali at the left, hops and tunnels as edges. The
+ * layout is automatic (engines/network/map.ts); the map fits the pane until pan and zoom land.
  */
 export function NetworkSection() {
   const { id = "" } = useParams();
@@ -43,61 +69,84 @@ export function NetworkSection() {
   const { hops, query: hopsQ } = useHops(id);
   const settings = useSettings();
   const [dialog, setDialog] = useState<Dialog>();
-  const [sectionRef, width] = useWidth();
-  const rootRef = useRef<HTMLElement | null>(null);
-  const setRoot = useCallback((el: HTMLElement | null) => {
-    rootRef.current = el;
-    return sectionRef(el);
-  }, [sectionRef]);
+  const [paneRef, pane] = usePaneSize();
+  const [hovered, setHovered] = useState<string>();
 
-  // A link in (a checklist chip, the stuck view) arrives with the host to focus. Each arrival is a fresh request; the
+  // A link in (a checklist chip, the Stuck view) arrives with the host to focus. Each arrival is a fresh request; the
   // state is cleared so back/forward does not repeat it.
   const arrived = (location.state as { hostId?: string } | null)?.hostId;
   const [seenKey, setSeenKey] = useState<string>();
   const [focus, setFocus] = useState<{ hostId: string; n: number }>();
+  const [centred, setCentred] = useState<string>();
   if (arrived && location.key !== seenKey) {
     setSeenKey(location.key);
     setFocus({ hostId: arrived, n: (focus?.n ?? 0) + 1 });
+    setCentred(arrived);
   }
   useEffect(() => {
     if (arrived) void navigate(location.pathname, { replace: true, state: null });
   }, [arrived, location.pathname, navigate]);
+  useEffect(() => {
+    if (!focus) return;
+    const t = setTimeout(() => setFocus(undefined), FOCUS_MS);
+    return () => clearTimeout(t);
+  }, [focus]);
+
+  // Node sizes as drawn, kept current by one ResizeObserver over every node (it reports before paint); the layout reruns
+  // when one changes.
+  const [sizes, setSizes] = useState<Record<string, NodeSize>>({});
+  const [kaliH, setKaliH] = useState(KALI_H);
+  const [observer] = useState(() =>
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver((entries) => {
+        const seen: [string, NodeSize][] = [];
+        for (const { target } of entries) {
+          const el = target as HTMLElement;
+          const s = measure(el);
+          if (s.height <= 0) continue;
+          if (el.dataset.hostNode) seen.push([el.dataset.hostNode, s]);
+          else setKaliH(s.height);
+        }
+        if (seen.length > 0) {
+          setSizes((prev) => {
+            const changed = seen.filter(([hostId, s]) => !sameSize(prev[hostId], s));
+            return changed.length === 0 ? prev : { ...prev, ...Object.fromEntries(changed) };
+          });
+        }
+      }),
+  );
+  useEffect(() => () => observer?.disconnect(), [observer]);
+  const observe = useCallback((el: HTMLDivElement | null) => {
+    if (!el || !observer) return;
+    observer.observe(el);
+    return () => observer.unobserve(el);
+  }, [observer]);
 
   const hosts = hostsQ.data;
   const path = useMemo(() => (hosts ? buildPath(hosts, hops) : undefined), [hosts, hops]);
-  const loaded = !!path && !!tunnelsQ.data && !!settings.data;
-
-  // Tree when the estimate says it fits and, drawn, it really does; otherwise the list. The width it overflowed at is
-  // remembered for this path and these tunnels, so the pane must grow past it before the tree is tried again (no flip-flopping).
-  const pathRef = useRef<HTMLDivElement>(null);
-  const [overflowAt, setOverflowAt] = useState<{ width: number; path: NetworkPath; tunnels: Tunnel[] }>();
-  const fits = width === undefined || width >= treeWidth(path?.columns ?? 0);
-  // Keyed on what is drawn: a new path or a changed tunnel list (a wide chip deleted) tries the tree again.
-  const overflowed = !!overflowAt && overflowAt.path === path && overflowAt.tunnels === tunnels && width !== undefined && width <= overflowAt.width;
-  const variant = fits && !overflowed ? "tree" : "list";
-  useLayoutEffect(() => {
-    const el = pathRef.current;
-    if (variant !== "tree" || !el || width === undefined || !path) return;
-    if (el.scrollWidth > el.clientWidth + 1) setOverflowAt({ width, path, tunnels });
-  }, [variant, width, path, tunnels, settings.data]);
-
-  useEffect(() => {
-    if (!focus || !loaded) return;
-    const el = rootRef.current?.querySelector<HTMLElement>(`[data-host-node="${CSS.escape(focus.hostId)}"]`);
-    const still = prefersReducedMotion();
-    el?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
-    const t = setTimeout(() => setFocus(undefined), FOCUS_MS);
-    return () => clearTimeout(t);
-  }, [focus, loaded]);
+  const map = useMemo(
+    () => (hosts && path ? layoutMap({ hosts, tunnels, path, size: (h) => sizes[h], kaliHeight: kaliH }) : undefined),
+    [hosts, tunnels, path, sizes, kaliH],
+  );
 
   const state = queryState([hostsQ, tunnelsQ, hopsQ, settings], "the network");
-  if (state || !loaded || !hosts) return state;
+  if (state || !map || !hosts || !tunnelsQ.data || !settings.data) return state;
+
+  const attackerIp = settings.data.attackerIp.trim();
+  const byId = new Map(hosts.map((h) => [h.id, h]));
+  const world = { width: map.width, height: map.height };
+  let view = pane ? fitView(world, pane) : { scale: 1, x: 0, y: 0 };
+  const target = centred && map.nodes.find((n) => n.host.id === centred);
+  if (pane && target) view = centreOn(view, { x: target.x + NODE_W / 2, y: target.y + (sizes[target.host.id]?.height ?? 0) / 2 }, world, pane);
+  const lit = hovered ? pathBack(map, hovered) : undefined;
+  const still = prefersReducedMotion();
 
   const ctx: NodeContext = {
     engagementId: id,
     tunnelsVia: (hostId) => tunnels.filter((t) => t.viaHostId === hostId),
-    focusedId: focus?.hostId,
     onEditHop: (hop) => setDialog({ kind: "hop", hop }),
+    onAddHop: (host: Host) => setDialog({ kind: "hop", toHostId: host.id }),
     onEditTunnel: (tunnel) => setDialog({ kind: "tunnel", tunnel }),
     onNeedsTunnel: (host: Host) => setDialog({ kind: "tunnel", viaHostId: host.id }),
   };
@@ -105,38 +154,63 @@ export function NetworkSection() {
   return (
     <section
       aria-label="Network"
-      ref={setRoot}
-      className="network-section"
-      style={{ "--node-w": `${nodeWidth(width, path.columns)}px` } as CSSProperties}
+      ref={paneRef}
+      className="network-map"
+      style={{
+        "--grid-step": `${GRID * view.scale}px`,
+        "--grid-x": `${view.x}px`,
+        "--grid-y": `${view.y}px`,
+      } as CSSProperties}
     >
-      <div className="network-section__head">
+      {hosts.length === 0 ? (
+        // No hosts: Kali alone, centred, and how the first hop arrives.
+        <div className="network-map__empty">
+          <KaliNode ref={observe} attackerIp={attackerIp} />
+          <p className="network-map__empty-text">Your first foothold records your first hop.</p>
+        </div>
+      ) : (
+        <div
+          role="group"
+          aria-label="Network map"
+          className="network-map__world"
+          data-audit-allow="small-target"
+          data-audit-reason="Design spec §5.2: the map scales its nodes to fit (and, later, to zoom), and a node draws its name and via lines 20 and 18px tall, 4 apart"
+          style={{ width: map.width, height: map.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
+        >
+          {map.zones.map((z) => <Zone key={z.id} zone={z} pivot={z.via ? byId.get(z.via.pivotId) : undefined} />)}
+          <svg className="network-map__edges" width={map.width} height={map.height} aria-hidden>
+            {map.edges.map((e) => <Edge key={e.id} edge={e} lit={lit} still={still} />)}
+          </svg>
+          <KaliNode ref={observe} attackerIp={attackerIp} style={{ left: map.kali.x, top: map.kali.y }} />
+          {map.nodes.map((n) => (
+            <HostNode
+              key={n.host.id}
+              ref={observe}
+              host={n.host}
+              node={n.node}
+              ctx={ctx}
+              style={{ left: n.x, top: n.y }}
+              focused={focus?.hostId === n.host.id}
+              onHover={setHovered}
+            />
+          ))}
+        </div>
+      )}
+
+      <header className="network-map__top">
         <h3 className={labelClass}>Network</h3>
         <Button onClick={() => setDialog({ kind: "hop" })}>Add hop</Button>
         <Button onClick={() => setDialog({ kind: "tunnel" })}>Add tunnel</Button>
-      </div>
+      </header>
 
-      {/* 4px of room (padding, cancelled by the margin) so a focused node's outline is not clipped by the scroller. */}
-      <div ref={pathRef} className="network-section__path">
-        <PathTree path={path} attackerIp={settings.data!.attackerIp.trim()} variant={variant} ctx={ctx} />
-        {path.roots.length === 0 && <p className="network-section__empty">Your first foothold records your first hop.</p>}
-      </div>
-
-      {path.unreached.length > 0 && (
-        <section aria-label="Not reached" className="network-section__unreached">
-          <h4 className={labelClass}>Not reached</h4>
-          {/* Tree: the tree's node width. List: as wide as the list, so both end on the same edge. */}
-          <ul className={cx("network-section__tray", `network-section__tray--${variant}`)}>
-            {path.unreached.map((h) => (
-              <li key={h.id} className="network-section__tray-item">
-                <HostNode host={h} ctx={ctx} dim wide={variant === "list"} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <ul aria-label="Legend" className="network-map__legend">
+        <LegendItem kind="hop">Hop</LegendItem>
+        <LegendItem kind="unrecorded">Hop not recorded</LegendItem>
+        <LegendItem kind="tunnel">Tunnel</LegendItem>
+      </ul>
 
       {dialog?.kind === "hop" && (
-        <HopForm engagementId={id} hosts={hosts} hop={dialog.hop} onClose={() => setDialog(undefined)} />
+        <HopForm engagementId={id} hosts={hosts} hop={dialog.hop} toHostId={dialog.toHostId} onClose={() => setDialog(undefined)} />
       )}
       {dialog?.kind === "tunnel" && (
         <TunnelForm
@@ -148,5 +222,57 @@ export function NetworkSection() {
         />
       )}
     </section>
+  );
+}
+
+/**
+ * A subnet's box: its CIDR, then the host count, or "via <pivot>" for a tunnel's subnet. A tunnel subnet with no hosts
+ * yet still shows, so the next network is on the map before anything in it is found.
+ */
+function Zone({ zone, pivot }: { zone: MapZone; pivot: Host | undefined }) {
+  const n = zone.hostIds.length;
+  const meta = pivot ? `via ${shortHostLabel(pivot)}` : `${n} ${n === 1 ? "host" : "hosts"}`;
+  return (
+    <section
+      aria-label={zone.cidr ?? "No IP"}
+      className="network-map__zone"
+      style={{ left: zone.x, top: zone.y, width: zone.w, height: zone.h }}
+    >
+      <header className="network-map__zone-label">
+        <span className={zone.cidr ? "network-map__zone-cidr" : "network-map__zone-meta"}>{zone.cidr ?? "No IP"}</span>
+        <span className="network-map__zone-meta">{meta}</span>
+      </header>
+      {n === 0 && <p className="network-map__zone-empty">No hosts yet</p>}
+    </section>
+  );
+}
+
+/**
+ * One edge. A tunnel that is up carries a dot along it every 2.4s (none with reduced motion); down, it is warn. While
+ * a node is hovered, the edges on its way back to Kali light up and the rest fade.
+ */
+function Edge({ edge, lit, still }: { edge: MapEdge; lit: Set<string> | undefined; still: boolean }) {
+  const state = lit ? (lit.has(edge.id) ? "lit" : "faded") : undefined;
+  return (
+    <g data-edge={edge.id} data-state={state}>
+      <path className={`network-map__edge network-map__edge--${edge.kind}`} data-status={edge.status} d={edge.d} />
+      {edge.kind === "tunnel" && edge.status === "up" && !still && (
+        <circle className="network-map__pulse" r={2.5}>
+          <animateMotion dur="2.4s" repeatCount="indefinite" path={edge.d} />
+        </circle>
+      )}
+    </g>
+  );
+}
+
+/** A legend entry: the edge's 24px line sample, then its name. */
+function LegendItem({ kind, children }: { kind: MapEdge["kind"]; children: string }) {
+  return (
+    <li className="network-map__legend-item">
+      <svg width="24" height="8" aria-hidden>
+        <path className={`network-map__edge network-map__edge--${kind}`} d="M0,4 H24" />
+      </svg>
+      {children}
+    </li>
   );
 }

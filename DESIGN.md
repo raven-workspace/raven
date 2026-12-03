@@ -13,6 +13,8 @@ colors:
   line-strong: "#3a3a3a"
   surface: "#0b0b0b"
   surface-hi: "#111111"
+  map-dot: "#262626"
+  map-edge: "#5a5a5a"
   accent: "#c6ff00"
   warn: "#e0a030"
 typography:

@@ -713,6 +713,15 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Lock" }).click({ button: "right" });
     },
   },
+  // Network (design §5.2): the lab's map (two subnets behind a pivot, a down tunnel, an unrecorded way in, hosts with
+  // no hop yet); the exam sim as the "Network" artboard draws it (?network=exam-sim, src/audit/networkFixtures.ts); and
+  // with no hosts, Kali alone.
+  { id: "workspace-network", path: workspace(`${E}/s/network`), ready: "role=group[name='Network map']", widths: [1100, 1440], setup: chromeReady },
+  {
+    id: "workspace-network-exam", path: workspace(`/e/${AUDIT_IDS.examEngagement}/s/network?network=exam-sim`),
+    ready: "role=group[name='Network map'] >> role=button[name=/^Ligolo tunnel/]", widths: [1100, 1440], setup: chromeReady,
+  },
+  { id: "workspace-network-empty", path: workspace(`${E}/s/network?audit=empty`), ready: "text=Your first foothold records your first hop.", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-notes-tab", path: workspace(`${E}/notes/${AUDIT_IDS.webHost}`), ready: "role=region[name=/^Notes: /]", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-arsenal-tab", path: workspace(`${E}/arsenal`), ready: "role=main[name='Arsenal']", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-manual-tab", path: workspace(`${E}${MANUAL_LONG}`), ready: `${NOTE_PANE} article[aria-label='Zz Status Codes'] table`, widths: [1100, 1440], setup: chromeReady },

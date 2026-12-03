@@ -1,0 +1,211 @@
+@use "@/styles/abstracts/index" as *;
+
+// A node on the network map (design §5.2): a host, or Kali. Placed by the map, which sets `left` and `top` inline.
+@layer features {
+  .map-node {
+    position: absolute;
+    display: grid;
+    width: 256px;
+    box-sizing: border-box;
+    min-width: 0;
+    align-content: start;
+    gap: var(--space-xs);
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background-color: var(--surface);
+    padding: var(--space-sm) var(--space-md) 10px;
+    box-shadow: 0 1px 0 var(--bg), 0 8px 24px -12px var(--bg);
+    outline-offset: 2px;
+    outline-color: var(--accent);
+    transition-property: outline-color;
+    transition-timing-function: var(--ease-standard);
+    transition-duration: var(--duration-turn);
+
+    // A link in: a 2px accent outline for two seconds.
+    &[data-focused] {
+      outline-style: solid;
+      outline-width: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-property: none;
+    }
+  }
+
+  .map-node--kali {
+    width: 208px;
+  }
+
+  // Glyph, name (truncating) and the access chip.
+  .map-node__head {
+    display: grid;
+    grid-template-columns: 16px minmax(0, max-content) max-content;
+    justify-content: start;
+    align-items: center;
+    gap: var(--space-sm);
+    min-height: 20px;
+  }
+
+  .map-node__head--kali {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+
+  .map-node__name {
+    display: block;
+    @include truncate;
+    border-radius: var(--radius-sm);
+    @include type(code);
+    @include mono;
+    color: var(--fg);
+    text-decoration-line: none;
+    text-underline-offset: 4px;
+  }
+
+  @media (hover: hover) {
+    .map-node__name:hover {
+      text-decoration-line: underline;
+    }
+  }
+
+  .map-node__kali {
+    @include type(body);
+    font-weight: 600;
+    color: var(--fg);
+  }
+
+  // Under the name, past the 16px glyph (or Kali's 24px icon).
+  .map-node__ip {
+    padding-left: var(--space-xl);
+    @include type(meta);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .map-node__ip--kali {
+    padding-left: var(--space-2xl);
+  }
+
+  // `not recorded`.
+  .map-node__no-hop {
+    @include truncate;
+    padding-left: var(--space-xl);
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  // `via {how}`: a text button that edits the hop, up to two lines.
+  .map-node__via {
+    margin-left: var(--space-xl);
+    display: block;
+    min-width: 0;
+    cursor: default;
+    border-radius: var(--radius-sm);
+    text-align: left;
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  @media (hover: hover) {
+    .map-node__via:hover {
+      color: var(--fg);
+    }
+  }
+
+  .map-node__via-text {
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  // "No hop yet · Add hop": one button that opens Add hop for this host.
+  .map-node__add-hop {
+    margin-left: var(--space-xl);
+    display: grid;
+    grid-auto-flow: column;
+    justify-content: start;
+    gap: 6px;
+    cursor: default;
+    border-radius: var(--radius-sm);
+    text-align: left;
+    @include type(meta);
+  }
+
+  .map-node__add-hop-none {
+    color: var(--faint);
+  }
+
+  .map-node__add-hop-act {
+    color: var(--fg-2);
+  }
+
+  @media (hover: hover) {
+    .map-node__add-hop:hover .map-node__add-hop-act {
+      color: var(--fg);
+    }
+  }
+
+  .map-node__tip {
+    display: grid;
+  }
+
+  .map-node__tip-detail {
+    color: var(--muted);
+  }
+
+  .map-node__tip-detail--mono {
+    @include mono;
+  }
+
+  // Tunnels and Needs tunnel, under the via line.
+  .map-node__chips {
+    min-width: 0;
+    padding-top: var(--space-xs);
+    padding-left: var(--space-xl);
+  }
+
+  // A chip-shaped button: the chip lights up on hover.
+  .map-node__chip-button {
+    display: grid;
+    min-height: 28px;
+    cursor: default;
+    align-items: center;
+    border-radius: var(--radius-full);
+  }
+
+  .map-node__chip-button--tunnel {
+    min-width: 0;
+    max-width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+
+  .map-node__tunnel-chip {
+    max-width: 100%;
+  }
+
+  @media (hover: hover) {
+    .map-node__chip-button:hover .map-node__chip {
+      background-color: var(--surface-hi);
+    }
+  }
+
+  // A 12px hairline between the parts of a tunnel chip.
+  .map-node__tunnel-rule {
+    height: 0.75rem;
+    width: 1px;
+    flex-shrink: 0;
+    background-color: var(--line-strong);
+  }
+
+  // The first subnet truncates before its count and status.
+  .map-node__tunnel-subnet {
+    min-width: 0;
+    @include truncate;
+    @include mono;
+  }
+
+  .map-node__tunnel-more {
+    flex-shrink: 0;
+  }
+}

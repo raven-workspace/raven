@@ -86,6 +86,8 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
   const e = query.data;
   // The Report section has its own strip (file name, due in, gaps) in this one's place: never two strips stacked.
   const strip = section !== "report";
+  // The network map runs flush to the frame and the terminal (design §5.2): no page padding.
+  const padded = strip && section !== "network";
   const bars = (hostId ? 0 : 1) + (strip ? 1 : 0);
   const panels = (
     <>
@@ -98,7 +100,7 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
     // Field notes (design §2.1) and the log entry (§2.5) are editor tabs here, not panels.
     const Page = reference ? "div" : "main";
     return (
-      <Page className={cx("engagement-shell__main", strip && !reference && "engagement-shell__main--padded")}>
+      <Page className={cx("engagement-shell__main", padded && !reference && "engagement-shell__main--padded")}>
         <Outlet />
       </Page>
     );
@@ -112,7 +114,7 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
         {!hostId && <EngagementHeader engagement={e} />}
         {strip && <StatusStrip engagement={e} named={!!hostId} />}
         {/* The Report lays out its own panes and strip edge to edge. */}
-        <main className={cx("engagement-shell__main", strip && "engagement-shell__main--padded")}>
+        <main className={cx("engagement-shell__main", padded && "engagement-shell__main--padded")}>
           <Outlet />
         </main>
       </div>

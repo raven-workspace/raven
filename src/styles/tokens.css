@@ -17,6 +17,9 @@
   --line-strong: #3a3a3a;
   --surface: #0b0b0b;
   --surface-hi: #111111;
+  /* The network map's dot grid and its hop lines (design §5.2): spec values with no other token. */
+  --map-dot: #262626;
+  --map-edge: #5a5a5a;
 
   --accent: #c6ff00;
   --warn: #e0a030;

@@ -22,6 +22,7 @@ import type { Extraction, ExtractionProofs, ExtractionRecord, Filed, PlannedAtte
 import type { Service } from "../types/service";
 import { AUDIT_NOTE_SOURCES, AUDIT_NOW, FIXTURES, type AuditFixtures } from "./fixtures";
 import { fakeTerminal } from "./fakeTerminal";
+import { withExamSimNetwork } from "./networkFixtures";
 import { currentOs } from "../lib/shortcuts";
 
 export type { Api };
@@ -39,6 +40,8 @@ let seq = 0;
  */
 export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   db = structuredClone(seed);
+  // The Network artboard's exam sim (`?network=exam-sim`), in place of the exam engagement's own network.
+  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("network") === "exam-sim") db = withExamSimNetwork(db);
   captureKeys.clear();
   interpretedIds.clear();
   seq = 0;
