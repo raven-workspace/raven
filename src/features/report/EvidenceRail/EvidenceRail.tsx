@@ -138,7 +138,7 @@ function RailItem({ row, onAct }: { row: RailRow; onAct(row: RailRow, from: HTML
           <time dateTime={new Date(entry.at).toISOString()} className="evidence-rail__row-time">
             {clockTime(entry.at)}
           </time>{" "}
-          <span className="evidence-rail__row-what">{lead}</span>
+          {lead}
         </span>
         <span
           className="evidence-rail__row-line"
