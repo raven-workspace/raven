@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -144,6 +144,38 @@ describe("Settings over the window (design §6.1)", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Open source licences" })).toBeNull());
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("a click holds its section until something else scrolls the panels (focus moving into a panel, too)", async () => {
+    // jsdom has no layout: each panel is 400 tall, one under the next, in a scroll 800 tall.
+    const order = ["settings-attacker", "settings-security", "settings-backups", "settings-cve", "settings-report", "field-manual", "settings-about"];
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const scroller = this.ownerDocument.querySelector<HTMLElement>(".settings-overlay__scroll");
+      const i = order.indexOf(this.id);
+      const top = i < 0 ? 0 : 24 + i * 400 - (scroller?.scrollTop ?? 0);
+      return { top, bottom: top + 400, left: 0, right: 0, width: 0, height: 400, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(24 + 7 * 400);
+    const client = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    try {
+      mount();
+      await userEvent.click(screen.getByRole("button", { name: "Gear" }));
+      await screen.findByRole("dialog", { name: "Settings" });
+      const scroller = document.querySelector<HTMLElement>(".settings-overlay__scroll")!;
+      await userEvent.click(within(nav()).getByRole("button", { name: "About" }));
+      expect(scroller.scrollTop).toBeGreaterThan(2000);
+      // The scroll that brought About to the top keeps it current.
+      fireEvent.scroll(scroller);
+      expect(current()).toBe("About");
+      // Tab into the Attacker panel: the browser scrolls it into view, and the nav follows.
+      scroller.scrollTop = 0;
+      fireEvent.scroll(scroller);
+      expect(current()).toBe("Attacker");
+    } finally {
+      rect.mockRestore();
+      height.mockRestore();
+      client.mockRestore();
+    }
   });
 
   it("a /settings hash names its section", () => {

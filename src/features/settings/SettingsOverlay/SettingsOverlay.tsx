@@ -7,9 +7,6 @@ import { SettingsPanels } from "../SettingsPage/SettingsPage";
 import { SETTINGS_SECTIONS, sectionPanelId, useSettingsOverlay, type SettingsSection } from "../settingsOverlay";
 import "./SettingsOverlay.scss";
 
-/** The column's top padding: a panel scrolled to the top sits this far under the scroll's top edge. */
-const COLUMN_TOP = 24;
-
 /**
  * Settings over the window (design §6.1): the workspace underneath keeps its state, terminal sessions included. The Gear,
  * ⌘, and every link into Settings open it; Esc, ⌘, again, the X or a click on the backdrop close it, and focus goes
@@ -56,20 +53,40 @@ export function SettingsOverlay() {
   );
 }
 
+/**
+ * A panel's top, measured from the line a panel at the top sits on: the column's top padding (its stylesheet's) under
+ * the scroll's top edge.
+ */
+function panelOffset(panel: HTMLElement, scroller: HTMLElement, column: HTMLElement | null): number {
+  const padding = column ? parseFloat(getComputedStyle(column).paddingTop) || 0 : 0;
+  return panel.getBoundingClientRect().top - scroller.getBoundingClientRect().top - padding;
+}
+
+/** Scrolls `section`'s panel to the top, as far as the scroll goes, and returns where it ended up (`panelOffset`). */
+function scrollToTop(section: SettingsSection, scroller: HTMLElement | null, column: HTMLElement | null): number | null {
+  const panel = document.getElementById(sectionPanelId(section));
+  if (!scroller || !panel) return null;
+  scroller.scrollTop += panelOffset(panel, scroller, column);
+  return panelOffset(panel, scroller, column);
+}
+
 function SettingsBody({ start, onRestored }: { start: SettingsSection; onRestored: () => void }) {
   const [current, setCurrent] = useState<SettingsSection>(start);
   const scrollRef = useRef<HTMLDivElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
   // The section a click (or opening at a section) brought to the top. It stays current, and stays at the top while the
-  // panels above it load, until the owner scrolls: the last panels are too short to reach the top, so the scroll
-  // position alone would name the one under them.
+  // panels above it load, until anything else scrolls the panels: the last panels are too short to reach the top, so
+  // the scroll position alone would name the one under them.
   const held = useRef<SettingsSection | null>(start);
+  // Where the held panel sat under the scroll's top edge when it was brought there. A scroll that moves it (the wheel,
+  // focus moving into a panel, Page Down) lets the nav follow the scroll again, as VS Code's Settings contents do; one
+  // that leaves it in place (scroll anchoring while the panels above load) doesn't.
+  const heldAt = useRef<number | null>(null);
+
+  const offsetOf = (panel: HTMLElement) => panelOffset(panel, scrollRef.current!, columnRef.current);
 
   const bringToTop = (section: SettingsSection) => {
-    const scroller = scrollRef.current;
-    const panel = document.getElementById(sectionPanelId(section));
-    if (!scroller || !panel) return;
-    scroller.scrollTop += panel.getBoundingClientRect().top - scroller.getBoundingClientRect().top - COLUMN_TOP;
+    heldAt.current = scrollToTop(section, scrollRef.current, columnRef.current);
   };
 
   const goTo = (section: SettingsSection) => {
@@ -82,7 +99,7 @@ function SettingsBody({ start, onRestored }: { start: SettingsSection; onRestore
     const column = columnRef.current;
     if (!column || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      if (held.current) bringToTop(held.current);
+      if (held.current) heldAt.current = scrollToTop(held.current, scrollRef.current, column);
     });
     observer.observe(column);
     return () => observer.disconnect();
@@ -90,17 +107,22 @@ function SettingsBody({ start, onRestored }: { start: SettingsSection; onRestore
 
   const release = () => {
     held.current = null;
+    heldAt.current = null;
   };
 
   const track = () => {
     const scroller = scrollRef.current;
-    if (!scroller || held.current) return;
+    if (!scroller) return;
+    if (held.current) {
+      const panel = document.getElementById(sectionPanelId(held.current));
+      if (panel && heldAt.current !== null && Math.abs(offsetOf(panel) - heldAt.current) <= 1) return;
+      release();
+    }
     const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
-    const top = scroller.getBoundingClientRect().top + COLUMN_TOP + 1;
     let inView: SettingsSection = SETTINGS_SECTIONS[0].id;
     for (const { id } of SETTINGS_SECTIONS) {
       const panel = document.getElementById(sectionPanelId(id));
-      if (panel && (atBottom || panel.getBoundingClientRect().top <= top)) inView = id;
+      if (panel && (atBottom || offsetOf(panel) <= 1)) inView = id;
     }
     setCurrent(inView);
   };
