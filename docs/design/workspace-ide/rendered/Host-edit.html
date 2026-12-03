@@ -1561,6 +1561,12 @@ a{color:#c4c4c4}a:hover{color:#ffffff}
 .hd-ad-auto{min-width:0;font-size:13px;line-height:18px;color:#a8a8a8;text-wrap:pretty}
 .hd-form .sp-switch-note{text-wrap:balance}
 
+/* Facts: Other accounts (develop's OtherAccountsFacts). */
+.oa{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:4px;margin:0;padding:0;list-style:none;font-size:13px;line-height:18px}
+.oa__row{grid-column:span 2;display:grid;grid-template-columns:subgrid;align-items:baseline}
+.oa__label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-variant-ligatures:none;color:#ffffff}
+.oa__kind{color:#a8a8a8}
+
 /* RAV-101: a hairline between each fact group and the one before it, whatever it holds. */
 .ws-facts > div + div { border-top: 1px solid #1f1f1f; padding-top: 12px; }
 
@@ -1792,7 +1798,19 @@ a{color:#c4c4c4}a:hover{color:#ffffff}
           <div class="ws-host" style="display: grid; grid-template-columns: minmax(16rem, 1fr) 1px minmax(0, 1.4fr); gap: 24px; min-height: 0;">
             <div class="ws-facts" role="region" aria-label="Facts" style="display: grid; align-content: start; gap: 12px; min-height: 0; overflow-y: auto; padding-bottom: 24px;">
               <div>
-                <button class="fg-head" aria-expanded="true"><span style="display: grid; transform: rotate(90deg);"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"></path></svg></span><span class="section-label">Identity</span></button>
+                <button class="fg-head" aria-expanded="false"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"></path></svg><span class="section-label">Coverage</span></button>
+                <span class="fg-sum">Privilege escalation: <span style="color: #e8e8e8;">10/13 done</span></span>
+              </div>
+              <div>
+                <button class="fg-head" aria-expanded="false"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"></path></svg><span class="section-label">Services</span></button>
+                <span class="fg-sum"><span style="color: #e8e8e8;">4</span> services<span style="margin-left: 16px;"><span style="color: #c6ff00;">2</span> confirmed</span><span style="margin-left: 16px;">entry: <span style="color: #e8e8e8;">Apache on 80</span></span></span>
+              </div>
+              <div>
+                <button class="fg-head" aria-expanded="false"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"></path></svg><span class="section-label">Host Credentials</span></button>
+                <span class="fg-sum"><span style="color: #e8e8e8;">0</span> working<span style="margin-left: 16px;"><span style="color: #e8e8e8;">4</span> untested</span></span>
+              </div>
+              <div>
+                <button class="fg-head" aria-expanded="true"><span style="display: grid; transform: rotate(90deg);"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"></path></svg></span><span class="section-label">Who am I</span></button>
                 <div style="padding-left: 24px;">
                   <div class="kv"><span style="color: #c4c4c4;">User</span><span class="mono">www-data</span></div>
                   <div class="kv"><span style="color: #c4c4c4;">Entry</span><span>Apache on 80</span></div>
@@ -1806,8 +1824,13 @@ a{color:#c4c4c4}a:hover{color:#ffffff}
                 </div>
               </div>
               <div>
-                <button class="fg-head" aria-expanded="false"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"></path></svg><span class="section-label">Services</span></button>
-                <span class="fg-sum">3 services <span style="margin-left: 16px; color: #c6ff00;">2 confirmed</span><span style="margin-left: 16px;">entry: <span style="color: #e8e8e8;">Apache on 80</span></span></span>
+                <button class="fg-head" aria-expanded="true"><span style="display: grid; transform: rotate(90deg);"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"></path></svg></span><span class="section-label">Other accounts</span></button>
+                <div style="padding: 8px 0 0 24px;">
+                  <ul class="oa">
+                    <li class="oa__row"><span class="oa__label" title="forge_db">forge_db</span><span class="oa__kind">found here</span></li>
+                    <li class="oa__row"><span class="oa__label" title="Administrator (hash)">Administrator (hash)</span><span class="oa__kind">uncracked</span></li>
+                  </ul>
+                </div>
               </div>
             </div>
 
@@ -1890,10 +1913,11 @@ a{color:#c4c4c4}a:hover{color:#ffffff}
             <div class="mono" style="display: grid; align-content: start; padding: 12px 0; font-size: 13px; line-height: 20px; color: #e8e8e8; overflow: auto; white-space: pre;">
               <div style="padding: 0 16px;"><span style="color: #c4c4c4;">kali@kali</span> <span style="color: #a8a8a8;">~/forge</span> <span style="color: #ffffff;">$</span> nmap -sC -sV -p- 10.10.11.42</div>
               <div style="padding: 0 16px; color: #a8a8a8;">Starting Nmap 7.94SVN</div>
-              <div style="padding: 0 16px;">PORT   STATE    SERVICE VERSION</div>
-              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>21/tcp filtered ftp</div>
-              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>22/tcp open     ssh     OpenSSH 8.2p1 Ubuntu 4ubuntu0.3</div>
-              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>80/tcp open     http    Apache httpd 2.4.41</div>
+              <div style="padding: 0 16px;">PORT    STATE SERVICE     VERSION</div>
+              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>21/tcp  open  ftp         vsftpd 3.0.3</div>
+              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>22/tcp  open  ssh         OpenSSH 8.2p1 Ubuntu 4ubuntu0.3</div>
+              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>80/tcp  open  http        Apache httpd 2.4.41</div>
+              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>445/tcp open  netbios-ssn Samba smbd 4.6.2</div>
               <div style="padding: 0 16px; color: #a8a8a8;">Nmap done: 1 IP address (1 host up) scanned in 41.20 seconds</div>
               <div style="padding: 0 16px;"><span style="color: #c4c4c4;">kali@kali</span> <span style="color: #a8a8a8;">~/forge</span> <span style="color: #ffffff;">$</span> ffuf -u http://forge.htb/FUZZ -w <span style="color: #8a8a8a;">/usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt</span><span style="display: inline-block; width: 8px; height: 16px; vertical-align: -3px; background: #c6ff00;"></span></div>
               <!-- Arsenal suggestion (new): a compact chip under the prompt; Insert types the path, X dismisses it. -->
