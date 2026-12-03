@@ -29,7 +29,7 @@ import type { SuggestContext } from "../suggest";
 import { RavenError } from "../../../types/errors";
 import "./Palette.scss";
 import { keyLabel, matches, SHORTCUTS } from "../../../lib/shortcuts";
-import { useReferenceBase } from "../../workspace/referenceBase";
+import { useReferenceBase, useReferencesReachable } from "../../workspace/referenceBase";
 import { useVaultLockAndClear } from "../../vault/VaultGate/VaultGate";
 
 const MAX_RESULTS = 30;
@@ -57,6 +57,9 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
   const location = useLocation();
   // Arsenal and Manual open where the palette is: full pages, or editor tabs inside an engagement (workspace shell).
   const refBase = useReferenceBase();
+  // With no engagement open (workspace shell) a Manual or More in Arsenal hit opens nothing and closes the palette, as
+  // card, command and generator hits do there (useOpenView). What ⌘K should offer here is RAV-279.
+  const referencesReachable = useReferencesReachable();
   const { notes } = useManualNotes();
   const library = useLibrary();
   const { toolkit } = useToolkit();
@@ -154,6 +157,10 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
       onClose();
       return;
     }
+    if ((current?.type === "manual" || current?.type === "more") && !referencesReachable) {
+      onClose();
+      return;
+    }
     if (current?.type === "manual") {
       // Inside the Manual a move replaces its one history entry, so Esc still leaves the Manual.
       void navigate(manualSearchPath(current.noteId, query, current.anchor, undefined, refBase), { replace: location.pathname.startsWith(`${refBase}/manual`) });
@@ -209,6 +216,10 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
       if (!current) return;
       e.preventDefault();
       if (current.type === "command" && "lookup" in current) {
+        if (!referencesReachable) {
+          onClose();
+          return;
+        }
         // Inside the Manual a move replaces its one history entry, so Esc still leaves the Manual.
         void navigate(manualSearchPath(current.lookup.noteId, query, current.lookup.anchor, current.lookup.row, refBase), { replace: location.pathname.startsWith(`${refBase}/manual`) });
         // The answer card focuses its first command: focus does not go back to where the palette opened.
