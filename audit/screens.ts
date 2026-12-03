@@ -195,7 +195,7 @@ export const SCREENS: Screen[] = [
     id: "credentials-nodock", path: `${E}/s/credentials`, ready: "role=tab[name='Matrix'][selected]",
     setup: async (page) => {
       await page.getByRole("button", { name: "Close credential" }).click();
-      await page.getByRole("region", { name: "Credential" }).waitFor({ state: "detached" });
+      await page.getByRole("region", { name: "Credential", exact: true }).waitFor({ state: "detached" });
     },
   },
   {
