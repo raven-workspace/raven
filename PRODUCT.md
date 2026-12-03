@@ -55,7 +55,7 @@ The checklist (what they've done, what their options are next) and the host fact
 | `A` | Arsenal tab |
 | `P` | Payloads tab |
 | `M` | the Manual, at the last note read |
-| `H` | stuck view (on a host) |
+| `H` | Stuck? tab (on a host) |
 | number keys | engagement sections |
 | `Esc` | backs out: closes an overlay, cancels an edit, leaves a mode. It never selects or does anything else. |
 
@@ -69,21 +69,21 @@ The checklist (what they've done, what their options are next) and the host fact
   - open threads, cleanup count and last activity.
 
   Past engagements sit in a searchable table. Engagements are created, archived and deleted (with confirmation).
-- **Engagement view.** A left sidebar holds the sections (Board, Log, Credentials, Findings, Network, Engagement checklist, Report) and the host list, with state glyphs and open-thread dots. A status strip at the top shows the timebox, rooted/flags, open threads, cleanup and the Metasploit lock.
+- **Engagement view.** A rail at the left holds the views: Explorer and Terminals, then the six sections (Board, Log, Credentials, Findings, Network, Engagement checklist; keys 1–6), then Field notes, Arsenal, Payloads and Manual. The Report has no rail item: Build report in the chrome bar opens it. The Explorer is a tree of the engagement: its Log and Notes, then each host (glyph, name, IP and access) holding its own Log, Notes and Findings. Everything opens as an editor tab above the terminal. The status bar along the bottom shows LHOST, listeners, rooted/flags, the Metasploit lock, open threads, cleanup, the timebox and notifications.
 - **Board.** A kanban of the PEN-200 stages: Information gathering, Vulnerability detection, Initial foothold, Privilege escalation, Post-exploitation, Reporting. Hosts move automatically from checklist progress and can be placed by hand. Lateral movement is engagement-level, not a column.
-- **Network.** The attack path as a tree: Kali, then hosts by hop depth, each node saying how it was reached and carrying its tunnels. Hosts not yet reached sit in a tray below. Hops and tunnels are added and edited here. When the section is too narrow for the tree, the same path reads as an indented list.
+- **Network.** The attack path as one map that pans and zooms: Kali, then every host in its subnet's zone, the zones left to right in the order they were reached and the hosts inside each in columns by hop depth, each node saying how it was reached and carrying its tunnels. A host with no hop yet sits in its zone with "Add hop". Hops and tunnels are added and edited here, and subnets can be grouped into Public, DMZ and Internal segments. The map never switches to a list: narrow panes pan.
 
 **Hosts**
 - **Host view.** A header with the name, IP, OS, access, stage and open threads.
 - **Services.** Nmap's guess is kept as history; a confirmed product and version, with a link to the proving log entry, takes precedence. A service can be marked **exploited** (the one that got you in); it leads the folded summary and counts as exploited in report coverage.
 - **Privesc vectors.** Candidate routes to higher privileges, each untested, try, ruled out (with a reason) or **exploited**. The exploited one leads the list, and the mark survives the parser re-reading the output.
-- **Now.** The open steps of the current stage.
-- **Tabs:**
-  - Story: this host's log;
-  - Checklist;
-  - Credentials: access on this host;
-  - Findings.
-- **Stuck view (`H`).** Before a foothold it shows skipped and N/A steps, unidentified services with filled-in nudges, unlogged services and open threads. After a foothold it shows applicable commands, notes and threads.
+- **Host Credentials.** What's been tried against this host: each result, newest first, with its proof entry; the Credentials matrix cut to this host's services; and access without a secret. The full matrix stays in the engagement's Credentials tab.
+- **Facts order.** One order for every host: Coverage, Services, Host Credentials, Who am I, Privesc vectors, Other accounts. The phase only opens and folds them (the first three before a foothold, the last three after), and a group opened or folded by hand stays that way.
+- **Tabs,** all about what to do next on this host:
+  - Next: the open steps of the current stage;
+  - Full checklist: every stage, done and N/A steps included;
+  - Stuck? (`H`): before a foothold it shows skipped and N/A steps, unidentified services with filled-in nudges, unlogged services and open threads. After a foothold it shows applicable commands, notes and threads.
+- A host's log opens in its own "Log: <host>" tab, and its findings from its Findings folder in the Explorer.
 
 **Capture and log**
 - **Session Capture (automatic).** While Session Capture is on, every command that finishes in Raven's terminal goes to the engagement log with its output by itself, and the interpreters file what it proves. Nothing is pasted, and there's no keystroke per command. It's per engagement and on by default, toggled from the terminal panel's header or with ⌘⇧C (Ctrl+Alt+C on Linux). Each entry is filed on the host the command ran against, and the output lines Raven filed are marked in the pane. A notice says what was captured, with Undo. When a flag prints, Raven saves it with a screenshot of the pane as proof, and warns if the host's IP isn't in the shot.
@@ -99,7 +99,7 @@ The checklist (what they've done, what their options are next) and the host fact
   - The save summary lists what was filed, ticked and created.
 
 **Field notes and threads**
-- **Field notes (`N`).** A slide-out panel with Markdown notes per host and per engagement, auto-saved.
+- **Field notes (`N`).** Markdown notes per host and per engagement, each in its own editor tab, auto-saved.
 - **Open threads.** Any line can be marked as an open thread. Closing one asks for an outcome; a dead end becomes a ruled-out item that feeds the report.
 
 **Checklists**
@@ -130,7 +130,7 @@ The checklist (what they've done, what their options are next) and the host fact
 - **Cleanup list.** Artifacts left on targets. They are suggested from logged commands that write to targets, or added by hand, and can be marked removed. The list feeds the report.
 
 **Exam sims**
-- **Timebox:** shown on the status strip and the dashboard card.
+- **Timebox:** shown on the status bar and the dashboard card.
 - **Metasploit lock:** one host only. Metasploit modules (exploit, auxiliary and post: any module but `multi/handler`) and Meterpreter payloads count. msfvenom, multi/handler and raw shells, staged or stageless, are unrestricted and never warned about (binding). A command that counts, with no lock yet, says "Using Metasploit here makes this your Metasploit machine"; locked to another host, it warns "Metasploit is locked to <host>" and copying goes through the copy guard.
 - **Banned techniques:** hidden.
 
@@ -138,9 +138,9 @@ The checklist (what they've done, what their options are next) and the host fact
 - **Arsenal.** The command library: built-in commands plus the owner's Field Manual vault (cards by stage and category), imported read-only. Decided by the owner (binding):
   - It's a full reference. The host only fills values in; nothing ranks or hides by host fit.
   - Search results are grouped by category, cards and commands together. Category aliases match like names: "lateral movement" finds Pivoting.
-  - In the Arsenal tab, cards come first, then built-in commands under tool headings. Field Manual commands are reached through their card; search still returns them one by one.
+  - In the Arsenal tab, an open category lists its cards first, then its other commands under one "Other tools" label, each with its tool at the right. Field Manual commands are reached through their card; search still returns them one by one.
   - **Copy guard:** with a placeholder still unfilled, ↵ or Copy moves focus to the first empty field instead of copying. A second ↵ in that empty field copies anyway.
-- **Manual.** The Field Manual's Foundations, Tools and Reporting notes as a full-screen reader (`M`): a filterable rail, the note with its commands filled for the host, and an outline; it reopens at the last note and scroll position.
+- **Manual.** The Field Manual's Foundations, Tools and Reporting notes in a reference tab, one per engagement (`M`): a filterable notes rail, the note with its commands filled for the host, and an outline; it reopens at the last note and scroll position.
 - **Ways in:** the Arsenal editor tab (`A`, or the rail): a search bar over a category tree. A card link in the Manual, a checklist step or a ⌘K hit opens the tab at that card. There's no drawer.
 - **Generators:** "Transfer a file".
 - **Payloads (`P`).** An editor tab, one per engagement, that builds payloads for the host in view. `P`, the rail, a generator hit in ⌘K and the Arsenal's "Open in Payloads" open it; there's no drawer. Generators: Shell, Transfer, SQL injection, msfvenom, Encode and Upgrade. Each fits the payload to the host's OS, the paste context (bash prompt, injected command, URL parameter, PHP `system()`, cmd.exe, PowerShell, web shell, SQL string, Office macro), whether callbacks are blocked, filters and the tools on the target. Values Raven doesn't know are flagged in amber. Exam-sim rules (the Metasploit lock) apply.
@@ -160,7 +160,7 @@ The checklist (what they've done, what their options are next) and the host fact
   - Beside the page: guide notes, and an evidence column of host-linked log entries not yet on the page (`E` toggles it on narrow windows).
   - **To do:** plain-word checks per target, each with a fix and, where possible, a one-press action; false positives can be dismissed.
   - **Report details:** the cover's facts.
-  - A report strip shows the file name, time until due, targets ready and the To do count.
+  - While the Report tab is in front, the status bar shows the report's file name, time until due, targets ready and the To do count in place of the engagement's cells.
   - **Export PDF:** one action writes `OSCP-<OSID>-Exam-Report.pdf` and its unpassworded `.7z` into a folder picked once, then shows the files, their sizes (a warning over 200 MB) and the `.7z`'s MD5 to compare at upload.offsec.com, with Copy and Reveal in Finder. The PDF is Typst compiled in the app with the house fonts (docs/adr/0002): US Letter, selectable text, a contents page, page numbers, figures kept with their captions, and code printed as typed (no ligatures; a long run breaks at the panel's edge rather than off the page). Unwritten pages and sub-sections are left out, and a figure prints only when its entry may reach the report.
   - Private content never reaches the page, the evidence column or the PDF.
   - **What OffSec grades (binding, from the OSCP+ Exam Guide).**
