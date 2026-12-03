@@ -278,6 +278,7 @@ export function ReportEditor({
   toolbarEnd,
   toolbarClassName,
   notices,
+  sheetEnd,
 }: {
   /** A report-level page's title, printed at the top of the paper; it comes from the section kind and is never stored. */
   title?: string;
@@ -295,6 +296,8 @@ export function ReportEditor({
   toolbarClassName?: string;
   /** Lines about the page (save warnings, "nothing logged yet"), between the bar and the paper. */
   notices?: ReactNode;
+  /** The editor's chrome placed against the sheet (the guide markers), outside the document. */
+  sheetEnd?: ReactNode;
 }) {
   const value = usePageContext();
   const [initialDoc] = useState(doc);
@@ -446,6 +449,7 @@ export function ReportEditor({
           <div ref={mount} className="report-page-doc" data-report-editor="" />
           <BlockHandle />
           <TableHandles />
+          {sheetEnd}
         </div>
         <BubbleMenu />
         <SlashMenu />

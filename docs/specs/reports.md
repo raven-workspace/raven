@@ -337,7 +337,7 @@ Checks never block export outright; export shows the open gaps in its confirm st
 
 ### 10.5 Guide notes
 
-Each section and sub-section shows a short **guide note** above it in the editor (never in the PDF), in the spirit of the mock report's "From your notes" callouts. It says what the part is for, what goes in it, where Raven filled it from, and a tip (neutral third-person voice; keep only the ports that mattered; list every exploit change). Guide notes are fixed text written into Raven. They never suggest wording for the owner's prose and are never generated (§3 anti-goal). Each has a dismiss button (hides that note, in every report) and a "Hide all guide notes" action; a Settings toggle brings them back. Stored in Settings (`reportGuidesHidden`: list of note ids, `"*"` = all).
+Each section and sub-section with a short **guide note** gets a marker beside it in the editor (never in the PDF; design spec §5.7): a `Question` button in the gutter right of the sheet, level with the part's heading or line, or in the sheet's right margin when the pane has no room for the gutter. A click opens the note under it; Esc closes it. Written in the spirit of the mock report's "From your notes" callouts, a note says what the part is for, what goes in it, where Raven filled it from, and a tip (neutral third-person voice; keep only the ports that mattered; list every exploit change). Guide notes are fixed text written into Raven. They never suggest wording for the owner's prose and are never generated (§3 anti-goal). Each has a dismiss button (hides that note and its marker, in every report) and a "Hide all guide notes" action; Settings' "Show guide notes again" brings them back. Stored in Settings (`reportGuidesHidden`: list of note ids, `"*"` = all).
 
 ### 10.6 New checks (adds to §6.5)
 
@@ -385,7 +385,7 @@ Checks read what the page prints (the copy). Gone or private sources still mark 
 
 ### 11.2 Beside the page, not on it
 
-The open tab's To do (its checks, always in view at the top of the evidence column; design spec §5.7), the log column, Export, and the **guide notes** (dismissable, in the right-hand column under To do; `Settings.reportGuidesHidden` still honoured).
+The open tab's To do (its checks, always in view at the top of the evidence column; design spec §5.7), the log column, Export, and the **guide notes**, as markers in the gutter right of the sheet (§10.5; design spec §5.7), no longer in the evidence column; `Settings.reportGuidesHidden` still honoured.
 
 ### 11.3 Adding and refreshing
 

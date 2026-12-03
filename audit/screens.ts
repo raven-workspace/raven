@@ -527,6 +527,26 @@ export const SCREENS: Screen[] = [
       if (await page.getByRole("button", { name: "Collapse sidebar" }).isVisible()) await page.keyboard.press(`${MOD}+B`);
     },
   },
+  {
+    // A guide note open beside the sheet (design spec §5.7, Guide notes), as the Report artboard draws Service enumeration.
+    id: "report-guide-open", path: REPORT, ready: "role=dialog[name='Guide: Service enumeration']", widths: [1440],
+    setup: async (page) => {
+      await openReportItem("garnet")(page);
+      await focusBody(page);
+      if (await page.getByRole("button", { name: "Collapse sidebar" }).isVisible()) await page.keyboard.press(`${MOD}+B`);
+      await page.getByRole("button", { name: "Guide: Service enumeration" }).click();
+    },
+  },
+  {
+    // Front matter's Introduction with its guide note open, as the Report-front artboard draws it.
+    id: "report-front-guide-open", path: REPORT, ready: "role=dialog[name='Guide: Introduction']", widths: [1440],
+    setup: async (page) => {
+      await openReportPart("Front matter", "Introduction")(page);
+      await focusBody(page);
+      if (await page.getByRole("button", { name: "Collapse sidebar" }).isVisible()) await page.keyboard.press(`${MOD}+B`);
+      await page.getByRole("button", { name: "Guide: Introduction" }).click();
+    },
+  },
   { id: "report-ad", path: REPORT, ready: ".report-page >> role=heading[name=/^5 Active Directory Set$/]", setup: openReportItem("AD set") },
   { id: "report-front-introduction", path: REPORT, ready: ".report-page >> role=heading[name=/^1 OffSec Certified Professional Exam Report$/]", setup: openReportPart("Front matter", "Introduction") },
   { id: "report-front-summary", path: REPORT, ready: ".report-page >> role=heading[name=/^2 High-Level Summary$/]", setup: openReportPart("Front matter", "Summary") },

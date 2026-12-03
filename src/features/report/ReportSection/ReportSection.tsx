@@ -58,7 +58,7 @@ import { keepCopiedText, openFindBar, posAtPath, ReportEditor, selectBlockAt } f
 import { AddEvidenceButton } from "../AddEvidenceButton/AddEvidenceButton";
 import { ExportButton } from "../ExportButton/ExportButton";
 import { EvidenceDrawer, EvidenceRail } from "../EvidenceRail/EvidenceRail";
-import { GuidePanel } from "../GuidePanel/GuidePanel";
+import { GuideMarkers } from "../editor/GuideMarkers/GuideMarkers";
 import { ReportDetails } from "../ReportDetails/ReportDetails";
 import { ReportStrip } from "../ReportStrip/ReportStrip";
 import { focusReportTab, PartTabs, ReportTabs, reportTabDomId, type TabItem } from "../ReportTabs/ReportTabs";
@@ -962,15 +962,10 @@ function ReportBody({
   const railDoc = openSection ? (openLiveDoc ?? savedDocOf(openSection)) : EMPTY_DOC;
   // What the evidence column counts as in the report: the open page and the appendix pages.
   const railReportDoc = useMemo(() => (otherPages.length > 0 ? joinPages([railDoc, ...otherPages]) : railDoc), [railDoc, otherPages]);
-  const guides =
-    openSection && openSection.kind !== "details" && hasCurrentPage(openSection) && contextValue ? (
-      <GuidePanel key={openSection.id} kind={openSection.kind} placement={openSection.kind === "page" ? (openSection.meta as Partial<PageMeta>).placement : undefined} doc={railDoc} />
-    ) : null;
-  // To do first, always in view; then the guide notes (until they move beside the page, RAV-256) and the evidence tabs.
+  // To do first, always in view; then the evidence tabs. Guide notes sit beside the page (GuideMarkers).
   const rail = (
     <>
       {checklist}
-      {guides}
       <EvidenceRail
         target={open?.target}
         data={data}
@@ -1156,6 +1151,7 @@ function ReportBody({
                     onReady={(editor) => onEditorReady(openSection.id, editor)}
                     toolbarClassName="report-section__toolbar"
                     notices={notices}
+                    sheetEnd={<GuideMarkers kind={openSection.kind} placement={openSection.kind === "page" ? (openSection.meta as Partial<PageMeta>).placement : undefined} />}
                     toolbarEnd={
                       open?.target && (
                         <AddEvidenceButton

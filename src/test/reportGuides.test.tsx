@@ -5,11 +5,11 @@ import type { Editor } from "prosekit/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GARNET_HOST, garnetFixtures } from "../audit/examFixtures";
 import { buildPlainTarget, buildSectionDraft, refreshBlocks, type ReportData, type ReportNode } from "../engines/report";
-import { GUIDES, guidesOf, sectionGuide, type GuideId } from "../engines/report/guides";
+import { GUIDES, guidePlaces, guidesOf, sectionGuide, type GuideId } from "../engines/report/guides";
+import { GuideMarkers } from "../features/report/editor/GuideMarkers/GuideMarkers";
+import { useGuideSettings } from "../features/report/editor/GuideMarkers/useGuideSettings";
 import { ReportDataContext } from "../features/report/editor/ReportDataContext/ReportDataContext";
-import { GuidePanel } from "../features/report/GuidePanel/GuidePanel";
 import { ReportEditor } from "../features/report/editor/ReportEditor/ReportEditor";
-import { useGuideSettings } from "../features/report/editor/GuideNote/GuideNote";
 import { settingsKey } from "../features/settings/queries";
 import { api } from "../lib/api";
 import { makeQueryClient } from "../lib/queryClient";
@@ -41,23 +41,37 @@ const data = {
 } as unknown as ReportData;
 
 const para = (text: string): ReportNode => ({ type: "paragraph", content: [{ type: "text", text }] });
-const heading = (text: string): ReportNode => ({ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] });
 const doc = (...content: ReportNode[]): ReportNode => ({ type: "doc", content });
 
-function setup(page: ReportNode) {
+/** A page in the editor with its guide markers beside the sheet, as the Report view mounts it. */
+function setup(page: ReportNode, kind: SectionKind = "target", qc = makeQueryClient()) {
   const onChange = vi.fn();
   const ref: { editor: Editor | null } = { editor: null };
   const utils = render(
-    <QueryClientProvider client={makeQueryClient()}>
+    <QueryClientProvider client={qc}>
       <ReportDataContext.Provider value={{ data, onRemoveEvidence: vi.fn() }}>
-        <ReportEditor doc={page} onChange={onChange} onReady={(e) => (ref.editor = e)} />
+        <ReportEditor doc={page} onChange={onChange} onReady={(e) => (ref.editor = e)} sheetEnd={<GuideMarkers kind={kind} />} />
       </ReportDataContext.Provider>
     </QueryClientProvider>,
   );
   return { ...utils, onChange, editor: () => ref.editor! };
 }
 
-const note = (id: GuideId) => screen.findByRole("note", { name: GUIDES[id].title });
+/** The open note. Radix hides a popover whose marker is out of view, and in jsdom every box is 0x0 at the origin, so
+ *  the note counts as hidden there and Testing Library's role queries pass it by: find it by its class. */
+const openNote = (name?: string) =>
+  waitFor(() => {
+    const el = document.querySelector<HTMLElement>(".guide-popover");
+    expect(el).toHaveAttribute("role", "dialog");
+    if (name) expect(el).toHaveAttribute("aria-label", name);
+    return el!;
+  });
+
+/** One of the open note's buttons, by its label or its words (role queries pass it by, as `openNote` says). */
+const noteButton = (note: HTMLElement, name: string) => [...note.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
+
+const marker = (id: GuideId) => screen.findByRole("button", { name: `Guide: ${GUIDES[id].title}` });
+const markerNames = () => screen.queryAllByRole("button", { name: /^Guide: / }).map((b) => b.getAttribute("aria-label"));
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -176,41 +190,105 @@ describe("guidesOf", () => {
   });
 });
 
-describe("guide notes beside the page", () => {
-  const garnetDoc = buildPlainTarget(garnetFixtures(1_700_000_000_000), { key: GARNET_HOST, kind: "standalone", hostIds: [GARNET_HOST] }, {});
-  const panel = (d: ReportNode = garnetDoc, kind: SectionKind = "target", qc = makeQueryClient()) =>
-    render(
-      <QueryClientProvider client={qc}>
-        <aside aria-label="Evidence" tabIndex={-1}>
-          <GuidePanel kind={kind} doc={d} />
-        </aside>
-      </QueryClientProvider>,
+describe("guidePlaces: where each marker sits", () => {
+  const h = (text: string, level: number, source?: string): ReportNode => ({ type: "heading", attrs: { level, ...(source ? { source } : {}) }, content: [{ type: "text", text }] });
+  const src = (type: string, source: string): ReportNode => ({ type, attrs: { source } });
+
+  it("puts the page's own guide at its title, and a part's beside its own block", () => {
+    const page = doc(h("Recommendations", 2, "heading:recommendations"), src("table", "table:findings"));
+    expect(guidePlaces(page, "summary")).toEqual([
+      { id: "summary", path: null },
+      { id: "recommendations", path: [0] },
+      { id: "findings-table", path: [1] },
+    ]);
+  });
+
+  it("lifts a block's guide to the sub-heading right above it, never to the machine's heading", () => {
+    const page = doc(
+      h("garnet (10.10.30.31)", 1, "facts:h1"),
+      src("paragraph", "result:h1"),
+      h("Service enumeration", 2, "phase:h1:enum"),
+      src("table", "ports:h1"),
+      h("Initial access: Jenkins", 2, "phase:h1:initial:f1"),
+      src("paragraph", "finding:f1:explanation"),
+      src("paragraph", "finding:f1:fix"),
+      src("paragraph", "phase-steps:h1"),
     );
-  const titles = () => within(screen.getByRole("list", { name: "Guide notes" })).getAllByRole("note").map((n) => n.getAttribute("aria-label"));
-
-  it("guide notes sit beside the page, never inside the paper", async () => {
-    const { container } = setup(doc(heading("Scope"), para("In scope: 10.0.0.5")));
-    await waitFor(() => expect(container.querySelector(".ProseMirror")).toBeTruthy());
-    await new Promise((r) => setTimeout(r, 20));
-    expect(document.querySelector(".report-page [data-guide], .ProseMirror [data-guide]")).toBeNull();
-    panel();
-    const aside = screen.getByRole("complementary", { name: "Evidence" });
-    expect(await within(aside).findByRole("list", { name: "Guide notes" })).toBeInTheDocument();
+    expect(guidePlaces(page, "target")).toEqual([
+      { id: "result", path: [1] },
+      { id: "ports", path: [2] },
+      { id: "vuln", path: [4] },
+      { id: "steps", path: [7] },
+    ]);
   });
 
-  it("lists the open page's guides in page order, folding the rest behind a count", async () => {
+  it("keeps a heading that carries its own guide for that guide", () => {
+    const page = doc(h("Post-exploitation", 2, "phase:h1:post"), src("paragraph", "file:x1"));
+    expect(guidePlaces(page, "target")).toEqual([
+      { id: "post", path: [0] },
+      { id: "exploit", path: [1] },
+    ]);
+  });
+
+  it("places the garnet draft's guides in page order", () => {
+    const garnet = buildPlainTarget(garnetFixtures(1_700_000_000_000), { key: GARNET_HOST, kind: "standalone", hostIds: [GARNET_HOST] }, {});
+    expect(guidePlaces(garnet, "target").map((p) => p.id)).toEqual(guidesOf(garnet, "target"));
+    // Service enumeration sits beside its heading, not the port table under it.
+    const ports = guidePlaces(garnet, "target").find((p) => p.id === "ports")!;
+    expect(garnet.content![ports.path![0]].type).toBe("heading");
+  });
+});
+
+describe("guide markers beside the sheet", () => {
+  const garnetDoc = buildPlainTarget(garnetFixtures(1_700_000_000_000), { key: GARNET_HOST, kind: "standalone", hostIds: [GARNET_HOST] }, {});
+
+  it("shows one marker per guide, in page order, on the sheet's chrome and never in the document", async () => {
+    const { container } = setup(garnetDoc);
+    await marker("ports");
+    expect(markerNames()).toEqual(guidesOf(garnetDoc, "target").map((id) => `Guide: ${GUIDES[id].title}`));
+    const sheet = container.querySelector(".report-page")!;
+    for (const b of screen.getAllByRole("button", { name: /^Guide: / })) {
+      expect(sheet).toContainElement(b);
+      expect(b.closest(".ProseMirror")).toBeNull();
+    }
+    // The document holds none of the notes' text, so the PDF can't print them.
+    expect(container.querySelector(".ProseMirror")!.textContent).not.toContain(GUIDES.ports.body);
+  });
+
+  it("follows the page as it changes: a new part's marker comes, a removed one's goes", async () => {
+    const { editor } = setup(doc(para("Intro")));
+    await waitFor(() => expect(editor()).toBeTruthy());
+    expect(markerNames()).toEqual([]);
+    // Typed in, as a transaction: a Result line at the top.
+    act(() => {
+      const view = editor().view;
+      view.dispatch(view.state.tr.insert(0, view.state.schema.nodeFromJSON({ type: "paragraph", attrs: { source: "result:h1" }, content: [{ type: "text", text: "Result" }] })));
+    });
+    expect(await marker("result")).toBeInTheDocument();
+    act(() => {
+      const view = editor().view;
+      view.dispatch(view.state.tr.delete(0, view.state.doc.child(0).nodeSize));
+    });
+    await waitFor(() => expect(markerNames()).toEqual([]));
+  });
+
+  it("opens the note under its marker; Esc closes it and focus goes back to the marker", async () => {
     const user = userEvent.setup();
-    panel();
-    await screen.findByRole("list", { name: "Guide notes" });
-    const want = guidesOf(garnetDoc, "target").map((id) => GUIDES[id].title);
-    expect(titles()).toEqual(want.slice(0, 2));
-    await user.click(screen.getByRole("button", { name: `Show ${want.length - 2} more notes` }));
-    expect(titles()).toEqual(want);
-    await user.click(screen.getByRole("button", { name: "Show fewer notes" }));
-    expect(titles()).toEqual(want.slice(0, 2));
+    setup(garnetDoc);
+    const ports = await marker("ports");
+    await user.click(ports);
+    const pop = await openNote("Guide: Service enumeration");
+    expect(ports).toHaveAttribute("aria-expanded", "true");
+    expect(within(pop).getByText(GUIDES.ports.title)).toBeInTheDocument();
+    expect(within(pop).getByText(GUIDES.ports.body)).toBeInTheDocument();
+    const buttons = [...pop.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    expect(buttons).toEqual(["Hide this note", "Hide all guide notes"]);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.querySelector(".guide-popover")).toBeNull());
+    expect(ports).toHaveFocus();
   });
 
-  it("Hide this note hides it in every report", async () => {
+  it("Hide this note takes its marker with it, in every report, and focus moves to the next marker", async () => {
     const user = userEvent.setup();
     // Settings is stored: what one save writes, the next read returns.
     m.settingsUpdate.mockImplementation(async (patch) => {
@@ -219,79 +297,54 @@ describe("guide notes beside the page", () => {
       return next;
     });
     const qc = makeQueryClient();
-    const first = panel(garnetDoc, "target", qc);
-    await user.click(within(await note("ports")).getByRole("button", { name: "Hide this note" }));
+    const first = setup(garnetDoc, "target", qc);
+    await user.click(await marker("ports"));
+    // From the keyboard: in jsdom the hidden note takes no pointer (see `openNote`).
+    noteButton(await openNote(), "Hide this note").focus();
+    await user.keyboard("{Enter}");
     expect(m.settingsUpdate).toHaveBeenCalledWith({ reportGuidesHidden: ["ports"] });
-    await waitFor(() => expect(screen.queryByRole("note", { name: GUIDES.ports.title })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Guide: Service enumeration" })).not.toBeInTheDocument());
+    const ids = guidesOf(garnetDoc, "target");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: `Guide: ${GUIDES[ids[ids.indexOf("ports") + 1]].title}` })));
     first.unmount();
-    // Another target page, same Settings: no ports note.
-    panel(garnetDoc, "target", qc);
-    await screen.findByRole("list", { name: "Guide notes" });
-    await user.click(screen.getByRole("button", { name: /^Show \d+ more notes$/ }));
-    expect(screen.queryByRole("note", { name: GUIDES.ports.title })).not.toBeInTheDocument();
+    // Another target page, same Settings: no ports marker.
+    setup(garnetDoc, "target", qc);
+    await marker("result");
+    expect(screen.queryByRole("button", { name: "Guide: Service enumeration" })).not.toBeInTheDocument();
   });
 
-  it("shows Hide all guide notes once, after the fold toggle, and each note keeps its own Hide this note", async () => {
-    panel();
-    const list = await screen.findByRole("list", { name: "Guide notes" });
-    const notes = within(list).getAllByRole("note");
-    expect(within(list).queryByRole("button", { name: "Hide all guide notes" })).not.toBeInTheDocument();
-    for (const n of notes) expect(within(n).getByRole("button", { name: "Hide this note" })).toBeInTheDocument();
-    const hideAll = screen.getAllByRole("button", { name: "Hide all guide notes" });
-    expect(hideAll).toHaveLength(1);
-    const fold = screen.getByRole("button", { name: /^Show \d+ more notes$/ });
-    expect(fold.compareDocumentPosition(hideAll[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it("Hide all guide notes writes '*' and the panel goes", async () => {
+  it("Hide all guide notes writes '*', every marker goes, and focus goes to the page", async () => {
     const user = userEvent.setup();
-    panel();
-    await screen.findByRole("list", { name: "Guide notes" });
-    await user.click(screen.getByRole("button", { name: "Hide all guide notes" }));
+    const { container } = setup(garnetDoc);
+    await user.click(await marker("ports"));
+    noteButton(await openNote(), "Hide all guide notes").focus();
+    await user.keyboard("{Enter}");
     expect(m.settingsUpdate).toHaveBeenCalledWith({ reportGuidesHidden: ["*"] });
-    await waitFor(() => expect(screen.queryByRole("list", { name: "Guide notes" })).not.toBeInTheDocument());
+    await waitFor(() => expect(markerNames()).toEqual([]));
+    await waitFor(() => expect(container.querySelector(".ProseMirror")).toContainElement(document.activeElement as HTMLElement));
   });
 
-  it("shows nothing while Settings is hidden-all, and the Settings toggle brings them back", async () => {
+  it("shows no markers while Settings hides them all, and Show guide notes again brings them back", async () => {
     m.settingsGet.mockResolvedValue(settings(["*"]));
     const qc = makeQueryClient();
-    const first = panel(garnetDoc, "target", qc);
+    const first = setup(garnetDoc, "target", qc);
     await waitFor(() => expect(qc.getQueryData(["settings"])).toBeTruthy());
-    expect(screen.queryByRole("list", { name: "Guide notes" })).not.toBeInTheDocument();
+    expect(markerNames()).toEqual([]);
     first.unmount();
     qc.setQueryData(["settings"], settings([]));
-    panel(garnetDoc, "target", qc);
-    expect(await screen.findByRole("list", { name: "Guide notes" })).toBeInTheDocument();
+    setup(garnetDoc, "target", qc);
+    expect(await marker("ports")).toBeInTheDocument();
   });
 
-  it("the fold starts closed on another page", async () => {
-    const user = userEvent.setup();
-    const qc = makeQueryClient();
-    const tree = (key: string) => (
-      <QueryClientProvider client={qc}>
-        <GuidePanel key={key} kind="target" doc={garnetDoc} />
-      </QueryClientProvider>
+  it("puts the page's own guide beside its title", async () => {
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <ReportDataContext.Provider value={{ data, onRemoveEvidence: vi.fn() }}>
+          <ReportEditor title="High-Level Summary" doc={doc(para("x"))} onChange={vi.fn()} onReady={vi.fn()} sheetEnd={<GuideMarkers kind="summary" />} />
+        </ReportDataContext.Provider>
+      </QueryClientProvider>,
     );
-    const { rerender } = render(tree("a"));
-    await user.click(await screen.findByRole("button", { name: /^Show \d+ more notes$/ }));
-    expect(screen.getByRole("button", { name: "Show fewer notes" })).toBeInTheDocument();
-    rerender(tree("b"));
-    expect(await screen.findByRole("button", { name: /^Show \d+ more notes$/ })).toBeInTheDocument();
-  });
-
-  it("keeps keyboard focus in the column after a hide", async () => {
-    const user = userEvent.setup();
-    panel();
-    const first = within(await screen.findByRole("list", { name: "Guide notes" })).getAllByRole("note")[0];
-    within(first).getByRole("button", { name: "Hide this note" }).focus();
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
-    expect(screen.getByRole("complementary", { name: "Evidence" })).toContainElement(document.activeElement as HTMLElement);
-    // Hide all: the panel goes, focus lands on the column (the aside takes focus when it has tabindex -1).
-    screen.getByRole("button", { name: "Hide all guide notes" }).focus();
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(screen.queryByRole("list", { name: "Guide notes" })).not.toBeInTheDocument());
-    expect(document.activeElement).not.toBe(document.body);
+    expect(await marker("summary")).toBeInTheDocument();
   });
 });
 

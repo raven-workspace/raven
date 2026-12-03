@@ -1,32 +1,9 @@
-import { X } from "@phosphor-icons/react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { ALL_GUIDES, GUIDES, type GuideId } from "../../../../engines/report/index";
+import { ALL_GUIDES, type GuideId } from "../../../../engines/report/index";
 import { api } from "../../../../lib/api";
 import { reportError } from "../../../../lib/lockSignal";
-import { IconButton } from "../../../../ui/index";
 import { cachedSettings, setCachedSettings, useSettings } from "../../../settings/queries";
-import "./GuideNote.scss";
-
-/**
- * One guide note (spec §10.5): editor chrome in the app's own dark style, so it never reads as report text. It is
- * fixed text from `GUIDES` and holds no wording for the report.
- */
-export function GuideNote({ id, onHide }: { id: GuideId; onHide(): void }) {
-  const guide = GUIDES[id];
-  return (
-    <aside
-      role="note"
-      aria-label={guide.title}
-      data-guide={id}
-      className="guide-note"
-    >
-      <p className="guide-note__title">{guide.title}</p>
-      <IconButton icon={X} label="Hide this note" onClick={onHide} />
-      <p className="guide-note__body">{guide.body}</p>
-    </aside>
-  );
-}
 
 /** No guide hidden: one list, so `hidden` keeps its identity while Settings has none. */
 const NONE: readonly string[] = [];
