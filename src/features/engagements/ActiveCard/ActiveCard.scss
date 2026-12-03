@@ -62,6 +62,13 @@
     }
   }
 
+  // A span with a tooltip (the scope's full list, a cut-short client or sub-label): above the link's layer, so hovering
+  // it shows its own tooltip. A click on it still opens the card (ActiveCard's click handler).
+  .active-card__over {
+    position: relative;
+    z-index: 1;
+  }
+
   // Above the link's layer; shown while the card is hovered or has focus within, or its menu is open. Transparent, not
   // hidden, so it stays focusable: closing Edit or Duplicate gives focus back to it.
   .active-card__actions {

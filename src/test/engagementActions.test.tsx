@@ -118,6 +118,25 @@ describe("engagement actions menu (design §4.4–4.6)", () => {
     expect(await screen.findByRole("main")).toBeInTheDocument();
   });
 
+  it("the scope's full list and the sub-label keep their tooltips, the name's is on its text alone, and a click on the scope opens the card", async () => {
+    const user = userEvent.setup();
+    mount();
+    const active = await screen.findByRole("region", { name: "Active" });
+    const scope = within(active).getByText("203.0.113.0/24");
+    expect(scope).toHaveAttribute("title", "203.0.113.0/24");
+    expect(within(active).getByText("Northwind Traders")).toHaveAttribute("title", "Northwind Traders");
+    expect(within(active).getByText("external only")).toHaveAttribute("title", "external only");
+    // Not on the heading or the link, whose layer covers the card: there it would show over every span.
+    const name = within(active).getByRole("heading", { name: "Northwind external" });
+    expect(name).not.toHaveAttribute("title");
+    expect(within(name).getByRole("link")).not.toHaveAttribute("title");
+    expect(within(name).getByText("Northwind external")).toHaveAttribute("title", "Northwind external");
+
+    await user.click(scope);
+    expect(await screen.findByRole("main")).toBeInTheDocument();
+    expect(screen.queryByTestId("app-root")).not.toBeInTheDocument();
+  });
+
   it("offers Open, Edit… and Duplicate as new…, focuses the first, ↑↓ walk, and Esc only closes, back on the button", async () => {
     const user = userEvent.setup();
     mount();

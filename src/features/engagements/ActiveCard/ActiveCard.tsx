@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { cx } from "../../../lib/cx";
 import type { Engagement } from "../../../types/engagement";
 import { useCleanupCounts } from "../../cleanup/queries";
@@ -74,7 +74,9 @@ function HostPips({ rooted, total }: { rooted: number; total: number }) {
  *
  * The name row ends in the actions button (design §4.4), shown while the card is hovered or has focus within. A button
  * can't sit inside a link, so the card is a `div` and the name is the link, its `::after` covering the card so a click
- * anywhere still opens it; the button sits above that layer.
+ * anywhere still opens it; the button sits above that layer. So do the spans with a tooltip (the scope's full list, a
+ * cut-short client or sub-label), which the layer would otherwise cover: a click on one opens the card through the
+ * card's own click handler, as the PastTable row does.
  */
 export function ActiveCard({
   engagement: e,
@@ -96,18 +98,27 @@ export function ActiveCard({
   const dated = e.startsAt !== null || e.endsAt !== null;
   // Kind first, then who it's for and the sub-label: plain metadata, as on the engagement's own header.
   const about = [e.kind === "client" ? e.client : null, e.subLabel].filter((v): v is string => !!v);
+  const navigate = useNavigate();
 
   return (
-    <div className="active-card">
+    // A click the link's layer didn't take (on a span lifted above it for its tooltip) opens the card too; the link
+    // and the actions button handle their own.
+    <div
+      className="active-card"
+      onClick={(ev) => {
+        if (!(ev.target as Element).closest("a, button")) void navigate(`/e/${e.id}`);
+      }}
+    >
       <div className="active-card__top">
-        <h3 className="active-card__name" title={e.name}>
+        <h3 className="active-card__name">
           <Link
             to={`/e/${e.id}`}
             className="active-card__link"
             data-audit-allow="small-target"
             data-audit-reason="Design spec §4.4: the name is the card's link, and its ::after covers the whole card, so the card is the target"
           >
-            {e.name}
+            {/* The name's tooltip on the text alone: on the link it would show over the whole card, the layer included. */}
+            <span title={e.name}>{e.name}</span>
           </Link>
         </h3>
         <EngagementActions engagement={e} onEdit={onEdit} onDuplicate={onDuplicate} className="active-card__actions" />
@@ -122,7 +133,7 @@ export function ActiveCard({
       >
         <span>{KIND_LABEL[e.kind]}</span>
         {about.map((v, i) => (
-          <span key={i} className={cx(i === about.length - 1 && "active-card__truncate")} title={v}>
+          <span key={i} className={cx("active-card__over", i === about.length - 1 && "active-card__truncate")} title={v}>
             {v}
           </span>
         ))}
@@ -133,7 +144,7 @@ export function ActiveCard({
       ) : dated || scope ? (
         <p className="active-card__when">
           {dated && <span>{dateRange(e.startsAt, e.endsAt, now)}</span>}
-          {scope && <span className="active-card__scope" title={e.scopeCidrs.join(", ")}>{scope}</span>}
+          {scope && <span className="active-card__over active-card__scope" title={e.scopeCidrs.join(", ")}>{scope}</span>}
         </p>
       ) : (
         <span />
