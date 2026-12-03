@@ -50,7 +50,7 @@ function setup(page: ReportNode, kind: SectionKind = "target", qc = makeQueryCli
   const utils = render(
     <QueryClientProvider client={qc}>
       <ReportDataContext.Provider value={{ data, onRemoveEvidence: vi.fn() }}>
-        <ReportEditor doc={page} onChange={onChange} onReady={(e) => (ref.editor = e)} sheetEnd={<GuideMarkers kind={kind} />} />
+        <ReportEditor doc={page} onChange={onChange} onReady={(e) => (ref.editor = e)} besideSheet={<GuideMarkers kind={kind} />} />
       </ReportDataContext.Provider>
     </QueryClientProvider>,
   );
@@ -242,14 +242,13 @@ describe("guidePlaces: where each marker sits", () => {
 describe("guide markers beside the sheet", () => {
   const garnetDoc = buildPlainTarget(garnetFixtures(1_700_000_000_000), { key: GARNET_HOST, kind: "standalone", hostIds: [GARNET_HOST] }, {});
 
-  it("shows one marker per guide, in page order, on the sheet's chrome and never in the document", async () => {
+  it("shows one marker per guide, in page order, beside the sheet and never in it or the document", async () => {
     const { container } = setup(garnetDoc);
     await marker("ports");
     expect(markerNames()).toEqual(guidesOf(garnetDoc, "target").map((id) => `Guide: ${GUIDES[id].title}`));
-    const sheet = container.querySelector(".report-page")!;
     for (const b of screen.getAllByRole("button", { name: /^Guide: / })) {
-      expect(sheet).toContainElement(b);
-      expect(b.closest(".ProseMirror")).toBeNull();
+      expect(b.closest(".guide-markers")).toBeTruthy();
+      expect(b.closest(".report-page")).toBeNull();
     }
     // The document holds none of the notes' text, so the PDF can't print them.
     expect(container.querySelector(".ProseMirror")!.textContent).not.toContain(GUIDES.ports.body);
@@ -340,7 +339,7 @@ describe("guide markers beside the sheet", () => {
     render(
       <QueryClientProvider client={makeQueryClient()}>
         <ReportDataContext.Provider value={{ data, onRemoveEvidence: vi.fn() }}>
-          <ReportEditor title="High-Level Summary" doc={doc(para("x"))} onChange={vi.fn()} onReady={vi.fn()} sheetEnd={<GuideMarkers kind="summary" />} />
+          <ReportEditor title="High-Level Summary" doc={doc(para("x"))} onChange={vi.fn()} onReady={vi.fn()} besideSheet={<GuideMarkers kind="summary" />} />
         </ReportDataContext.Provider>
       </QueryClientProvider>,
     );

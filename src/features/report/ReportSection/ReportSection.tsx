@@ -1151,7 +1151,7 @@ function ReportBody({
                     onReady={(editor) => onEditorReady(openSection.id, editor)}
                     toolbarClassName="report-section__toolbar"
                     notices={notices}
-                    sheetEnd={<GuideMarkers kind={openSection.kind} placement={openSection.kind === "page" ? (openSection.meta as Partial<PageMeta>).placement : undefined} />}
+                    besideSheet={<GuideMarkers kind={openSection.kind} placement={openSection.kind === "page" ? (openSection.meta as Partial<PageMeta>).placement : undefined} />}
                     toolbarEnd={
                       open?.target && (
                         <AddEvidenceButton

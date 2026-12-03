@@ -41,7 +41,9 @@
     border-bottom: 1px solid var(--line);
   }
 
+  // Positioned, so the guide markers' layer beside the sheet scrolls with the page.
   .report-section__pane {
+    position: relative;
     grid-row-start: 2;
     display: grid;
     align-content: start;

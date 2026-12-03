@@ -124,8 +124,8 @@ describe("Report view", () => {
     await ready();
     const markers = await screen.findAllByRole("button", { name: /^Guide: / });
     for (const b of markers) {
-      expect(b.closest(".report-page")).toBeTruthy();
-      expect(b.closest(".ProseMirror, [aria-label='Evidence']")).toBeNull();
+      expect(b.closest(".report-section__pane .guide-markers")).toBeTruthy();
+      expect(b.closest(".report-page, [aria-label='Evidence']")).toBeNull();
     }
     expect(screen.queryByRole("list", { name: "Guide notes" })).not.toBeInTheDocument();
   });

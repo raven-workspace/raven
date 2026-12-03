@@ -18,6 +18,20 @@ const LIFT = 3;
 /** The least distance from one marker's top to the next's, so two parts close together never stack their markers. */
 const STEP = MARKER + 4;
 
+/** Where the layer sits, in its positioned ancestor's scrolled content: over the sheet, and the gutter when it fits. */
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+interface Layout {
+  box: Box | null;
+  tops: Partial<Record<GuideId, number>>;
+  inMargin: boolean;
+}
+
 /** The position of the node at an index path from the doc root. */
 function posOf(doc: PMNode, path: number[]): number | null {
   let node = doc;
@@ -45,7 +59,8 @@ function scroller(el: HTMLElement): HTMLElement | null {
  * level with its heading or line, in the black gutter right of the sheet, or in the sheet's right margin when the pane
  * has no room for the gutter. A click opens the note under its marker; Esc closes it. A hidden note takes its marker
  * with it, and Settings brings them back. The markers are the editor's chrome, outside the document, so they never
- * reach the PDF. Mount it inside the sheet, under the page's ProseKit editor.
+ * reach the PDF. Mount it beside the sheet, in the pane that scrolls it, under the page's ProseKit editor: it lays
+ * itself over the sheet and the gutter, so nothing hangs out of the sheet.
  */
 export function GuideMarkers({ kind, placement }: { kind: SectionKind; placement?: PageMeta["placement"] }) {
   const editor = useEditor();
@@ -58,10 +73,12 @@ export function GuideMarkers({ kind, placement }: { kind: SectionKind; placement
   );
 
   const root = useRef<HTMLDivElement>(null);
-  const [layout, setLayout] = useState<{ tops: Partial<Record<GuideId, number>>; inMargin: boolean }>({ tops: {}, inMargin: false });
+  const [layout, setLayout] = useState<Layout>({ box: null, tops: {}, inMargin: false });
+  const sheetOf = useCallback(() => (editor.mounted ? editor.view.dom.closest<HTMLElement>(".report-page") : null), [editor]);
   const measure = useCallback(() => {
-    const sheet = root.current?.parentElement;
-    if (!sheet || !editor.mounted) return;
+    const sheet = sheetOf();
+    const layer = root.current;
+    if (!sheet || !layer) return;
     const view = editor.view;
     const box = sheet.getBoundingClientRect();
     const tops: Partial<Record<GuideId, number>> = {};
@@ -77,17 +94,28 @@ export function GuideMarkers({ kind, placement }: { kind: SectionKind; placement
     const pane = scroller(sheet);
     const paneRight = pane ? pane.getBoundingClientRect().left + pane.clientLeft + pane.clientWidth : window.innerWidth;
     const inMargin = paneRight - box.right < GUTTER;
+    // The layer covers the sheet, and the gutter while there's room for it, from where its own box is placed.
+    const base = layer.offsetParent instanceof HTMLElement ? layer.offsetParent : document.body;
+    const at = base.getBoundingClientRect();
+    const next: Box = {
+      // Unrounded: a sheet centred on a half pixel keeps its markers exactly 28 past its edge.
+      left: box.left - at.left - base.clientLeft + base.scrollLeft,
+      top: box.top - at.top - base.clientTop + base.scrollTop,
+      width: box.width + (inMargin ? 0 : GUTTER),
+      height: box.height,
+    };
     setLayout((prev) => {
-      const same = prev.inMargin === inMargin && Object.keys(tops).length === Object.keys(prev.tops).length && places.every((p) => prev.tops[p.id] === tops[p.id]);
-      return same ? prev : { tops, inMargin };
+      const sameBox = prev.box !== null && (Object.keys(next) as (keyof Box)[]).every((k) => prev.box![k] === next[k]);
+      const same = sameBox && prev.inMargin === inMargin && Object.keys(tops).length === Object.keys(prev.tops).length && places.every((p) => prev.tops[p.id] === tops[p.id]);
+      return same ? prev : { box: next, tops, inMargin };
     });
-  }, [editor, places]);
+  }, [sheetOf, places]);
 
   // Measured after every redraw of the page, and whenever the sheet, the page or the pane changes size (a pane
   // resized, an image loaded, a line wrapping).
   useLayoutEffect(measure, [measure, doc]);
   useEffect(() => {
-    const sheet = root.current?.parentElement;
+    const sheet = sheetOf();
     if (!sheet || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => measure());
     observer.observe(sheet);
@@ -95,7 +123,7 @@ export function GuideMarkers({ kind, placement }: { kind: SectionKind; placement
     if (pane) observer.observe(pane);
     if (editor.mounted) observer.observe(editor.view.dom);
     return () => observer.disconnect();
-  }, [editor, measure]);
+  }, [editor, sheetOf, measure]);
 
   const [openId, setOpenId] = useState<GuideId | null>(null);
   // The open note: one at a time.
@@ -126,7 +154,7 @@ export function GuideMarkers({ kind, placement }: { kind: SectionKind; placement
   };
 
   return (
-    <div ref={root} className={cx("guide-markers", layout.inMargin && "guide-markers--margin")}>
+    <div ref={root} className={cx("guide-markers", layout.inMargin && "guide-markers--margin")} style={layout.box ?? undefined}>
       {shown.map(({ id }) => {
         const guide = GUIDES[id];
         const name = `Guide: ${guide.title}`;

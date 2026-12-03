@@ -2,10 +2,10 @@
 
 // Guide notes as markers beside the sheet (design spec §5.7, Guide notes).
 @layer features {
-  // Spans the sheet, so a marker's top is measured from the sheet's; it takes no clicks itself.
+  // Laid over the sheet and the gutter right of it (its box set from the page), so a marker's top is measured from the
+  // sheet's and nothing hangs out of the sheet. It takes no clicks itself.
   .guide-markers {
     position: absolute;
-    inset: 0;
     pointer-events: none;
     user-select: none;
 
@@ -14,11 +14,11 @@
     }
   }
 
-  // In the black gutter right of the sheet: 28 to 56 past its edge, level with its part (top set from the page).
-  // At rest --faint; hovered or open, IconButton's --surface-hi and --fg.
+  // In the black gutter right of the sheet: 28 to 56 past its edge (the layer's right edge), level with its part (top
+  // set from the page). At rest --faint; hovered or open, IconButton's --surface-hi and --fg.
   .guide-marker {
     position: absolute;
-    left: calc(100% + 1.75rem);
+    right: 0;
     pointer-events: auto;
 
     &:not([data-state="open"], :hover) {
@@ -33,7 +33,7 @@
 
   // A pane too narrow for the gutter: in the sheet's right margin instead, the same 28 in from the edge.
   .guide-markers--margin .guide-marker {
-    left: calc(100% - 3.5rem);
+    right: 1.75rem;
   }
 
   // The open note, under its marker with their right edges in line: 288 wide, its parts 8 apart.
