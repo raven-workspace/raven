@@ -76,6 +76,14 @@
 <label style="display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:center;min-height:28px"><input type="checkbox" style="margin:0"> 445/tcp microsoft-ds</label>
 </script>
 
+<script type="text/html" data-case="switch-bare" data-expect="small-target">
+<button type="button" role="switch" aria-checked="false" aria-label="Dual-homed" style="width:32px;height:18px;padding:0;margin:0"></button>
+</script>
+
+<script type="text/html" data-case="switch-with-label-ok" data-expect="none">
+<div style="display:grid;grid-template-columns:32px 1fr;column-gap:12px;align-items:center"><button type="button" role="switch" aria-checked="false" id="st-sw" style="width:32px;height:18px;padding:0;margin:0"></button><label for="st-sw" style="margin:-2px 0;padding:2px 0;font-size:14px;line-height:20px">Dual-homed</label></div>
+</script>
+
 <script type="text/html" data-case="label-and-kbd-12-ok" data-expect="none">
 <span class="section-label" style="font-size:12px">SERVICES</span> <kbd style="font-size:12px">K</kbd>
 </script>

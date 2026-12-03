@@ -11,7 +11,7 @@ Drives the real UI against the in-memory fake backend (`npm run dev:audit`, port
   `shots/<screen>@<width>.png`, and raw `issues/<screen>@<width>.json`.
 - **The gate.** These checks fail the run, on every screen and width and on the `~empty|loading|error` state runs:
   `tiny-text` (under 12px; under 13px for anything that is not a label or chip, `.section-label`, or a key cap, `kbd`),
-  `small-target` (under 24px; a checkbox or radio inside its `<label>` is measured by the label), `overlap`,
+  `small-target` (under 24px; a checkbox or radio inside its `<label>` is measured by the label, and a switch with a `<label for>` by the box around the two), `overlap`,
   `page-overflow`, `document-scroll`, `overflow`, `clipped` and `mid-token-wrap`. The list lives in `FAILING_CHECKS` (`audit/types.ts`).
   `document-scroll` is the window itself scrolling at all: the document taller or wider than the viewport, or `scrollTo(0, 5000)`
   moving it (Raven scrolls only inside its panes; an escaped absolutely placed child once made the Manual 8452px tall).
@@ -38,7 +38,8 @@ Drives the real UI against the in-memory fake backend (`npm run dev:audit`, port
     past an unclipped anchor and off the window is only caught by `offscreen` (reported) and `page-overflow`.
   - `clipped` leaves line clamps to `truncated` (reported), so a clamp hiding text without a `title` is a report, not a
     failure.
-  - `small-target` measures a checkbox or radio by its `<label>`. Blind spot: a tiny checkbox in a label that is large
+  - `small-target` measures a checkbox or radio by its `<label>`, and a `button[role="switch"]` (`src/ui` Switch) by the box
+    around it and its labels. Blind spot: a tiny checkbox in a label that is large
     only because of other content still passes.
   - `tiny-text` allows 12px inside any `.section-label` or `kbd`, so non-label text nested in a label passes at 12px.
 - **Opt-out.** One element (and its subtree) opts out of a check with `data-audit-allow="<check>"` (a check id from
