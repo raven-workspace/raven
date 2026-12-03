@@ -35,7 +35,8 @@ export function Dashboard() {
       style={{ maxWidth: DASHBOARD_COLUMN.max, paddingInline: DASHBOARD_COLUMN.inset }}>
       <header className="dashboard__head">
         <h1 className="dashboard__title">Engagements</h1>
-        <Button variant="primary" onClick={() => setCreating(true)}>
+        {/* The default (ghost) button, as the Engagements artboard draws it (design §4.2). */}
+        <Button onClick={() => setCreating(true)}>
           New engagement <Kbd variant="inline" aria-hidden><KeyText keys={SHORTCUTS.newEngagement} /></Kbd>
         </Button>
       </header>
@@ -48,7 +49,7 @@ export function Dashboard() {
           body="An engagement holds one exam sim, lab or client job: its scope, hosts, log and findings."
           action={
             <Button variant="primary" onClick={() => setCreating(true)}>
-              New engagement
+              New engagement <Kbd variant="inline" aria-hidden><KeyText keys={SHORTCUTS.newEngagement} /></Kbd>
             </Button>
           }
         />
