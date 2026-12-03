@@ -76,7 +76,7 @@ fn get_live(conn: &Connection, id: &str) -> AppResult<CleanupItem> {
 
 pub fn list(conn: &Connection, engagement_id: &str) -> AppResult<Vec<CleanupItem>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {COLS} FROM cleanup_items WHERE engagement_id = ?1 ORDER BY created_at, id"
+        "SELECT {COLS} FROM cleanup_items WHERE engagement_id = ?1 ORDER BY created_at, rowid"
     ))?;
     Ok(st.query_map([engagement_id], row)?.collect::<Result<Vec<_>, _>>()?)
 }
