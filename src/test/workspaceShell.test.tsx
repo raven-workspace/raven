@@ -8,6 +8,7 @@ import { WorkspaceShell } from "../features/workspace/WorkspaceShell/WorkspaceSh
 import { useTargetStore } from "../features/workspace/useTargetStore";
 import { useExplorerStore } from "../features/workspace/useExplorerStore";
 import { usePaletteStore } from "../features/palette/usePaletteStore";
+import { useSettingsOverlay } from "../features/settings/settingsOverlay";
 import { api } from "../lib/api";
 import { readWorkspaceShell } from "../lib/shell";
 import type { Engagement } from "../types/engagement";
@@ -40,6 +41,7 @@ function renderAt(path: string) {
             <Route path="e/:id/notes/:hostId?" element={<Where />} />
             <Route path="e/:id/:page" element={<Where />} />
             <Route path="settings" element={<Where />} />
+            <Route path="manual" element={<Where />} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -56,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   useTargetStore.getState().reset();
   usePaletteStore.getState().close();
+  useSettingsOverlay.getState().close();
   delete window.__RAVEN_OS__;
 });
 
@@ -108,8 +111,8 @@ describe("workspace shell", () => {
     expect(screen.queryByRole("button", { name: "Build report" })).toBeNull();
   });
 
-  it("elsewhere outside an engagement (Settings) the page fills the window, with no rail or frame", () => {
-    const { container } = renderAt("/settings");
+  it("elsewhere outside an engagement (the full-page Manual) the page fills the window, with no rail or frame", () => {
+    const { container } = renderAt("/manual");
     expect(container.querySelector(".workspace-shell__frame")).toBeNull();
     expect(container.querySelector("[data-slot]")).toBeNull();
   });
@@ -246,16 +249,18 @@ describe("the rail (design §1.2)", () => {
     await userEvent.click(button);
   });
 
-  it("Settings opens Settings", async () => {
+  it("Settings opens Settings over the window, which stays where it was (design §6.1)", async () => {
     renderAt("/e/e1");
     await userEvent.click(within(rail()).getByRole("button", { name: "Settings" }));
-    expect(where()).toBe("/settings");
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeVisible();
+    expect(where()).toBe("/e/e1");
   });
 
   it("⌘, opens Settings unless something else took it", async () => {
     renderAt("/e/e1");
     await userEvent.keyboard("{Meta>},{/Meta}");
-    expect(where()).toBe("/settings");
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeVisible();
+    expect(where()).toBe("/e/e1");
   });
 
   it("? opens the Shortcuts list", async () => {
@@ -341,6 +346,7 @@ describe("the rail at home (design §4.1)", () => {
   it("Settings and ⌘, open Settings from here (design §4.8)", async () => {
     renderAt("/");
     await userEvent.keyboard("{Meta>},{/Meta}");
-    expect(where()).toBe("/settings");
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeVisible();
+    expect(where()).toBe("/");
   });
 });

@@ -73,9 +73,10 @@ describe("conventions", () => {
     expect(bad).toEqual([]);
   });
 
-  it("--radius-frame is the workspace frame's alone (design §1.1)", () => {
+  it("--radius-frame is the workspace frame's and the window overlay's alone (design §1.1, §6.1)", () => {
     // The allow-list: the only sheets that may round a corner with the frame's radius.
-    const ALLOWED = ["src/features/workspace/WorkspaceShell/WorkspaceShell.scss"];
+    // The overlay that covers the window (Settings, design §6.1) takes the frame's corners too.
+    const ALLOWED = ["src/features/workspace/WorkspaceShell/WorkspaceShell.scss", "src/ui/Dialog.scss"].sort();
     expect(read("src/styles/tokens.css")).toMatch(/--radius-frame:\s*16px;/);
     const users = files.filter((f) => f.endsWith(".scss") && read(f).includes("--radius-frame")).sort();
     expect(users).toEqual(ALLOWED);

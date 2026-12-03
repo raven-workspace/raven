@@ -6,6 +6,7 @@ import { Button, Disclosure, Field, Input, Panel } from "../../../ui/index";
 import type { Drift } from "../../../engines/fieldManual/drift";
 import { useFieldManual, useImportFieldManual } from "../../fieldManual/queries";
 import { settingsKey, useSettings } from "../queries";
+import { sectionPanelId } from "../settingsOverlay";
 import "./FieldManualSection.scss";
 
 /** Settings › Field Manual: where the vault is, import it now, and what the last import did. */
@@ -57,7 +58,7 @@ export function FieldManualSection() {
   const r = s?.report;
   return (
     <Panel
-      id="field-manual"
+      id={sectionPanelId("field-manual")}
       title="Field Manual"
       actions={
         <Button size="sm" onClick={() => void importNow()} disabled={imp.isPending || !settings.data} aria-busy={imp.isPending}>

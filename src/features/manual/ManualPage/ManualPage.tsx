@@ -23,6 +23,7 @@ import { firstNote, useManualNotes, type ManualStatus } from "../useManualNotes"
 import { cx } from "../../../lib/cx";
 import "./ManualPage.scss";
 import { useReferenceBase } from "../../workspace/referenceBase";
+import { useOpenSettings } from "../../settings/settingsOverlay";
 
 /** The "Opening the Manual…" line waits this long, so a quick load shows nothing. */
 const LOADING_MS = 300;
@@ -79,13 +80,13 @@ const EMPTY_TITLE: Record<Exclude<ManualStatus, "loading" | "ready" | "error">, 
 };
 
 function ManualEmpty({ status }: { status: keyof typeof EMPTY_TITLE }) {
-  const navigate = useNavigate();
+  const openSettings = useOpenSettings();
   return (
     <div className="manual-page__state">
       <EmptyState
         title={EMPTY_TITLE[status]}
         body="The Manual holds your Field Manual's Tools, Foundations and Reporting notes."
-        action={<Button onClick={() => void navigate("/settings#field-manual")}>Open Field Manual settings</Button>}
+        action={<Button onClick={(e) => openSettings("field-manual", e.currentTarget)}>Open Field Manual settings</Button>}
       />
     </div>
   );
