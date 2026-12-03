@@ -63,7 +63,7 @@
     @include transition-colors;
 
     &[data-depth="1"] {
-      padding-left: var(--space-xl);
+      padding-left: var(--space-2xl);
     }
 
     &[data-depth="2"] {
@@ -134,8 +134,9 @@
     width: 16px;
   }
 
+  // The caret takes the row's own text colour, --fg-2, as the artboard draws it (not the item's --muted label).
   .explorer__caret {
-    color: var(--muted-2);
+    color: var(--fg-2);
   }
 
   .explorer__icon {
