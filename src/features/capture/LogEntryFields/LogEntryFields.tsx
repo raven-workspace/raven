@@ -1,6 +1,7 @@
 import { KeyIcon } from "@phosphor-icons/react";
 import { SHORTCUTS } from "../../../lib/shortcuts";
-import { Button, Field, fieldLabelClass, Input, Kbd, Select, Textarea, Toggle } from "../../../ui/index";
+import { Button, Field, fieldLabelClass, HostsCombobox, Input, Kbd, Select, Textarea, Toggle } from "../../../ui/index";
+import { HostsLoadError } from "../../arsenal/HostChip/HostChip";
 import { HostChips } from "../HostChips/HostChips";
 import { KindFields } from "../KindFields/KindFields";
 import { PasteArea } from "../PasteArea/PasteArea";
@@ -10,16 +11,15 @@ import "./LogEntryFields.scss";
 /**
  * The log entry's fields, in order: Title; a screenshot's caption and file name or a flag's local/proof; the linked
  * hosts with their services or credentials line; Ran on; Observations. A fragment, so the sheet's body and the tab's
- * right column space them with their own gaps. The tab labels the hosts ("Hosts"), as its column does every field.
+ * right column space them with their own gaps. The tab links hosts with the Hosts multiselect combobox (design §2.5),
+ * labelled as its column labels every field; the sheet keeps the host chips.
  */
-export function LogEntryFields({ form, labelHosts = false }: { form: LogEntryFormState; labelHosts?: boolean }) {
+export function LogEntryFields({ form, hostsCombobox = false }: { form: LogEntryFormState; hostsCombobox?: boolean }) {
   const { input, resolved, hosts, hostsQ, set, enterSaves, captionRef, ranOnOptions } = form;
-  const chips = (
-    <HostChips
-      hosts={hosts} linked={resolved.edits.hostIds} onLinked={(hostIds) => set({ hostIds })}
-      loadError={hostsQ.isError ? { retry: () => void hostsQ.refetch() } : null}
-    />
-  );
+  const linked = resolved.edits.hostIds;
+  const onLinked = (hostIds: string[]) => set({ hostIds });
+  const loadError = hostsQ.isError ? { retry: () => void hostsQ.refetch() } : null;
+  const chips = <HostChips hosts={hosts} linked={linked} onLinked={onLinked} loadError={loadError} />;
   return (
     <>
       <Field label="Title">
@@ -41,16 +41,18 @@ export function LogEntryFields({ form, labelHosts = false }: { form: LogEntryFor
         captionRef={captionRef}
       />
 
-      {labelHosts ? (
+      {!hostsCombobox ? (
+        chips
+      ) : loadError ? (
         <div className="log-entry-fields__hosts">
-          {/* The chips are already named "Hosts" (their group), so the visible label is not read twice. */}
+          {/* The load error is already named "Hosts" (its group), so the visible label is not read twice. */}
           <span className={fieldLabelClass} aria-hidden>
             Hosts
           </span>
-          {chips}
+          <HostsLoadError error={loadError} />
         </div>
       ) : (
-        chips
+        <HostsCombobox hosts={hosts} linked={linked} onLinked={onLinked} />
       )}
       {resolved.servicesLine && <p className="log-entry-fields__services">{resolved.servicesLine}</p>}
       {resolved.credentialsLine && (

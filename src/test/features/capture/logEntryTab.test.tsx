@@ -132,7 +132,7 @@ describe("log entry tab (design §2.5)", () => {
     expect(nav.path).toBe("/e/e1/log-entry");
     await waitFor(async () => expect(await paste()).toHaveFocus());
     // Target (zzweb01, the last host picked) is linked to start, and stays Target.
-    expect(within(await page()).getByRole("group", { name: "Hosts" })).toHaveTextContent("zzweb01");
+    expect(within(await page()).getByRole("combobox", { name: "Hosts" })).toHaveTextContent("zzweb01");
     expect(useTargetStore.getState().byEngagement.e1).toBe("h1");
     const explorer = screen.getByRole("complementary", { name: "Explorer" });
     expect(within(explorer).getByRole("treeitem", { name: /^zzweb01/ })).toHaveAttribute("aria-selected", "false");
@@ -167,6 +167,31 @@ describe("log entry tab (design §2.5)", () => {
     await user.keyboard("{Escape}");
     expect(nav.path).toBe("/e/e1/log-entry");
     expect(await tabs()).toEqual(["zzweb01", "[New log entry]"]);
+  });
+
+  it("Hosts is a multiselect combobox: ↩ links another host, Esc only closes the list, and Save sends both", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await pressL(user);
+    await user.click(await paste());
+    await user.paste("check the vhost");
+    const find = within(await page()).getByRole("textbox", { name: "Find a host" });
+    await user.click(find);
+    await user.keyboard("db{Enter}");
+    const hosts = within(await page()).getByRole("combobox", { name: "Hosts" });
+    expect(hosts).toHaveTextContent("zzweb01zzdb02");
+    expect(hosts).toHaveAttribute("aria-expanded", "true");
+
+    // Esc closes the list; the tab and the draft stay.
+    await user.keyboard("{Escape}");
+    expect(hosts).toHaveAttribute("aria-expanded", "false");
+    expect(nav.path).toBe("/e/e1/log-entry");
+    expect(await paste()).toHaveValue("check the vhost");
+    expect(m.logCreate).not.toHaveBeenCalled();
+
+    await user.click(within(await page()).getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(m.logCreate).toHaveBeenCalledTimes(1));
+    expect(m.logCreate.mock.calls[0]![1].hostIds).toEqual(["h1", "h2"]);
   });
 
   it("Save writes the entry, closes the tab and returns focus to the tab that was active", async () => {
