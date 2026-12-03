@@ -43,6 +43,8 @@ export function TitleBar({ left, title, right, className }: TitleBarProps) {
     <div
       data-tauri-drag-region
       className={cx("title-bar", hasNativeTitleBar() && "title-bar--below-native", className)}
+      data-audit-allow="off-scale-spacing"
+      data-audit-reason="The 94px traffic-light inset, the convention test's TitleBar exception"
     >
       <div className="title-bar__left">{left}</div>
       {/* pointer-events-none so a drag on the text still lands on the drag region */}

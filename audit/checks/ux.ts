@@ -159,12 +159,18 @@ export function collectUxIssues(): RawIssue[] {
     const v = parseFloat(style(el).getPropertyValue(prop));
     return Number.isFinite(v) ? v : null;
   };
+  // The six --space-* tokens in px plus the artboards' fine steps (RAV-250, RAV-267). Computed styles can't tell a
+  // token from a literal, so both are on the scale here. Keep in step with FINE_STEPS_PX and TOKEN_STEPS_PX in
+  // src/test/conventionsRules.ts (a convention test checks it).
+  const SCALE_PX = [2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20, 24, 28, 32, 48, 56, 64];
   const offScale = new Map<string, number>();
   for (const el of all) {
+    // An element's own opt-out only (not its ancestors'), so one exception never hides its children's spacing.
+    if ((el.getAttribute("data-audit-allow") ?? "").split(/\s+/).includes("off-scale-spacing")) continue;
     for (const prop of SPACING_PROPS) {
       const v = spacingValue(el, prop);
       if (v === null || Math.abs(v) <= 1) continue;
-      if (Math.abs(v / 2 - Math.round(v / 2)) > 0.001) {
+      if (!SCALE_PX.some((n) => Math.abs(Math.abs(v) - n) < 0.001)) {
         const key = px(v);
         offScale.set(key, (offScale.get(key) ?? 0) + 1);
       }

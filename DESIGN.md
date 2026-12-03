@@ -109,7 +109,7 @@ components:
 Name: Raven
 Colors: primary: accent #c6ff00; tertiary: warn #e0a030; neutral: bg #000000; neutral: fg #ffffff; neutral: fg-2 #e8e8e8; neutral: muted #a8a8a8; neutral: muted-2 #c4c4c4; neutral: faint #8a8a8a (+5 more in the sidecar)
 Fonts: Jost (title, heading, body, meta, label, read-title, read); Ioskeley Mono Term (code, key hints, terminal)
-Spacing: 1 4px, 2 8px, 3 12px, 4 16px, 6 24px, 8 32px
+Spacing: 1 4px, 2 8px, 3 12px, 4 16px, 6 24px, 8 32px; fine steps 2, 3, 6, 10, 14, 18, 20, 28, 48, 56, 64px, as the design artboards draw them
 Radius: sm 6px, md 8px, full 9999px, frame 16px (the workspace frame only)
 Don't:
 - Don't lay out feature code with flex (`display: flex`, `flex-direction`, `flex-wrap`, growth, `space-between`).

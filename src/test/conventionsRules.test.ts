@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { breaks, files, importsLibraryStore, placeholderRegexes } from "./conventionsRules";
+import { FINE_STEPS_PX, ROOT, TOKEN_STEPS_PX, breaks, files, importsLibraryStore, placeholderRegexes } from "./conventionsRules";
 
 const F = "src/features/x/X.tsx";
 const U = "src/ui/X.tsx";
@@ -125,12 +127,22 @@ describe("unknown-color matcher", () => {
 
 describe("off-scale-spacing matcher", () => {
   const bad = (scss: string, file = FS) => breaks("off-scale-spacing", file, scss);
-  it("flags lengths off the 4/8/12/16/24/32 scale", () => {
-    for (const d of ["padding: 6px", "gap: 0.375rem", "margin-top: 10px", "padding-inline: var(--space-sm) 5px", "column-gap: 1.25rem", "margin: calc(var(--space-sm) + 2px)"])
+  it("flags lengths off the scale and its fine steps", () => {
+    for (const d of ["padding: 5px", "gap: 0.375rem", "margin-top: 11px", "padding-inline: var(--space-sm) 5px", "column-gap: 1.25rem", "margin: calc(var(--space-sm) + 2px)", "padding: 7px", "gap: 40px", "margin: -5px", "margin-top: -40px"])
       expect(bad(`.a { ${d}; }`), d).toBe(true);
   });
   it("accepts the space tokens and their negatives, 0, auto and 1px, with !important", () => {
     expect(bad(".a { padding: 0 var(--space-md); margin: auto; gap: var(--space-xs); margin-block: calc(var(--space-xs) * -1); margin-top: -1px; padding: var(--space-sm) !important; }")).toBe(false);
+  });
+  it("accepts each of the artboards' fine steps (2 3 6 10 14 18 20 28 48 56 64px) and its negative", () => {
+    for (const n of [2, 3, 6, 10, 14, 18, 20, 28, 48, 56, 64])
+      for (const v of [`${n}px`, `-${n}px`]) expect(bad(`.a { margin: ${v}; }`), v).toBe(false);
+    expect(bad(".a { padding: 3px var(--space-xs); padding: 0 var(--space-xs) 0 10px; padding: 20px 28px; }")).toBe(false);
+  });
+  it("still wants a token for a value on the scale, and for its negative", () => {
+    expect(bad(".a { padding: 4px; }")).toBe(true);
+    expect(bad(".a { margin: -4px; }")).toBe(true);
+    expect(bad(".a { margin: calc(var(--space-xs) * -1); }")).toBe(false);
   });
   it("does not judge non-spacing lengths", () => {
     expect(bad(".a { width: 28px; height: 1.75rem; inset: 2px; border-width: 3px; }")).toBe(false);
@@ -140,14 +152,15 @@ describe("off-scale-spacing matcher", () => {
     expect(bad(".a { padding-left: 78px; }", "src/ui/TitleBar.scss")).toBe(true);
     expect(bad(".a { padding-left: 94px; }")).toBe(true);
   });
-  it("allows the inline subnet's -2px target bleed, only in InterfaceNudge", () => {
-    expect(bad(".a { margin-block: -0.125rem; }", "src/features/network/InterfaceNudge/InterfaceNudge.scss")).toBe(false);
-    expect(bad(".a { margin-inline: -0.125rem; }", "src/features/network/InterfaceNudge/InterfaceNudge.scss")).toBe(true);
-    expect(bad(".a { margin-block: -0.125rem; }")).toBe(true);
-  });
-  it("allows only the documented 6px hint gap, only in HintLine", () => {
-    expect(bad(".a { gap: 6px; }", "src/ui/HintLine.scss")).toBe(false);
-    expect(bad(".a { gap: 5px; }", "src/ui/HintLine.scss")).toBe(true);
+});
+
+describe("off-scale-spacing in the runtime audit", () => {
+  it("allows exactly the tokens' px values and the fine steps (RAV-267)", () => {
+    const src = readFileSync(join(ROOT, "audit", "checks", "ux.ts"), "utf8");
+    const m = /const SCALE_PX = \[([\d, ]+)\]/.exec(src);
+    expect(m, "audit/checks/ux.ts declares SCALE_PX").not.toBeNull();
+    const audit = m![1].split(",").map((n) => Number(n.trim()));
+    expect(audit).toEqual([...TOKEN_STEPS_PX, ...FINE_STEPS_PX].sort((a, b) => a - b));
   });
 });
 
