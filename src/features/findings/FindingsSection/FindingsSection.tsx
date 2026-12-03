@@ -12,6 +12,7 @@ import { FindingSplit } from "../FindingSplit/FindingSplit";
 import { useFindingMutations, useFindings } from "../queries";
 import { hostLabel } from "../../../lib/hostName";
 import { WORKSPACE_SHELL } from "../../../lib/shell";
+import { SCROLL_PANE } from "../../../ui/controlStyles";
 import "./FindingsSection.scss";
 
 /** Critical and high use the warn colour; the rest stay neutral. */
@@ -71,7 +72,7 @@ export function FindingsSection() {
 
   return (
     // One scroll pane for the whole page (design §5.1): two groups, Findings then Attempts; nothing is pinned.
-    <div role="region" aria-label="Findings and attempts" className="findings-section">
+    <div role="region" aria-label="Findings and attempts" className={`findings-section ${SCROLL_PANE}`}>
       <section aria-label="Findings" className="findings-section__group">
         <div className="findings-section__header">
           <h3 className={labelClass}>Findings <span className="findings-section__count">{sorted.length}</span></h3>

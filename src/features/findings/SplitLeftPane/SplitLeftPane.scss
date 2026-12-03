@@ -54,8 +54,11 @@
     box-shadow: inset 0 -1px 0 var(--line);
   }
 
-  // The workspace's one tab style (design §2.2, the underline-tabs mixin): 36px tabs, padding 0 12, body 500 --muted-2,
-  // the selected one --fg with a 2px accent underline inset 8 each side.
+  // The workspace's one tab style (design §2.2): the underline-tabs mixin, on this strip's own list and tabs.
+  .split-left-pane {
+    @include underline-tabs(".split-left-pane__tabs", ".split-left-pane__tab");
+  }
+
   .split-left-pane__tabs {
     position: relative;
     isolation: isolate;
@@ -63,39 +66,15 @@
     grid-auto-flow: column;
     grid-auto-columns: max-content;
     justify-content: flex-start;
-    height: 100%;
-
-    .tab-mark {
-      border-radius: 0;
-      background-color: transparent;
-      box-shadow: none;
-
-      &::after {
-        content: "";
-        position: absolute;
-        right: var(--space-sm);
-        bottom: 0;
-        left: var(--space-sm);
-        height: 2px;
-        background-color: var(--accent);
-      }
-    }
   }
 
+  // Height, padding, weight and colours come from the mixin above.
   .split-left-pane__tab {
-    height: 100%;
-    padding-inline: var(--space-md);
     @include type(body);
-    font-weight: 500;
     white-space: nowrap;
-    color: var(--muted-2);
     cursor: default;
     user-select: none;
     @include transition-colors;
-
-    &[aria-selected="true"] {
-      color: var(--fg);
-    }
 
     @media (hover: hover) {
       &:not([aria-selected="true"]):hover {
@@ -109,14 +88,15 @@
     }
   }
 
-  // The tab panel (with .scroll-pane): 24 at its foot, 4 at the right. LogEntryRow's container queries read the ctx container.
+  // The tab panel (with .scroll-pane): 4 at the right, and 24 at its foot when the page runs flush to the terminal
+  // (--flush-foot, EngagementShell). LogEntryRow's container queries read the ctx container.
   .split-left-pane__panel {
     container-type: inline-size;
     container-name: ctx;
     display: grid;
     grid-template-rows: minmax(min-content, 1fr);
     padding-right: var(--space-xs);
-    padding-bottom: var(--space-xl);
+    padding-bottom: var(--flush-foot, 0);
   }
 
   .split-left-pane__hint {

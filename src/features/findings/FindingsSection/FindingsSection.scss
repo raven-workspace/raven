@@ -3,14 +3,16 @@
 // The engagement's Findings page (design §5.1): one scroll pane holding two groups 32 apart, Findings and Attempts, each
 // a heading row with the list 8 under it. The Findings group is one grid for the column names and the rows.
 @layer features {
+  // With .scroll-pane, pulled out over the page padding by the pane's own 4 (top, left) and 12 (right), so the content
+  // sits where the artboard draws it while focus rings and the overlay scrollbar keep their room. 24 at the foot when
+  // the page runs flush to the terminal (--flush-foot, EngagementShell).
   .findings-section {
     display: grid;
     align-content: start;
     gap: var(--space-2xl);
-    height: 100%;
-    min-height: 0;
-    overflow-y: auto;
-    padding-bottom: var(--space-xl);
+    height: calc(100% + var(--space-xs));
+    margin: calc(var(--space-xs) * -1) calc(var(--space-md) * -1) 0 calc(var(--space-xs) * -1);
+    padding-bottom: var(--flush-foot, 0);
   }
 
   .findings-section__group {

@@ -46,14 +46,15 @@ $weighted-roles: (title, heading, read-title, label);
 
 // The workspace's one tab style on a shadcn Tabs list (design spec §2.2 work tabs, §2.9): 36px tabs, padding 0 12,
 // body 500 --muted-2, the selected one --fg with a 2px accent underline inset 8 each side; no fill, no pill. The
-// hairline under the row belongs to the caller, since it often spans more than the list.
-@mixin underline-tabs {
-  .tabs__list {
+// hairline under the row belongs to the caller, since it often spans more than the list. A tab strip that isn't a shadcn
+// Tabs (the finding split's) passes its own list and tab selectors.
+@mixin underline-tabs($list: ".tabs__list", $trigger: ".tabs__trigger") {
+  #{$list} {
     height: 36px;
     gap: 0;
   }
 
-  .tabs__trigger {
+  #{$trigger} {
     height: 100%;
     padding-inline: var(--space-md);
     border-radius: 0;

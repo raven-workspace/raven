@@ -22,7 +22,7 @@
   // On Input (a primitive, so two classes): the heading, borderless until hover or focus, its text in line with the
   // fields under it (8px padding, pulled 8 left). Not focused, a long title ends in an ellipsis.
   .finding-editor .finding-editor__title {
-    width: calc(100% + var(--space-sm));
+    width: 100%;
     height: 28px;
     margin-left: calc(var(--space-sm) * -1);
     padding-inline: var(--space-sm);
@@ -43,14 +43,15 @@
     }
   }
 
-  // With .scroll-pane: 16 under the bar, 24 at the foot, 4 at the right (the pane's 4 at the left keeps focus rings).
+  // With .scroll-pane: 16 under the bar, 4 at the right (the pane's 4 at the left keeps focus rings), and 24 at the foot
+  // when the page runs flush to the terminal (--flush-foot, EngagementShell).
   .finding-editor__body {
     display: grid;
     align-content: start;
     gap: var(--space-xl);
     padding-top: var(--space-lg);
     padding-right: var(--space-xs);
-    padding-bottom: var(--space-xl);
+    padding-bottom: var(--flush-foot, 0);
   }
 
   .finding-editor__pair {
