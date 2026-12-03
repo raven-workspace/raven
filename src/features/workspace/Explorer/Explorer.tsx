@@ -1,14 +1,20 @@
-import { Plus } from "@phosphor-icons/react";
-import { useId, useMemo, type ReactNode } from "react";
-import { useMatch, useNavigate } from "react-router";
-import { logRows, noteRows, serviceRows, type ScopeRow } from "../../../engines/explorer/index";
-import { sortFindingsBySeverity } from "../../../engines/findings/index";
+import { FileMagnifyingGlass, ListBullets, ListMagnifyingGlass, NotePencil, Plus, type Icon } from "@phosphor-icons/react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useNavigate } from "react-router";
+import {
+  explorerTree,
+  openByDefault,
+  revealPath,
+  selectionKey,
+  visibleRows,
+  type TreeNode,
+  type VisibleRow,
+} from "../../../engines/explorer/index";
 import { cx } from "../../../lib/cx";
 import { shortHostLabel } from "../../../lib/hostName";
-import { SHORTCUTS, type Keys } from "../../../lib/shortcuts";
 import type { Host } from "../../../types/host";
 import { Chip, Collapse, DisclosureCaret, IconButton, labelClass } from "../../../ui/index";
-import { useLogEntryStore } from "../../capture/useLogEntryStore";
+import { useEngagement } from "../../engagements/queries";
 import { sectionPath } from "../../engagements/sections/sections";
 import { useFindings } from "../../findings/queries";
 import { COLUMN_LABELS } from "../../hosts/columns";
@@ -16,185 +22,253 @@ import { HostGlyph } from "../../hosts/HostGlyph/HostGlyph";
 import { useHosts } from "../../hosts/queries";
 import { useLog } from "../../log/queries";
 import { useNotes } from "../../notes/queries";
-import { useEngagementServices } from "../../services/queries";
 import { useExplorerStore } from "../useExplorerStore";
+import { useRoute } from "../useRoute";
 import { useTargetStore } from "../useTargetStore";
 import "./Explorer.scss";
 
 const NO_HOSTS: Host[] = [];
+const NONE: never[] = [];
 
-/** One group: its label with a count, the Plus button on the right edge, then its rows. */
-function Group({ label, count, add, addKeys, onAdd, children }: {
-  label: string; count: number; add: string; addKeys?: Keys; onAdd: () => void; children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <section aria-labelledby={id} className="explorer__group">
-      <div className="explorer__group-head">
-        <h3 id={id} className={labelClass}>
-          {label} ({count})
-        </h3>
-        <IconButton icon={Plus} label={add} {...(addKeys ? { shortcut: addKeys } : {})} onClick={onAdd} />
-      </div>
-      <ul className="explorer__rows">{children}</ul>
-    </section>
-  );
+/** The rail's icons for the items (design §1.2, §1.4). */
+const ITEM_ICONS: Partial<Record<TreeNode["kind"], Icon>> = {
+  log: ListBullets,
+  notes: NotePencil,
+  findings: ListMagnifyingGlass,
+  finding: FileMagnifyingGlass,
+};
+
+/** What a row hands to its subtree: the tree's state and what its rows do. */
+interface TreeContext {
+  hostsById: ReadonlyMap<string, Host>;
+  isOpen: (node: TreeNode) => boolean;
+  selected: string | null;
+  tabStop: string;
+  onRow: (node: TreeNode) => void;
+  onCaret: (node: TreeNode) => void;
+  onFocusRow: (id: string) => void;
 }
 
-/** A one-line row (a note, finding or log): its first track is blank, so its text lines up past the caret. */
-function ItemRow({ label, onOpen }: { label: string; onOpen: () => void }) {
-  return (
-    <li>
-      <button type="button" className="explorer__item" title={label} onClick={onOpen}>
-        <span className="explorer__item-text">{label}</span>
-      </button>
-    </li>
-  );
-}
-
-function HostRow({ host, services, selected, onSelect }: {
-  host: Host; services: ReturnType<typeof serviceRows>; selected: boolean; onSelect: () => void;
-}) {
-  const open = useExplorerStore((s) => s.expanded[host.id] === true);
-  const toggleHost = useExplorerStore((s) => s.toggleHost);
-  const servicesId = useId();
-  const name = shortHostLabel(host);
-  // Named name first ("forge, 10.10.11.42, Privilege escalation, user access"), not by the glyph that leads the row.
-  const label = [name, host.ip, COLUMN_LABELS[host.boardColumn], host.access !== "none" && `${host.access} access`]
+/** A host row's name, as a screen reader hears it: name first, then IP, stage and access, not the glyph that leads. */
+function hostName(host: Host, short: string): string {
+  return [short, host.ip, COLUMN_LABELS[host.boardColumn], host.access !== "none" && `${host.access} access`]
     .filter(Boolean)
     .join(", ");
+}
+
+function accessibleName(node: TreeNode, host: Host | undefined): string {
+  if (node.kind === "host" && host) return hostName(host, node.label);
+  if (node.kind === "findings") return `Findings, ${node.count ?? 0}`;
+  return node.label;
+}
+
+/** One tree item: its row, then (a folder, open) its rows in a group. Indent guides run down every row under a host. */
+function TreeItem({ node, ctx, firstHost = false }: { node: TreeNode; ctx: TreeContext; firstHost?: boolean }) {
+  const folder = node.children !== undefined;
+  const open = folder && ctx.isOpen(node);
+  const host = node.kind === "host" && node.hostId ? ctx.hostsById.get(node.hostId) : undefined;
+  const selected = node.selects !== null && node.selects === ctx.selected;
+  const ItemIcon = ITEM_ICONS[node.kind];
+  const title = node.kind === "finding" ? node.label : node.kind === "host" ? host?.name : undefined;
+
+  const onCaret = (e: MouseEvent) => {
+    // The caret only folds: the row's own click (opening its page) doesn't follow.
+    e.stopPropagation();
+    ctx.onCaret(node);
+  };
+
   return (
-    <li className="explorer__host" data-selected={selected || undefined}>
-      <div className="explorer__host-row">
-        <button
-          type="button"
-          className="explorer__caret"
-          aria-label={open ? `Hide ${name}'s services` : `Show ${name}'s services`}
-          aria-expanded={open}
-          aria-controls={servicesId}
-          onClick={() => toggleHost(host.id)}
-        >
-          <DisclosureCaret open={open} />
-        </button>
-        <button
-          type="button"
-          className="explorer__host-button"
-          aria-current={selected ? "true" : undefined}
-          aria-label={label}
-          title={host.name}
-          onClick={onSelect}
-        >
-          <HostGlyph column={host.boardColumn} />
-          <span className="explorer__host-text">
-            <span className="explorer__host-name">{name}</span>
-            {host.ip && <span className="explorer__host-ip">{host.ip}</span>}
-          </span>
-          {host.access !== "none" && <Chip variant="accent">{host.access}</Chip>}
-        </button>
+    <div
+      role="treeitem"
+      className={cx("explorer__item", firstHost && "explorer__item--first-host")}
+      data-node={node.id}
+      aria-label={accessibleName(node, host)}
+      aria-expanded={folder ? open : undefined}
+      aria-selected={node.selects !== null ? selected : undefined}
+      tabIndex={ctx.tabStop === node.id ? 0 : -1}
+      onFocus={(e) => {
+        if (e.target === e.currentTarget) ctx.onFocusRow(node.id);
+      }}
+    >
+      <div
+        className={cx("explorer__row", `explorer__row--${node.kind}`)}
+        data-depth={node.depth}
+        data-selected={selected || undefined}
+        title={title}
+        onClick={() => ctx.onRow(node)}
+      >
+        {Array.from({ length: Math.max(0, node.depth - 1) }, (_, i) => (
+          <span key={i} aria-hidden className={`explorer__guide explorer__guide--${i + 1}`} />
+        ))}
+        <span className="explorer__caret" aria-hidden onClick={folder ? onCaret : undefined}>
+          {folder && <DisclosureCaret open={open} />}
+        </span>
+        {node.kind === "host" && host ? (
+          <>
+            <span className="explorer__glyph">
+              <HostGlyph column={host.boardColumn} />
+            </span>
+            <span className="explorer__host">
+              <span className="explorer__host-line">
+                <span className="explorer__label">{node.label}</span>
+                {host.access !== "none" && (
+                  <Chip variant="accent" size="sm">
+                    {host.access}
+                  </Chip>
+                )}
+              </span>
+              {host.ip && <span className="explorer__ip">{host.ip}</span>}
+            </span>
+          </>
+        ) : (
+          <>
+            {ItemIcon && <ItemIcon size={16} aria-hidden className="explorer__icon" />}
+            <span className="explorer__label">{node.label}</span>
+            {node.count !== undefined && <span className="explorer__count">{node.count}</span>}
+          </>
+        )}
       </div>
-      <Collapse open={open} as="div" contentClassName="explorer__services">
-        <ul id={servicesId} aria-label={`${name} services`} className="explorer__service-list">
-          {services.length === 0 ? (
-            <li className="explorer__service explorer__service--none">No services yet</li>
-          ) : (
-            services.map((s) => (
-              <li key={s.id} className={cx("explorer__service", s.filtered && "explorer__service--filtered")}>
-                <span className="explorer__port">{s.port}</span>
-                <span className="explorer__service-name">{s.label}</span>
-              </li>
-            ))
-          )}
-        </ul>
-      </Collapse>
-    </li>
+      {folder && (
+        <Collapse open={open}>
+          <div role="group" className="explorer__group">
+            {node.children!.map((c) => (
+              <TreeItem key={c.id} node={c} ctx={ctx} firstHost={c.kind === "host" && c === node.children!.find((x) => x.kind === "host")} />
+            ))}
+          </div>
+        </Collapse>
+      )}
+    </div>
   );
 }
 
 /**
- * The Explorer (design §1.4): the engagement's hosts, notes, findings and logs, in that order. Selecting a host makes
- * it Target and opens its page; the selected row is always Target, so a pick in the Target picker selects it here, and
- * on a page with no host the last host picked stays selected (except on the log entry tab, where no row is). A note or
- * a finding opens in its own editor tab; a log row opens the Log, filtered to its host; the Logs Plus opens the log
- * entry tab. Each opens by its route, so a page already open has its tab focused, never a second one.
+ * The Explorer (design §1.4): a tree of the engagement, its Log and Notes, then each host as a folder of its own Log,
+ * Notes and Findings. The row whose tab is active is selected (the Board selects the engagement); selection never
+ * follows the mouse or the keyboard's focus. A row opens its page by its route, so a page already open has its tab
+ * focused, never a second one; a caret only folds. Opening a page reveals its row, as VS Code's Explorer does. The keys
+ * are the WAI-ARIA tree's: Up and Down move, Right opens or steps in, Left folds or steps out, Home and End, Enter or
+ * Space opens.
  */
 export function Explorer({ engagementId }: { engagementId: string }) {
   const navigate = useNavigate();
-  const routeHostId = useMatch("/e/:id/h/:hostId")?.params.hostId ?? null;
-  // On the log entry tab no row is selected, though Target stays on the last host (design §2.5).
-  const onLogEntry = useMatch("/e/:id/log-entry") !== null;
-  const targetId = useTargetStore((s) => s.byEngagement[engagementId] ?? null);
+  const route = useRoute();
+  const engagementName = useEngagement(engagementId).data?.name ?? "";
   const hosts = useHosts(engagementId).data ?? NO_HOSTS;
-  const notes = useNotes(engagementId).data;
-  const log = useLog(engagementId).data;
-  const findings = useFindings(engagementId).data;
-  const { servicesByHost } = useEngagementServices(engagementId);
+  const notes = useNotes(engagementId).data ?? NONE;
+  const log = useLog(engagementId).data ?? NONE;
+  const findings = useFindings(engagementId).data ?? NONE;
+  const folders = useExplorerStore((s) => s.folders);
   const setAddingHost = useExplorerStore((s) => s.setAddingHost);
-  const openLogEntry = useLogEntryStore((s) => s.openLogEntry);
 
-  const notesList = useMemo(() => noteRows(hosts, notes ?? [], shortHostLabel), [hosts, notes]);
-  const logsList = useMemo(() => logRows(hosts, log ?? [], shortHostLabel), [hosts, log]);
-  const findingsList = useMemo(() => sortFindingsBySeverity(findings ?? []), [findings]);
-  const hostPath = (hostId: string) => `/e/${engagementId}/h/${hostId}`;
+  const root = useMemo(
+    () => explorerTree({ engagementId, engagementName, hosts, notes, log, findings, nameOf: shortHostLabel }),
+    [engagementId, engagementName, hosts, notes, log, findings],
+  );
+  const hostsById = useMemo(() => new Map(hosts.map((h) => [h.id, h])), [hosts]);
+  const isOpen = useMemo(() => (node: TreeNode) => folders[node.id] ?? openByDefault(node), [folders]);
+  const rows = useMemo(() => visibleRows(root, isOpen), [root, isOpen]);
+  const selected = selectionKey(engagementId, route);
 
-  const selectHost = (hostId: string) => {
-    useTargetStore.getState().pick(engagementId, hostId);
-    void navigate(hostPath(hostId));
+  // Opening a page reveals its row: its folders open, once per page, so a fold by hand afterwards holds.
+  const revealed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!selected || revealed.current === selected) return;
+    const path = revealPath(root, selected);
+    if (!path) return;
+    revealed.current = selected;
+    useExplorerStore.getState().openFolders(path);
+  }, [selected, root]);
+
+  // The keyboard's place in the tree (roving tabindex): the row last focused while it shows, else the selected row.
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const shown = (id: string | null) => id !== null && rows.some((r) => r.node.id === id);
+  const tabStop =
+    (shown(focusId) ? focusId : rows.find((r) => r.node.selects !== null && r.node.selects === selected)?.node.id) ?? root.id;
+
+  const treeRef = useRef<HTMLDivElement>(null);
+  const focusRow = (id: string) => {
+    setFocusId(id);
+    treeRef.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`)?.focus();
   };
-  // Field notes open in their own editor tab (design §2.1): a host's notes make that host Target, as its page does
-  // (the workspace shell sets Target from the route).
-  const openNotes = (hostId: string | null) => {
-    void navigate(hostId ? `/e/${engagementId}/notes/${encodeURIComponent(hostId)}` : `/e/${engagementId}/notes`);
+
+  const setFolder = (node: TreeNode, open: boolean) => useExplorerStore.getState().setFolder(node.id, open);
+  const toggle = (node: TreeNode) => setFolder(node, !isOpen(node));
+
+  const openPage = (node: TreeNode) => {
+    const base = `/e/${engagementId}`;
+    switch (node.kind) {
+      case "host":
+        useTargetStore.getState().pick(engagementId, node.hostId!);
+        return void navigate(`${base}/h/${encodeURIComponent(node.hostId!)}`);
+      case "log": {
+        const path = sectionPath(engagementId, "log");
+        return void navigate(node.hostId ? `${path}?host=${encodeURIComponent(node.hostId)}` : path);
+      }
+      case "notes":
+        return void navigate(node.hostId ? `${base}/notes/${encodeURIComponent(node.hostId)}` : `${base}/notes`);
+      case "finding":
+        return void navigate(`${base}/f/${encodeURIComponent(node.findingId!)}`);
+      default:
+        // The engagement row and the Findings folder have no page of their own: they fold, like a caret.
+        return toggle(node);
+    }
   };
-  const openLog = (row: ScopeRow) => {
-    const path = sectionPath(engagementId, "log");
-    void navigate(row.hostId ? `${path}?host=${encodeURIComponent(row.hostId)}` : path);
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    const at = rows.findIndex((r) => r.node.id === tabStop);
+    const row: VisibleRow | undefined = rows[at];
+    if (!row || e.metaKey || e.ctrlKey || e.altKey) return;
+    const folder = row.node.children !== undefined;
+    const go = (to: VisibleRow | undefined) => to && focusRow(to.node.id);
+    switch (e.key) {
+      case "ArrowDown":
+        go(rows[at + 1]);
+        break;
+      case "ArrowUp":
+        go(rows[at - 1]);
+        break;
+      case "Home":
+        go(rows[0]);
+        break;
+      case "End":
+        go(rows[rows.length - 1]);
+        break;
+      case "ArrowRight":
+        if (folder && !row.open) setFolder(row.node, true);
+        else if (folder && row.node.children!.length > 0) go(rows[at + 1]);
+        break;
+      case "ArrowLeft":
+        if (folder && row.open) setFolder(row.node, false);
+        else if (row.parentId) focusRow(row.parentId);
+        break;
+      case "Enter":
+      case " ":
+        openPage(row.node);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
   };
-  // A finding opens in its own editor tab.
-  const openFinding = (findingId: string) => void navigate(`/e/${engagementId}/f/${encodeURIComponent(findingId)}`);
+
+  const ctx: TreeContext = {
+    hostsById,
+    isOpen,
+    selected,
+    tabStop,
+    onRow: openPage,
+    onCaret: toggle,
+    onFocusRow: setFocusId,
+  };
 
   return (
     <aside aria-label="Explorer" className="explorer">
       <div className="explorer__header">
         <h2 className={labelClass}>Explorer</h2>
+        <IconButton icon={Plus} label="Add" onClick={() => setAddingHost(true)} />
       </div>
-      <div className="explorer__list">
-        <Group label="Hosts" count={hosts.length} add="Add host" addKeys={SHORTCUTS.addHost} onAdd={() => setAddingHost(true)}>
-          {hosts.map((h) => (
-            <HostRow
-              key={h.id}
-              host={h}
-              services={serviceRows(servicesByHost.get(h.id) ?? [])}
-              selected={!onLogEntry && h.id === targetId}
-              onSelect={() => selectHost(h.id)}
-            />
-          ))}
-        </Group>
-        <Group label="Notes" count={notesList.length} add="Add note" onAdd={() => openNotes(routeHostId)}>
-          {notesList.map((row) => (
-            <ItemRow key={row.hostId ?? ""} label={row.label} onOpen={() => openNotes(row.hostId)} />
-          ))}
-        </Group>
-        <Group
-          label="Findings"
-          count={findingsList.length}
-          add="Add finding"
-          onAdd={() => void navigate(`${sectionPath(engagementId, "findings")}?finding=new`)}
-        >
-          {findingsList.map((f) => (
-            <ItemRow key={f.id} label={f.title} onOpen={() => openFinding(f.id)} />
-          ))}
-        </Group>
-        <Group
-          label="Logs"
-          count={logsList.length}
-          add="Add log entry"
-          addKeys="L"
-          onAdd={() => openLogEntry({ engagementId, hostId: routeHostId })}
-        >
-          {logsList.map((row) => (
-            <ItemRow key={row.hostId ?? ""} label={row.label} onOpen={() => openLog(row)} />
-          ))}
-        </Group>
+      <div ref={treeRef} role="tree" aria-label="Engagement" className="explorer__tree" onKeyDown={onKeyDown}>
+        <TreeItem node={root} ctx={ctx} />
       </div>
     </aside>
   );

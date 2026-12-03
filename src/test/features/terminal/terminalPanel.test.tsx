@@ -525,8 +525,8 @@ describe("changing Target selects that host's terminal tab (terminal spec §5.1,
   it("selects the new Target's tab, from the Explorer and the Target picker, and focus stays where Target changed", async () => {
     const user = userEvent.setup();
     await twoHosts(user);
-    const explorerHost = await screen.findByRole("button", { name: /^zzweb01/ });
-    await user.click(explorerHost);
+    const explorerHost = await screen.findByRole("treeitem", { name: /^zzweb01/ });
+    await user.click(explorerHost.querySelector<HTMLElement>(".explorer__row")!);
     expect(useTargetStore.getState().byEngagement.e1).toBe("h1");
     expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
     expect(explorerHost).toHaveFocus();
@@ -608,9 +608,9 @@ describe("changing Target selects that host's terminal tab (terminal spec §5.1,
     await waitFor(() => expect(focusedSession("e1")).toBe("t2"));
     await user.click(within(await terminals()).getByRole("tab", { name: "zzweb01" }));
     expect(focusedSession("e1")).toBe("t1");
-    const explorerHost = screen.getByRole("button", { name: /^zzdb02/ });
+    const explorerHost = screen.getByRole("treeitem", { name: /^zzdb02/ });
 
-    await user.click(explorerHost);
+    await user.click(explorerHost.querySelector<HTMLElement>(".explorer__row")!);
     expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]);
     expect(screen.getByRole("tabpanel", { name: "zzweb01" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Split pane: zzdb02" })).toBeInTheDocument();
@@ -640,8 +640,8 @@ describe("deleting the Target host moves Target to the one before it, and the te
   const mainPane = () => document.getElementById("terminal-main-pane");
   const explorerSelected = () =>
     within(screen.getByRole("complementary", { name: "Explorer" }))
-      .queryAllByRole("button", { current: true })
-      .map((b) => b.textContent);
+      .queryAllByRole("treeitem", { selected: true })
+      .map((b) => b.getAttribute("aria-label"));
   const notice = () => within(panel()!).queryByText(/^Pinned to /);
 
   /** Hosts as the vault holds them: a delete takes one out. */
@@ -669,7 +669,7 @@ describe("deleting the Target host moves Target to the one before it, and the te
   const send = (text: string) =>
     act(() => useTerminalPanelStore.getState().sendToTerminal("e1", useTargetStore.getState().byEngagement.e1 ?? null, text));
 
-  it("with a session on the host before it: Target, the Explorer and the terminal tab move there, and focus stays out of the panel", async () => {
+  it("with a session on the host before it: Target and the terminal tab move there, and focus stays out of the panel", async () => {
     const user = userEvent.setup();
     // zzweb01 (t1), then zzdb02 (t2), zzdb02's tab selected: Target zzdb02, zzweb01 the one before it.
     await mount("/e/e1/h/h1");
@@ -682,7 +682,8 @@ describe("deleting the Target host moves Target to the one before it, and the te
     await deleteInView(user, "zzdb02");
     expect(useTargetStore.getState().byEngagement.e1).toBe("h1");
     expect(await screen.findByRole("button", { name: "Target: zzweb01" })).toBeInTheDocument();
-    await waitFor(() => expect(explorerSelected()).toEqual([expect.stringMatching(/^zzweb01/)]));
+    // The Board is in view, so the Explorer selects its row, the engagement's (design §1.4), not Target's.
+    await waitFor(() => expect(explorerSelected()).toEqual(["Lab Zz"]));
     // zzdb02's shell runs on in its tab; zzweb01's tab is selected, as a Target change from the Explorer selects it.
     expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
     expect(focusedSession("e1")).toBe("t1");
@@ -708,7 +709,7 @@ describe("deleting the Target host moves Target to the one before it, and the te
 
     await deleteInView(user, "zzdb02");
     expect(useTargetStore.getState().byEngagement.e1).toBe("h1");
-    await waitFor(() => expect(explorerSelected()).toEqual([expect.stringMatching(/^zzweb01/)]));
+    await waitFor(() => expect(explorerSelected()).toEqual(["Lab Zz"]));
     expect(await termTabs()).toEqual(["[zzdb02]"]);
     expect(await within(panel()!).findByText("Pinned to zzdb02 · Target is zzweb01")).toBeInTheDocument();
     expect(paneInput()).not.toHaveFocus();
@@ -719,7 +720,7 @@ describe("deleting the Target host moves Target to the one before it, and the te
     expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
   });
 
-  it("with no host before it: Target goes blank, the Explorer selects none, and the panel stays as it was", async () => {
+  it("with no host before it: Target goes blank and the panel stays as it was", async () => {
     const user = userEvent.setup();
     await mount("/e/e1/h/h2");
     await user.keyboard(toggleKey);
@@ -728,8 +729,8 @@ describe("deleting the Target host moves Target to the one before it, and the te
     await deleteInView(user, "zzdb02");
     expect(useTargetStore.getState().byEngagement.e1).toBeUndefined();
     expect(await screen.findByRole("button", { name: "Target" })).toBeInTheDocument();
-    await waitFor(() => expect(within(screen.getByRole("complementary", { name: "Explorer" })).getByRole("button", { name: /^zzweb01/ })).toBeInTheDocument());
-    expect(explorerSelected()).toEqual([]);
+    await waitFor(() => expect(within(screen.getByRole("complementary", { name: "Explorer" })).getByRole("treeitem", { name: /^zzweb01/ })).toBeInTheDocument());
+    expect(explorerSelected()).toEqual(["Lab Zz"]);
     expect(await termTabs()).toEqual(["[zzdb02]"]);
     expect(notice()).toBeNull();
     expect(paneInput()).not.toHaveFocus();

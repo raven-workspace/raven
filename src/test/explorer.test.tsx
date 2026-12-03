@@ -14,17 +14,14 @@ import type { Finding } from "../types/findings";
 import type { Host } from "../types/host";
 import type { LogEntry } from "../types/log";
 import type { Note } from "../types/notes";
-import type { Service } from "../types/service";
 
 vi.mock("../lib/api");
 const m = vi.mocked(api, true);
 
-const host = (id: string, name: string, ip: string, over: Partial<Host> = {}) =>
+const hostOf = (id: string, name: string, ip: string, over: Partial<Host> = {}) =>
   ({ id, name, ip, engagementId: "e1", boardColumn: "information-gathering", access: "none", ...over }) as Host;
-const service = (id: string, hostId: string, port: number, nmapService: string, state = "open") =>
-  ({ id, hostId, port, protocol: "tcp", state, nmapService }) as Service;
-const finding = (id: string, title: string, severity: Finding["severity"]) =>
-  ({ id, title, severity, cvssScore: null, hostIds: [] }) as unknown as Finding;
+const finding = (id: string, title: string, severity: Finding["severity"], hostIds: string[] = []) =>
+  ({ id, title, severity, cvssScore: null, hostIds }) as unknown as Finding;
 
 /** Shows the route in view, so a test can see where a click went. */
 function Where() {
@@ -53,30 +50,40 @@ function renderAt(path: string) {
 }
 
 const explorer = () => within(screen.getByRole("complementary", { name: "Explorer" }));
-const group = (name: RegExp) => within(explorer().getByRole("region", { name }));
+const tree = () => within(screen.getByRole("tree", { name: "Engagement" }));
 const where = () => screen.getByTestId("where");
+/** A tree item by its accessible name; a host by its name alone. */
+const item = (name: string | RegExp) => tree().findByRole("treeitem", { name: typeof name === "string" && !/^(Log|Notes)$/.test(name) ? new RegExp(`^${name}`) : name });
+const host = (name: string) => tree().findByRole("treeitem", { name: new RegExp(`^${name}, `) });
+const rowOf = (el: HTMLElement) => el.querySelector<HTMLElement>(":scope > .explorer__row")!;
+/** The visible items, top to bottom, by accessible name. */
+const visible = () => tree().getAllByRole("treeitem").map((t) => t.getAttribute("aria-label"));
+const selected = () => tree().queryAllByRole("treeitem", { selected: true }).map((t) => t.getAttribute("aria-label"));
+const ENGAGEMENT = "OSCP exam sim 2";
+const FORGE = "forge, 10.10.11.42, Privilege escalation, user access";
+const WEB02 = "web02, 10.10.11.51, Information gathering, root access";
+const DB01 = "db01, 10.10.11.60, Information gathering";
 
 beforeEach(() => {
   localStorage.clear();
-  useExplorerStore.setState({ open: true, expanded: {}, addingHost: false });
-  m.engagementsList.mockResolvedValue([{ id: "e1", name: "OSCP exam sim 2", status: "active", kind: "lab" } as Engagement]);
-  m.engagementGet.mockResolvedValue({ id: "e1", name: "OSCP exam sim 2", status: "active", kind: "lab" } as Engagement);
+  useExplorerStore.setState({ open: true, folders: {}, addingHost: false });
+  m.engagementsList.mockResolvedValue([{ id: "e1", name: ENGAGEMENT, status: "active", kind: "lab" } as Engagement]);
+  m.engagementGet.mockResolvedValue({ id: "e1", name: ENGAGEMENT, status: "active", kind: "lab" } as Engagement);
   m.hostsList.mockResolvedValue([
-    host("h1", "forge", "10.10.11.42", { access: "user", boardColumn: "privilege-escalation" }),
-    host("h2", "web02", "10.10.11.51", { access: "root" }),
-    host("h3", "db01", "10.10.11.60"),
+    hostOf("h1", "forge", "10.10.11.42", { access: "user", boardColumn: "privilege-escalation" }),
+    hostOf("h2", "web02", "10.10.11.51", { access: "root" }),
+    hostOf("h3", "db01", "10.10.11.60"),
   ]);
-  m.servicesListEngagement.mockResolvedValue([
-    service("s2", "h1", 80, "http"),
-    service("s1", "h1", 21, "ftp", "filtered"),
-    service("s3", "h1", 22, "ssh"),
-  ]);
+  m.servicesListEngagement.mockResolvedValue([]);
   m.notesList.mockResolvedValue([
     { ownerId: "e1", engagementId: "e1", hostId: null, body: "scope", private: false, updatedAt: 1 },
     { ownerId: "h1", engagementId: "e1", hostId: "h1", body: "admin panel", private: false, updatedAt: 1 },
   ] as Note[]);
   m.logList.mockResolvedValue([{ id: "l1", hostIds: ["h2"] }, { id: "l2", hostIds: [] }] as LogEntry[]);
-  m.findingsList.mockResolvedValue([finding("f1", "Sudo rule allows script edit", "medium"), finding("f2", "SSRF in upload URL fetch", "high")]);
+  m.findingsList.mockResolvedValue([
+    finding("f1", "Sudo rule allows script edit", "medium", ["h1"]),
+    finding("f2", "SSRF in upload URL fetch", "high", ["h1"]),
+  ]);
 });
 
 afterEach(() => {
@@ -86,120 +93,189 @@ afterEach(() => {
   useNotesStore.setState({ open: false });
 });
 
-describe("Explorer (design §1.4)", () => {
-  it("lists Hosts, Notes, Findings and Logs in that order, each with its count", async () => {
-    renderAt("/e/e1");
-    await explorer().findByText("Hosts (3)");
-    await explorer().findByText("Findings (2)");
-    expect(explorer().getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Hosts (3)",
-      "Notes (2)",
-      "Findings (2)",
-      "Logs (2)",
-    ]);
-    expect(group(/^Notes/).getAllByRole("button", { name: /^(?!Add)/ }).map((b) => b.textContent)).toEqual(["Engagement", "forge"]);
-    expect(group(/^Findings/).getAllByRole("button", { name: /^(?!Add)/ }).map((b) => b.textContent)).toEqual([
+describe("Explorer tree (design §1.4)", () => {
+  it("the engagement at the root, open, with its Log and Notes, then the hosts, folded", async () => {
+    renderAt("/e/e1/s/credentials");
+    await host("db01");
+    expect(await item(ENGAGEMENT)).toHaveAttribute("aria-expanded", "true");
+    expect(visible()).toEqual([ENGAGEMENT, "Log", "Notes", FORGE, WEB02, DB01]);
+    for (const h of [FORGE, WEB02, DB01]) expect(tree().getByRole("treeitem", { name: h })).toHaveAttribute("aria-expanded", "false");
+    // Services stay on the host page.
+    expect(explorer().queryByText("ftp")).toBeNull();
+  });
+
+  it("a host row: glyph, name over IP and the small access chip; none when no access is held", async () => {
+    renderAt("/e/e1/s/credentials");
+    const forge = rowOf(await host("forge"));
+    expect(forge).toHaveTextContent("forgeuser10.10.11.42");
+    expect(within(forge).getByRole("img", { name: "Privilege escalation" })).toBeInTheDocument();
+    expect(within(forge).getByText("user")).toHaveClass("chip", "chip--accent", "chip--sm");
+    expect(forge).toHaveAttribute("title", "forge");
+    expect(rowOf(await host("db01"))).toHaveTextContent(/^db0110\.10\.11\.60$/);
+  });
+
+  it("a host opens on the items it has: Log once logged, Notes once written, Findings with its count and titles", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/s/credentials");
+    const forge = await host("forge");
+    await user.click(forge.querySelector(".explorer__caret")!);
+    expect(forge).toHaveAttribute("aria-expanded", "true");
+    expect(within(forge).getAllByRole("treeitem").map((t) => t.getAttribute("aria-label"))).toEqual([
+      "Notes",
+      "Findings, 2",
       "SSRF in upload URL fetch",
       "Sudo rule allows script edit",
     ]);
-    expect(group(/^Logs/).getAllByRole("button", { name: /^(?!Add)/ }).map((b) => b.textContent)).toEqual(["Engagement", "web02"]);
+    expect(rowOf(within(forge).getByRole("treeitem", { name: "Findings, 2" }))).toHaveTextContent("Findings2");
+    const ssrf = rowOf(within(forge).getByRole("treeitem", { name: "SSRF in upload URL fetch" }));
+    expect(ssrf).toHaveAttribute("title", "SSRF in upload URL fetch");
+    // An indent guide per ancestor below the engagement: the host's, then Findings'.
+    expect(ssrf.querySelectorAll(".explorer__guide")).toHaveLength(2);
+    expect(rowOf(within(forge).getByRole("treeitem", { name: "Notes" })).querySelectorAll(".explorer__guide")).toHaveLength(1);
+    // The caret only folds: the page in view stays.
+    expect(where().textContent).toBe("/e/e1/s/credentials");
+    const web02 = await host("web02");
+    await user.click(web02.querySelector(".explorer__caret")!);
+    expect(within(web02).getAllByRole("treeitem").map((t) => t.getAttribute("aria-label"))).toEqual(["Log"]);
+    await user.click(forge.querySelector(".explorer__caret")!);
+    await waitFor(() => expect(within(forge).queryAllByRole("treeitem")).toEqual([]));
+    expect(where().textContent).toBe("/e/e1/s/credentials");
   });
 
-  it("a host row shows name over IP and its access chip; none when no access is held", async () => {
-    renderAt("/e/e1");
-    const forge = await group(/^Hosts/).findByRole("button", { name: /^forge/ });
-    expect(forge).toHaveTextContent("forge10.10.11.42user");
-    expect(forge).toHaveAccessibleName("forge, 10.10.11.42, Privilege escalation, user access");
-    expect(within(forge).getByRole("img", { name: "Privilege escalation" })).toBeInTheDocument();
-    expect(group(/^Hosts/).getByRole("button", { name: /^web02/ })).toHaveTextContent("root");
-    const db = group(/^Hosts/).getByRole("button", { name: /^db01/ });
-    expect(db).toHaveTextContent(/^db0110\.10\.11\.60$/);
-    expect(db).toHaveAccessibleName("db01, 10.10.11.60, Information gathering");
+  it("the engagement row folds and unfolds the tree on a click anywhere, and opens nothing", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/s/credentials");
+    const root = await item(ENGAGEMENT);
+    await user.click(rowOf(root));
+    expect(root).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => expect(visible()).toEqual([ENGAGEMENT]));
+    expect(where().textContent).toBe("/e/e1/s/credentials");
+    await user.click(rowOf(root));
+    expect(visible()).toEqual([ENGAGEMENT, "Log", "Notes", FORGE, WEB02, DB01]);
   });
 
-  it("the caret shows an open host's services, port first, with a filtered port muted", async () => {
+  it("every other row opens its page in a tab: a host (and Target), the logs, the notes, a finding", async () => {
     const user = userEvent.setup();
     renderAt("/e/e1");
-    const caret = await explorer().findByRole("button", { name: "Show forge's services" });
-    expect(caret).toHaveAttribute("aria-expanded", "false");
-    await user.click(caret);
-    expect(caret).toHaveAttribute("aria-expanded", "true");
-    expect(caret).toHaveAccessibleName("Hide forge's services");
-    const list = explorer().getByRole("list", { name: "forge services" });
-    const rows = within(list).getAllByRole("listitem");
-    expect(rows.map((r) => r.textContent)).toEqual(["21ftp, filtered", "22ssh", "80http"]);
-    expect(rows[0]).toHaveClass("explorer__service--filtered");
-    expect(rows[1]).not.toHaveClass("explorer__service--filtered");
-    await user.click(caret);
-    await waitFor(() => expect(explorer().queryByRole("list", { name: "forge services" })).toBeNull());
-  });
-
-  it("selecting a host makes it Target, marks it selected and opens its page", async () => {
-    const user = userEvent.setup();
-    renderAt("/e/e1");
-    await user.click(await group(/^Hosts/).findByRole("button", { name: /^web02/ }));
-    expect(where()).toHaveTextContent("/e/e1/h/h2");
+    await user.click(rowOf(await host("web02")));
+    expect(where().textContent).toBe("/e/e1/h/h2");
     expect(useTargetStore.getState().byEngagement.e1).toBe("h2");
-    expect(group(/^Hosts/).getByRole("button", { name: /^web02/ })).toHaveAttribute("aria-current", "true");
-    expect(group(/^Hosts/).getByRole("button", { name: /^web02/ }).closest("li")).toHaveAttribute("data-selected");
-    expect(group(/^Hosts/).getByRole("button", { name: /^forge/ })).not.toHaveAttribute("aria-current");
-  });
-
-  it("the Target picker selects its host in the Explorer", async () => {
-    const user = userEvent.setup();
-    renderAt("/e/e1");
-    await user.click(await screen.findByRole("button", { name: "Target" }));
-    await user.click(within(screen.getByRole("listbox", { name: "Hosts" })).getByRole("option", { name: /forge/ }));
-    expect(group(/^Hosts/).getByRole("button", { name: /^forge/ })).toHaveAttribute("aria-current", "true");
-  });
-
-  it("note, finding and log rows open their page: notes and findings in their own tab", async () => {
-    const user = userEvent.setup();
-    renderAt("/e/e1");
-    await user.click(await group(/^Findings/).findByRole("button", { name: "SSRF in upload URL fetch" }));
-    expect(where().textContent).toBe("/e/e1/f/f2");
-    await user.click(group(/^Logs/).getByRole("button", { name: "web02" }));
-    expect(where()).toHaveTextContent("/e/e1/s/log?host=h2");
-    await user.click(group(/^Logs/).getByRole("button", { name: "Engagement" }));
+    await user.click(rowOf(tree().getAllByRole("treeitem", { name: "Log" })[0]!));
     expect(where().textContent).toBe("/e/e1/s/log");
-    await user.click(group(/^Notes/).getByRole("button", { name: "forge" }));
+    await user.click(rowOf(tree().getAllByRole("treeitem", { name: "Notes" })[0]!));
+    expect(where().textContent).toBe("/e/e1/notes");
+    const web02 = await host("web02");
+    await user.click(web02.querySelector(".explorer__caret")!);
+    await user.click(rowOf(within(web02).getByRole("treeitem", { name: "Log" })));
+    expect(where().textContent).toBe("/e/e1/s/log?host=h2");
+    const forge = await host("forge");
+    await user.click(forge.querySelector(".explorer__caret")!);
+    await user.click(rowOf(within(forge).getByRole("treeitem", { name: "Notes" })));
     expect(where().textContent).toBe("/e/e1/notes/h1");
     // A host's notes make it Target, as its page does.
     expect(useTargetStore.getState().byEngagement.e1).toBe("h1");
-    await user.click(group(/^Notes/).getByRole("button", { name: "Engagement" }));
-    expect(where().textContent).toBe("/e/e1/notes");
-    expect(useNotesStore.getState().open).toBe(false);
+    await user.click(rowOf(within(forge).getByRole("treeitem", { name: "SSRF in upload URL fetch" })));
+    expect(where().textContent).toBe("/e/e1/f/f2");
+    // Opening a page twice focuses its tab: never a second one.
+    await user.click(rowOf(await host("web02")));
+    expect(screen.getAllByRole("tab", { name: "web02" })).toHaveLength(1);
   });
 
-  it("the Plus buttons add a host, a note, a finding and a log entry", async () => {
+  it("the Findings folder has no page: a click folds it", async () => {
     const user = userEvent.setup();
-    renderAt("/e/e1/h/h3");
-    await user.click(await group(/^Hosts/).findByRole("button", { name: "Add host" }));
+    renderAt("/e/e1/h/h1");
+    const forge = await host("forge");
+    await user.click(forge.querySelector(".explorer__caret")!);
+    const folder = within(forge).getByRole("treeitem", { name: "Findings, 2" });
+    expect(folder).toHaveAttribute("aria-expanded", "true");
+    await user.click(rowOf(folder));
+    expect(folder).toHaveAttribute("aria-expanded", "false");
+    expect(where().textContent).toBe("/e/e1/h/h1");
+  });
+
+  it("the row whose tab is active is selected: Board the engagement, then the host, note, log or finding", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1");
+    await host("forge");
+    await waitFor(() => expect(selected()).toEqual([ENGAGEMENT]));
+    expect(rowOf(await item(ENGAGEMENT))).toHaveAttribute("data-selected");
+    await user.click(rowOf(await host("forge")));
+    expect(selected()).toEqual([FORGE]);
+    await user.click(rowOf(tree().getAllByRole("treeitem", { name: "Log" })[0]!));
+    expect(selected()).toEqual(["Log"]);
+    await user.click(screen.getByRole("tab", { name: "forge" }));
+    expect(selected()).toEqual([FORGE]);
+  });
+
+  it("a tab with no row selects nothing: the log entry tab, Credentials", async () => {
+    renderAt("/e/e1/s/credentials");
+    await host("forge");
+    expect(selected()).toEqual([]);
+    useExplorerStore.getState().reset();
+  });
+
+  it("opening a page reveals its row, as VS Code's Explorer does; a fold afterwards holds", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/f/f2");
+    const forge = await host("forge");
+    await waitFor(() => expect(forge).toHaveAttribute("aria-expanded", "true"));
+    expect(selected()).toEqual(["SSRF in upload URL fetch"]);
+    await user.click(forge.querySelector(".explorer__caret")!);
+    expect(forge).toHaveAttribute("aria-expanded", "false");
+    expect(selected()).toEqual([]);
+  });
+
+  it("the keys are the WAI-ARIA tree's: arrows move and fold, Home and End, Enter opens", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/h/h1");
+    await waitFor(() => expect(selected()).toEqual([FORGE]));
+    // One tab stop, on the selected row.
+    const forge = await host("forge");
+    expect(forge).toHaveAttribute("tabindex", "0");
+    expect(tree().getAllByRole("treeitem").filter((t) => t.tabIndex === 0)).toEqual([forge]);
+    forge.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(forge).toHaveAttribute("aria-expanded", "true");
+    expect(forge).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(forge).getByRole("treeitem", { name: "Notes" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(within(forge).getByRole("treeitem", { name: "SSRF in upload URL fetch" })).toHaveFocus();
+    // Focus moves, selection doesn't: it stays on the active tab's row.
+    expect(selected()).toEqual([FORGE]);
+    await user.keyboard("{Enter}");
+    expect(where().textContent).toBe("/e/e1/f/f2");
+    expect(selected()).toEqual(["SSRF in upload URL fetch"]);
+    await user.keyboard("{ArrowLeft}");
+    expect(within(forge).getByRole("treeitem", { name: "Findings, 2" })).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(within(forge).getByRole("treeitem", { name: "Findings, 2" })).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(forge).toHaveFocus();
+    expect(forge).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{End}");
+    expect(await host("db01")).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(await item(ENGAGEMENT)).toHaveFocus();
+    await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown} ");
+    expect(where().textContent).toBe("/e/e1/h/h2");
+    // Left on the engagement row folds the tree.
+    await user.keyboard("{Home}{ArrowLeft}");
+    expect(await item(ENGAGEMENT)).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("the header's Plus, Add, opens the Add host dialog", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1");
+    await user.click(await explorer().findByRole("button", { name: "Add" }));
     expect(useExplorerStore.getState().addingHost).toBe(true);
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    useExplorerStore.getState().setAddingHost(false);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-
-    // Add log entry opens the log entry tab, Target linked to start (design §2.5).
-    await user.click(group(/^Logs/).getByRole("button", { name: "Add log entry" }));
-    await waitFor(() => expect(where().textContent).toBe("/e/e1/log-entry"));
-    expect(useLogEntryStore.getState()).toMatchObject({ open: false, engagementId: "e1", hostId: "h3", returnRoute: "/e/e1/h/h3" });
-    useLogEntryStore.getState().reset();
-    await user.click(group(/^Hosts/).getByRole("button", { name: /^db01/ }));
-    expect(where().textContent).toBe("/e/e1/h/h3");
-
-    // On a host's page, Add note opens that host's notes tab.
-    await user.click(group(/^Notes/).getByRole("button", { name: "Add note" }));
-    expect(where().textContent).toBe("/e/e1/notes/h3");
-
-    await user.click(group(/^Findings/).getByRole("button", { name: "Add finding" }));
-    expect(where()).toHaveTextContent("/e/e1/s/findings?finding=new");
   });
 
   it("⌘B toggles the column and remembers it; ⌘N adds a host even while it's closed", async () => {
     const user = userEvent.setup();
     const { container } = renderAt("/e/e1");
-    await explorer().findByText("Hosts (3)");
+    await host("forge");
     await user.keyboard("{Meta>}b{/Meta}");
     expect(screen.queryByRole("complementary", { name: "Explorer" })).toBeNull();
     expect(container.querySelector(".workspace-shell__frame-body")).toHaveClass("workspace-shell__frame-body--no-explorer");
@@ -211,32 +287,21 @@ describe("Explorer (design §1.4)", () => {
     expect(await screen.findByRole("complementary", { name: "Explorer" })).toBeInTheDocument();
     expect(localStorage.getItem(EXPLORER_KEY)).toBe("1");
   });
-
-  it("the Plus buttons' tooltips carry their keys: Add host ⌘N, Add log entry L", async () => {
-    const user = userEvent.setup();
-    renderAt("/e/e1");
-    await user.hover(await group(/^Hosts/).findByRole("button", { name: "Add host" }));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Add host⌘N");
-    await user.unhover(group(/^Hosts/).getByRole("button", { name: "Add host" }));
-    await user.hover(group(/^Logs/).getByRole("button", { name: "Add log entry" }));
-    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("Add log entryL"));
-  });
 });
 
 describe("Target works both ways (design §1.3)", () => {
   const picker = (name: string) => screen.findByRole("button", { name });
-  const selected = () => group(/^Hosts/).getAllByRole("button", { current: true }).map((b) => b.textContent);
   const tab = (name: string) => screen.getByRole("tab", { name });
 
   it("selecting a host in the Explorer sets the Target picker", async () => {
     const user = userEvent.setup();
     renderAt("/e/e1");
     expect(await picker("Target")).toBeVisible();
-    await user.click(await group(/^Hosts/).findByRole("button", { name: /^web02/ }));
+    await user.click(rowOf(await host("web02")));
     expect(await picker("Target: web02")).toBeVisible();
-    await user.click(group(/^Hosts/).getByRole("button", { name: /^db01/ }));
+    await user.click(rowOf(await host("db01")));
     expect(await picker("Target: db01")).toBeVisible();
-    expect(selected()).toEqual([expect.stringMatching(/^db01/)]);
+    expect(selected()).toEqual([DB01]);
   });
 
   it("picking a host in the Target picker selects it in the Explorer and opens its page", async () => {
@@ -245,7 +310,7 @@ describe("Target works both ways (design §1.3)", () => {
     await user.click(await picker("Target"));
     await user.click(within(screen.getByRole("listbox", { name: "Hosts" })).getByRole("option", { name: /web02/ }));
     expect(where().textContent).toBe("/e/e1/h/h2");
-    expect(selected()).toEqual([expect.stringMatching(/^web02/)]);
+    expect(selected()).toEqual([WEB02]);
     expect(await picker("Target: web02")).toBeVisible();
   });
 
@@ -257,48 +322,52 @@ describe("Target works both ways (design §1.3)", () => {
     expect(options.map((o) => o.textContent)).toEqual(["forge10.10.11.42", "web0210.10.11.51", "db0110.10.11.60"]);
   });
 
-  it("on a page with no host, the picker and the Explorer keep the last host picked", async () => {
+  it("on a page with no host the picker keeps the last host picked, while the Explorer selects that page's row", async () => {
     const user = userEvent.setup();
     renderAt("/e/e1/h/h1");
     expect(await picker("Target: forge")).toBeVisible();
-    await user.click(await group(/^Findings/).findByRole("button", { name: "SSRF in upload URL fetch" }));
+    const forge = await host("forge");
+    await user.click(forge.querySelector(".explorer__caret")!);
+    await user.click(rowOf(within(forge).getByRole("treeitem", { name: "SSRF in upload URL fetch" })));
     expect(where().textContent).toBe("/e/e1/f/f2");
-    await user.click(group(/^Logs/).getByRole("button", { name: "web02" }));
-    expect(where().textContent).toBe("/e/e1/s/log?host=h2");
-    await user.click(group(/^Notes/).getByRole("button", { name: "Engagement" }));
+    expect(selected()).toEqual(["SSRF in upload URL fetch"]);
+    await user.click(rowOf(tree().getAllByRole("treeitem", { name: "Notes" })[0]!));
     expect(where().textContent).toBe("/e/e1/notes");
     expect(screen.getByRole("button", { name: "Target: forge" })).toBeVisible();
-    expect(selected()).toEqual([expect.stringMatching(/^forge/)]);
+    expect(selected()).toEqual(["Notes"]);
   });
 
-  it("switching tabs moves Target to the host in view, and a tab with no host leaves it", async () => {
+  it("switching tabs moves Target to the host in view, a tab with no host leaves it, and the Explorer follows the tab", async () => {
     const user = userEvent.setup();
     renderAt("/e/e1/h/h1");
-    await user.click(await group(/^Hosts/).findByRole("button", { name: /^web02/ }));
-    await user.click(group(/^Findings/).getByRole("button", { name: "Sudo rule allows script edit" }));
-    await user.click(group(/^Notes/).getByRole("button", { name: "forge" }));
+    await user.click(rowOf(await host("web02")));
+    const forge = await host("forge");
+    await user.click(forge.querySelector(".explorer__caret")!);
+    await user.click(rowOf(within(forge).getByRole("treeitem", { name: "Sudo rule allows script edit" })));
+    await user.click(rowOf(within(forge).getByRole("treeitem", { name: "Notes" })));
     expect(await picker("Target: forge")).toBeVisible();
 
     await user.click(tab("web02"));
     expect(where().textContent).toBe("/e/e1/h/h2");
     expect(await picker("Target: web02")).toBeVisible();
-    expect(selected()).toEqual([expect.stringMatching(/^web02/)]);
+    expect(selected()).toEqual([WEB02]);
 
     await user.click(tab("Sudo rule allows script edit"));
     expect(where().textContent).toBe("/e/e1/f/f1");
     expect(screen.getByRole("button", { name: "Target: web02" })).toBeVisible();
+    expect(selected()).toEqual(["Sudo rule allows script edit"]);
 
     // A host's notes are about that host, so its tab makes it Target as the host's page does.
     await user.click(tab("Notes: forge"));
     expect(where().textContent).toBe("/e/e1/notes/h1");
     expect(await picker("Target: forge")).toBeVisible();
-    expect(selected()).toEqual([expect.stringMatching(/^forge/)]);
+    expect(selected()).toEqual(["Notes"]);
   });
 
   it("picking the host that already is Target, from a page with no host, opens its page from the keyboard", async () => {
     const user = userEvent.setup();
     renderAt("/e/e1/h/h3");
-    await user.click(await group(/^Findings/).findByRole("button", { name: "SSRF in upload URL fetch" }));
+    await user.click(rowOf(tree().getAllByRole("treeitem", { name: "Log" })[0]!));
     const trigger = await picker("Target: db01");
     trigger.focus();
     await user.keyboard("{Enter}");
@@ -312,7 +381,7 @@ describe("Target works both ways (design §1.3)", () => {
     useTargetStore.getState().pick("e2", "h9");
     const user = userEvent.setup();
     renderAt("/e/e1");
-    await user.click(await group(/^Hosts/).findByRole("button", { name: /^forge/ }));
+    await user.click(rowOf(await host("forge")));
     expect(useTargetStore.getState().byEngagement).toEqual({ e1: "h1", e2: "h9" });
   });
 });

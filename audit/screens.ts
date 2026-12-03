@@ -669,11 +669,25 @@ export const WORKSPACE_SCREENS: Screen[] = [
     setup: async (page) => { await chromeReady(page); await page.getByRole("button", { name: "Full checklist" }).click(); },
   },
   {
-    // The Explorer with the host in view open on its services (design §1.4).
-    id: "workspace-explorer-services", path: workspace(H), ready: "role=list[name$=' services']", widths: [1100, 1440],
+    // The Explorer's tree with the host in view open on its Log, Notes and Findings, as on the Host View (design §1.4).
+    id: "workspace-explorer-tree", path: workspace(H), ready: "role=treeitem[name^='web-portal'][expanded=true]", widths: [1100, 1440],
     setup: async (page) => {
       await chromeReady(page);
-      await page.locator("aside.explorer").getByRole("button", { name: /^Show web-portal.*services$/ }).click();
+      await page.locator("aside.explorer").getByRole("treeitem", { name: /^web-portal/ }).locator(":scope > .explorer__row > .explorer__caret").click();
+    },
+  },
+  {
+    // A finding open: its row revealed and selected, the keyboard's focus ring on another row (design §1.4).
+    id: "workspace-explorer-finding", path: workspace(H), ready: "role=treeitem[selected=true][name='SNMP community string public']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      const host = page.locator("aside.explorer").getByRole("treeitem", { name: /^web-portal/ });
+      await host.locator(":scope > .explorer__row > .explorer__caret").click();
+      await host.getByRole("treeitem", { name: "SNMP community string public" }).locator(":scope > .explorer__row").click();
+      // The finding's editor takes focus as it opens; back in the tree, Up moves the ring but not the selection.
+      await page.getByRole("textbox", { name: "Title" }).waitFor();
+      await host.getByRole("treeitem", { name: "Notes" }).focus();
+      await page.keyboard.press("ArrowUp");
     },
   },
   {
@@ -814,7 +828,7 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await focusBody(page);
       await page.keyboard.press("Control+Backquote");
       await page.locator(".terminal-view .xterm").waitFor();
-      await page.getByRole("button", { name: /^fs01/ }).first().click();
+      await page.locator("aside.explorer").getByRole("treeitem", { name: /^fs01/ }).locator(":scope > .explorer__row").click();
     },
   },
   // The split pane (design §2.3, RAV-87): Split pane's New terminal opens a second session pinned to the Target, shown

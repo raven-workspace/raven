@@ -173,9 +173,11 @@ describe("workspace shell", () => {
     expect(button).not.toHaveTextContent(long);
     expect(screen.getByRole("tab", { name: "web-portal-dmz-frontend-01" })).toBeVisible();
     const explorer = screen.getByRole("complementary", { name: "Explorer" });
-    const row = await within(explorer).findByRole("button", { name: /^web-portal-dmz-frontend-01, 10\.10\.20\.15/ });
+    const row = await within(explorer).findByRole("treeitem", { name: /^web-portal-dmz-frontend-01, 10\.10\.20\.15/ });
     expect(row).toHaveTextContent("web-portal-dmz-frontend-01");
     expect(row).not.toHaveTextContent(long);
+    // The row's tooltip carries the full name.
+    expect(row.querySelector(".explorer__row")).toHaveAttribute("title", long);
     expect(screen.queryByText(long)).toBeNull();
     await userEvent.click(button);
     expect(within(screen.getByRole("listbox", { name: "Hosts" })).getByRole("option", { name: new RegExp(long.replace(/\./g, "\\.")) })).toBeVisible();
