@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cellFor, cellModes, credLabel, credName, hostSprayServices, isSprayable, type CellState, type SprayService } from "../../../engines/credentials/index";
 import type { Cell } from "../../../engines/credentials/index";
 import type { CredAttempt, Credential, TriedPair } from "../../../types/credentials";
@@ -114,10 +114,16 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
   /** With fill: shown right of the legend, on the same row. */
   note?: React.ReactNode;
 }) {
-  const scroller = useRef<HTMLDivElement>(null);
+  // The scroller in state as well as a ref: an empty grid has none, and the observers below must attach when it appears.
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const attachScroller = useCallback((el: HTMLDivElement | null) => {
+    scrollerRef.current = el;
+    setScroller(el);
+  }, []);
   const [fade, setFade] = useState(false);
   const measure = () => {
-    const el = scroller.current;
+    const el = scrollerRef.current;
     if (!el) return;
     setFade(el.scrollWidth - el.scrollLeft - el.clientWidth > 1);
     // Snap and scroll-into-view stop below the sticky header, never under it.
@@ -131,7 +137,7 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
   // Snap proximity does not re-run when the scroller itself resizes (the dock folding): realign a row cut by the header.
   // Declared before useRevealSelected, so its observer realigns first and the selected row is revealed after.
   useEffect(() => {
-    const el = scroller.current;
+    const el = scroller;
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const head = el.querySelector("thead")?.getBoundingClientRect().bottom ?? 0;
@@ -143,9 +149,9 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [scroller]);
   // The selected row stays in view below the sticky header: when the selection moves, and when the box shrinks back.
-  useRevealSelected(() => scroller.current, onSelect ? selectedId : undefined, (el) => el.querySelector("thead")?.getBoundingClientRect().height ?? 0);
+  useRevealSelected(scroller, onSelect ? selectedId : undefined, (el) => el.querySelector("thead")?.getBoundingClientRect().height ?? 0);
   const [open, setOpen] = useState<{ credId: string; hostId: string; service: SprayService }>();
   const rows = useMemo(() => creds.filter(isSprayable), [creds]);
   const triedList = useMemo(() => triedRows(tried), [tried]);
@@ -206,7 +212,7 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
         </>
       )}
       <div className={cx("test-grid__box", docked && "test-grid__box--docked")}>
-        <div ref={scroller} onScroll={measure} className="test-grid__scroller">
+        <div ref={attachScroller} onScroll={measure} className="test-grid__scroller">
         <table aria-label="Test grid" className="test-grid__table">
           <thead className="test-grid__head">
             <tr>
