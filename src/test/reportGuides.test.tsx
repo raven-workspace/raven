@@ -4,8 +4,8 @@ import userEvent from "@testing-library/user-event";
 import type { Editor } from "prosekit/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GARNET_HOST, garnetFixtures } from "../audit/examFixtures";
-import { buildPlainTarget, buildSectionDraft, refreshBlocks, type ReportData, type ReportNode } from "../engines/report";
-import { GUIDES, guidePlaces, guidesOf, sectionGuide, type GuideId } from "../engines/report/guides";
+import { buildPlainTarget, buildSectionDraft, refreshBlocks, type PageMeta, type ReportData, type ReportNode } from "../engines/report";
+import { GUIDES, guidePlaces, sectionGuide, type GuideId } from "../engines/report/guides";
 import { GuideMarkers } from "../features/report/editor/GuideMarkers/GuideMarkers";
 import { useGuideSettings } from "../features/report/editor/GuideMarkers/useGuideSettings";
 import { ReportDataContext } from "../features/report/editor/ReportDataContext/ReportDataContext";
@@ -39,6 +39,9 @@ const data = {
   credentials: [],
   credAttempts: [],
 } as unknown as ReportData;
+
+/** The guides a page shows, in page order: `guidePlaces` without the places. */
+const guidesOf = (doc: ReportNode, kind: SectionKind, placement?: PageMeta["placement"]) => guidePlaces(doc, kind, placement).map((p) => p.id);
 
 const para = (text: string): ReportNode => ({ type: "paragraph", content: [{ type: "text", text }] });
 const doc = (...content: ReportNode[]): ReportNode => ({ type: "doc", content });
@@ -232,7 +235,6 @@ describe("guidePlaces: where each marker sits", () => {
 
   it("places the garnet draft's guides in page order", () => {
     const garnet = buildPlainTarget(garnetFixtures(1_700_000_000_000), { key: GARNET_HOST, kind: "standalone", hostIds: [GARNET_HOST] }, {});
-    expect(guidePlaces(garnet, "target").map((p) => p.id)).toEqual(guidesOf(garnet, "target"));
     // Service enumeration sits beside its heading, not the port table under it.
     const ports = guidePlaces(garnet, "target").find((p) => p.id === "ports")!;
     expect(garnet.content![ports.path![0]].type).toBe("heading");

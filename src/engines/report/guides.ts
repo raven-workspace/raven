@@ -213,10 +213,5 @@ export function guidePlaces(doc: ReportNode, kind: SectionKind, placement?: Page
   return out;
 }
 
-/** The guides a plain page shows, in page order without repeats (`guidePlaces`, without the places). */
-export function guidesOf(doc: ReportNode, kind: SectionKind, placement?: PageMeta["placement"]): GuideId[] {
-  return guidePlaces(doc, kind, placement).map((p) => p.id);
-}
-
 /** Whether Settings hides this guide. */
 export const guideHidden = (hidden: readonly string[], id: GuideId) => hidden.includes(ALL_GUIDES) || hidden.includes(id);
