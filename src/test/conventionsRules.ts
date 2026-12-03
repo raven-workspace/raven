@@ -192,6 +192,10 @@ const TYPE_ALLOWED: Record<string, { declarations: string[]; reason: string }> =
     declarations: ["font-size: 11px"],
     reason: "chip--sm, the small access chip on the Explorer's host rows: 11px as the artboard draws it (design spec §1.4, owner decision RAV-249)",
   },
+  "src/features/credentials/TestGrid/TestGrid.scss": {
+    declarations: ["font-size: 11px"],
+    reason: "the Credentials matrix's host IP in mono 11/16, as the artboard draws it (design spec §2.9, listed in DESIGN.md)",
+  },
 };
 
 /** A font size that is not a type role (`var(--text-meta)`); `inherit` and `1em` keep the parent's role. */

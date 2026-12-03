@@ -129,16 +129,20 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
     return () => window.removeEventListener("resize", measure);
   });
   // Snap proximity does not re-run when the scroller itself resizes (the dock folding): realign a row cut by the header.
+  // The box follows the editor's room (design spec §2.9): when it shrinks back, the selected row stays in view.
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      const head = el.querySelector("thead")?.getBoundingClientRect().bottom ?? 0;
+      const thead = el.querySelector("thead");
+      const head = thead?.getBoundingClientRect().bottom ?? 0;
       const cut = [...el.querySelectorAll("tbody tr")].find((tr) => {
         const r = tr.getBoundingClientRect();
         return r.top < head - 0.5 && r.bottom > head + 0.5;
       });
       if (cut) el.scrollTop += cut.getBoundingClientRect().top - head;
+      const selectedRow = el.querySelector("tr[aria-selected='true']");
+      if (selectedRow) revealRow(el, selectedRow, thead?.getBoundingClientRect().height ?? 0);
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -219,7 +223,7 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
               {groups.map(({ host, services }) => (
                 <th key={host.id} colSpan={services.length} scope="colgroup" className="test-grid__host">
                   <span className="test-grid__host-name" title={host.ip && host.ip !== hostLabel(host) ? `${hostLabel(host)} ${host.ip}` : hostLabel(host)}>{hostLabel(host)}</span>
-                  {host.ip && host.ip !== hostLabel(host) && <span className="test-grid__host-ip">{host.ip}</span>}
+                  {host.ip && host.ip !== hostLabel(host) && <span className="test-grid__host-ip" data-audit-allow="tiny-text" data-audit-reason="Design spec §2.9: the host IP in mono 11/16, owner decision (DESIGN.md)">{host.ip}</span>}
                 </th>
               ))}
             </tr>
@@ -299,7 +303,7 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
                 <tr key={t.key} data-tried="" className="test-grid__row test-grid__row--tried">
                   <th scope="row" className="test-grid__row-head">
                     <div className="test-grid__tried-name" title={who}>{t.username}</div>
-                    <div data-testid="tried-secret">
+                    <div data-testid="tried-secret" className="test-grid__tried-secret">
                       {t.kind === "hash" ? (
                         <span className="test-grid__tried-hash" aria-label={`tried hash for ${who}`}>{truncatedHash(t.secret)}</span>
                       ) : (
