@@ -5,8 +5,8 @@ import type { BlockSource } from "./page/source";
 import type { PageMeta, ReportNode } from "./types";
 
 /**
- * Guide notes (spec §10.5): fixed text written into Raven, shown above a part of the report in the editor and never
- * in the PDF. Each says what the part is for, where Raven filled it from, and one tip, in the spirit of the mock
+ * Guide notes (spec §10.5, design spec §5.7): fixed text written into Raven, opened from a marker beside a part of the
+ * report in the editor and never in the PDF. Each says what the part is for, where Raven filled it from, and one tip, in the spirit of the mock
  * report's "From your notes" callouts. They never offer wording for the report and are never generated (§3).
  */
 export type GuideId =
@@ -174,21 +174,42 @@ function sourceGuide(source: BlockSource, kind: SectionKind): GuideId | null {
   }
 }
 
-/** The guides a plain page shows, in page order without repeats: the page's own first, then one per block that carries one. */
-export function guidesOf(doc: ReportNode, kind: SectionKind, placement?: PageMeta["placement"]): GuideId[] {
-  const out: GuideId[] = [];
-  const add = (id: GuideId | null | undefined) => {
-    if (id && !out.includes(id)) out.push(id);
+/** The guide one block carries: from its source, or for a heading with no source (saved before headings carried one),
+ *  from its text. */
+function blockGuide(node: ReportNode, kind: SectionKind): GuideId | null {
+  const source = blockSource(node);
+  if (source) return sourceGuide(source, kind);
+  return node.type === "heading" ? (HEADING_GUIDES[kind]?.[textOf(node).trim().toLowerCase()] ?? null) : null;
+}
+
+/** A guide and where its marker sits (design spec §5.7, Guide notes): the index path of the block it is level with
+ *  (as `posAtPath` reads it), or null for the page's own guide, which sits level with the page's title. */
+export interface GuidePlace {
+  id: GuideId;
+  path: number[] | null;
+}
+
+/**
+ * The guides a plain page shows, in page order without repeats: the page's own first, then one for the first block
+ * that carries each. A guide whose block is a top-level table or text under a sub-heading of its own (a heading below
+ * the machine's, carrying no guide) sits level with that heading, as the Report artboard draws Service enumeration
+ * and the vulnerability explanation; the Result line under the machine's heading keeps its own line.
+ */
+export function guidePlaces(doc: ReportNode, kind: SectionKind, placement?: PageMeta["placement"]): GuidePlace[] {
+  const out: GuidePlace[] = [];
+  const add = (id: GuideId | null, path: number[] | null) => {
+    if (id && !out.some((p) => p.id === id)) out.push({ id, path });
   };
-  add(sectionGuide(kind, placement));
-  const walk = (node: ReportNode) => {
-    const source = blockSource(node);
-    if (source) add(sourceGuide(source, kind));
-    // A heading with no source (saved before headings carried one) is still found by its text.
-    else if (node.type === "heading") add(HEADING_GUIDES[kind]?.[textOf(node).trim().toLowerCase()]);
-    node.content?.forEach(walk);
+  add(sectionGuide(kind, placement), null);
+  const walk = (node: ReportNode, path: number[], before: ReportNode | undefined) => {
+    const id = blockGuide(node, kind);
+    if (id) {
+      const lift = path.length === 1 && node.type !== "heading" && before?.type === "heading" && Number(before.attrs?.level ?? 1) >= 2 && blockGuide(before, kind) === null;
+      add(id, lift ? [path[0] - 1] : path);
+    }
+    node.content?.forEach((child, i) => walk(child, [...path, i], node.content![i - 1]));
   };
-  doc.content?.forEach(walk);
+  doc.content?.forEach((node, i) => walk(node, [i], doc.content![i - 1]));
   return out;
 }
 

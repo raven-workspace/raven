@@ -119,12 +119,15 @@ const draftUpserts = (spy: { mock: { calls: unknown[][] } }, targetKey: string) 
   });
 
 describe("Report view", () => {
-  it("puts the open page's guide notes in the right-hand column, above the log", async () => {
+  it("puts the open page's guide notes beside the sheet as markers, never in the evidence column or the document", async () => {
     mount();
     await ready();
-    const list = await screen.findByRole("list", { name: "Guide notes" });
-    expect(list.closest("[aria-label='Evidence'], [role='dialog']")).toBeTruthy();
-    expect(document.querySelector(".ProseMirror [data-guide]")).toBeNull();
+    const markers = await screen.findAllByRole("button", { name: /^Guide: / });
+    for (const b of markers) {
+      expect(b.closest(".report-section__pane .guide-markers")).toBeTruthy();
+      expect(b.closest(".report-page, [aria-label='Evidence']")).toBeNull();
+    }
+    expect(screen.queryByRole("list", { name: "Guide notes" })).not.toBeInTheDocument();
   });
 
   it("lists the targets in grading order with the AD set last, and names the file from the OSID", async () => {

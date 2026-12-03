@@ -57,11 +57,12 @@ export function keepCopiedText(editor: Editor, entryId: string): boolean {
   });
 }
 
-/** The position of the node at an index path from the doc root ("0.2.1"), as the "long block" checks name it. */
-export function posAtPath(doc: PMNode, path: string): number | null {
+/** The position of the node at an index path from the doc root: "0.2.1" as the "long block" checks name it, or the
+ *  indexes themselves (a guide marker's block, `guidePlaces`). */
+export function posAtPath(doc: PMNode, path: string | readonly number[]): number | null {
   let node = doc;
   let pos = -1;
-  for (const part of path.split(".")) {
+  for (const part of typeof path === "string" ? path.split(".") : path) {
     const index = Number(part);
     if (!Number.isInteger(index) || index < 0 || index >= node.childCount) return null;
     pos += 1;
@@ -278,6 +279,7 @@ export function ReportEditor({
   toolbarEnd,
   toolbarClassName,
   notices,
+  besideSheet,
 }: {
   /** A report-level page's title, printed at the top of the paper; it comes from the section kind and is never stored. */
   title?: string;
@@ -295,6 +297,8 @@ export function ReportEditor({
   toolbarClassName?: string;
   /** Lines about the page (save warnings, "nothing logged yet"), between the bar and the paper. */
   notices?: ReactNode;
+  /** The editor's chrome laid beside the sheet (the guide markers), outside the sheet and the document. */
+  besideSheet?: ReactNode;
 }) {
   const value = usePageContext();
   const [initialDoc] = useState(doc);
@@ -447,6 +451,7 @@ export function ReportEditor({
           <BlockHandle />
           <TableHandles />
         </div>
+        {besideSheet}
         <BubbleMenu />
         <SlashMenu />
       </PageActionsContext.Provider>

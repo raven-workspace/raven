@@ -1,0 +1,98 @@
+@use "@/styles/abstracts/index" as *;
+
+// Guide notes as markers beside the sheet (design spec §5.7, Guide notes).
+@layer features {
+  // Laid over the sheet and the gutter right of it (its box set from the page), so a marker's top is measured from the
+  // sheet's and nothing hangs out of the sheet. It takes no clicks itself.
+  .guide-markers {
+    position: absolute;
+    pointer-events: none;
+    user-select: none;
+
+    @media print {
+      display: none;
+    }
+  }
+
+  // In the black gutter right of the sheet: 28 to 56 past its edge (the layer's right edge), level with its part (top
+  // set from the page). At rest --faint; hovered or open, IconButton's --surface-hi and --fg.
+  .guide-marker {
+    position: absolute;
+    right: 0;
+    pointer-events: auto;
+
+    &:not([data-state="open"], :hover) {
+      color: var(--faint);
+    }
+
+    &[data-state="open"] {
+      background-color: var(--surface-hi);
+      color: var(--fg);
+    }
+  }
+
+  // A pane too narrow for the gutter: in the sheet's right margin instead, the same 28 in from the edge.
+  .guide-markers--margin .guide-marker {
+    right: 1.75rem;
+  }
+
+  // The open note, under its marker with their right edges in line: 288 wide, its parts 8 apart.
+  // The drop shadow is the artboard's (0 8 24, black at 50%), lighter than --shadow-popover.
+  .guide-popover {
+    z-index: var(--z-popover);
+    display: grid;
+    gap: var(--space-sm);
+    box-sizing: border-box;
+    width: 18rem;
+    padding: var(--space-md);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background-color: var(--surface);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+    font-family: var(--font-ui);
+    @include type(meta);
+    color: var(--fg-2);
+    outline-style: none;
+  }
+
+  .guide-popover__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--space-sm);
+  }
+
+  .guide-popover__title {
+    padding-top: var(--space-xs);
+    font-weight: 600;
+    color: var(--fg);
+  }
+
+  // Hide all guide notes: a text button, 28 tall, its words in line with the note's (padding 0 4, pulled back 4).
+  .guide-popover__all {
+    justify-self: start;
+    height: 1.75rem;
+    margin-left: calc(var(--space-xs) * -1);
+    padding: 0 var(--space-xs);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background-color: transparent;
+    font-family: var(--font-ui);
+    @include type(meta);
+    color: var(--muted-2);
+    cursor: default;
+    @include transition-colors;
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: var(--surface-hi);
+        color: var(--fg);
+      }
+    }
+
+    &:focus-visible {
+      box-shadow: 0 0 0 2px var(--accent);
+      outline-style: none;
+    }
+  }
+}

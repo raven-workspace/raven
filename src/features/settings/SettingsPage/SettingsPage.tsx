@@ -240,7 +240,7 @@ function ReportDetails({
         <Button size="sm" disabled={(settings.reportGuidesHidden ?? []).length === 0} onClick={() => onSave({ reportGuidesHidden: [] })}>
           Show guide notes again
         </Button>
-        <p className="settings-page__note">The notes above each part of the report, in the report editor.</p>
+        <p className="settings-page__note">Brings back the guide markers you've hidden in the report editor.</p>
       </div>
     </div>
   );
