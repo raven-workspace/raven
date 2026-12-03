@@ -16,7 +16,7 @@ The design files for Raven Workspace's IDE-style layout, exported as-is from the
 | `Spec-4-Engagements.dc.html` | Spec 4: the Engagements view, actions menu, first run, archive and close-out | The window with no engagement open |
 | `Spec-5-Findings-Network.dc.html` | Spec 5: findings, network, Manual, Arsenal, payloads, checklist, report | The section and reference tabs, and the report editor |
 | `Spec-6-Small-parts.dc.html` | Spec 6: settings, search palette, host dialog, target picker, shortcuts | The overlays and small parts |
-| The 40 mockups (`*.dc.html`, below) | One board per screen or state, 1440 × 900 (Search palette states 1440 × 1300) | The structure of each screen |
+| The 43 mockups (`*.dc.html`, below) | One board per screen or state, 1440 × 900 (Search palette states 1440 × 1300) | The structure of each screen |
 | `rendered/` | Every mockup and spec rendered in Chrome, script-free | The visual check: open in a browser and screenshot |
 | `raven-tokens.css` | Raven's colour, type and spacing tokens as CSS, as the mockups use them | Comparing against `src/styles/tokens.css` |
 | `ds/raven/` | The compiled `src/ui` copy the mockups load, built from `develop@453ef4b` | Only for rendering the mockups; build with the repo's own `src/ui` |
@@ -28,7 +28,7 @@ In the repo, `ds/` and `canvas.json` don't need to be kept: the repo's own `src/
 
 | Area | Files (`.dc.html`) | Spec |
 |---|---|---|
-| Host and workspace | `First-version` (Host View), `Board`, `Log`, `Log-host`, `Notes`, `Capture-tab` (Log entry tab) | 1, 2 |
+| Host and workspace | `First-version` (Host View), `Host-facts` (Host View, facts with the terminal minimized), `Host-coverage` (Coverage opened by hand), `Host-credentials` (Host Credentials opened by hand), `Board`, `Log`, `Log-host`, `Notes`, `Capture-tab` (Log entry tab) | 1, 2 |
 | Engagements | `Engagements`, `Engagements-empty`, `Archive-closeout`, `Archive-stored` | 4 |
 | Credentials | `Credentials`, `Credentials-room`, `Credentials-nodock`, `Credentials-inventory` | 2 (§2.9) |
 | Findings and network | `Findings`, `Finding`, `Network`, `Network-segments` | 5 |
@@ -107,6 +107,8 @@ Develop has built Specs 1–3 as they stood on 2026-11-30. These rows changed si
 - **§3.5 Open questions:** 10 (Session Capture, was "Capture to engagement"); new 17 (adding to the tree).
 
 **Mockups:** `First-version` and `Capture-tab` now draw the overrides above, the tree Explorer, Session Capture, the Bell (with the capture toast on `First-version`) and the compact suggestion. Every other mockup, and Specs 4–6, are new in this export.
+
+**Added 2026-12-02 (evening):** the host facts. Spec 2 §2.2's Facts row gives every host one group order (Coverage, Services, Host Credentials, Who am I, Privesc vectors, Other accounts); the phase only opens and folds groups, and a group opened or folded by hand stays that way (RAV-272). New rows: Other accounts, Coverage, Host Credentials. New mockups: `Host-facts`, `Host-coverage`, `Host-credentials`. The other mockups had small updates.
 
 ## How to use it for UI work
 

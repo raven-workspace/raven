@@ -408,10 +408,11 @@ a{color:#c4c4c4}a:hover{color:#ffffff}
             <div class="mono" style="display: grid; align-content: start; padding: 12px 0; font-size: 13px; line-height: 20px; color: #e8e8e8; overflow: auto; white-space: pre;">
               <div style="padding: 0 16px;"><span style="color: #c4c4c4;">kali@kali</span> <span style="color: #a8a8a8;">~/forge</span> <span style="color: #ffffff;">$</span> nmap -sC -sV -p- 10.10.11.42</div>
               <div style="padding: 0 16px; color: #a8a8a8;">Starting Nmap 7.94SVN</div>
-              <div style="padding: 0 16px;">PORT   STATE    SERVICE VERSION</div>
-              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>21/tcp filtered ftp</div>
-              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>22/tcp open     ssh     OpenSSH 8.2p1 Ubuntu 4ubuntu0.3</div>
-              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>80/tcp open     http    Apache httpd 2.4.41</div>
+              <div style="padding: 0 16px;">PORT    STATE SERVICE     VERSION</div>
+              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>21/tcp  open  ftp         vsftpd 3.0.3</div>
+              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>22/tcp  open  ssh         OpenSSH 8.2p1 Ubuntu 4ubuntu0.3</div>
+              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>80/tcp  open  http        Apache httpd 2.4.41</div>
+              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>445/tcp open  netbios-ssn Samba smbd 4.6.2</div>
               <div style="padding: 0 16px; color: #a8a8a8;">Nmap done: 1 IP address (1 host up) scanned in 41.20 seconds</div>
               <div style="padding: 0 16px;"><span style="color: #c4c4c4;">kali@kali</span> <span style="color: #a8a8a8;">~/forge</span> <span style="color: #ffffff;">$</span> ffuf -u http://forge.htb/FUZZ -w <span style="color: #8a8a8a;">/usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt</span><span style="display: inline-block; width: 8px; height: 16px; vertical-align: -3px; background: #c6ff00;"></span></div>
               <!-- Arsenal suggestion (new): a compact chip under the prompt; Insert types the path, X dismisses it. -->
