@@ -64,6 +64,24 @@ function EngagementFrame({ engagementId }: { engagementId: string }) {
   const explorerOpen = useExplorerStore((s) => s.open);
   const addingHost = useExplorerStore((s) => s.addingHost);
   const terminalMax = useTerminalPanelStore((s) => s.shown && s.maximized);
+  // Closing the Add host dialog gives focus back to what had it when the dialog opened (the Add menu's Plus, a tree
+  // row), as VS Code's dialogs do. The dialog unmounts as it closes, so Radix's own return lands on the body. Read as
+  // the store changes, before the dialog mounts and takes focus.
+  useEffect(() => {
+    let returnTo: HTMLElement | null = null;
+    return useExplorerStore.subscribe((s, prev) => {
+      if (s.addingHost === prev.addingHost) return;
+      if (s.addingHost) {
+        const active = document.activeElement;
+        returnTo = active instanceof HTMLElement && active !== document.body ? active : null;
+        return;
+      }
+      const el = returnTo;
+      returnTo = null;
+      // After the dialog's own focus handling, which runs as it unmounts.
+      if (el) setTimeout(() => el.isConnected && el.focus());
+    });
+  }, []);
   useKeydown((e) => {
     if (e.defaultPrevented || isDialogOpen()) return;
     const explorer = useExplorerStore.getState();

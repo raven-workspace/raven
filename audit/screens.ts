@@ -761,6 +761,23 @@ export const WORKSPACE_SCREENS: Screen[] = [
     },
   },
   {
+    // The Explorer header's Plus, open on its Add menu: Host ⌘N, Note, Finding, Log entry L (design §1.4).
+    id: "workspace-explorer-add-menu", path: workspace(H), ready: "role=menu[name='Add']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.locator("aside.explorer").getByRole("button", { name: "Add" }).click();
+    },
+  },
+  {
+    // A new finding's tab, from the Add menu on the Target host (design §5.1).
+    id: "workspace-new-finding", path: workspace(H), ready: "role=form[name='New finding']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.locator("aside.explorer").getByRole("button", { name: "Add" }).click();
+      await page.getByRole("menuitem", { name: /^Finding/ }).click();
+    },
+  },
+  {
     // The rail's Lock button's context menu: Lock, and Lock and clear (RAV-83, the README's owner override for §1.2).
     id: "workspace-lock-menu", path: workspace(E), ready: "role=menu[name='Lock']", widths: [1100, 1440],
     setup: async (page) => {

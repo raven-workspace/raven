@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeTab, dropTabs, hostOfRoute, LOG_ENTRY_KEY, logEntryRoute, pageOf, parseStored, routeKey, storedForm, visit, type EditorTab } from "../../engines/tabs";
+import { closeTab, dropTabs, hostOfRoute, LOG_ENTRY_KEY, logEntryRoute, newFindingRoute, pageOf, parseStored, routeKey, storedForm, visit, type EditorTab } from "../../engines/tabs";
 
 const E = "e1";
 const open = (...routes: string[]) => routes.reduce<readonly EditorTab[]>((tabs, r) => visit(E, tabs, r), []);
@@ -44,6 +44,18 @@ describe("editor tab pages", () => {
     const tabs = open("/e/e1/h/h1", "/e/e1/log-entry", "/e/e1/h/h2", "/e/e1/log-entry");
     expect(keys(tabs)).toEqual(["h:h1", LOG_ENTRY_KEY, "h:h2"]);
     expect(hostOfRoute(E, "/e/e1/log-entry")).toBeNull();
+  });
+
+  it("opens a new finding's tab per host and one for the engagement (the Explorer's Add menu, design §5.1)", () => {
+    expect(newFindingRoute(E, "h1")).toBe("/e/e1/new-finding/h1");
+    expect(newFindingRoute(E, null)).toBe("/e/e1/new-finding");
+    expect(pageOf(E, "/e/e1/new-finding/h1")).toEqual({ kind: "new-finding", hostId: "h1" });
+    expect(pageOf(E, "/e/e1/new-finding")).toEqual({ kind: "new-finding", hostId: null });
+    expect(pageOf(E, "/e/e1/new-finding/h1/x")).toBeNull();
+    const tabs = open(newFindingRoute(E, "h1"), newFindingRoute(E, null), newFindingRoute(E, "h2"), newFindingRoute(E, "h1"));
+    expect(keys(tabs)).toEqual(["new-finding:h1", "new-finding", "new-finding:h2"]);
+    // The host is already Target when it opens: the tab doesn't move Target.
+    expect(hostOfRoute(E, "/e/e1/new-finding/h1")).toBeNull();
   });
 });
 

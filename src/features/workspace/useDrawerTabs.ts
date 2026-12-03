@@ -61,12 +61,13 @@ export function useOpenView() {
   /** As N: on a host page its notes, else the engagement's (the notes store's subscription opens the tab). */
   const openNotes = () => useNotesStore.getState().toggle(routeHost ? "host" : "engagement");
   /**
-   * The log entry tab (L, the Explorer's Plus; design §2.5), Target linked to start. Already in view, its paste area takes
-   * focus; elsewhere it opens (or comes back with its draft) and remembers the route it left, for Save to return to.
+   * The log entry tab (L, the Explorer's Add menu; design §2.5), linked to `host` to start: Target unless given (the Add
+   * menu gives none, null, on the engagement). Already in view, its paste area takes focus; elsewhere it opens (or comes
+   * back with its draft) and remembers the route it left, for Save to return to.
    */
-  const showLogEntry = () => {
+  const showLogEntry = (host?: string | null) => {
     if (!engagementId) return;
-    const hostId = useTargetStore.getState().byEngagement[engagementId] ?? null;
+    const hostId = host !== undefined ? host : (useTargetStore.getState().byEngagement[engagementId] ?? null);
     if (routeKey(engagementId, route) === LOG_ENTRY_KEY) {
       useLogEntryStore.getState().startTab({ hostId });
       document.querySelector<HTMLElement>(`#${LOG_ENTRY_TAB_ID} [aria-label="Paste"]`)?.focus();
@@ -83,7 +84,7 @@ export function useOpenView() {
  * open as editor tabs inside an engagement, and with no engagement open they don't open at all (design §4.1). Every
  * way in that used to open a drawer (A, P, N, ⌘K, a card link, More in Arsenal) still asks the drawer's store to open;
  * this turns that request into the page, and the drawer itself is never mounted. The log entry sheet went the same
- * way: this hands the log entry store an opener, so L and the Explorer's Plus open the log entry tab (design §2.5).
+ * way: this hands the log entry store an opener, so L opens the log entry tab (design §2.5).
  */
 export function useDrawerTabs() {
   const { showReference, openReference, showNotes, showLogEntry, engagementId, routeHost } = useOpenView();
@@ -119,7 +120,7 @@ export function useDrawerTabs() {
       const target = eid ? (useTargetStore.getState().byEngagement[eid] ?? null) : null;
       latest.current.showNotes(s.scope === "host" ? (host ?? target) : null);
     });
-    // L and the Explorer's Plus open the log entry tab here, never the sheet.
+    // L opens the log entry tab here, never the sheet.
     useLogEntryStore.getState().setOpenTab((eid) => {
       if (eid === latest.current.engagementId) latest.current.showLogEntry();
     });

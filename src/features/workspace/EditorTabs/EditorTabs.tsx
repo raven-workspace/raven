@@ -54,6 +54,8 @@ function useLabels(engagementId: string) {
         return findings.data?.find((f) => f.id === page.findingId)?.title ?? "Finding";
       case "reference":
         return REFERENCE_LABELS[page.page];
+      case "new-finding":
+        return "New finding";
       case "log-entry":
         return "New log entry";
     }
@@ -82,7 +84,7 @@ export function EditorTabs({ engagementId }: { engagementId: string }) {
     for (const t of tabs) {
       if (t.key === activeKey) continue;
       const page = pageOf(engagementId, t.route);
-      const hostId = page?.kind === "host" || page?.kind === "notes" ? page.hostId : null;
+      const hostId = page?.kind === "host" || page?.kind === "notes" || page?.kind === "new-finding" ? page.hostId : null;
       if (hostId && hostsSettled && !hostsSettled.some((h) => h.id === hostId)) gone.add(t.key);
       if (page?.kind === "finding" && findingsSettled && !findingsSettled.some((f) => f.id === page.findingId)) gone.add(t.key);
     }

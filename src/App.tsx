@@ -15,6 +15,7 @@ import { WorkspaceShell } from "./features/workspace/WorkspaceShell/WorkspaceShe
 import { ArsenalTab } from "./features/workspace/ArsenalTab/ArsenalTab";
 import { NotesPage } from "./features/notes/NotesPage/NotesPage";
 import { FindingPage } from "./features/findings/FindingPage/FindingPage";
+import { NewFindingPage } from "./features/findings/NewFindingPage/NewFindingPage";
 import { LogEntryTab } from "./features/capture/LogEntryTab/LogEntryTab";
 import { WORKSPACE_SHELL } from "./lib/shell";
 import { useTerminalCapture } from "./features/capture/useTerminalCapture";
@@ -63,11 +64,12 @@ export default function App() {
         <Route index element={<SectionView section="board" />} />
         <Route path="s/:section" element={<SectionRoute />} />
         <Route path="h/:hostId" element={<HostRoute />} />
-        {/* In the workspace shell the drawers are editor tabs, and a finding (design §2.1) and the log entry
-            (§2.5) each open in one. */}
+        {/* In the workspace shell the drawers are editor tabs, and a finding (design §2.1), a new finding (§5.1)
+            and the log entry (§2.5) each open in one. */}
         {WORKSPACE_SHELL && (
           <>
             <Route path="f/:findingId" element={<FindingPage />} />
+            <Route path="new-finding/:hostId?" element={<NewFindingPage />} />
             <Route path="notes/:hostId?" element={<NotesPage />} />
             <Route path="arsenal" element={<ArsenalTab />} />
             <Route path="manual/:noteId?" element={<ManualPage />} />

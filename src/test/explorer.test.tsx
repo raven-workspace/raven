@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -42,6 +42,7 @@ function renderAt(path: string) {
             <Route path="e/:id/f/:findingId" element={<Where />} />
             <Route path="e/:id/notes/:hostId?" element={<Where />} />
             <Route path="e/:id/log-entry" element={<Where />} />
+            <Route path="e/:id/new-finding/:hostId?" element={<Where />} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -314,14 +315,6 @@ describe("Explorer tree (design §1.4)", () => {
     expect(tree().getAllByRole("treeitem", { name: "Notes" })[0]).toHaveFocus();
   });
 
-  it("the header's Plus, Add, opens the Add host dialog", async () => {
-    const user = userEvent.setup();
-    renderAt("/e/e1");
-    await user.click(await explorer().findByRole("button", { name: "Add" }));
-    expect(useExplorerStore.getState().addingHost).toBe(true);
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-  });
-
   it("⌘B toggles the column and remembers it; ⌘N adds a host even while it's closed", async () => {
     const user = userEvent.setup();
     const { container } = renderAt("/e/e1");
@@ -332,10 +325,140 @@ describe("Explorer tree (design §1.4)", () => {
     expect(localStorage.getItem(EXPLORER_KEY)).toBe("0");
     await user.keyboard("{Meta>}n{/Meta}");
     expect(useExplorerStore.getState().addingHost).toBe(true);
-    useExplorerStore.getState().setAddingHost(false);
+    act(() => useExplorerStore.getState().setAddingHost(false));
     await user.keyboard("{Meta>}b{/Meta}");
     expect(await screen.findByRole("complementary", { name: "Explorer" })).toBeInTheDocument();
     expect(localStorage.getItem(EXPLORER_KEY)).toBe("1");
+  });
+});
+
+describe("Add menu (design §1.4, §3.5 question 17)", () => {
+  const plus = () => explorer().findByRole("button", { name: "Add" });
+  const menu = () => within(screen.getByRole("menu", { name: "Add" }));
+  const menuItem = (name: RegExp) => menu().getByRole("menuitem", { name });
+  const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+    await host("forge");
+    await user.click(await plus());
+    return screen.getByRole("menu", { name: "Add" });
+  };
+
+  it("the header's Plus opens it: Host ⌘N, Note, Finding, Log entry L, the first item focused", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/s/credentials");
+    expect(await plus()).toHaveAttribute("aria-haspopup", "menu");
+    await openMenu(user);
+    const items = menu().getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Host⌘N", "Note", "Finding", "Log entryL"]);
+    expect(items[0]).toHaveAttribute("aria-keyshortcuts", "Meta+N");
+    expect(items[3]).toHaveAttribute("aria-keyshortcuts", "L");
+    expect(items[0]).toHaveFocus();
+    expect(await plus()).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("↑↓ move through the items, wrapping; Enter picks", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/s/credentials");
+    await openMenu(user);
+    await user.keyboard("{ArrowDown}");
+    expect(menuItem(/^Note/)).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(menuItem(/^Log entry/)).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(menuItem(/^Host/)).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(useExplorerStore.getState().addingHost).toBe(true);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("Esc only closes the menu, and focus goes back to the Plus", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/h/h1");
+    await openMenu(user);
+    await user.keyboard("{ArrowDown}{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(await plus()).toHaveFocus();
+    expect(where().textContent).toBe("/e/e1/h/h1");
+    expect(useExplorerStore.getState().addingHost).toBe(false);
+  });
+
+  it("Host, picked, opens the Add host dialog", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/s/credentials");
+    await openMenu(user);
+    await user.click(menuItem(/^Host/));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    // Closing the dialog gives focus back to the Plus.
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(async () => expect(await plus()).toHaveFocus());
+  });
+
+  it("Note, Finding and Log entry go on the Target host", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/h/h1");
+    await openMenu(user);
+    await user.click(menuItem(/^Note/));
+    expect(where().textContent).toBe("/e/e1/notes/h1");
+
+    await openMenu(user);
+    await user.click(menuItem(/^Finding/));
+    expect(where().textContent).toBe("/e/e1/new-finding/h1");
+    expect(screen.getByRole("tab", { name: "New finding" })).toBeInTheDocument();
+
+    await openMenu(user);
+    await user.click(menuItem(/^Log entry/));
+    expect(where().textContent).toBe("/e/e1/log-entry");
+    expect(useLogEntryStore.getState().hostId).toBe("h1");
+  });
+
+  it.each([
+    ["Note", "/e/e1/notes"],
+    ["Finding", "/e/e1/new-finding"],
+    ["Log entry", "/e/e1/log-entry"],
+  ])("with the engagement row selected, %s goes on the engagement, whatever the Target", async (name, to) => {
+    const user = userEvent.setup();
+    useTargetStore.getState().pick("e1", "h1");
+    renderAt("/e/e1");
+    expect(await item(ENGAGEMENT)).toHaveAttribute("aria-selected", "true");
+    await openMenu(user);
+    await user.click(menuItem(new RegExp(`^${name}`)));
+    expect(where().textContent).toBe(to);
+    if (name === "Log entry") expect(useLogEntryStore.getState().hostId).toBeNull();
+  });
+
+  it("with focus in the menu, L picks Log entry and ⌘N picks Host; other keys stay the menu's", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/h/h1");
+    await openMenu(user);
+    // N is Field notes elsewhere: it doesn't open them under the menu.
+    await user.keyboard("n");
+    expect(useNotesStore.getState().open).toBe(false);
+    expect(where().textContent).toBe("/e/e1/h/h1");
+    await user.keyboard("l");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(where().textContent).toBe("/e/e1/log-entry");
+    expect(useLogEntryStore.getState().hostId).toBe("h1");
+
+    await openMenu(user);
+    await user.keyboard("{Meta>}n{/Meta}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(useExplorerStore.getState().addingHost).toBe(true);
+  });
+});
+
+describe("the Add host dialog gives focus back as it closes", () => {
+  it("to the tree row ⌘N was pressed on", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/s/credentials");
+    const forge = await host("forge");
+    forge.focus();
+    await user.keyboard("{Meta>}n{/Meta}");
+    await screen.findByRole("dialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(forge).toHaveFocus());
   });
 });
 
