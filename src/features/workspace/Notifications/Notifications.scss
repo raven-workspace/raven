@@ -4,13 +4,18 @@
 // that opens in the toast's place. Both sit 8px over the status bar at the frame's right, right edges aligned.
 @layer features {
   // 16 from the Timebox (the bar's 24 gap, less 8), its glyph 4 past the bar's 8px right padding.
+  // Its resting colours apply only while it is neither hovered nor open, so IconButton's hover (--surface-hi, --fg)
+  // still brightens the glyph, as every other icon button's does.
   .notifications-bell {
     margin: 0 calc(var(--space-xs) * -1) 0 calc(var(--space-sm) * -1);
-    color: var(--muted);
-  }
 
-  .notifications-bell--unread {
-    color: var(--accent);
+    &:not([data-state="open"], :hover) {
+      color: var(--muted);
+    }
+
+    &.notifications-bell--unread:not([data-state="open"], :hover) {
+      color: var(--accent);
+    }
   }
 
   // Pressed while its popover is open.
@@ -60,11 +65,11 @@
     color: var(--muted-2);
   }
 
-  .notice-icon--accent {
+  .notice-toast__icon--accent {
     color: var(--accent);
   }
 
-  .notice-icon--muted {
+  .notice-toast__icon--muted {
     color: var(--muted);
   }
 
@@ -106,6 +111,14 @@
 
   .notice-row__icon {
     margin-top: 1px;
+  }
+
+  .notice-row__icon--accent {
+    color: var(--accent);
+  }
+
+  .notice-row__icon--muted {
+    color: var(--muted);
   }
 
   .notice-row__body {

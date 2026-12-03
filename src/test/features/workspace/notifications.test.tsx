@@ -133,7 +133,7 @@ describe("the Bell and its toast (design spec §1.5, cell 10; §2.3)", () => {
     record(3);
     const t = toast()!;
     expect(t).toHaveClass("notice-toast");
-    expect(t).toHaveTextContent("3 services updated on zzweb01");
+    expect(t).toHaveTextContent("3 services captured to zzweb01");
     const buttons = within(t).getAllByRole("button");
     expect(buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Undo", "Dismiss"]);
   });
@@ -162,7 +162,7 @@ describe("the Bell and its toast (design spec §1.5, cell 10; §2.3)", () => {
     record(1);
     record(2);
     expect(screen.getAllByRole("status")).toHaveLength(1);
-    expect(toast()).toHaveTextContent("2 services updated on zzweb01");
+    expect(toast()).toHaveTextContent("2 services captured to zzweb01");
     expect(bell()).toHaveAccessibleName("Notifications, 2 unread");
   });
 
@@ -236,9 +236,9 @@ describe("the Bell open (design spec §1.5, cell 10)", () => {
     expect(bell()).toHaveAttribute("aria-expanded", "true");
     const rows = within(dialog).getAllByRole("listitem");
     expect(rows.map((r) => r.querySelector(".notice-row__text")?.textContent)).toEqual([
-      "4 services updated on zzweb01",
-      "3 services updated on zzweb01",
-      "2 services updated on zzweb01",
+      "4 services captured to zzweb01",
+      "3 services captured to zzweb01",
+      "2 services captured to zzweb01",
     ]);
     for (const row of rows) {
       expect(row).toHaveTextContent("Just now");

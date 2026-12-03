@@ -163,7 +163,7 @@ function NoticeToast({ notice }: { notice: Notice }) {
       }}
       onMouseDown={(e) => e.preventDefault()}
     >
-      <view.icon size={16} className={`notice-toast__icon notice-icon--${view.tone}`} aria-hidden />
+      <view.icon size={16} className={`notice-toast__icon notice-toast__icon--${view.tone}`} aria-hidden />
       <span className="notice-toast__text" title={view.text}>
         {view.text}
       </span>
@@ -186,7 +186,7 @@ function NoticeRow({ notice, onActed }: { notice: Notice; onActed: () => void })
   const now = useNow();
   return (
     <li className="notice-row">
-      <view.icon size={16} className={`notice-row__icon notice-icon--${view.tone}`} aria-hidden />
+      <view.icon size={16} className={`notice-row__icon notice-row__icon--${view.tone}`} aria-hidden />
       <span className="notice-row__body">
         <span className="notice-row__text" title={view.text}>
           {view.text}

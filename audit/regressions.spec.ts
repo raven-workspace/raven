@@ -1809,7 +1809,14 @@ test("workspace status bar: the Bell's toast and popover sit 8px over the bar, 8
   await expect(page.getByRole("button", { name: "Notifications, 1 unread" })).toBeVisible();
   await toast.getByRole("button", { name: "Dismiss" }).click();
   await expect(page.locator(".terminal-view textarea")).toBeFocused();
-  await page.getByRole("button", { name: /^Notifications/ }).click();
+  // Hovered, the Bell's glyph brightens to --fg as every icon button's does; at rest it is --muted.
+  const bellButton = page.getByRole("button", { name: /^Notifications/ });
+  const glyph = () => bellButton.evaluate((e) => getComputedStyle(e).color);
+  await expect(bellButton).toHaveAccessibleName("Notifications");
+  await expect.poll(glyph, { message: "at rest" }).toBe("rgb(168, 168, 168)");
+  await bellButton.hover();
+  await expect.poll(glyph, { message: "hovered" }).toBe("rgb(255, 255, 255)");
+  await bellButton.click();
   const popover = page.getByRole("dialog", { name: "Notifications" });
   const box = (await popover.boundingBox())!;
   expect(await place(box), "popover").toEqual({ right: 8, over: 8 });
