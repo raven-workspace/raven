@@ -1,7 +1,6 @@
-import { SidebarSimpleIcon } from "@phosphor-icons/react";
 import { useNow } from "../../../lib/keys";
 import { cx } from "../../../lib/cx";
-import { IconButton, labelClass, Tooltip } from "../../../ui/index";
+import { labelClass } from "../../../ui/index";
 import { Cell, useFitStrip } from "../../engagements/StatusStrip/StatusStrip";
 import "./ReportStrip.scss";
 
@@ -19,21 +18,13 @@ export function dueIn(dueAt: number, now: number): string {
   return `${Math.floor(left / HOUR)}h ${Math.floor((left % HOUR) / MIN)}m`;
 }
 
-/** The report's To do count: a button that opens the open tab's To do panel (§10.1). */
-function TodoCell({ count, open, onToggle }: { count: number; open: boolean; onToggle(button: HTMLElement): void }) {
+/** The report's To do count: a button that moves focus to the open tab's report checklist, at the top of the evidence column. */
+function TodoCell({ count, onFocus }: { count: number; onFocus(): void }) {
   return (
-    <Tooltip content={open ? "Hide what's left to do" : "Show what's left to do on this tab"}>
-      <button
-        type="button"
-        aria-label={`To do ${count}`}
-        aria-expanded={open}
-        onClick={(e) => onToggle(e.currentTarget)}
-        className="report-strip__todo"
-      >
-        <span className={labelClass}>To do</span>
-        <span className={cx("report-strip__count", count > 0 && "report-strip__count--todo")}>{count}</span>
-      </button>
-    </Tooltip>
+    <button type="button" aria-label={`To do ${count}`} onClick={onFocus} className="report-strip__todo">
+      <span className={labelClass}>To do</span>
+      <span className={cx("report-strip__count", count > 0 && "report-strip__count--todo")}>{count}</span>
+    </button>
   );
 }
 
@@ -45,9 +36,7 @@ export function ReportStrip({
   ready,
   targets,
   todo,
-  todoOpen,
   onTodo,
-  rail,
 }: {
   fileName: string;
   osidValid: boolean;
@@ -56,11 +45,8 @@ export function ReportStrip({
   targets: number;
   /** Failing checks across the report. */
   todo: number;
-  todoOpen: boolean;
-  /** Toggles the panel; `button` is where focus returns when it closes. */
-  onTodo(button: HTMLElement): void;
-  /** Under 1200px the evidence column opens and closes (docked beside the page, or a drawer when narrower): its toggle sits at the strip's right. */
-  rail?: { open: boolean; onToggle(): void };
+  /** Moves focus to the open tab's report checklist (opening the evidence column first, under 1200px). */
+  onTodo(): void;
 }) {
   const now = useNow();
   const { outer, inner } = useFitStrip(LAST_STEP);
@@ -72,10 +58,9 @@ export function ReportStrip({
           <Cell label="Report" value={fileName} tone={osidValid ? undefined : "warn"} />
           {dueAt !== null && <Cell label="Due in" value={dueIn(dueAt, now)} step={STEP.due} tone={dueAt <= now ? "warn" : undefined} />}
           <Cell label="Targets ready" value={`${ready}/${targets}`} step={STEP.ready} />
-          <TodoCell count={todo} open={todoOpen} onToggle={onTodo} />
+          <TodoCell count={todo} onFocus={onTodo} />
         </div>
       </div>
-      {rail && <IconButton icon={SidebarSimpleIcon} label="Evidence" shortcut="E" active={rail.open} onClick={rail.onToggle} />}
     </div>
   );
 }

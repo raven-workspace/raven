@@ -1276,7 +1276,7 @@ test("Report: at the owner's 1400 with the sidebar open, the evidence column ope
     expect(text.width).toBeGreaterThanOrEqual(560);
     const over = await p.locator(".report-page .ProseMirror pre").evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
     expect(over).toBe(0);
-    // A toggle the owner controls: the strip's Evidence button closes it again and the paper takes the room back.
+    // A toggle the owner controls: the tab row's Evidence button closes it again and the paper takes the room back.
     await toggle.click();
     await expect(column).toHaveCount(0);
     await expect.poll(async () => (await paper.boundingBox())!.width).toBe(closedWidth);

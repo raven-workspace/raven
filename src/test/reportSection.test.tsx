@@ -10,12 +10,11 @@ import { api, resetAuditState } from "../audit/fakeApi";
 import { reportSchema } from "../features/report/editor/extension";
 import { PROGRAMMATIC } from "../features/report/editor/pageActions";
 import { ReportSectionView } from "../features/report/ReportSection/ReportSection";
-import { openFindBar } from "../features/report/editor/ReportEditor/ReportEditor";
 import { pruneRemoved } from "../features/report/queries";
 import { DRAFT_LAYOUT, needsFlatten, PAGE_NODE_TYPES, type ReportNode, type SectionMeta, placedIn, removalKeys } from "../engines/report";
 import { discardReports, flushReports, queueReportSave } from "../features/report/saveQueue";
 import { ReportTabs, type TabItem } from "../features/report/ReportTabs/ReportTabs";
-import { CheckList, TodoPanel } from "../features/report/TodoPanel/TodoPanel";
+import { CheckList, ReportChecklist } from "../features/report/ReportChecklist/ReportChecklist";
 import { makeQueryClient } from "../lib/queryClient";
 import type { LogContent, LogEntryInput } from "../types/log";
 import { RavenError } from "../types/errors";
@@ -103,11 +102,8 @@ const openPart = (group: "Front matter" | "Closing", part: RegExp) => {
   fireEvent.click(within(screen.getByRole("tablist", { name: `${group} parts` })).getByRole("tab", { name: part }));
 };
 const TARGETS = ["1 lnx02", "2 garnet", "3 ms01", "4 web01", "5 xfer03", "6 AD set"];
-/** Opens the To do panel from the strip (unless it is open) and returns its checks. */
-const openTodo = () => {
-  if (!screen.queryByRole("region", { name: "To do" })) fireEvent.click(screen.getByRole("button", { name: /^To do/ }));
-  return within(screen.getByRole("region", { name: "To do" })).getByRole("list", { name: "Checks" });
-};
+/** The open tab's checks, in the report checklist at the top of the evidence column. */
+const openTodo = () => within(screen.getByRole("region", { name: "To do" })).getByRole("list", { name: "Checks" });
 
 async function ready() {
   await waitFor(() => expect(targetRows().length).toBeGreaterThan(0));
@@ -195,7 +191,7 @@ describe("Report view", () => {
     expect(document.activeElement).toBe(tab("Front matter"));
   });
 
-  it("clicking '3 to do' opens the To do panel with that target's checks; a check click focuses its block", async () => {
+  it("clicking '3 to do' opens that target with focus in its report checklist; a check click focuses its block", async () => {
     // lnx02 has a long scan on its page and none of its flags: failing checks to do.
     await seedLnx(80);
     mount();
@@ -203,24 +199,37 @@ describe("Report view", () => {
     await waitFor(() => expect(editors.length).toBe(1));
     fireEvent.click(rowFor("ms01"));
     await waitFor(() => expect(editors.length).toBe(2));
-    expect(screen.queryByRole("region", { name: "To do" })).toBeNull();
     const state = rowFor("lnx02").querySelector<HTMLElement>("[data-tab-state]")!;
     expect(state.textContent).toMatch(/^\d+ to do$/);
     expect(state).toHaveClass("report-tab__state--todo");
     fireEvent.click(state);
-    const panel = await screen.findByRole("region", { name: "To do" });
     await waitFor(() => expect(rowFor("lnx02")).toHaveAttribute("aria-selected", "true"));
-    const checks = within(panel).getByRole("list", { name: "Checks" });
-    expect(within(checks).getByText("2 flags are not on the page")).toBeInTheDocument();
-    // lnx02's expected flags are set in the panel too.
-    expect(within(panel).getByRole("group", { name: "Expected flags" })).toBeInTheDocument();
+    const todo = screen.getByRole("region", { name: "To do" });
+    await waitFor(() => expect(within(openTodo()).getByText("2 flags are not on the page")).toBeInTheDocument());
+    await waitFor(() => expect(todo.contains(document.activeElement)).toBe(true));
+    // lnx02's expected flags are set in the list too.
+    expect(within(todo).getByRole("group", { name: "Expected flags" })).toBeInTheDocument();
     await waitFor(() => expect(editors.length).toBe(3));
-    fireEvent.click(within(checks).getByText("Long block (80 lines)"));
+    fireEvent.click(within(openTodo()).getByText("Long block (80 lines)"));
     await waitFor(() => expect(pageEditor().state.selection instanceof NodeSelection).toBe(true));
     expect(pageEditor().view.hasFocus() || pageEditor().view.dom.contains(document.activeElement)).toBe(true);
-    // Esc in the panel closes it.
-    fireEvent.keyDown(within(panel).getByRole("button", { name: "Close To do" }), { key: "Escape", code: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "To do" })).toBeNull());
+    // Always in view: picking a check leaves it where it is.
+    expect(screen.getByRole("region", { name: "To do" })).toBeInTheDocument();
+  });
+
+  it("To do sits at the top of the evidence column, above its tabs, with the tab's gap count", async () => {
+    await seedLnx(80);
+    mount();
+    await ready();
+    await waitFor(() => expect(editors.length).toBe(1));
+    const column = screen.getByRole("complementary", { name: "Evidence" });
+    const todo = within(column).getByRole("region", { name: "To do" });
+    const tabs = within(column).getByRole("tablist", { name: "Evidence" });
+    expect(todo.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const count = Number(rowFor("lnx02").querySelector<HTMLElement>("[data-tab-state]")?.textContent?.match(/^(\d+)/)?.[1]);
+    expect(todo.querySelector(".report-checklist__count")?.textContent).toBe(String(count));
+    // No panel over the page, and no way to close To do.
+    expect(screen.queryByRole("button", { name: "Close To do" })).toBeNull();
   });
 
   it("picking a missing flag selects its machine's heading", async () => {
@@ -263,87 +272,37 @@ describe("Report view", () => {
     expect(metas.at(-1)?.dismissedChecks?.[0]).toMatch(/^proof-missing:lnx02:/);
   });
 
-  it("the strip's To do opens the panel with focus in it; Esc and Close To do hand focus back to the button", async () => {
+  it("the strip's To do moves focus to the report checklist, its first check", async () => {
     await seedLnx(80);
     mount();
     await ready();
     await waitFor(() => expect(editors.length).toBe(1));
     const button = screen.getByRole("button", { name: /^To do/ });
-    // Keyboard activation: focus the button, then press it.
+    expect(button).not.toHaveAttribute("aria-expanded");
     button.focus();
     fireEvent.click(button);
-    const panel = await screen.findByRole("region", { name: "To do" });
-    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
-    // Its first check has focus, so the arrows and Esc work at once.
-    expect(within(panel).getByRole("list", { name: "Checks" }).contains(document.activeElement)).toBe(true);
+    await waitFor(() => expect(openTodo().contains(document.activeElement)).toBe(true));
+    // Esc does nothing to it: To do stays.
     fireEvent.keyDown(document.activeElement!, { key: "Escape", code: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "To do" })).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^To do/ }));
+    expect(screen.getByRole("region", { name: "To do" })).toBeInTheDocument();
+  });
 
+  it("the strip's To do on a tab with nothing to do focuses the list itself, which says so", async () => {
+    mount();
+    await ready();
+    fireEvent.click(tab("Closing"));
+    const todo = screen.getByRole("region", { name: "To do" });
+    expect(within(todo).getByText("Nothing to do on this tab")).toBeInTheDocument();
+    // Develop's "Still to do on" list is left out: the tab row shows each tab's count.
+    expect(within(todo).queryByRole("list", { name: "Tabs with checks" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^To do/ }));
-    const again = await screen.findByRole("region", { name: "To do" });
-    fireEvent.click(within(again).getByRole("button", { name: "Close To do" }));
-    await waitFor(() => expect(screen.queryByRole("region", { name: "To do" })).toBeNull());
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^To do/ }));
+    await waitFor(() => expect(document.activeElement).toBe(todo));
   });
 
-  it("closing the panel opened from a tab's N to do hands focus back to that tab", async () => {
-    await seedLnx(80);
-    mount();
-    await ready();
-    await waitFor(() => expect(editors.length).toBe(1));
-    fireEvent.click(rowFor("lnx02").querySelector<HTMLElement>("[data-tab-state]")!);
-    const panel = await screen.findByRole("region", { name: "To do" });
-    await waitFor(() => expect(panel.contains(document.activeElement)).toBe(true));
-    fireEvent.keyDown(document.activeElement!, { key: "Escape", code: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "To do" })).toBeNull());
-    expect(document.activeElement).toBe(rowFor("lnx02"));
-  });
-
-  it("an empty To do panel takes focus itself, so Esc still closes it", async () => {
-    mount();
-    await ready();
-    fireEvent.click(tab("Closing"));
-    const button = screen.getByRole("button", { name: /^To do/ });
-    button.focus();
-    fireEvent.click(button);
-    const panel = await screen.findByRole("region", { name: "To do" });
-    expect(within(panel).getByText("Nothing to do on this tab")).toBeInTheDocument();
-    await waitFor(() => expect(document.activeElement).toBe(panel));
-    fireEvent.keyDown(panel, { key: "Escape", code: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "To do" })).toBeNull());
-    expect(document.activeElement).toBe(button);
-  });
-
-  it("the strip's To do on a tab with nothing to do lists the tabs that still have checks; each opens its tab", async () => {
-    await seedLnx(80);
-    mount();
-    await ready();
-    await waitFor(() => expect(tab("Closing")).toBeDefined());
-    fireEvent.click(tab("Closing"));
-    const strip = screen.getByRole("button", { name: /^To do/ });
-    expect(strip.textContent).toMatch(/[1-9]/);
-    fireEvent.click(strip);
-    const panel = await screen.findByRole("region", { name: "To do" });
-    expect(within(panel).getByText("Nothing to do on this tab")).toBeInTheDocument();
-    expect(within(panel).queryByText("No gaps")).toBeNull();
-    const others = within(panel).getByRole("list", { name: "Tabs with checks" });
-    const go = within(others).getByRole("button", { name: /lnx02/ });
-    expect(go.tagName).toBe("BUTTON");
-    // Keyboard reachable: a real button, in tab order.
-    expect(go).not.toHaveAttribute("tabindex", "-1");
-    fireEvent.click(go);
-    await waitFor(() => expect(rowFor("lnx02")).toHaveAttribute("aria-selected", "true"));
-    // The panel stays open on that tab's own checks, with focus in it so Esc still closes it.
-    const checks = within(screen.getByRole("region", { name: "To do" })).getByRole("list", { name: "Checks" });
-    await waitFor(() => expect(within(checks).getByText("2 flags are not on the page")).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByRole("region", { name: "To do" }).contains(document.activeElement)).toBe(true));
-  });
-
-  it("an open tab with no checks and no to do anywhere says only that", () => {
-    render(<TodoPanel checks={[]} onPick={() => {}} onClose={() => {}} />);
+  it("an open tab with no checks says only that, with no count", () => {
+    render(<ReportChecklist checks={[]} onPick={() => {}} />);
     expect(screen.getByText("Nothing to do on this tab")).toBeInTheDocument();
-    expect(screen.queryByRole("list", { name: "Tabs with checks" })).toBeNull();
+    expect(document.querySelector(".report-checklist__count")).toBeNull();
   });
 
   it("Front matter's segmented row switches between Details, Introduction, Summary, Considerations, Methodology", async () => {
@@ -1865,7 +1824,7 @@ describe("ReportTabs", () => {
     expect(onAddPage).toHaveBeenCalledWith("body");
   });
 
-  it("states: ready, N to do, not started; N to do opens its tab and the To do panel", () => {
+  it("states: ready, N to do, not started; N to do opens its tab and asks for its report checklist", () => {
     const { onOpen, onTodo } = renderTabs({ openId: "front" });
     const state = (label: string) => screen.getAllByRole("tab").find((t) => t.textContent?.startsWith(label))!.querySelector("[data-tab-state]")!;
     expect(state("Front matter").textContent).toBe("ready");
@@ -1886,22 +1845,27 @@ describe("ReportTabs", () => {
   });
 });
 
-describe("TodoPanel", () => {
-  it("lists the checks and closes on Esc", () => {
-    const onClose = vi.fn();
+describe("ReportChecklist", () => {
+  it("lists the checks under its head, with the gap count (gaps only) in the head", () => {
     render(
       <TooltipProvider>
-        <TodoPanel checks={[{ id: "details", level: "fail", text: "Report details are missing the OSID." }]} onPick={() => {}} onClose={onClose} />
+        <ReportChecklist
+          checks={[
+            { id: "details", level: "fail", text: "Report details are missing the OSID." },
+            { id: "look", level: "soft", text: "A screenshot caption is over 10 words." },
+          ]}
+          onPick={() => {}}
+        />
       </TooltipProvider>,
     );
-    const panel = screen.getByRole("region", { name: "To do" });
-    expect(within(panel).getByRole("list", { name: "Checks" })).toBeInTheDocument();
-    fireEvent.keyDown(within(panel).getAllByRole("button")[0], { key: "Escape" });
-    expect(onClose).toHaveBeenCalled();
+    const todo = screen.getByRole("region", { name: "To do" });
+    expect(within(todo).getByRole("heading", { name: "To do" })).toBeInTheDocument();
+    expect(todo.querySelector(".report-checklist__count")?.textContent).toBe("1");
+    expect(within(within(todo).getByRole("list", { name: "Checks" })).getAllByRole("button")).toHaveLength(2);
   });
 });
 
-describe("TodoPanel dismissals", () => {
+describe("ReportChecklist dismissals", () => {
   it("dismisses the picked check, or all of its kind, and lists dismissed ones folded", () => {
     const onDismiss = vi.fn();
     const onRestore = vi.fn();
@@ -1911,13 +1875,12 @@ describe("TodoPanel dismissals", () => {
     ];
     render(
       <TooltipProvider>
-        <TodoPanel
+        <ReportChecklist
           checks={checks}
           dismissed={[{ id: "caption:x", level: "soft", text: "A screenshot caption is over 10 words." }]}
           onPick={() => {}}
           onDismiss={onDismiss}
           onRestore={onRestore}
-          onClose={() => {}}
         />
       </TooltipProvider>,
     );
@@ -2126,35 +2089,18 @@ describe("Report view: tabs, focus and keyboard (RAV-17)", () => {
     expect(tab("Appendix A")).toHaveAttribute("aria-selected", "true");
   });
 
-  it("after a check is picked, Esc on the page closes To do and focus stays in the page; a field or a menu keeps its Esc", async () => {
+  it("after a check is picked, Esc on the page leaves To do in view and focus in the page", async () => {
     await seedLnx(80);
     mount();
     await ready();
     await waitFor(() => expect(editors.length).toBe(1));
-    const pick = async () => {
-      fireEvent.click(within(openTodo()).getByText("Long block (80 lines)"));
-      await waitFor(() => expect(pageEditor().state.selection instanceof NodeSelection).toBe(true));
-    };
-    const inPage = () => pageEditor().view.dom.contains(document.activeElement);
     await waitFor(() => expect(openTodo()).toHaveTextContent("Long block (80 lines)"));
-    await pick();
+    fireEvent.click(within(openTodo()).getByText("Long block (80 lines)"));
+    await waitFor(() => expect(pageEditor().state.selection instanceof NodeSelection).toBe(true));
+    const inPage = () => pageEditor().view.dom.contains(document.activeElement);
     expect(inPage()).toBe(true);
-    // A field of the page's own (the find bar) keeps its Esc: it closes, the panel stays.
-    act(() => void openFindBar(pageEditor()));
-    const find = await screen.findByRole("textbox", { name: "Find" });
-    find.focus();
-    fireEvent.keyDown(find, { key: "Escape", code: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("search", { name: "Find on this page" })).toBeNull());
-    expect(screen.getByRole("region", { name: "To do" })).toBeInTheDocument();
-    await waitFor(() => expect(inPage()).toBe(true));
-    // A menu is open: Esc is the menu's.
-    const menu = document.body.appendChild(Object.assign(document.createElement("div"), { role: "menu" }));
-    menu.setAttribute("role", "menu");
     fireEvent.keyDown(document.activeElement!, { key: "Escape", code: "Escape" });
     expect(screen.getByRole("region", { name: "To do" })).toBeInTheDocument();
-    menu.remove();
-    fireEvent.keyDown(document.activeElement!, { key: "Escape", code: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "To do" })).toBeNull());
     expect(inPage()).toBe(true);
   });
 });

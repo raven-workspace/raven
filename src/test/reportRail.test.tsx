@@ -282,7 +282,7 @@ describe("Evidence rail: the log column", () => {
     fireEvent.keyDown(window, { key: "e" });
     await waitFor(() => expect(screen.queryByRole("tab", { name: /Unused/ })).not.toBeInTheDocument());
 
-    // The strip button does the same.
+    // The tab row's Evidence button does the same.
     fireEvent.click(screen.getByRole("button", { name: "Evidence" }));
     expect(await screen.findByRole("tab", { name: /Unused/ })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
@@ -328,6 +328,64 @@ describe("Evidence rail: the log column", () => {
     fireEvent.keyDown(window, { code: "Digit3", altKey: true });
     await screen.findByRole("tab", { name: /Unused/ });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("complementary", { name: "Evidence" })));
+  });
+
+  it("under 1000px, To do opens the drawer with focus in the report checklist; ⌥3 afterwards still lands on the tabs", async () => {
+    await seed();
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const w = this.getAttribute("aria-label") === "Report" ? 900 : 0;
+      return { width: w, height: 0, top: 0, left: 0, right: w, bottom: 0, x: 0, y: 0, toJSON: () => ({}) };
+    });
+    mount();
+    await waitFor(() => expect(editors.length).toBeGreaterThan(0));
+    const drawer = () => screen.queryByRole("complementary", { name: "Evidence" });
+    const inChecklist = () => screen.getByRole("region", { name: "To do" }).contains(document.activeElement);
+    expect(drawer()).toBeNull();
+
+    // The strip's To do: the drawer opens, its first check focused.
+    fireEvent.click(screen.getByRole("button", { name: /^To do/ }));
+    await waitFor(() => expect(drawer()).not.toBeNull());
+    await waitFor(() => expect(inChecklist()).toBe(true));
+    expect(within(drawer()!).getByRole("region", { name: "To do" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(drawer()).toBeNull());
+
+    // A tab's "N to do" does the same.
+    const state = document.querySelector<HTMLElement>(".report-tab__state--todo");
+    expect(state).not.toBeNull();
+    fireEvent.click(state!);
+    await waitFor(() => expect(drawer()).not.toBeNull());
+    await waitFor(() => expect(inChecklist()).toBe(true));
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(drawer()).toBeNull());
+
+    // ⌥3 then opens it on the evidence tabs, not on To do.
+    fireEvent.keyDown(window, { code: "Digit3", altKey: true });
+    const tab = await screen.findByRole("tab", { name: /Unused/ });
+    await waitFor(() => expect(document.activeElement).toBe(tab));
+  });
+
+  it("from 1000px to under 1200px, To do docks the column with focus in the report checklist; ⌥3 then focuses the column", async () => {
+    await seed();
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const w = this.getAttribute("aria-label") === "Report" ? 1100 : 0;
+      return { width: w, height: 0, top: 0, left: 0, right: w, bottom: 0, x: 0, y: 0, toJSON: () => ({}) };
+    });
+    mount();
+    await waitFor(() => expect(editors.length).toBeGreaterThan(0));
+    const column = () => screen.queryByRole("complementary", { name: "Evidence" });
+    expect(column()).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /^To do/ }));
+    await waitFor(() => expect(column()).not.toBeNull());
+    expect(column()).toHaveClass("report-section__rail");
+    await waitFor(() => expect(screen.getByRole("region", { name: "To do" }).contains(document.activeElement)).toBe(true));
+
+    // Closed by E, ⌥3 opens it again with focus on the column itself.
+    fireEvent.keyDown(window, { key: "e" });
+    await waitFor(() => expect(column()).toBeNull());
+    fireEvent.keyDown(window, { code: "Digit3", altKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(column()));
   });
 
   it("remembers whether the column was left open, for the next report; a drawer still starts closed (RAV-32)", async () => {

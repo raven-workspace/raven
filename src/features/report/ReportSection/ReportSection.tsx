@@ -1,7 +1,8 @@
+import { SidebarSimpleIcon } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Editor } from "prosekit/core";
 import type { Node as PMNode } from "prosekit/pm/model";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useParams } from "react-router";
 import {
   archivePage,
@@ -48,7 +49,7 @@ import { useWidthRef } from "../../../lib/useWidth";
 import { reportError } from "../../../lib/lockSignal";
 import type { Report, ReportSection } from "../../../types/report";
 import type { Settings } from "../../../types/settings";
-import { Button, Dialog, EmptyState, ErrorState, LoadingState, queryState, TimedNotice, usePageShortcuts, type Hint } from "../../../ui/index";
+import { Button, Dialog, EmptyState, ErrorState, IconButton, LoadingState, queryState, TimedNotice, usePageShortcuts, type Hint } from "../../../ui/index";
 import { useArsenalStore } from "../../arsenal/useArsenalStore";
 import { useNotesStore } from "../../notes/useNotesStore";
 import { usePayloadsStore } from "../../payloads/usePayloadsStore";
@@ -61,7 +62,7 @@ import { GuidePanel } from "../GuidePanel/GuidePanel";
 import { ReportDetails } from "../ReportDetails/ReportDetails";
 import { ReportStrip } from "../ReportStrip/ReportStrip";
 import { focusReportTab, PartTabs, ReportTabs, reportTabDomId, type TabItem } from "../ReportTabs/ReportTabs";
-import { ExpectedFlags, TodoPanel, type CheckAction } from "../TodoPanel/TodoPanel";
+import { ExpectedFlags, focusChecklist, ReportChecklist, type CheckAction } from "../ReportChecklist/ReportChecklist";
 import {
   BACK_KINDS,
   createPage,
@@ -89,7 +90,6 @@ import { useSettings } from "../../settings/queries";
 import { useEngagement } from "../../engagements/queries";
 import { RavenError } from "../../../types/errors";
 import { moveToAppendix, undoMoveToAppendix, type MovedBlock } from "../moveToAppendix";
-import { popupOpen } from "../popupOpen";
 import "./ReportSection.scss";
 
 const HINTS: Hint[] = [
@@ -704,19 +704,22 @@ function ReportBody({
   const railRef = useRef<HTMLElement | null>(null);
   const [sectionRef, paneWidth] = useWidthRef<HTMLElement>();
   const railMode = railModeAt(paneWidth);
-  // Under 1200px the column is a toggle (the strip's Evidence button, E); docked or a drawer is the width's call.
+  // Under 1200px the column is a toggle (the tab row's Evidence button, E); docked or a drawer is the width's call.
   const narrow = railMode !== "column";
   // Open or closed as last left (one state for every report), until toggled on this visit. A drawer would cover the
   // page, so it starts closed whatever was left.
   const [railLeftOpen] = useState(() => localStorage.getItem(RAIL_OPEN_KEY) === "1");
   const [railChoice, setRailOpen] = useState<boolean | null>(null);
   const railOpen = railChoice ?? (railMode !== "drawer" && railLeftOpen);
+  // A request to move focus into the column (⌥3, or To do): the column itself, or its report checklist.
   const [railFocus, setRailFocus] = useState(0);
+  const [railFocusTo, setRailFocusTo] = useState<"rail" | "todo">("rail");
   // The column takes its own grid track (the paper narrows beside it): always when wide, while open when docked.
   const railBeside = railMode === "column" || (railMode === "dock" && railOpen);
   // The evidence drawer shares the right edge with Notes, Arsenal and Payloads: opening one slides the other out. A
   // docked column is part of the page's layout, as the wide column is, and stays.
-  const toggleRail = (open: boolean) => {
+  const toggleRail = (open: boolean, focusTo: "rail" | "todo" = "rail") => {
+    if (open) setRailFocusTo(focusTo);
     if (open && railMode === "drawer") {
       useNotesStore.getState().close();
       useArsenalStore.getState().close();
@@ -734,12 +737,22 @@ function ReportBody({
     const offs = [useNotesStore.subscribe(closeDrawer), useArsenalStore.subscribe(closeDrawer), usePayloadsStore.subscribe(closeDrawer)];
     return () => offs.forEach((off) => off());
   }, [railMode]);
-  // ⌥3 on a docked column: open it, then focus it once it is drawn.
+  // ⌥3 on a docked column: open it, then focus it once it is drawn. To do: its list, once drawn. The drawer moves focus
+  // itself, once it is in.
   useEffect(() => {
-    if (railFocus > 0 && railMode === "dock") railRef.current?.focus();
-    // Only a new ⌥3 moves focus, not a resize.
+    if (railFocus === 0 || railMode === "drawer") return;
+    if (railFocusTo === "todo") focusChecklist(railRef.current);
+    else if (railMode === "dock") railRef.current?.focus();
+    // Only a new request moves focus, not a resize.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [railFocus]);
+  // The strip's To do and a tab's "N to do" move focus to the open tab's report checklist, at the top of the
+  // evidence column (opened first under 1200px, where it may be closed).
+  const toTodo = () => {
+    if (narrow) toggleRail(true, "todo");
+    else setRailFocusTo("todo");
+    setRailFocus((n) => n + 1);
+  };
   usePageShortcuts("Report", narrow ? NARROW_HINTS : HINTS);
   useKeydown((e) => {
     if (!narrow || !isFreeKey(e) || e.shiftKey || e.key.toLowerCase() !== "e") return;
@@ -821,33 +834,7 @@ function ReportBody({
     return undefined;
   };
 
-  // The To do panel lists the open tab's checks: a target's own, Front matter's report-level ones.
-  const [todoOpen, setTodoOpen] = useState(false);
-  // What opened the panel (the strip's To do button or a tab): focus goes back there when it closes.
-  const todoOpener = useRef<HTMLElement | null>(null);
-  const openTodo = (opener: HTMLElement | null) => {
-    todoOpener.current = opener;
-    setTodoOpen(true);
-  };
-  const closeTodo = () => {
-    setTodoOpen(false);
-    const back = todoOpener.current;
-    todoOpener.current = null;
-    if (back?.isConnected) back.focus();
-  };
-  // Esc on the page closes the report checklist too (a picked check takes focus there), and focus stays where it is.
-  // Caught in the capture phase: prosemirror-view marks every real Esc (keyCode 27) handled without acting on it, so a
-  // bubble-phase listener never sees it. A field (the find bar, a link's address) keeps its own Esc, and so does an
-  // open dialog, menu, list or other popup.
-  const onPageKeyDownCapture = (e: KeyboardEvent<HTMLElement>) => {
-    if (!todoOpen || e.key !== "Escape" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-    const target = e.target as HTMLElement;
-    if (target.closest('input, textarea, select, [role="dialog"], [role="menu"], [role="listbox"]') || isDialogOpen() || popupOpen()) return;
-    e.preventDefault();
-    e.stopPropagation();
-    todoOpener.current = null;
-    setTodoOpen(false);
-  };
+  // The report checklist holds the open tab's checks: a target's own, Front matter's report-level ones.
   const openChecks = open?.target ? (checks.get(open.section.id) ?? []) : open?.item.group === "front" ? reportLevel : [];
   // The open tab's dismissed checks that still fire (a dismissal whose check stopped firing lists nothing).
   const shown = new Set(openChecks.map((c) => c.id));
@@ -863,25 +850,21 @@ function ReportBody({
     }
   };
   const machines = open?.target ? open.target.hostIds.map((id) => ({ hostId: id, name: data.hosts.find((h) => h.id === id)?.name ?? "Host" })) : [];
-  const todoPanel = todoOpen ? (
-    <TodoPanel
-      className="report-section__todo"
+  const checklist = (
+    <ReportChecklist
       checks={openChecks}
-      others={tabs.filter((t) => t.id !== openTabId && (t.todo ?? 0) > 0).map((t) => ({ id: t.id, label: t.label, todo: t.todo ?? 0 }))}
-      onOpenTab={openTab}
       onPick={pickCheck}
       actionFor={checkAction}
       dismissed={openDismissed}
       onDismiss={(ids) => setDismissed(ids, true)}
       onRestore={(ids) => setDismissed(ids, false)}
-      onClose={closeTodo}
       flags={
         open?.target ? (
           <ExpectedFlags machines={machines} flagsOf={(id) => expectedFlags(open.target!, id, reportMeta)} onChange={setFlags} />
         ) : undefined
       }
     />
-  ) : null;
+  );
 
   // Move to appendix (§10.4): the appendix pages a block can move to, in letter order, offered off an appendix page.
   const appendixSections = useMemo(
@@ -983,8 +966,10 @@ function ReportBody({
     openSection && openSection.kind !== "details" && hasCurrentPage(openSection) && contextValue ? (
       <GuidePanel key={openSection.id} kind={openSection.kind} placement={openSection.kind === "page" ? (openSection.meta as Partial<PageMeta>).placement : undefined} doc={railDoc} />
     ) : null;
+  // To do first, always in view; then the guide notes (until they move beside the page, RAV-256) and the evidence tabs.
   const rail = (
     <>
+      {checklist}
       {guides}
       <EvidenceRail
         target={open?.target}
@@ -1106,9 +1091,7 @@ function ReportBody({
         ready={readyCount}
         targets={targetEntries.length}
         todo={gaps}
-        todoOpen={todoOpen}
-        onTodo={(button) => (todoOpen ? closeTodo() : openTodo(button))}
-        rail={narrow ? { open: railOpen, onToggle: () => toggleRail(!railOpen) } : undefined}
+        onTodo={toTodo}
       />
       {entries.length === 0 ? (
         ensureFailed ? (
@@ -1127,8 +1110,7 @@ function ReportBody({
             openId={openTabId}
             onOpen={openTab}
             onReorder={reorder}
-            // A click doesn't focus a button in WebKit: the way back is the tab itself.
-            onTodo={(id) => openTodo([...(navRef.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])].find((t) => t.dataset.id === id) ?? null)}
+            onTodo={toTodo}
             onAddPage={addPage}
             onRenamePage={renameTo}
             onDeletePage={(id, from) => {
@@ -1137,6 +1119,9 @@ function ReportBody({
               deleteOpener.current = from;
               setDeleting(s);
             }}
+            leadSlot={
+              narrow ? <IconButton icon={SidebarSimpleIcon} label="Evidence" shortcut="E" active={railOpen} onClick={() => toggleRail(!railOpen)} /> : undefined
+            }
             exportSlot={<ExportButton report={report} build={buildExport} gaps={gaps} onSaveReport={saveReport} />}
             listRef={navRef}
             panelId={panelId}
@@ -1147,8 +1132,7 @@ function ReportBody({
             {/* The page region: the panel every tab controls, named by the open tab. */}
             <div id={panelId} role="tabpanel" aria-labelledby={reportTabDomId(openTabId)} className="report-section__main">
               {partRow}
-              {todoPanel}
-              <div ref={pageRef} onKeyDownCapture={onPageKeyDownCapture} className="report-section__pane">
+              <div ref={pageRef} className="report-section__pane">
             {!editorShown && notices}
             {openSection?.kind === "details" ? (
               <ReportDetails
@@ -1195,7 +1179,12 @@ function ReportBody({
               </div>
             </div>
             {railMode === "drawer" ? (
-              <EvidenceDrawer open={railOpen} focusKey={railFocus} onClose={() => toggleRail(false)}>
+              <EvidenceDrawer
+                open={railOpen}
+                focusKey={railFocus}
+                focusIn={railFocusTo === "todo" ? focusChecklist : undefined}
+                onClose={() => toggleRail(false)}
+              >
                 {rail}
               </EvidenceDrawer>
             ) : railBeside ? (

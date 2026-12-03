@@ -1,12 +1,11 @@
 @use "@/styles/abstracts/index" as *;
 
 @layer features {
-  // The report's status strip: the cells, then the evidence toggle under 1200px.
+  // The report's status strip: its cells.
   .report-strip {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     align-items: center;
-    gap: var(--space-sm);
     height: 2.25rem;
     padding-right: var(--space-lg);
     padding-left: var(--space-xl);
@@ -32,7 +31,7 @@
     white-space: nowrap;
   }
 
-  // To do: a button that opens the open tab's To do panel; the surface tint while the panel is open.
+  // To do: a button that moves focus to the open tab's report checklist, in the evidence column.
   .report-strip__todo {
     display: grid;
     grid-auto-flow: column;
@@ -44,10 +43,6 @@
     border-radius: var(--radius-sm);
     background-color: transparent;
     cursor: default;
-
-    &[aria-expanded="true"] {
-      background-color: var(--surface-hi);
-    }
 
     @media (hover: hover) {
       &:hover {

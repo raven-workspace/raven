@@ -120,7 +120,7 @@ test("Report: after + add in the evidence column, by key or click, focus moves o
   }
 });
 
-test("Report: after a check is picked, Esc closes To do and focus stays in the page, in WebKit too", async ({ page, playwright, baseURL }) => {
+test("Report: after a check is picked, Esc leaves To do in view and focus in the page, in WebKit too", async ({ page, playwright, baseURL }) => {
   const run = async (p: Page) => {
     await openReport(p, "AD set");
     const checks = await reportChecks(p);
@@ -128,7 +128,7 @@ test("Report: after a check is picked, Esc closes To do and focus stays in the p
     const editor = p.locator(".report-page .ProseMirror");
     await expect(editor).toBeFocused();
     await p.keyboard.press("Escape");
-    await expect(p.getByRole("region", { name: "To do" })).toHaveCount(0);
+    await expect(p.getByRole("region", { name: "To do" }).and(p.locator(":visible"))).toHaveCount(1);
     await expect(editor).toBeFocused();
     expect(new URL(p.url()).pathname).toBe("/e/e-exam/s/report");
   };

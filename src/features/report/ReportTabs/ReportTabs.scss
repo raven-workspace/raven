@@ -1,7 +1,7 @@
 @use "@/styles/abstracts/index" as *;
 
 @layer features {
-  // The tab row under the status strip: the scrolling tabs, then the page's actions, + Page and Export, which never
+  // The tab row: the scrolling tabs, then the page's actions, + Page and Export, which never
   // scroll away.
   .report-tabs {
     display: grid;
@@ -58,7 +58,7 @@
     }
   }
 
-  // The open page's actions (⋯), + Page and Export: outside the scroller, always in view.
+  // The evidence toggle (under 1200px), the open page's actions (⋯), + Page and Export: outside the scroller, always in view.
   .report-tabs__actions {
     display: grid;
     grid-auto-flow: column;
@@ -78,6 +78,28 @@
     background-color: var(--bg);
     @include type(body);
     color: var(--fg);
+  }
+
+  // The open tab's mark: the raised surface, and the 2px accent underline inset 8 each side, on the row's bottom edge.
+  .report-tabs__mark,
+  .part-tabs__mark {
+    border-radius: var(--radius-sm);
+    background-color: var(--surface-hi);
+
+    &::after {
+      content: "";
+      position: absolute;
+      right: var(--space-sm);
+      bottom: calc(var(--space-xs) * -1);
+      left: var(--space-sm);
+      height: 2px;
+      background-color: var(--accent);
+    }
+  }
+
+  // The part row's hairline is a pixel lower: the underline lies on it.
+  .part-tabs__mark::after {
+    bottom: calc(-1px - var(--space-xs));
   }
 
   // One tab: its label over its state. The open tab is plain fg; the rest are muted and light up on hover.
@@ -130,7 +152,7 @@
     color: var(--accent);
   }
 
-  // `N to do` opens the tab's To do panel too.
+  // `N to do` focuses the tab's report checklist too.
   .report-tab__state--todo {
     color: var(--warn);
 
