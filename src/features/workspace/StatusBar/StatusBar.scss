@@ -1,13 +1,13 @@
 @use "@/styles/abstracts" as *;
 
-// The status bar (design §1.5): the cells from the left, the timebox at the right end. Spec 1 writes it as one grid
-// (seven max-content tracks, a 1fr spacer, the timebox); the cells sit in their own grid here because Metasploit,
-// Threads and Cleanup are not always there, and a dropped cell (useFitStrip sets its inline display) must leave no
-// empty track or gap behind. The 1fr track is the spacer.
+// The status bar (design §1.5): the cells from the left, then the timebox and Notifications at the right end. Spec 1
+// writes it as one grid (seven max-content tracks, a 1fr spacer, Timebox, Notifications); the cells sit in their own
+// grid here because Metasploit, Threads and Cleanup are not always there, and a dropped cell (useFitStrip sets its
+// inline display) must leave no empty track or gap behind. The 1fr track is the spacer.
 @layer features {
   .status-bar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-columns: minmax(0, 1fr) max-content max-content;
     align-items: center;
     gap: var(--space-xl);
     min-width: 0;

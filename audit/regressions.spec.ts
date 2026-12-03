@@ -1758,9 +1758,9 @@ test("workspace terminal: a tab's close button shows on the selected tab and on 
   await expect(close(tabs.first())).toBeVisible();
 });
 
-// The capture notice floats over the pane (design §2.3, RAV-141): showing it and dismissing it leave the screen and the
-// session's rows as they were. Read with the real CSS, where a notice in a row of its own would take rows from the screen.
-test("workspace terminal: the capture notice never resizes the session", async ({ page }) => {
+// The capture notice is a toast above the status bar's Bell (design §2.3, §1.5 cell 10; RAV-217): showing it and
+// dismissing it leave the screen and the session's rows as they were. Read with the real CSS.
+test("workspace terminal: the capture toast never resizes the session", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/e/e-lab/h/h-web?workspace");
   await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
@@ -1775,15 +1775,47 @@ test("workspace terminal: the capture notice never resizes the session", async (
   const before = await size();
   await page.keyboard.type("nmap -sC -sV -p- 10.10.20.15");
   await page.keyboard.press("Enter");
-  const notice = view.locator(".capture-notice");
-  await notice.waitFor();
+  const toast = page.locator(".notice-toast");
+  await toast.waitFor();
+  await expect(view.locator("[role=status]")).toHaveCount(0);
   // Two frames: a resize observer refits on the next one.
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  expect(await size(), "with the notice").toEqual(before);
-  await notice.getByRole("button", { name: "Dismiss" }).click();
-  await expect(notice).toHaveCount(0);
+  expect(await size(), "with the toast").toEqual(before);
+  await toast.getByRole("button", { name: "Dismiss" }).click();
+  await expect(toast).toHaveCount(0);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   expect(await size(), "dismissed").toEqual(before);
+});
+
+// The toast and the open popover share one place (§1.5, cell 10): 8px over the status bar, right edge 8px in from the
+// frame's, the popover 400 wide. Clicking the toast's Dismiss leaves focus in the terminal, which keeps its keys.
+test("workspace status bar: the Bell's toast and popover sit 8px over the bar, 8px in from the frame's right", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/e/e-lab/h/h-web?workspace");
+  await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press("Control+Backquote");
+  await page.locator(".terminal-view .xterm").waitFor();
+  await page.keyboard.type("nmap -sC -sV -p- 10.10.20.15");
+  await page.keyboard.press("Enter");
+  const toast = page.locator(".notice-toast");
+  await toast.hover();
+  const bar = (await page.locator(".status-bar").boundingBox())!;
+  const place = async (box: { x: number; y: number; width: number; height: number }) => ({
+    right: Math.round(bar.x + bar.width - (box.x + box.width)),
+    over: Math.round(bar.y - (box.y + box.height)),
+  });
+  expect(await place((await toast.boundingBox())!), "toast").toEqual({ right: 8, over: 8 });
+  await expect(page.getByRole("button", { name: "Notifications, 1 unread" })).toBeVisible();
+  await toast.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.locator(".terminal-view textarea")).toBeFocused();
+  await page.getByRole("button", { name: /^Notifications/ }).click();
+  const popover = page.getByRole("dialog", { name: "Notifications" });
+  const box = (await popover.boundingBox())!;
+  expect(await place(box), "popover").toEqual({ right: 8, over: 8 });
+  expect(box.width).toBe(400);
+  await page.keyboard.press("Escape");
+  await expect(popover).toHaveCount(0);
 });
 
 test("/__terminal: a row is 20px tall, in WebKit too", async ({ page, playwright, baseURL }) => {

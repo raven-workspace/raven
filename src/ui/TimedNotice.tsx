@@ -27,6 +27,29 @@ function useSidebarLeft(): number {
 }
 
 /**
+ * Calls `onTimeout` 5s after it last started, unless the element given the returned handlers is hovered or holds
+ * focus; leaving it starts the 5s again. `timerKey` restarts the timer when the notice's subject changes.
+ */
+export function useHeldTimeout(onTimeout: () => void, timerKey?: unknown) {
+  const [hover, setHover] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const held = hover || focus;
+
+  useEffect(() => {
+    if (held) return;
+    const t = setTimeout(onTimeout, CLOSE_MS);
+    return () => clearTimeout(t);
+  }, [timerKey, held, onTimeout]);
+
+  return {
+    onMouseEnter: () => setHover(true),
+    onMouseLeave: () => setHover(false),
+    onFocus: () => setFocus(true),
+    onBlur: () => setFocus(false),
+  };
+}
+
+/**
  * A bottom-left notice, portaled to the body and 16px clear of the sidebar, that closes itself after 5s; the timer waits while it is hovered or focused. Close sits top
  * right with the optional action (Undo) under it, beside the content rather than below it, so the notice stays short.
  * `timerKey` restarts the timer when the notice's subject changes.
@@ -44,24 +67,13 @@ export function TimedNotice({
   action?: ReactNode;
   timerKey?: unknown;
 }) {
-  const [hover, setHover] = useState(false);
-  const [focus, setFocus] = useState(false);
-  const held = hover || focus;
+  const hold = useHeldTimeout(onClose, timerKey);
   const left = useSidebarLeft();
-
-  useEffect(() => {
-    if (held) return;
-    const t = setTimeout(onClose, CLOSE_MS);
-    return () => clearTimeout(t);
-  }, [timerKey, held, onClose]);
 
   return createPortal(
     <div
       role="status"
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      onFocus={() => setFocus(true)}
-      onBlur={() => setFocus(false)}
+      {...hold}
       style={{ left }}
       className="timed-notice"
     >

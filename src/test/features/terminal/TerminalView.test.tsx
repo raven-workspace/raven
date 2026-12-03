@@ -1,6 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import type { FinishedEvent } from "../../../types/terminal";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -207,8 +206,6 @@ vi.mock("@xterm/addon-webgl", () => ({
   },
 }));
 vi.mock("../../../lib/api", () => ({ api: h.api }));
-const undo = vi.hoisted(() => ({ undoCaptured: vi.fn<(qc: unknown, engagementId: string, entryId: string) => Promise<void>>() }));
-vi.mock("../../../features/capture/terminalCapture", () => undo);
 const clipboard = vi.hoisted(() => ({ copyPlain: vi.fn<(text: string) => Promise<void>>(async () => {}), copySecret: vi.fn<(text: string) => Promise<void>>(async () => {}) }));
 vi.mock("../../../lib/clipboard", () => clipboard);
 
@@ -247,9 +244,8 @@ beforeEach(() => {
   h.proposed = { cols: 120, rows: 30 };
   h.finished = [];
   useCaptureStore.getState().reset();
-  useCaptureNoticeStore.setState({ undone: [], dismissed: {} });
+  useCaptureNoticeStore.setState({ undone: [] });
   vi.clearAllMocks();
-  undo.undoCaptured.mockImplementation(async (_qc, _engagementId, entryId) => useCaptureStore.getState().undone(entryId));
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   vi.stubGlobal("requestAnimationFrame", (f: () => void) => (f(), 1));
   vi.stubGlobal("cancelAnimationFrame", () => {});
@@ -653,67 +649,16 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     return { start, end };
   }
 
-  it("marks each output row of a command Capture filed and floats the notice over the output", async () => {
+  it("marks each output row of a command Capture filed, and floats no notice over the output (design spec §2.3)", async () => {
     await live();
     const shown = runs(3, 5);
     finish(7, shown);
     expect(marked()).toEqual([]);
     record(7);
     expect(marked()).toEqual([3, 4, 5]);
-    const notice = screen.getByRole("status");
-    expect(notice).toHaveClass("terminal-view__notice");
-    expect(notice.parentElement).toHaveClass("terminal-view__float");
-    expect(notice).toHaveTextContent("3 services updated on zzweb01");
-    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
-  });
-
-  it("the first key typed into the pane takes the notice away, and the key still reaches the shell", async () => {
-    setOs("mac");
-    await live();
-    finish(7, runs(1, 2));
-    record(7);
-    const key = (init: KeyboardEventInit) => new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
-    // A lone modifier, a copy and Raven's own chords type nothing into the pane: the notice stays.
-    for (const init of [{ key: "Shift", shiftKey: true }, { key: "AltGraph" }, { key: "Super" }, { key: "c", metaKey: true }, { key: "C", metaKey: true, shiftKey: true }]) {
-      act(() => void terms[0].keyHandler!(key(init)));
-      expect(screen.getByRole("status"), JSON.stringify(init)).toBeInTheDocument();
-    }
-    let toXterm = false;
-    act(() => void (toXterm = terms[0].keyHandler!(key({ key: "l" }))));
-    expect(toXterm).toBe(true);
-    act(() => terms[0].data.forEach((f) => f("l")));
-    await waitFor(() => expect(api.terminalWrite.mock.calls.map(([id, b]) => [id, new TextDecoder().decode(b)])).toEqual([["s1", "l"]]));
+    // Its notice is a toast above the status bar's Bell (§1.5, cell 10), not in the pane.
     expect(screen.queryByRole("status")).toBeNull();
-    // Dismissed, not undone: the entry and its marks stay.
-    expect(undo.undoCaptured).not.toHaveBeenCalled();
-    expect(marked()).toEqual([1, 2]);
-  });
-
-  it("X dismisses the notice without a key to the shell, keeps the entry, and gives the pane focus", async () => {
-    const user = userEvent.setup();
-    await live();
-    finish(7, runs(1, 2));
-    record(7);
-    await user.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByRole("status")).toBeNull();
-    expect(undo.undoCaptured).not.toHaveBeenCalled();
-    expect(marked()).toEqual([1, 2]);
-    expect(terms[0].focus).toHaveBeenCalled();
-    expect(api.terminalWrite).not.toHaveBeenCalled();
-  });
-
-  it("a dismissed notice stays gone when the pane remounts, and the next filed command shows its own", async () => {
-    const user = userEvent.setup();
-    const view = await live();
-    finish(7, runs(1, 2));
-    record(7);
-    await user.click(screen.getByRole("button", { name: "Dismiss" }));
-    view.unmount();
-    await mount();
-    expect(screen.queryByRole("status")).toBeNull();
-    record(8);
-    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("pairs a command whose finish arrives before its bytes", async () => {
@@ -748,34 +693,22 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     finish(8, { start, end: sent });
     record(8);
     expect(marked()).toEqual([2, 3]);
-    expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
-  it("Undo removes the entry, the marks and the notice, gives the pane focus, and the notice before doesn't come back", async () => {
-    const user = userEvent.setup();
+  it("an Undo from the command's notice takes its marks away, and leaves the command before marked", async () => {
     await live();
     finish(6, runs(1, 2));
     record(6);
     finish(7, runs(4, 6));
     record(7);
     expect(marked()).toEqual([1, 2, 4, 5, 6]);
-    await user.click(screen.getByRole("button", { name: "Undo" }));
-    expect(undo.undoCaptured).toHaveBeenCalledWith(expect.anything(), "e1", "l7");
-    await waitFor(() => expect(marked()).toEqual([1, 2]));
-    expect(screen.queryByRole("status")).toBeNull();
-    expect(terms[0].focus).toHaveBeenCalled();
-    expect(api.terminalWrite).not.toHaveBeenCalled();
-  });
-
-  it("a failed Undo keeps the notice and the marks", async () => {
-    const user = userEvent.setup();
-    undo.undoCaptured.mockRejectedValueOnce(new RavenError("io", "disk full"));
-    await live();
-    finish(7, runs(1, 2));
-    record(7);
-    await user.click(screen.getByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+    // What the notice's Undo does once its entry is gone (useCaptureNotice).
+    act(() => {
+      useCaptureStore.getState().undone("l7");
+      useCaptureNoticeStore.getState().undo("s1", 7);
+    });
     expect(marked()).toEqual([1, 2]);
+    expect(api.terminalWrite).not.toHaveBeenCalled();
   });
 
   it("keeps a filed command's marks after the capture store lets its event go", async () => {
@@ -788,22 +721,20 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     expect(marked()).toEqual([1, 2]);
   });
 
-  it("a skipped command (cd, a typo) shows neither, and takes the last command's notice away", async () => {
+  it("a skipped command (cd, a typo) has no marks, and leaves the last command's", async () => {
     await live();
     finish(6, runs(1, 2));
     record(6);
     finish(7, runs(4, 4));
     record(7, "skipped");
     expect(marked()).toEqual([1, 2]);
-    expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("with Capture off for the engagement, a finished command shows neither", async () => {
+  it("with Capture off for the engagement, a finished command has no marks", async () => {
     await live();
     finish(7, runs(1, 3));
     record(7, "off");
     expect(marked()).toEqual([]);
-    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("marks only the rows between the signed marks Rust named, whatever target output prints inside them", async () => {
@@ -827,7 +758,6 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     finish(6, { start: null, end: sent });
     record(6);
     expect(marked()).toEqual([]);
-    expect(screen.getByRole("status")).toBeInTheDocument();
     // The next command is marked on its own rows.
     finish(7, runs(5, 6));
     record(7);
@@ -896,13 +826,12 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     expect(marked()).toEqual([1, 2]);
   });
 
-  it("the vault locking takes the marks and the notice away", async () => {
+  it("the vault locking takes the marks away", async () => {
     await live();
     finish(7, runs(1, 2));
     record(7);
     act(() => useCaptureStore.getState().reset());
     expect(marked()).toEqual([]);
-    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("lets go of its marks and stops listening on unmount", async () => {
