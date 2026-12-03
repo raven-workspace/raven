@@ -77,6 +77,7 @@ The checklist (what they've done, what their options are next) and the host fact
 - **Host view.** A header with the name, IP, OS, access, stage and open threads.
 - **Services.** Nmap's guess is kept as history; a confirmed product and version, with a link to the proving log entry, takes precedence. A service can be marked **exploited** (the one that got you in); it leads the folded summary and counts as exploited in report coverage.
 - **Privesc vectors.** Candidate routes to higher privileges, each untested, try, ruled out (with a reason) or **exploited**. The exploited one leads the list, and the mark survives the parser re-reading the output.
+- **Host Credentials.** This host's credentials: how many work and how many are untested, then access without a secret. The full matrix stays in the engagement's Credentials tab.
 - **Tabs,** all about what to do next on this host:
   - Next: the open steps of the current stage;
   - Full checklist: every stage, done and N/A steps included;
