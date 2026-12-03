@@ -108,38 +108,11 @@
       gap: var(--space-lg);
     }
 
+    // The workspace's one tab style; the list fills the 36px bar.
+    @include underline-tabs;
+
     .tabs__list {
       height: 100%;
-      gap: 0;
-    }
-
-    .tabs__trigger {
-      height: 100%;
-      padding-inline: var(--space-md);
-      border-radius: 0;
-      font-weight: 500;
-      color: var(--muted-2);
-
-      &[aria-selected="true"] {
-        color: var(--fg);
-      }
-    }
-
-    // The selected tab's 2px accent underline, inset 8px each side, over the row's hairline.
-    .tab-mark {
-      border-radius: 0;
-      background-color: transparent;
-      box-shadow: none;
-
-      &::after {
-        content: "";
-        position: absolute;
-        right: var(--space-sm);
-        bottom: 0;
-        left: var(--space-sm);
-        height: 2px;
-        background-color: var(--accent);
-      }
     }
 
     .host-view__panel {

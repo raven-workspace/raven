@@ -140,24 +140,23 @@ async function findRoutine(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("credential routine", () => {
-  it("routine rows that don't apply are dimmed", async () => {
+  it("Test lists only the services that apply: no step rows, no Done toggles", async () => {
     const user = userEvent.setup();
     mount({ creds: [PW] });
     const routine = await findRoutine(user);
-    const winrm = within(routine).getByRole("listitem", { name: "WinRM" });
-    expect(within(winrm).getByText("Doesn't apply")).toBeInTheDocument();
-    expect(within(winrm).queryByRole("button", { name: /^Copy/ })).not.toBeInTheDocument();
-    expect(within(within(routine).getByRole("listitem", { name: "SMB" })).queryByText("Doesn't apply")).not.toBeInTheDocument();
+    expect(within(routine).queryByRole("listitem")).not.toBeInTheDocument();
+    expect(within(routine).queryByRole("button", { name: /^Done/ })).not.toBeInTheDocument();
+    expect(within(routine).queryByRole("button", { name: /winrm/ })).not.toBeInTheDocument();
+    expect(within(routine).getByRole("button", { name: "Copy smb domain command" })).toBeInTheDocument();
   });
 
   it("routine command copy contains the real secret, display masks it", async () => {
     const user = userEvent.setup();
     mount({ creds: [PW] });
     const routine = await findRoutine(user);
-    const smb = within(routine).getByRole("listitem", { name: "SMB" });
-    expect(smb).toHaveTextContent("••••••••");
-    expect(smb).not.toHaveTextContent("Winter2024!");
-    await user.click(within(smb).getByRole("button", { name: "Copy smb domain command" }));
+    expect(routine).toHaveTextContent("••••••••");
+    expect(routine).not.toHaveTextContent("Winter2024!");
+    await user.click(within(routine).getByRole("button", { name: "Copy smb domain command" }));
     const copied = await navigator.clipboard.readText();
     expect(copied).toContain("Winter2024!");
     expect(copied).toContain("nxc smb 10.10.10.5");
@@ -169,10 +168,9 @@ describe("credential routine", () => {
     const nt = "8846f7eaee8fb117ad06bdd830b7586c";
     mount({ creds: [cred({ id: "c3", type: "hash", username: "padded", domain: "CORP", secret: ` ${nt}\n`, hashType: "NTLM" })] });
     const routine = await findRoutine(user);
-    const smb = within(routine).getByRole("listitem", { name: "SMB" });
-    expect(smb).toHaveTextContent("-H ••••••••");
+    expect(routine).toHaveTextContent("-H ••••••••");
     expect(document.body).not.toHaveTextContent(nt);
-    await user.click(within(smb).getByRole("button", { name: "Copy smb domain command" }));
+    await user.click(within(routine).getByRole("button", { name: "Copy smb domain command" }));
     expect(await navigator.clipboard.readText()).toContain(`-H '${nt}'`);
   });
 
@@ -180,18 +178,6 @@ describe("credential routine", () => {
     const user = userEvent.setup();
     mount({ creds: [cred({ id: "c4", username: "jsmith", secret: "smb" })] });
     const routine = await findRoutine(user);
-    const smb = within(routine).getByRole("listitem", { name: "SMB" });
-    expect(within(smb).getAllByText((_, el) => el?.tagName === "CODE" && el.textContent === "nxc smb 10.10.10.5 -u 'jsmith' -p •••••••• --local-auth | tee nxc-smb-jsmith-local.txt")).toHaveLength(1);
-  });
-
-  it("ticking a routine step sets its checklist item", async () => {
-    const user = userEvent.setup();
-    mount({ creds: [PW] });
-    const routine = await findRoutine(user);
-    await user.click(within(routine).getByRole("button", { name: "Done: SMB" }));
-    await waitFor(() => expect(m.checklistPut).toHaveBeenCalled());
-    expect(m.checklistPut.mock.calls[0][1]).toEqual([
-      expect.objectContaining({ ownerId: "e1", goalId: "cred-routine-smb", status: "done" }),
-    ]);
+    expect(within(routine).getAllByText((_, el) => el?.tagName === "CODE" && el.textContent === "nxc smb 10.10.10.5 -u 'jsmith' -p •••••••• --local-auth | tee nxc-smb-jsmith-local.txt")).toHaveLength(1);
   });
 });

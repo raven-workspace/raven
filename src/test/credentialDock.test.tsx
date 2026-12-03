@@ -44,13 +44,12 @@ const NT = cred({ id: "h", type: "hash", username: "svc", domain: "CORP", secret
 interface Seed {
   cred: Credential;
   attempts?: CredAttempt[];
-  folded?: boolean;
   usernames?: Username[];
   all?: Credential[];
 }
 
 function mount(seed: Seed) {
-  const handlers = { onFold: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onCracked: vi.fn() };
+  const handlers = { onClose: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onCracked: vi.fn() };
   m.engagementGet.mockResolvedValue({ id: "e1", domain: null } as never);
   m.checklistList.mockResolvedValue([]);
   m.checklistPut.mockResolvedValue([]);
@@ -66,7 +65,6 @@ function mount(seed: Seed) {
         servicesByHost={SBH}
         attempts={seed.attempts ?? []}
         usernames={seed.usernames ?? []}
-        folded={seed.folded ?? false}
         {...handlers}
       />
     </QueryClientProvider>,
@@ -86,17 +84,26 @@ beforeEach(() => {
 });
 
 describe("credential dock", () => {
-  it("header shows name, type and scope as separate cells, the state chip, and icon actions", () => {
+  it("header shows the name, the state chip, Edit, Delete and Close; the secret row shows type · scope and the masked secret", () => {
     mount({ cred: PW });
     const header = screen.getByTestId("dock-header");
     expect(within(header).getByText("CORP\\jsmith")).toBeInTheDocument();
-    expect(within(header).getByText("password")).toBeInTheDocument();
-    expect(within(header).getByText("domain")).toBeInTheDocument();
-    expect(header.textContent).not.toContain(" · ");
-    for (const name of ["Reveal secret for CORP\\jsmith", "Copy secret for CORP\\jsmith", "Edit CORP\\jsmith", "Delete CORP\\jsmith", "Fold credential"]) {
+    expect(within(header).getByText("untested")).toBeInTheDocument();
+    for (const name of ["Edit CORP\\jsmith", "Delete CORP\\jsmith", "Close credential"]) {
       expect(within(header).getByRole("button", { name })).toBeInTheDocument();
     }
-    expect(within(header).getByText("untested")).toBeInTheDocument();
+    const secret = screen.getByTestId("dock-secret");
+    expect(within(secret).getByTestId("dock-kind")).toHaveTextContent("password·domain");
+    expect(within(secret).getByText("••••••••")).toBeInTheDocument();
+    for (const name of ["Reveal secret for CORP\\jsmith", "Copy secret for CORP\\jsmith"]) {
+      expect(within(secret).getByRole("button", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("a local credential's secret row names its host", () => {
+    mount({ cred: cred({ id: "l2", username: "forge_db", secret: "s3cret", scope: "local", localHostId: "h1" }) });
+    expect(screen.getByTestId("dock-kind")).toHaveTextContent("password·local on dc01");
+    expect(screen.getByTestId("dock-facts").textContent).not.toMatch(/Scope|local/);
   });
 
   it("state chip shows only the level; where it works is listed once, under Works on", () => {
@@ -135,29 +142,26 @@ describe("credential dock", () => {
     expect(screen.queryByText("Reused on")).not.toBeInTheDocument();
   });
 
-  it("facts list source, scope and works on", () => {
+  it("facts list source and works on, one line per cell; scope isn't repeated", () => {
     const { unmount } = mount({ cred: PW, attempts: [attempt({ id: "a1" })] });
     const facts = screen.getByTestId("dock-facts");
     expect(within(facts).getByText("lsass")).toBeInTheDocument();
-    expect(within(facts).getByText("sql01 MSSQL")).toBeInTheDocument();
+    expect(within(facts).getByText("sql01 MSSQL")).toHaveAttribute("title", "sql01 MSSQL");
+    expect(within(facts).queryByText("Scope")).not.toBeInTheDocument();
     unmount();
     mount({ cred: PW });
     expect(screen.getByText("nothing yet")).toBeInTheDocument();
   });
 
-  it("a local credential whose host was deleted reads local (host deleted) in the header and the facts", () => {
+  it("a local credential whose host was deleted reads local (host deleted) in the secret row", () => {
     mount({ cred: cred({ id: "l1", username: "administrator", secret: "Local-1", scope: "local", localHostId: null }) });
-    expect(within(screen.getByTestId("dock-header")).getByText("local (host deleted)")).toBeInTheDocument();
-    const facts = screen.getByTestId("dock-facts");
-    expect(within(facts).getByText("local (host deleted)")).toBeInTheDocument();
-    expect(facts.querySelector(".credential-dock__scope-host")).toBeNull();
+    expect(screen.getByTestId("dock-kind")).toHaveTextContent("password·local (host deleted)");
   });
 
-  it("a credential with no work tabs lays its facts out across the dock", () => {
+  it("a credential with no work tabs shows its facts and no tabs", () => {
     mount({ cred: cred({ id: "m1", type: "ticket", username: "admin", domain: "CORP", secret: "ticket-data", source: "rubeus" }) });
     const facts = screen.getByTestId("dock-facts");
-    expect(facts).toHaveAttribute("data-layout", "row");
-    for (const label of ["Source", "Scope", "Works on"]) expect(within(facts).getByText(label)).toHaveClass("credential-dock__fact-label");
+    for (const label of ["Source", "Works on"]) expect(within(facts).getByText(label)).toHaveClass("credential-dock__fact-label");
     expect(within(facts).getByText("rubeus")).toBeInTheDocument();
     expect(within(facts).getByText("nothing yet")).toBeInTheDocument();
   });
@@ -204,34 +208,36 @@ describe("credential dock", () => {
     rerender(
       <QueryClientProvider client={makeQueryClient()}>
         <CredentialDock eid="e1" cred={{ ...NT, crackStatus: "uncrackable" }} all={[NT]} creds={[NT]} hosts={[H1, H2]} servicesByHost={SBH}
-          attempts={[]} usernames={[]} folded={false} onFold={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onCracked={vi.fn()} />
+          attempts={[]} usernames={[]} onClose={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} onCracked={vi.fn()} />
       </QueryClientProvider>,
     );
     await user.click(await screen.findByRole("button", { name: "Reset" }));
     expect(m.credentialSetCrackStatus).toHaveBeenLastCalledWith("h", "uncracked");
   });
 
-  it("Test tab lists the routine's service steps with Done toggles; steps that don't apply say so", async () => {
+  it("Test lists one masked nxc command per service and auth mode; Copy has the real secret", async () => {
     const user = userEvent.setup();
     mount({ cred: PW });
     const pane = await screen.findByRole("tabpanel", { name: "Test" });
-    const winrm = within(pane).getByRole("listitem", { name: "WinRM" });
-    expect(within(winrm).getByText("Doesn't apply")).toBeInTheDocument();
-    expect(within(winrm).queryByRole("button", { name: /^Copy/ })).not.toBeInTheDocument();
-    const smb = within(pane).getByRole("listitem", { name: "SMB" });
-    expect(within(smb).queryByText("Doesn't apply")).not.toBeInTheDocument();
-    expect(smb).toHaveTextContent("••••••••");
-    expect(smb).not.toHaveTextContent("Winter2024!");
-    await user.click(within(smb).getByRole("button", { name: "Copy smb domain command" }));
+    expect(within(pane).queryByRole("listitem")).not.toBeInTheDocument();
+    expect(within(pane).queryByRole("button", { name: /^Done/ })).not.toBeInTheDocument();
+    const shown = within(pane).getAllByText(codeMatching(/^nxc /)).map((el) => el.textContent?.split(" ")[1]);
+    expect(shown).toEqual(["smb", "smb", "mssql", "mssql", "ssh"]);
+    expect(pane).toHaveTextContent("••••••••");
+    await user.click(within(pane).getByRole("button", { name: "Copy smb domain command" }));
     const copied = await navigator.clipboard.readText();
     expect(copied).toContain("Winter2024!");
     expect(copied).toContain("nxc smb 10.10.10.5");
     expect(document.body).not.toHaveTextContent("Winter2024!");
-    await user.click(within(smb).getByRole("button", { name: "Done: SMB" }));
-    await waitFor(() => expect(m.checklistPut).toHaveBeenCalled());
-    expect(m.checklistPut.mock.calls[0][1]).toEqual([
-      expect.objectContaining({ ownerId: "e1", goalId: "cred-routine-smb", status: "done" }),
-    ]);
+  });
+
+  it("Shares targets every SMB host, the ones it already works on included", async () => {
+    const user = userEvent.setup();
+    mount({ cred: PW, attempts: [attempt({ id: "a1", hostId: "h1", service: "smb" })] });
+    await user.click(screen.getByRole("tab", { name: "Shares" }));
+    const pane = await screen.findByRole("tabpanel", { name: "Shares" });
+    // One per auth mode, each on dc01, where it already works.
+    expect(within(pane).getAllByText(codeMatching(/^nxc smb 10\.10\.10\.5 .*--shares/))).toHaveLength(2);
   });
 
   it("a ticket shows facts only, full width", () => {
@@ -243,9 +249,9 @@ describe("credential dock", () => {
   it("a placeholder secret shows 'no secret' and Convert to access-only", async () => {
     const user = userEvent.setup();
     mount({ cred: cred({ id: "c1", username: "guest", domain: "CORP", secret: "none" }) });
-    const header = screen.getByTestId("dock-header");
-    expect(within(header).getByText("no secret")).toBeInTheDocument();
-    expect(within(header).queryByRole("button", { name: /^(Reveal|Copy)/ })).not.toBeInTheDocument();
+    const secret = screen.getByTestId("dock-secret");
+    expect(within(secret).getByText("no secret")).toBeInTheDocument();
+    expect(within(secret).queryByRole("button", { name: /^(Reveal|Copy)/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Convert to access-only" }));
     const dlg = await screen.findByRole("dialog");
     await user.click(within(dlg).getByRole("button", { name: "Convert" }));
@@ -258,31 +264,23 @@ describe("credential dock", () => {
     await waitFor(() => expect(m.credentialConvertToAccess).toHaveBeenCalledWith("c1", { hostId: "h1", level: "admin", via: "null session" }));
   });
 
-  it("Fold collapses the dock to its header", async () => {
+  it("Close deselects", async () => {
     const user = userEvent.setup();
-    const { onFold, rerender } = mount({ cred: PW });
-    await user.click(screen.getByRole("button", { name: "Fold credential" }));
-    expect(onFold).toHaveBeenCalledWith(true);
-    rerender(
-      <QueryClientProvider client={makeQueryClient()}>
-        <CredentialDock eid="e1" cred={PW} all={[PW]} creds={[PW]} hosts={[H1, H2]} servicesByHost={SBH} attempts={[]} usernames={[]}
-          folded onFold={onFold} onEdit={vi.fn()} onDelete={vi.fn()} onCracked={vi.fn()} />
-      </QueryClientProvider>,
-    );
-    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
-    expect(screen.queryByText("Source")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Open credential" }));
-    expect(onFold).toHaveBeenLastCalledWith(false);
+    const { onClose } = mount({ cred: PW });
+    await user.click(screen.getByRole("button", { name: "Close credential" }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("Esc inside the dock folds it", async () => {
+  it("Esc inside the dock closes it, but not from a field or with a dialog open", async () => {
     const user = userEvent.setup();
-    const { onFold } = mount({ cred: PW });
+    const { onClose } = mount({ cred: NT });
     // A focused icon button would have its tooltip consume the first Esc; the tab has none.
-    screen.getByRole("tab", { name: "Test" }).focus();
+    screen.getByRole("tab", { name: "Crack" }).focus();
     await user.keyboard("{Escape}");
-    expect(onFold).toHaveBeenCalledWith(true);
-    // The body goes away on fold: focus lands on the fold button, not <body>.
-    expect(screen.getByRole("button", { name: "Fold credential" })).toHaveFocus();
+    expect(onClose).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Record plaintext" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

@@ -1,27 +1,24 @@
 import { useState, type FormEvent } from "react";
 import {
-  ROUTINE_STEPS,
   buildRoastCommands,
   buildTestCommands,
   buildUsernameSprayCommands,
   credLabel,
   getCrackingCommands,
   identifyHash,
-  routineStepApplies,
   type CommandSet,
-  type RoutineStepId,
-  type SprayService,
 } from "../../../engines/credentials/index";
 import type { CredAttempt, Credential, Username } from "../../../types/credentials";
 import type { Host } from "../../../types/host";
 import type { Service } from "../../../types/service";
 import { Button, CommandBlock, Dialog, Field, Input } from "../../../ui/index";
+import { ScrollArea } from "../../../ui/shadcn/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../ui/shadcn/tabs";
-import { useChecklist, useChecklistMutations } from "../../checklist/queries";
 import { MASK } from "../MaskedSecret/MaskedSecret";
 import { useCredentialMutations } from "../queries";
 import type { DockTab } from "../selection";
 import { TestCommands } from "../TestCommands/TestCommands";
+import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import { useEngagement } from "../../engagements/queries";
 import "./DockWork.scss";
 
@@ -80,14 +77,6 @@ const TAB_LABEL: Record<DockTab, string> = {
   roast: "Roast",
 };
 
-const TEST_STEPS: RoutineStepId[] = ["smb", "winrm", "rdp", "mssql", "ssh"];
-const TAB_STEPS: Record<Exclude<DockTab, "crack">, RoutineStepId[]> = {
-  test: TEST_STEPS,
-  shares: ["shares"],
-  spray: ["spray-users"],
-  roast: ["roast"],
-};
-
 interface Props {
   eid: string;
   cred: Credential;
@@ -111,6 +100,8 @@ function CrackPane({ eid, cred, onCracked }: { eid: string; cred: Credential; on
   // The displayed command is built from the mask, never from the hash, so nothing can leak.
   const shown = getCrackingCommands(MASK, cand);
   const dead = cred.crackStatus === "uncrackable";
+  const to = useSendToTerminal();
+  const send = (text: string, what: string) => (to ? { onSend: () => to.type(text), sendLabel: `Send ${what} command to terminal` } : {});
   return (
     <div className="dock-work__crack">
       <div className="dock-work__crack-actions">
@@ -125,8 +116,8 @@ function CrackPane({ eid, cred, onCracked }: { eid: string; cred: Credential; on
       {setCrackStatus.error && <p role="alert" className="dock-work__error">{setCrackStatus.error.message}</p>}
       {(cmds.hashcat || cmds.john) && (
         <div className="dock-work__commands">
-          {cmds.hashcat && <CommandBlock text={shown.hashcat ?? ""} copyText={cmds.hashcat} copyLabel="Copy hashcat command" />}
-          {cmds.john && <CommandBlock text={cmds.john} copyText={cmds.john} copyLabel="Copy john command" />}
+          {cmds.hashcat && <CommandBlock text={shown.hashcat ?? ""} copyText={cmds.hashcat} copyLabel="Copy hashcat command" {...send(cmds.hashcat, "hashcat")} />}
+          {cmds.john && <CommandBlock text={cmds.john} copyText={cmds.john} copyLabel="Copy john command" {...send(cmds.john, "john")} />}
         </div>
       )}
       {cracking && <CrackDialog eid={eid} hash={cred} onClose={() => setCracking(false)} onCracked={onCracked} />}
@@ -134,71 +125,50 @@ function CrackPane({ eid, cred, onCracked }: { eid: string; cred: Credential; on
   );
 }
 
+/**
+ * The dock's work (design spec §2.9): the tabs that apply, always in view over a hairline, then the open tab's
+ * commands, the only part of the dock that scrolls. Test has one nxc command per service and auth mode for the hosts
+ * not yet tried; Shares, `nxc smb … --shares` on every SMB host, the ones it already works on included.
+ */
 export function DockWork({ eid, cred, tabs, hosts, servicesByHost, attempts, usernames, creds, onCracked }: Props) {
   const engagement = useEngagement(eid);
-  const { byOwner } = useChecklist(eid);
-  const { setStatus } = useChecklistMutations(eid);
   const [tab, setTab] = useState<DockTab>(tabs[0]);
   if (tabs.length === 0) return null;
   const active = tabs.includes(tab) ? tab : tabs[0];
-  const state = byOwner.get(eid) ?? {};
   const domain = cred.domain || engagement.data?.domain || undefined;
 
-  const commandsFor = (id: RoutineStepId, secretMask?: string): CommandSet & { usersFile?: string } => {
+  const commandsFor = (t: Exclude<DockTab, "crack">, secretMask?: string): CommandSet & { usersFile?: string } => {
     const base = { cred, hosts, servicesByHost, attempts, domain, secretMask };
-    switch (id) {
+    switch (t) {
+      case "test":
+        return buildTestCommands(base);
       case "shares":
         return buildTestCommands({ ...base, services: ["smb"], extraFlags: "--shares", teeSuffix: "shares", includeWorking: true });
       case "roast":
         return buildRoastCommands({ cred, hosts, servicesByHost, domain, secretMask });
-      case "spray-users":
+      case "spray":
         return buildUsernameSprayCommands({ passwordCred: cred, usernames, hosts, servicesByHost, attempts, domain, credentials: creds, secretMask });
-      default:
-        return buildTestCommands({ ...base, services: [id as SprayService] });
     }
   };
 
-  const steps = (t: Exclude<DockTab, "crack">) => (
-    <ul>
-      {TAB_STEPS[t].map((id) => {
-        const step = ROUTINE_STEPS.find((s) => s.id === id)!;
-        const applies = routineStepApplies(step.id, cred, hosts, servicesByHost, usernames);
-        const done = state[step.itemId]?.status === "done";
-        return (
-          <li key={step.id} aria-label={step.title} className={applies ? "dock-work__step" : "dock-work__step dock-work__step--idle"}>
-            <div className="dock-work__step-head">
-              <span className="dock-work__step-title">
-                {step.title}
-                {!applies && <span className="dock-work__step-note">Doesn't apply</span>}
-              </span>
-              <Button
-                size="sm"
-                variant={done ? "primary" : "ghost"}
-                aria-pressed={done}
-                aria-label={`Done: ${step.title}`}
-                onClick={() => setStatus.mutate({ ownerId: eid, goalId: step.itemId, status: done ? "todo" : "done" })}
-              >
-                Done
-              </Button>
-            </div>
-            {applies && <TestCommands set={commandsFor(step.id)} shown={commandsFor(step.id, MASK)} />}
-          </li>
-        );
-      })}
-    </ul>
-  );
-
   return (
     <Tabs value={active} onValueChange={(v) => setTab(v as DockTab)} className="dock-work">
-      <TabsList aria-label="Credential work">
-        {tabs.map((t) => (
-          <TabsTrigger key={t} value={t}>{TAB_LABEL[t]}</TabsTrigger>
-        ))}
-      </TabsList>
-      {setStatus.error && <p role="alert" className="dock-work__error">{setStatus.error.message}</p>}
-      <TabsContent value={active} aria-label={TAB_LABEL[active]} className="dock-work__panel">
-        {active === "crack" ? <CrackPane eid={eid} cred={cred} onCracked={onCracked} /> : steps(active)}
-      </TabsContent>
+      <div className="dock-work__bar">
+        <TabsList aria-label="Credential work">
+          {tabs.map((t) => (
+            <TabsTrigger key={t} value={t}>{TAB_LABEL[t]}</TabsTrigger>
+          ))}
+        </TabsList>
+      </div>
+      <ScrollArea className="dock-work__scroll">
+        <TabsContent value={active} aria-label={TAB_LABEL[active]} className="dock-work__panel">
+          {active === "crack" ? (
+            <CrackPane eid={eid} cred={cred} onCracked={onCracked} />
+          ) : (
+            <TestCommands set={commandsFor(active)} shown={commandsFor(active, MASK)} />
+          )}
+        </TabsContent>
+      </ScrollArea>
     </Tabs>
   );
 }

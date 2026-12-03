@@ -85,6 +85,7 @@ function Group({ label, creds, crack, typed, ...ctx }: {
               <TableRow
                 key={c.id}
                 data-cred-row
+                data-cred-id={c.id}
                 tabIndex={0}
                 aria-selected={selected}
                 data-state={selected ? "selected" : undefined}
@@ -166,7 +167,13 @@ export function InventoryList({ eid, creds, all, hosts, servicesByHost, attempts
   const kind = present.some((k) => k.kind === requested) ? requested : "all";
   const show = (k: InventoryKind) => kind === "all" || kind === k;
   return (
-    <div className="inventory-list">
+    <div
+      className="inventory-list"
+      // Beside the credential dock (design spec §2.9) a small window leaves the pane under its tables' width, and they
+      // clip until RAV-233 fits them to the pane.
+      data-audit-allow="overflow overlap"
+      data-audit-reason="RAV-233: the Inventory beside the dock fits its columns to the pane; until then a narrow pane clips"
+    >
       <div className="inventory-list__filter">
         <ToggleGroup type="single" aria-label="Show kind" value={kind} onValueChange={(v) => v && setKind(v as InventoryKind | "all")} className="inventory-list__kinds">
           <ToggleGroupItem value="all" className="inventory-list__kind">All</ToggleGroupItem>

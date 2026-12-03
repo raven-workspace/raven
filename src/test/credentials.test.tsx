@@ -146,8 +146,8 @@ async function openForm(user: ReturnType<typeof userEvent.setup>) {
 
 /** The docked credential. */
 const findDock = () => screen.findByRole("region", { name: "Credential" });
-/** The dock's header row: name, secret and the icon actions. */
-const findDockHeader = async () => within(await findDock()).getByTestId("dock-header");
+/** The dock's secret row: type · scope, and the masked secret with Reveal and Copy. */
+const findDockSecret = async () => within(await findDock()).getByTestId("dock-secret");
 
 async function openInventory(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("tab", { name: /^Inventory/ }));
@@ -191,9 +191,9 @@ describe("credentials section", () => {
     await user.type(within(dlg).getByLabelText("Secret"), "Winter2024!");
     await user.click(within(dlg).getByRole("button", { name: "Add" }));
 
-    // The new credential is the only one, so it is docked; its secret sits in the dock header.
+    // The new credential is the only one, so it is docked; its secret sits in the dock's secret row.
     await within(await findDock()).findByTitle("CORP\\jsmith");
-    const row = await findDockHeader();
+    const row = await findDockSecret();
     expect(m.credentialCreate).toHaveBeenCalledWith("e1", expect.objectContaining({ username: "jsmith", domain: "CORP", secret: "Winter2024!", type: "password" }));
     expect(within(row).getByText("••••••••")).toBeInTheDocument();
     expect(screen.queryByText("Winter2024!")).not.toBeInTheDocument();
@@ -222,7 +222,7 @@ describe("credentials section", () => {
   it("secret mask never wraps and reveal is an eye icon button", async () => {
     const user = userEvent.setup();
     mount({ creds: [cred({ id: "c1", username: "jsmith", domain: "CORP", secret: "Winter2024!" })] });
-    const row = await findDockHeader();
+    const row = await findDockSecret();
     const mask = within(row).getByTestId("secret-text");
     expect(mask.textContent).toBe("••••••••");
     // .masked-secret__text is white-space: nowrap; only the revealed modifier lets it wrap.
@@ -746,16 +746,74 @@ describe("credentials dock page", () => {
     expect(screen.getAllByRole("button", { name: /^Crack|Record plaintext/ })).toHaveLength(1);
   });
 
-  it("the fold persists per engagement", async () => {
+  it("Close dismisses the dock until a row is picked: the matrix takes the width and no row is marked", async () => {
+    const user = userEvent.setup();
+    mount({ creds: TEN, services: SMB });
+    await user.click(await within(await findDock()).findByRole("button", { name: "Close credential" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Credential" })).not.toBeInTheDocument());
+    expect(screen.queryByRole("separator", { name: "Resize credential dock" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select u10" })).toHaveAttribute("aria-pressed", "false");
+    // Focus goes to the row the dock showed, not <body>.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Select u10" })).toHaveFocus());
+    // No auto-pick, on Inventory either.
+    await user.click(screen.getByRole("tab", { name: /^Inventory/ }));
+    expect(screen.queryByRole("region", { name: "Credential" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Matrix" }));
+    await user.click(screen.getByRole("button", { name: "Select u10" }));
+    expect(within(await findDock()).getByTitle("u10")).toBeInTheDocument();
+    expect(screen.getByRole("separator", { name: "Resize credential dock" })).toBeInTheDocument();
+  });
+
+  it("Close on a credential the open tab doesn't list moves focus to that tab, not <body>", async () => {
+    const user = userEvent.setup();
+    const ticket = cred({ id: "t1", type: "ticket", username: "tkt", secret: "doIF...", createdAt: 1 });
+    mount({ creds: [...TEN, ticket], services: SMB });
+    await findDock();
+    const dock = await selectInInventory(user, "tkt");
+    expect(within(dock).getByTitle("tkt")).toBeInTheDocument();
+    // The matrix lists only sprayable credentials: the ticket has no row there.
+    await user.click(screen.getByRole("tab", { name: "Matrix" }));
+    expect(screen.queryByRole("button", { name: "Select tkt" })).not.toBeInTheDocument();
+    await user.click(within(await findDock()).getByRole("button", { name: "Close credential" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Matrix" })).toHaveFocus());
+  });
+
+  it("Esc in the dock closes it; opening the page again picks the default", async () => {
     const user = userEvent.setup();
     const first = mount({ creds: TEN, services: SMB });
-    await user.click(await within(await screen.findByRole("region", { name: "Credential" })).findByRole("button", { name: "Fold credential" }));
-    expect(await within(dock()).findByRole("button", { name: "Open credential" })).toBeInTheDocument();
+    within(await findDock()).getByRole("tab", { name: "Test" }).focus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Credential" })).not.toBeInTheDocument());
     first.unmount();
     mount({ creds: TEN, services: SMB });
-    expect(await within(await screen.findByRole("region", { name: "Credential" })).findByRole("button", { name: "Open credential" })).toBeInTheDocument();
-    await user.click(within(dock()).getByRole("button", { name: "Open credential" }));
-    expect(await within(dock()).findByRole("button", { name: "Fold credential" })).toBeInTheDocument();
+    expect(within(await findDock()).getByTitle("u10")).toBeInTheDocument();
+  });
+
+  it("the dock's width moves with its handle, 320 to 560, and is remembered per engagement", async () => {
+    const user = userEvent.setup();
+    const first = mount({ creds: TEN, services: SMB });
+    await findDock();
+    const handle = screen.getByRole("separator", { name: "Resize credential dock" });
+    expect(handle).toHaveAttribute("aria-orientation", "vertical");
+    expect(handle).toHaveAttribute("aria-valuenow", "400");
+    handle.focus();
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(handle).toHaveAttribute("aria-valuenow", "448");
+    await user.keyboard("{End}");
+    expect(handle).toHaveAttribute("aria-valuenow", "560");
+    await user.keyboard("{ArrowLeft}");
+    expect(handle).toHaveAttribute("aria-valuenow", "560");
+    await user.keyboard("{ArrowRight}");
+    expect(handle).toHaveAttribute("aria-valuenow", "536");
+    first.unmount();
+    const second = mount({ creds: TEN, services: SMB });
+    await findDock();
+    expect(screen.getByRole("separator", { name: "Resize credential dock" })).toHaveAttribute("aria-valuenow", "536");
+    second.unmount();
+    // Another engagement keeps its own width.
+    mount({ creds: TEN, services: SMB, url: "/e/e2/s/credentials" });
+    await findDock();
+    expect(screen.getByRole("separator", { name: "Resize credential dock" })).toHaveAttribute("aria-valuenow", "400");
   });
 
   it("scrolls the selected row into view in its own scroller, in the matrix and in the inventory", async () => {
