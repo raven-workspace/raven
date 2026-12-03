@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { GARNET_HOST, garnetFixtures } from "../audit/examFixtures";
 import { buildPlainTarget, keptFromReport, targetNumbers, type ReportNode } from "../engines/report";
-import { inline, pageTypst, printedDate, reportTypst, typstString, withoutEmptySections, type ExportFront } from "../engines/report/typst";
+import { EXPORT_TEMPLATE, inline, pageTypst, PAGE, printedDate, reportTypst, sheetGeometry, typstString, withoutEmptySections, type ExportFront } from "../engines/report/typst";
 
 const text = (t: string, marks: { type: string; attrs?: Record<string, unknown> }[] = []): ReportNode => ({ type: "text", text: t, ...(marks.length ? { marks } : {}) });
 const para = (...content: ReportNode[]): ReportNode => ({ type: "paragraph", content });
@@ -119,5 +119,18 @@ describe("printedDate", () => {
     expect(printedDate("2026-11-06")).toBe("6 November 2026");
     expect(printedDate("next Tuesday")).toBe("next Tuesday");
     expect(printedDate(undefined)).toBe("");
+  });
+});
+
+describe("the editor's sheet is the printed page (design spec §5.7, Page)", () => {
+  it("prints US Letter with 22mm sides and top, 24mm at the bottom, body 10pt", () => {
+    expect(EXPORT_TEMPLATE).toContain('#set page(paper: "us-letter", margin: (x: 22mm, top: 22mm, bottom: 24mm),');
+    expect(EXPORT_TEMPLATE).toContain('#set text(font: "Jost*", size: 10pt,');
+    expect(PAGE.paper).toBe("us-letter");
+    expect(PAGE.widthIn).toBe(8.5);
+  });
+
+  it("draws it at 1.4px a point: 857 wide, 87 margins, 94 at the bottom as drawn, a 683 measure", () => {
+    expect(sheetGeometry()).toEqual({ width: 857, marginX: 87, marginTop: 87, marginBottom: 94, measure: 683 });
   });
 });

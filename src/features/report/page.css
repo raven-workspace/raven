@@ -18,12 +18,23 @@
   --page-sans: "Jost", system-ui, sans-serif;
   --page-mono: "Ioskeley Mono Term", ui-monospace, monospace;
 
+  /* The drag handle's gutter: the editor reaches this far into the left and right margins, so hovering the margin
+     beside a block still finds the block. */
+  --page-gutter: 48px;
+
+  /* The sheet (design spec §5.7, Page): the printed US Letter page at the editor's scale, centred in the pane 8 under
+     the formatting bar. Its width and margins are the PDF's (SHEET_STYLE, from typst.ts), so the text measure is the
+     printed line length. A pane too narrow for it shrinks the sheet and keeps the margins. One continuous sheet: page
+     breaks aren't drawn. */
   position: relative;
   display: grid;
-  /* 760px of text plus the 40px gutters inside the editor, where the drag handle sits. */
-  grid-template-columns: minmax(0, 840px);
-  justify-content: center;
-  padding: 32px 0;
+  grid-template-columns: minmax(0, 1fr);
+  justify-self: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--sheet-width);
+  margin-top: 8px;
+  padding: var(--sheet-margin-top) calc(var(--sheet-margin-x) - var(--page-gutter)) var(--sheet-margin-bottom);
   background: var(--page-paper);
   color: var(--page-ink);
   font-family: var(--page-sans);
@@ -37,7 +48,7 @@
   grid-template-columns: minmax(0, 1fr);
   row-gap: 12px;
   /* The gutters are part of the editor, so hovering one still finds the block beside it. */
-  padding: 0 40px;
+  padding: 0 var(--page-gutter);
   outline: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -183,9 +194,10 @@
 }
 
 /* A page's chapter title ("3 Methodologies"), numbered from the outline: above the editor, inside the same side
-   margins, a step above the page's own headings. */
+   margins, a step above the page's own headings. 16 over the first block: the artboard's 4 under the title plus the
+   page's 12 block gap, since the title sits outside the editor's grid. */
 .report-page .report-title {
-  padding: 0 40px 16px;
+  padding: 0 var(--page-gutter) 16px;
   font-size: 26px;
   line-height: 32px;
 }
@@ -360,6 +372,9 @@
 /* ProseKit wraps each table in .tableWrapper. Automatic layout: no column is narrower than its longest word. */
 .report-page .tableWrapper table {
   width: 100%;
+  /* Tables set a step under the body, as the Report artboard draws them. */
+  font-size: 13px;
+  line-height: 19px;
   border-collapse: collapse;
   table-layout: auto;
 }
@@ -372,7 +387,8 @@
   box-sizing: border-box;
   vertical-align: top;
   text-align: left;
-  padding: 4px 8px;
+  /* The first column flush with the text's left edge, as drawn; 8 after each column. */
+  padding: 4px 8px 4px 0;
   border-bottom: 1px solid var(--page-rule);
   overflow-wrap: break-word;
 }
@@ -613,12 +629,13 @@
   padding-top: 8px;
 }
 
+/* The phases' sub-headings ("Service enumeration"), as the Report artboard draws them: 15/22 at 600, 8 above. */
 .report-page[data-page="target"] .ProseMirror > h2:not([data-number]),
 .report-page[data-page="target"] .ProseMirror :is(blockquote, .list-content, td, th) > h2 {
-  font-size: 14px;
+  font-size: 15px;
   line-height: 22px;
-  font-weight: 700;
-  padding-top: 4px;
+  font-weight: 600;
+  padding-top: 8px;
 }
 
 .report-page[data-page="target"] .ProseMirror > h3,

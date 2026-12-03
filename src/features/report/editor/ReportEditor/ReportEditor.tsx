@@ -17,6 +17,7 @@ import { FormatToolbar } from "../FormatToolbar/FormatToolbar";
 import { hostAtPos, insertFigure, PageActionsContext, PROGRAMMATIC, type PageActions } from "../pageActions";
 import { saveScreenshot } from "../../../log/saveScreenshot";
 import { usePageContext } from "../ReportDataContext/ReportDataContext";
+import { SHEET_STYLE } from "../sheet";
 import { SlashMenu } from "../SlashMenu/SlashMenu";
 import { TableHandles } from "../TableHandles/TableHandles";
 import "../../page.css";
@@ -428,7 +429,13 @@ export function ReportEditor({
             if (file) actions.addImage(file);
           }}
         />
-        <div className="report-page" data-page={value.target ? "target" : "report"}>
+        {/* The sheet's millimetre margins (87 and 94px) are the PDF's page, off the spacing scale by design. */}
+        <div
+          className="report-page"
+          data-page={value.target ? "target" : "report"}
+          style={SHEET_STYLE}
+          data-audit-allow="off-scale-spacing"
+          data-audit-reason="Design spec §5.7: the sheet's margins are the PDF's 22mm and 24mm at the editor's scale">
           {title && (
             <h1 className="report-title">
               {titleNumber && <span className="report-num">{titleNumber}</span>}

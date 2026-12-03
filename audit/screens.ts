@@ -517,6 +517,16 @@ export const SCREENS: Screen[] = [
   // The Report on the mock exam: the report exists with no sections, so opening it drafts every page.
   { id: "report-details", path: REPORT, ready: "role=heading[name='Report details']", setup: openReportItem("Report details") },
   { id: "report-target", path: REPORT, ready: GARNET_HEADING, setup: openReportItem("garnet") },
+  {
+    // The page as a US Letter sheet (design spec §5.7, Page), as the Report artboard draws it: the sidebar closed, so the
+    // 857px sheet stands at full width on the pane's black.
+    id: "report-sheet", path: REPORT, ready: GARNET_HEADING, widths: [1440],
+    setup: async (page) => {
+      await openReportItem("garnet")(page);
+      await focusBody(page);
+      if (await page.getByRole("button", { name: "Collapse sidebar" }).isVisible()) await page.keyboard.press(`${MOD}+B`);
+    },
+  },
   { id: "report-ad", path: REPORT, ready: ".report-page >> role=heading[name=/^5 Active Directory Set$/]", setup: openReportItem("AD set") },
   { id: "report-front-introduction", path: REPORT, ready: ".report-page >> role=heading[name=/^1 OffSec Certified Professional Exam Report$/]", setup: openReportPart("Front matter", "Introduction") },
   { id: "report-front-summary", path: REPORT, ready: ".report-page >> role=heading[name=/^2 High-Level Summary$/]", setup: openReportPart("Front matter", "Summary") },

@@ -5,6 +5,7 @@ import { buildPlainTarget, targetNumbers, type ReportTarget } from "../engines/r
 import { parseMarkdown, type Block, type Inline } from "../engines/manual/markdown";
 import { ReportDataContext, type ReportDataValue } from "../features/report/editor/ReportDataContext/ReportDataContext";
 import { ReportEditor } from "../features/report/editor/ReportEditor/ReportEditor";
+import { SHEET_STYLE } from "../features/report/editor/sheet";
 import "../features/report/page.css";
 import "./reportCompare.css";
 
@@ -119,7 +120,7 @@ export default function ReportCompare() {
     <div className="report-compare" data-testid="report-compare">
       <section aria-label="Sample report, section 4.1">
         <p className="report-compare-label">Sample: model report, §4.1</p>
-        <div className="report-page" data-page="target">
+        <div className="report-page" data-page="target" style={SHEET_STYLE}>
           <div className="report-page-doc">
             <div className="ProseMirror">
               <SampleSection markdown={SECTION} />
