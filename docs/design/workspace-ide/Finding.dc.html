@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Raven Workspace: finding</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="raven-tokens.css">
+<link rel="stylesheet" href="ds/raven/components/bundle.css">
+<script src="ds/raven/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+.toggle.toggle--sm{height:24px;padding-inline:8px;font-size:13px;line-height:18px}
+.chip.chip--sm{height:18px;padding-inline:6px;font-size:11px;line-height:14px}
+body{margin:0;background:#000}
+a{color:#c4c4c4}a:hover{color:#ffffff}
+.mono{font-family:var(--font-mono);font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
+.rail-btn{display:inline-grid;place-items:center;width:28px;height:28px;padding:0;margin:0;border:0;border-radius:6px;background:transparent;color:#a8a8a8}
+.rail-btn:hover{background:#111111;color:#ffffff}
+.tab{display:grid;grid-template-columns:max-content 28px;align-items:center;gap:4px;height:40px;padding:0 4px 0 12px;border:0;background:transparent;color:#a8a8a8;font:inherit;font-size:13px;line-height:18px;position:relative}
+.term-tab{display:grid;grid-template-columns:16px max-content;align-items:center;gap:8px;height:36px;padding:0 12px;border:0;background:transparent;color:#a8a8a8;font:inherit;font-size:13px;line-height:18px;position:relative}
+.tree-row{display:grid;grid-template-columns:16px minmax(0,1fr) max-content;align-items:center;gap:8px;min-height:36px;padding:0 12px 0 16px;position:relative;color:#e8e8e8;font-size:14px;line-height:20px}
+.ic{display:block;flex-shrink:0}
+.mark{position:absolute;left:8px;right:8px;bottom:-1px;height:2px;background:#c6ff00}
+.fg-head{display:grid;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:8px;min-height:28px;padding:0;border:0;background:transparent;color:#e8e8e8;font:inherit;text-align:left;width:100%}
+.fg-sum{display:block;padding-left:24px;font-size:13px;line-height:18px;color:#c4c4c4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kv{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;align-items:start;min-height:28px;padding-top:4px;font-size:13px;line-height:18px}
+.vec{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center;min-height:36px;border-bottom:1px solid #1f1f1f}
+.htab{position:relative;display:inline-grid;grid-auto-flow:column;align-items:center;height:36px;padding:0 12px;border:0;background:transparent;color:#c4c4c4;font:inherit;font-size:14px;line-height:20px;font-weight:500}
+.htab[aria-selected="true"]{color:#ffffff}
+.goal{display:grid;grid-template-columns:16px minmax(0,1fr);gap:8px;align-items:start;padding:12px 0;border-bottom:1px solid #1f1f1f}
+.cmd{display:grid;grid-template-columns:minmax(0,1fr) 28px 28px;align-items:start;gap:8px;padding:8px;border:1px solid #1f1f1f;border-radius:6px;background:#0b0b0b}
+.cmd__t{margin:0;padding-top:4px;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#e8e8e8;white-space:pre-wrap;overflow-wrap:anywhere}
+.tab__label{min-width:0;max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tab{min-width:0}
+.lanes{display:grid;grid-template-columns:repeat(6,minmax(232px,1fr));grid-template-rows:auto 1fr;gap:12px;align-content:start;min-height:100%}
+.lane{grid-row:span 2;display:grid;grid-template-rows:subgrid;min-height:10rem;min-width:0;gap:8px;padding:8px;border:1px solid transparent;border-radius:8px;background:#0b0b0b}
+.lane__header{container-type:inline-size}
+.lane__heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:8px}
+.lane__title{min-width:0;white-space:nowrap}
+.lane__count{font-family:var(--font-mono);font-size:13px;line-height:16px;color:#c4c4c4;font-variant-numeric:tabular-nums}
+.lane__count--empty{color:#8a8a8a}
+.lane__body{container-type:inline-size;display:grid;min-width:0;align-content:start;gap:8px}
+.chip.chip--sm{height:18px;padding-inline:6px;font-size:11px;line-height:14px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.bc{display:grid;min-width:0;padding:12px 12px 0;border:1px solid #2a2a2a;border-radius:8px;background:#000;color:#fff;text-decoration:none;transition:border-color .15s,background-color .15s}
+.bc:hover{border-color:#3a3a3a;background:#0b0b0b}
+.bc:focus-visible{outline:2px solid #c6ff00;outline-offset:2px}
+.bc__head{display:flex;align-items:center;gap:8px;min-width:0;height:20px}
+.bc__name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px;font-weight:600}
+.bc__head .chip{margin-left:auto;flex:none}
+.bc__ip{margin-top:2px;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#c4c4c4}
+.bc__foot{display:flex;align-items:center;gap:8px;min-width:0;height:36px;margin-top:10px;border-top:1px solid #1f1f1f}
+.bc__os{display:grid;min-width:0;grid-template-columns:16px minmax(0,1fr);align-items:center;gap:6px;font-size:13px;line-height:18px;color:#e8e8e8}
+.bc__os--none{grid-template-columns:minmax(0,1fr);color:#8a8a8a}
+.bc__os-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bc__count{display:inline-grid;grid-auto-flow:column;align-items:center;gap:4px;margin-left:auto;font-size:13px;line-height:18px;color:#c4c4c4}
+.bc__count>span:first-child{display:grid;color:#8a8a8a}
+.thread-dot{flex:none;width:6px;height:6px;border-radius:9999px;background:#e8e8e8}
+.ls__filters{display:grid;align-items:center;justify-content:start;gap:12px}
+.ls__order{justify-self:end}
+.lf{display:grid;grid-template-columns:auto auto;align-items:center;gap:8px}
+.lf__label{font-size:13px;line-height:18px;color:#c4c4c4;white-space:nowrap}
+.lf .select-trigger{width:auto}
+.ls__list{display:grid;align-content:start;gap:4px;min-height:0;overflow-y:auto;padding-bottom:24px}
+.ld{display:grid;gap:4px}
+.ld__heading{margin:0;padding-top:8px}
+.ld__list{margin:0;padding:0;list-style:none;border-top:1px solid #1f1f1f}
+.lr{border-bottom:1px solid #1f1f1f}
+.lr__line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.lr__line:hover{background:#0b0b0b}
+.lr--open{background:#0b0b0b}
+.lr--open>.lr__line:hover{background:transparent}
+.lr__row{display:grid;grid-template-columns:2.75rem 6rem minmax(0,1fr);align-items:center;gap:12px;width:100%;padding:8px 4px;border:0;background:transparent;color:inherit;font:inherit;text-align:left}
+.lr__row--extras{grid-template-columns:2.75rem 6rem minmax(0,1fr) auto}
+.lr__time{font-family:var(--font-mono);font-size:13px;line-height:20px;color:#a8a8a8}
+.lr__kind{font-size:13px;line-height:18px;color:#a8a8a8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr__title{font-size:14px;line-height:20px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lr__extras{display:grid;grid-auto-flow:column;grid-auto-columns:max-content;align-items:center;gap:8px}
+.lr__host{max-width:16ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;color:#c4c4c4}
+.lr__more{font-size:13px;line-height:18px;color:#a8a8a8}
+.lr__nothing{font-size:13px;line-height:18px;color:#8a8a8a;white-space:nowrap}
+.lr__actions{display:grid;grid-auto-flow:column;gap:4px;padding-left:8px;padding-right:12px}
+.lr__body{display:grid;grid-template-columns:2.75rem minmax(0,1fr);gap:12px;padding:12px 16px 16px 4px;border-top:1px solid #1f1f1f}
+.lr__body-content{grid-column-start:2;display:grid;gap:12px;min-width:0}
+.lb__unit{display:grid;min-width:0}
+.cmd.cmd--attached{border-bottom-left-radius:0;border-bottom-right-radius:0;grid-template-columns:minmax(0,1fr) 28px;background:#111111;border-color:#2a2a2a}
+.cmd--attached .cmd__t{font-weight:600;color:#ffffff}
+.lb__pre{margin:0;padding:8px;border:1px solid #2a2a2a;border-top:0;border-radius:0 0 6px 6px;background:#000000;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#c4c4c4;white-space:pre-wrap;overflow-wrap:break-word}
+.xl{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.xl__line{margin:0;font-size:13px;line-height:18px;color:#a8a8a8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xl__win{color:#c6ff00}
+.fe__heading.fe__heading--title{grid-template-columns:minmax(0,1fr)}
+.fe__title-input{width:100%;height:28px;margin-left:-8px;padding:0 8px;border:1px solid transparent;border-radius:6px;background:transparent;color:#fff;font:inherit;font-size:15px;line-height:22px;font-weight:600;outline:0;text-overflow:ellipsis}
+.fe__title-input:hover{border-color:#2a2a2a}
+.fe__row3{display:grid;grid-template-columns:9rem 9rem minmax(0,1fr);gap:12px;align-items:start}
+.combo{display:flex;flex-wrap:wrap;align-items:center;gap:4px;min-height:32px;padding:3px 4px;cursor:text}
+.combo-tag{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 4px 0 8px;border:1px solid var(--line-2);border-radius:4px;background:var(--surface-hi);color:var(--fg-2);font-size:13px;line-height:18px}
+.combo-tag__x{display:grid;place-items:center;width:16px;height:16px;padding:0;border:0;border-radius:2px;background:transparent;color:var(--muted)}
+.combo-input{flex:1 1 64px;min-width:64px;height:24px;padding:0 4px;border:0;outline:0;background:transparent;color:var(--fg);font:inherit}
+.htab{position:relative;display:inline-grid;grid-auto-flow:column;align-items:center;height:36px;padding:0 12px;border:0;background:transparent;color:#c4c4c4;font:inherit;font-size:14px;line-height:20px;font-weight:500}
+.htab[aria-selected="true"]{color:#ffffff}
+.mark{position:absolute;left:8px;right:8px;bottom:-1px;height:2px;background:#c6ff00}
+.fsp{display:grid;grid-template-columns:minmax(0,1fr) 1px minmax(0,1.2fr);gap:24px;min-height:0}
+.fsp__rule{background:#1f1f1f}
+.fsp__col{display:grid;grid-template-rows:36px minmax(0,1fr);min-width:0;min-height:0}
+.fsp__bar{display:grid;align-items:center;box-shadow:inset 0 -1px 0 #1f1f1f}
+.fsp__tabs{display:grid;grid-auto-flow:column;justify-content:start;height:100%}
+.fsp__panel{min-height:0;overflow-y:auto;padding-bottom:24px}
+.pk__list{margin:0;padding:0;list-style:none}
+.pk{border-bottom:1px solid #1f1f1f}
+.pk__row{display:grid;grid-template-columns:2.75rem minmax(7rem,1fr) auto;align-items:center;gap:12px;width:100%;padding:8px 4px;border:0;background:transparent;color:inherit;font:inherit;text-align:left}
+.pk__time{font-family:var(--font-mono);font-size:13px;line-height:20px;color:#a8a8a8}
+.pk__title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px;color:#fff}
+.pk__step{font-size:13px;line-height:18px;color:#a8a8a8;white-space:nowrap}
+.pk__step--added{font-family:var(--font-mono);line-height:20px;color:#c6ff00}
+.fe__head{grid-template-columns:minmax(0,1fr) max-content;gap:16px}
+.fe__heading{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:baseline;gap:8px;min-width:0}
+.fe__title{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;line-height:22px;font-weight:600;color:#fff}
+.fe__host{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;color:#a8a8a8}
+.fe__acts{display:grid;grid-auto-flow:column;align-items:center;gap:8px}
+.fe__body{display:grid;align-content:start;gap:24px;padding-top:16px;padding-right:4px}
+.fe__pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.fe__group{display:grid;gap:8px;min-width:0}
+.fe__bar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.fe__chips{display:flex;flex-wrap:wrap;gap:8px}
+.fe__chips .toggle{max-width:24ch}
+.fe__hint{font-size:13px;line-height:18px;color:#a8a8a8}
+.fe__refs{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.fe__ref{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;gap:8px}
+.fe__ref-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:13px;line-height:20px;color:#fff}
+.fe__spacer{width:28px;height:28px}
+.fe__add-ref{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.fe__inline{display:grid;grid-auto-flow:column;grid-auto-columns:max-content;align-items:center;justify-content:start;gap:8px;font-size:13px;line-height:18px;color:#a8a8a8}
+.fe__score{font-family:var(--font-mono);font-size:13px;line-height:20px;color:#fff}
+.sp__grid{display:grid;grid-template-columns:auto 6ch minmax(0,1fr);column-gap:8px;margin:0;padding:0;list-style:none}
+.sp__row,.sp__pick{display:grid;grid-column:span 3;grid-template-columns:subgrid;align-items:baseline}
+.sp__row{border-bottom:1px solid #1f1f1f}
+.sp__pick{padding:4px 0}
+.sp__check{align-self:center;margin:0;accent-color:#c6ff00;color-scheme:dark}
+.sp__port{font-family:var(--font-mono);font-size:13px;line-height:20px;color:#e8e8e8}
+.sp__id{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px}
+.sp__conf{color:#fff}.sp__tick{color:#c6ff00}.sp__guess{color:#a8a8a8}
+.sp__state{margin-left:8px;font-size:13px;line-height:18px;color:#8a8a8a}
+.st2__list{display:grid;grid-template-columns:2ch 6rem minmax(0,1fr) auto max-content;column-gap:8px;margin:0;padding:0;list-style:none;border-top:1px solid #1f1f1f}
+.st2{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;padding:4px 0;border-bottom:1px solid #1f1f1f}
+.st2__n{font-family:var(--font-mono);font-size:13px;line-height:20px;color:#c6ff00;text-align:right}
+.st2__kind{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;color:#a8a8a8}
+.st2__title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;border:0;background:transparent;font:inherit;font-size:14px;line-height:20px;text-align:left;color:#fff}
+.st2__time{font-family:var(--font-mono);font-size:13px;line-height:20px;color:#a8a8a8}
+
+/* Arsenal suggestion: a quiet hint row under the prompt. */
+.sugg__insert{height:20px;padding:0 6px;margin:0 -2px;border:0;border-radius:4px;background:transparent;color:#e8e8e8;font:inherit;font-weight:500;cursor:pointer}
+.sugg__insert:hover{background:#111111;color:#ffffff}
+.sugg__close{display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:4px;background:transparent;color:#8a8a8a;cursor:pointer}
+.sugg__close:hover{background:#111111;color:#ffffff}
+</style>
+</helmet>
+
+<div style="width: 100%; height: 900px; box-sizing: border-box; padding: 0 8px 8px 0; display: grid; grid-template-rows: 38px minmax(0, 1fr); background: #000000; color: #e8e8e8; font-family: var(--font-ui); font-size: 14px; line-height: 20px;">
+  <!-- Window chrome: system controls, then the old top bar's content (drag region) -->
+  <header data-tauri-drag-region="" style="display: grid; grid-template-columns: 312px max-content minmax(0, 1fr) max-content; align-items: center; gap: 16px; padding-right: 0;">
+    <div style="padding-left: 20px;"><div aria-hidden="true" title="macOS window controls, drawn by the system" style="display: grid; grid-template-columns: 12px 12px 12px; gap: 8px; align-items: center;"><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span></div></div>
+      <div style="display: grid; grid-template-columns: max-content max-content; gap: 8px; align-items: center;">
+        <x-import component-from-global-scope="Raven.PickerTrigger" prefix="Engagement" value="OSCP exam sim 2"></x-import>
+        <x-import component-from-global-scope="Raven.PickerTrigger" prefix="Target" value="forge"></x-import>
+      </div>
+      <div style="display: grid;">
+        <button style="display: grid; grid-template-columns: 16px minmax(0, 1fr) max-content; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 8px 0 12px; border: 1px solid #2a2a2a; border-radius: 6px; background: #000000; color: #8a8a8a; font: inherit; font-size: 14px; text-align: left;">
+          <x-import component-from-global-scope="Raven.Icon" name="MagnifyingGlass"></x-import>
+          <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Search commands, cards, this engagement, the Manual</span>
+          <x-import component-from-global-scope="Raven.Kbd" variant="inline">⌘K</x-import>
+        </button>
+      </div>
+      <x-import component-from-global-scope="Raven.Button" variant="primary" size="md">Build report</x-import>
+      </header>
+<div style="display: grid; grid-template-columns: 56px minmax(0, 1fr); min-height: 0;">
+
+  <!-- Rail: sits in the gutter, outside the curved frame -->
+  <nav aria-label="Workspace" style="display: grid; grid-template-rows: max-content max-content minmax(0, 1fr) max-content; justify-items: center; padding: 0; gap: 16px;">
+    <a href="#" aria-label="Raven home" style="display: grid; place-items: center; width: 40px; height: 40px; border-radius: 6px;"><svg role="img" aria-label="Raven" width="20" height="15" viewBox="290 36 287.7 213.3"><path fill="#ffffff" d="M290.03 36 L507.88 36 A61.73 61.73 0 0 1 507.88 159.45 L495.26 159.45 L577.72 249.3 L529.66 249.3 L447.2 159.45 L342.4 159.45 L342.4 249.3 L305.4 249.3 L305.4 125.85 L502.27 125.85 A28.13 28.13 0 0 0 502.27 69.6 L318.24 69.6Z"></path></svg></a>
+
+    <div style="display: grid; gap: 8px; justify-items: center; width: 56px;">
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Explorer"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M176,152h32a16,16,0,0,0,16-16V104a16,16,0,0,0-16-16H176a16,16,0,0,0-16,16v8H88V80h8a16,16,0,0,0,16-16V32A16,16,0,0,0,96,16H64A16,16,0,0,0,48,32V64A16,16,0,0,0,64,80h8V192a24,24,0,0,0,24,24h64v8a16,16,0,0,0,16,16h32a16,16,0,0,0,16-16V192a16,16,0,0,0-16-16H176a16,16,0,0,0-16,16v8H96a8,8,0,0,1-8-8V128h72v8A16,16,0,0,0,176,152ZM64,32H96V64H64ZM176,192h32v32H176Zm0-88h32v32H176Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Terminals"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"></rect><path d="M4.5 6l2 2-2 2"></path><path d="M8.5 10.5h3"></path></svg></button>
+      </div>
+      <div aria-hidden="true" style="display: grid; grid-template-columns: repeat(3, 4px); gap: 4px; justify-content: center; height: 8px; align-items: center;"><span style="width: 4px; height: 4px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 4px; height: 4px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 4px; height: 4px; border-radius: 9999px; background: #3a3a3a;"></span></div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Board"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M216,48H40a8,8,0,0,0-8,8V208a16,16,0,0,0,16,16H88a16,16,0,0,0,16-16V160h48v16a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V56A8,8,0,0,0,216,48ZM88,208H48V128H88Zm0-96H48V64H88Zm64,32H104V64h48Zm56,32H168V128h40Zm0-64H168V64h40Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Log"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M80,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H88A8,8,0,0,1,80,64Zm136,56H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm0,64H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16ZM44,52A12,12,0,1,0,56,64,12,12,0,0,0,44,52Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,116Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,180Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <x-import component-from-global-scope="Raven.IconButton" icon="Key" label="Credentials" shortcut="3"></x-import>
+      </div>
+      <div style="position: relative; display: grid; place-items: center; width: 56px; height: 36px;">
+        <div style="position: absolute; left: 0; top: 8px; width: 2px; height: 20px; background: #c6ff00; border-radius: 0 2px 2px 0;"></div>
+        <button class="rail-btn" aria-label="Findings" aria-current="page" style="color: #ffffff;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M32,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H40A8,8,0,0,1,32,64Zm8,72h72a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16Zm88,48H40a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16Zm109.66,13.66a8,8,0,0,1-11.32,0L206,177.36A40,40,0,1,1,217.36,166l20.3,20.3A8,8,0,0,1,237.66,197.66ZM184,168a24,24,0,1,0-24-24A24,24,0,0,0,184,168Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Network"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M176,160a39.89,39.89,0,0,0-28.62,12.09l-46.1-29.63a39.8,39.8,0,0,0,0-28.92l46.1-29.63a40,40,0,1,0-8.66-13.45l-46.1,29.63a40,40,0,1,0,0,55.82l46.1,29.63A40,40,0,1,0,176,160Zm0-128a24,24,0,1,1-24,24A24,24,0,0,1,176,32ZM64,152a24,24,0,1,1,24-24A24,24,0,0,1,64,152Zm112,72a24,24,0,1,1,24-24A24,24,0,0,1,176,224Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Engagement checklist"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H128a8,8,0,0,1,0-16h88A8,8,0,0,1,224,128ZM128,72h88a8,8,0,0,0,0-16H128a8,8,0,0,0,0,16Zm88,112H128a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16ZM82.34,42.34,56,68.69,45.66,58.34A8,8,0,0,0,34.34,69.66l16,16a8,8,0,0,0,11.32,0l32-32A8,8,0,0,0,82.34,42.34Zm0,64L56,132.69,45.66,122.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Zm0,64L56,196.69,45.66,186.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32,0l32-32a8,8,0,0,0-11.32-11.32Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Field notes"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,58.34l-32-32a8,8,0,0,0-11.32,0l-96,96A8,8,0,0,0,88,128v32a8,8,0,0,0,8,8h32a8,8,0,0,0,5.66-2.34l96-96A8,8,0,0,0,229.66,58.34ZM124.69,152H104V131.31l64-64L188.69,88ZM200,76.69,179.31,56,192,43.31,212.69,64ZM224,128v80a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32h80a8,8,0,0,1,0,16H48V208H208V128a8,8,0,0,1,16,0Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Arsenal"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <button class="rail-btn" aria-label="Payloads"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M223.68,66.15,135.68,18a15.88,15.88,0,0,0-15.36,0l-88,48.17a16,16,0,0,0-8.32,14v95.64a16,16,0,0,0,8.32,14l88,48.17a15.88,15.88,0,0,0,15.36,0l88-48.17a16,16,0,0,0,8.32-14V80.18A16,16,0,0,0,223.68,66.15ZM128,32l80.34,44-29.77,16.3-80.35-44ZM128,120,47.66,76l33.9-18.56,80.34,44ZM40,90l80,43.78v85.79L40,175.82Zm176,85.78h0l-80,43.79V133.82l32-17.51V152a8,8,0,0,0,16,0V107.55L216,90v85.77Z"></path></svg></button>
+      </div>
+      <div style="display: grid; place-items: center; width: 56px; height: 36px;">
+        <x-import component-from-global-scope="Raven.IconButton" icon="BookOpenText" label="Manual" shortcut="M"></x-import>
+      </div>
+    </div>
+
+    <div></div>
+
+    <div style="display: grid; justify-items: center; gap: 16px; padding-bottom: 8px;">
+      <div style="display: grid; gap: 8px; justify-items: center;">
+        <x-import component-from-global-scope="Raven.IconButton" icon="Question" label="Shortcuts" shortcut="?"></x-import>
+        <x-import component-from-global-scope="Raven.IconButton" icon="Lock" label="Lock" shortcut="⌘L"></x-import>
+        <x-import component-from-global-scope="Raven.IconButton" icon="Gear" label="Settings" shortcut="⌘,"></x-import>
+      </div>
+    </div>
+  </nav>
+
+  <!-- The curved frame -->
+  <div style="display: grid; grid-template-rows: minmax(0, 1fr) 36px; border: 1px solid #1f1f1f; border-radius: {{frameRadius}}px; overflow: hidden; background: #000000; min-width: 0;">
+
+
+    <!-- Body -->
+    <div class="ws-body" style="display: grid; grid-template-columns: 264px minmax(0, 1fr); min-height: 0;">
+
+      <!-- Explorer: a tree. The engagement at the root, its own items under it, then each host as a folder of its items. -->
+      <aside class="ws-explorer" aria-label="Explorer" style="display: grid; grid-template-rows: 40px minmax(0, 1fr); border-right: 1px solid #3a3a3a; min-height: 0;">
+        <div style="display: grid; grid-template-columns: minmax(0, 1fr) 28px; align-items: center; padding: 0 8px 0 16px; border-bottom: 1px solid #1f1f1f;">
+          <h2 class="section-label">Explorer</h2>
+          <x-import component-from-global-scope="Raven.IconButton" icon="Plus" label="Add"></x-import>
+        </div>
+        <div role="tree" aria-label="Engagement" style="display: grid; align-content: start; padding: 8px 0; overflow: auto;">
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px minmax(0, 1fr) max-content; padding-left: 16px;">
+              <x-import component-from-global-scope="Raven.Icon" name="CaretDown"></x-import>
+              <span style="color: #ffffff; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">OSCP exam sim 2</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px;">
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M80,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H88A8,8,0,0,1,80,64Zm136,56H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm0,64H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16ZM44,52A12,12,0,1,0,56,64,12,12,0,0,0,44,52Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,116Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,180Z"></path></svg></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Log</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px;">
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,58.34l-32-32a8,8,0,0,0-11.32,0l-96,96A8,8,0,0,0,88,128v32a8,8,0,0,0,8,8h32a8,8,0,0,0,5.66-2.34l96-96A8,8,0,0,0,229.66,58.34ZM124.69,152H104V131.31l64-64L188.69,88ZM200,76.69,179.31,56,192,43.31,212.69,64ZM224,128v80a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32h80a8,8,0,0,1,0,16H48V208H208V128a8,8,0,0,1,16,0Z"></path></svg></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Notes</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px; margin-top: 8px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretDown"></x-import></span>
+              <span role="img" aria-label="Privilege escalation" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M8 8V3A5 5 0 1 1 3 8Z"></path></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="display: flex; align-items: center; gap: 8px; min-width: 0;"><span style="color: #ffffff; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">forge</span><x-import component-from-global-scope="Raven.Chip" variant="accent" class-name="chip--sm">user</x-import></span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">10.10.11.42</span></span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 48px;">
+              <span aria-hidden="true" style="position: absolute; left: 39.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M80,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H88A8,8,0,0,1,80,64Zm136,56H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16Zm0,64H88a8,8,0,0,0,0,16H216a8,8,0,0,0,0-16ZM44,52A12,12,0,1,0,56,64,12,12,0,0,0,44,52Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,116Zm0,64a12,12,0,1,0,12,12A12,12,0,0,0,44,180Z"></path></svg></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Log</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 48px;">
+              <span aria-hidden="true" style="position: absolute; left: 39.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M229.66,58.34l-32-32a8,8,0,0,0-11.32,0l-96,96A8,8,0,0,0,88,128v32a8,8,0,0,0,8,8h32a8,8,0,0,0,5.66-2.34l96-96A8,8,0,0,0,229.66,58.34ZM124.69,152H104V131.31l64-64L188.69,88ZM200,76.69,179.31,56,192,43.31,212.69,64ZM224,128v80a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32h80a8,8,0,0,1,0,16H48V208H208V128a8,8,0,0,1,16,0Z"></path></svg></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Notes</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 48px;">
+              <span aria-hidden="true" style="position: absolute; left: 39.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <x-import component-from-global-scope="Raven.Icon" name="CaretDown"></x-import>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M32,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H40A8,8,0,0,1,32,64Zm8,72h72a8,8,0,0,0,0-16H40a8,8,0,0,0,0,16Zm88,48H40a8,8,0,0,0,0,16h88a8,8,0,0,0,0-16Zm109.66,13.66a8,8,0,0,1-11.32,0L206,177.36A40,40,0,1,1,217.36,166l20.3,20.3A8,8,0,0,1,237.66,197.66ZM184,168a24,24,0,1,0-24-24A24,24,0,0,0,184,168Z"></path></svg></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Findings</span>
+              <span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">2</span>
+            </div>
+            <div class="tree-row" aria-current="page" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 64px; background: #111111;">
+              <div style="position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: #c6ff00;"></div>
+              <span aria-hidden="true" style="position: absolute; left: 39.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span aria-hidden="true" style="position: absolute; left: 55.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><x-import component-from-global-scope="Raven.Icon" name="FileMagnifyingGlass"></x-import></span>
+              <span style="color: #ffffff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">SSRF in upload URL fetch</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 36px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 64px;">
+              <span aria-hidden="true" style="position: absolute; left: 39.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span aria-hidden="true" style="position: absolute; left: 55.5px; top: 0; bottom: 0; width: 1px; background: #2a2a2a;"></span>
+              <span></span>
+              <span aria-hidden="true" style="display: grid; place-items: center; width: 16px; height: 16px; color: #8a8a8a;"><x-import component-from-global-scope="Raven.Icon" name="FileMagnifyingGlass"></x-import></span>
+              <span style="color: #a8a8a8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">Sudo rule allows script edit</span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretRight"></x-import></span>
+              <span role="img" aria-label="Initial foothold" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M8 8V3A5 5 0 0 1 8 13Z"></path></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="display: flex; align-items: center; gap: 8px; min-width: 0;"><span style="color: #ffffff; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">web02</span><x-import component-from-global-scope="Raven.Chip" variant="accent" class-name="chip--sm">user</x-import></span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">10.10.11.51</span></span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretRight"></x-import></span>
+              <span role="img" aria-label="Information gathering" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="color: #ffffff; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">db01</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">10.10.11.60</span></span>
+              <span></span>
+            </div>
+<div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretRight"></x-import></span>
+              <span role="img" aria-label="Information gathering" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="color: #ffffff; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="sql-reporting-prod-replica-02">sql-reporting-prod-replica-02</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">10.10.11.75</span></span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretRight"></x-import></span>
+              <span role="img" aria-label="Information gathering" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="color: #ffffff; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">dc01</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">172.16.20.10</span></span>
+              <span></span>
+            </div>
+            <div class="tree-row" style="min-height: 44px; grid-template-columns: 16px 16px minmax(0, 1fr) max-content; padding-left: 32px; align-items: start; padding-top: 3px; padding-bottom: 3px;">
+              <span style="display: grid; place-items: center; height: 20px;"><x-import component-from-global-scope="Raven.Icon" name="CaretRight"></x-import></span>
+              <span role="img" aria-label="Information gathering" style="display: grid; place-items: center; width: 16px; height: 20px; color: #c4c4c4;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle></svg></span>
+              <span style="display: grid; min-width: 0;"><span style="color: #ffffff; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">app02</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #8a8a8a;">172.16.20.12</span></span>
+              <span></span>
+            </div>
+        </div>
+      </aside>
+
+      <!-- Work area: editor over terminal -->
+      <div style="display: grid; grid-template-rows: 40px minmax(0, 1fr) {{terminalHeight}}px; min-width: 0; min-height: 0;">
+
+        <!-- Editor tabs -->
+        <div role="tablist" aria-label="Open editors" style="display: grid; grid-auto-flow: column; justify-content: start; align-items: end; border-bottom: 1px solid #1f1f1f; padding-left: 4px; min-width: 0;">
+          <div class="tab" role="tab" aria-selected="false">
+            <span class="tab__label" title="Board">Board</span>
+            <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close tab" shortcut="⌘W"></x-import>
+          </div>
+          <div class="tab" role="tab" aria-selected="false">
+            <span class="tab__label" title="Log">Log</span>
+            <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close tab" shortcut="⌘W"></x-import>
+          </div>
+          <div class="tab" role="tab" aria-selected="false">
+            <span class="tab__label" title="Findings">Findings</span>
+            <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close tab" shortcut="⌘W"></x-import>
+          </div>
+          <div class="tab" role="tab" aria-selected="false">
+            <span class="tab__label" title="forge">forge</span>
+            <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close tab" shortcut="⌘W"></x-import>
+          </div>
+          <div class="tab" role="tab" aria-selected="true" style="color: #ffffff;">
+            <span class="tab__label" title="SSRF in upload URL fetch">SSRF in upload URL fetch</span>
+            <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close tab" shortcut="⌘W"></x-import>
+            <div style="position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; background: #c6ff00;"></div>
+          </div>
+        </div>
+
+        <!-- Editor: a finding in its own tab (FindingPage: FindingSplit, host context left, FindingEditor right) -->
+        <main aria-label="SSRF in upload URL fetch" style="display: grid; grid-template-rows: minmax(0, 1fr); padding: 24px 24px 0; overflow: hidden; min-height: 0; min-width: 0;">
+          <div class="fsp">
+            <section aria-label="Host context" class="fsp__col">
+              <div class="fsp__bar"><div role="tablist" aria-label="Finding context" class="fsp__tabs"><button class="htab" role="tab" aria-selected="true" title="Click an entry to add it as a step">Log<span class="mark"></span></button><button class="htab" role="tab" aria-selected="false" title="The affected host's facts">Facts</button><button class="htab" role="tab" aria-selected="false" title="Notes · N">Notes</button></div></div>
+              <div role="tabpanel" aria-label="Log" class="fsp__panel"><ul class="pk__list"><li class="pk"><button type="button" class="pk__row" aria-label="Full TCP scan with scripts and versions : add as a step"><time class="pk__time">13:40</time><span class="pk__title" title="Full TCP scan with scripts and versions">Full TCP scan with scripts and versions</span><span class="pk__step">+ step</span></button></li><li class="pk"><button type="button" class="pk__row" aria-label="Content discovery on forge.htb : add as a step"><time class="pk__time">13:52</time><span class="pk__title" title="Content discovery on forge.htb">Content discovery on forge.htb</span><span class="pk__step">+ step</span></button></li><li class="pk"><button type="button" class="pk__row" aria-label="Upload form fetches any URL, including 127.0.0.1, step 1"><time class="pk__time">14:05</time><span class="pk__title" title="Upload form fetches any URL, including 127.0.0.1">Upload form fetches any URL, including 127.0.0.1</span><span class="pk__step pk__step--added">step 1</span></button></li><li class="pk"><button type="button" class="pk__row" aria-label="POST /upload, step 2"><time class="pk__time">14:20</time><span class="pk__title" title="POST /upload">POST /upload</span><span class="pk__step pk__step--added">step 2</span></button></li><li class="pk"><button type="button" class="pk__row" aria-label="local.txt on forge : add as a step"><time class="pk__time">14:38</time><span class="pk__title" title="local.txt on forge">local.txt on forge</span><span class="pk__step">+ step</span></button></li><li class="pk"><button type="button" class="pk__row" aria-label="What can www-data run with sudo? : add as a step"><time class="pk__time">14:42</time><span class="pk__title" title="What can www-data run with sudo?">What can www-data run with sudo?</span><span class="pk__step">+ step</span></button></li></ul></div>
+            </section>
+            <div aria-hidden="true" class="fsp__rule"></div>
+            <section aria-label="Finding" class="fsp__col">
+              <header class="fsp__bar fe__head"><div class="fe__heading fe__heading--title"><input class="fe__title-input" aria-label="Title" value="SSRF in upload URL fetch" placeholder="Finding title"></div><span class="fe__acts"><x-import component-from-global-scope="Raven.Button" size="sm" variant="primary" title="Save (⌘↩)">Save</x-import><x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close"  shortcut="Esc"></x-import></span></header>
+              <form aria-label="Edit finding" class="fsp__panel fe__body">
+                <div class="fe__row3"><x-import component-from-global-scope="Raven.Field" label="Severity"><x-import component-from-global-scope="Raven.Select" default-value="high" options="{{optSeverity}}"></x-import></x-import><x-import component-from-global-scope="Raven.Field" label="Status"><x-import component-from-global-scope="Raven.Select" default-value="confirmed" options="{{optStatus}}"></x-import></x-import><div class="field fe__group"><span class="field-label" id="affected-hosts-label">Affected hosts</span><div class="combo control" role="combobox" aria-labelledby="affected-hosts-label" aria-expanded="false" aria-haspopup="listbox"><span class="combo-tag">forge<button type="button" class="combo-tag__x" aria-label="Remove forge"><x-import component-from-global-scope="Raven.Icon" name="X" size="12"></x-import></button></span><input class="combo-input" aria-label="Find a host" aria-autocomplete="list"></div></div></div>
+                <div role="group" aria-label="Affected services" class="fe__group"><span class="field-label">Affected services</span><ul class="sp__grid"><li class="sp__row"><label class="sp__pick"><input type="checkbox" class="sp__check" aria-label="21/tcp ftp"><span class="sp__port">21</span><span class="sp__id"><span class="sp__guess">ftp</span><span class="sp__state">filtered</span></span></label></li><li class="sp__row"><label class="sp__pick"><input type="checkbox" class="sp__check" aria-label="22/tcp ssh"><span class="sp__port">22</span><span class="sp__id"><span class="sp__conf">ssh <span class="sp__tick">✓</span></span></span></label></li><li class="sp__row"><label class="sp__pick"><input type="checkbox" class="sp__check" checked="checked" aria-label="80/tcp http Apache httpd 2.4.41"><span class="sp__port">80</span><span class="sp__id"><span class="sp__conf">http Apache httpd 2.4.41 <span class="sp__tick">✓</span></span></span></label></li></ul></div>
+                <div class="fe__group"><span class="field-label">References</span><ul class="fe__refs"><li class="fe__ref"><span class="fe__ref-text" title="CWE-918">CWE-918</span><span class="fe__acts"><span aria-hidden="true" class="fe__spacer"></span><x-import component-from-global-scope="Raven.IconButton" icon="X" label="Remove CWE-918" tone="destructive"></x-import></span></li><li class="fe__ref"><span class="fe__ref-text" title="https://portswigger.net/web-security/ssrf">https://portswigger.net/web-security/ssrf</span><span class="fe__acts"><x-import component-from-global-scope="Raven.IconButton" icon="Copy" label="Copy https://portswigger.net/web-security/ssrf"></x-import><x-import component-from-global-scope="Raven.IconButton" icon="X" label="Remove https://portswigger.net/web-security/ssrf" tone="destructive"></x-import></span></li></ul><div class="fe__add-ref"><x-import component-from-global-scope="Raven.Input" mono="mono" aria-label="Add reference" placeholder="CVE-2017-0144, EDB-42315 or a URL"></x-import><x-import component-from-global-scope="Raven.Button">Add</x-import></div></div>
+                <div class="fe__group"><x-import component-from-global-scope="Raven.Field" label="CVSS vector"><x-import component-from-global-scope="Raven.Input" mono="mono" default-value="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:N/A:N"></x-import></x-import><span class="fe__inline"><span class="fe__score">8.6</span><span>Suggested: high</span></span><x-import component-from-global-scope="Raven.Disclosure" label="CVSS builder" open="{{no}}" on-open-change="{{noop}}"><div></div></x-import></div>
+                <x-import component-from-global-scope="Raven.Field" label="Description"><x-import component-from-global-scope="Raven.Textarea" rows="4" default-value="The plugin upload form on forge.htb takes a URL and fetches it server-side with no allow list, so it reaches 127.0.0.1 and other internal addresses. The fetched body is saved as the uploaded file and served back."></x-import></x-import>
+                <x-import component-from-global-scope="Raven.Field" label="Impact"><x-import component-from-global-scope="Raven.Textarea" rows="3" default-value="An unauthenticated visitor can read services bound to localhost on forge, including the internal admin API on 127.0.0.1:80/admin."></x-import></x-import>
+                <x-import component-from-global-scope="Raven.Field" label="Remediation"><x-import component-from-global-scope="Raven.Textarea" rows="3" default-value="Fetch only from an allow list of external hosts, resolve and reject private, loopback and link-local addresses before connecting, and don&#x27;t follow redirects to them."></x-import></x-import>
+                <x-import component-from-global-scope="Raven.Field" label="Exploit notes"><x-import component-from-global-scope="Raven.Textarea" rows="4" mono="mono" default-value="curl -s -X POST http://forge.htb/upload -d &#x27;url=http://127.0.0.1/admin/&#x27;
+# returns /uploads/3f9c.txt with the admin page&#x27;s HTML"></x-import></x-import>
+                <div role="group" aria-label="Reproduction steps section" class="fe__group"><div class="fe__bar"><span class="field-label">Reproduction steps</span><span class="fe__acts"><x-import component-from-global-scope="Raven.Button" size="sm">Add screenshot</x-import><x-import component-from-global-scope="Raven.Button" size="sm">Add step</x-import></span></div><ol aria-label="Reproduction steps" class="st2__list"><li class="st2"><span class="st2__n">1</span><span class="st2__kind">Screenshot</span><button type="button" class="st2__title" aria-expanded="false" title="Upload form fetches any URL, including 127.0.0.1">Upload form fetches any URL, including 127.0.0.1</button><time class="st2__time">14:05</time><span class="fe__acts"><x-import component-from-global-scope="Raven.IconButton" icon="ArrowUp" label="Move up Upload form fetches any URL, including 127.0.0.1" disabled="disabled"></x-import><x-import component-from-global-scope="Raven.IconButton" icon="ArrowDown" label="Move down Upload form fetches any URL, including 127.0.0.1"></x-import><x-import component-from-global-scope="Raven.IconButton" icon="X" label="Remove step Upload form fetches any URL, including 127.0.0.1" tone="destructive"></x-import></span></li><li class="st2"><span class="st2__n">2</span><span class="st2__kind">HTTP</span><button type="button" class="st2__title" aria-expanded="false" title="POST /upload">POST /upload</button><time class="st2__time">14:20</time><span class="fe__acts"><x-import component-from-global-scope="Raven.IconButton" icon="ArrowUp" label="Move up POST /upload"></x-import><x-import component-from-global-scope="Raven.IconButton" icon="ArrowDown" label="Move down POST /upload" disabled="disabled"></x-import><x-import component-from-global-scope="Raven.IconButton" icon="X" label="Remove step POST /upload" tone="destructive"></x-import></span></li></ol></div>
+                <div class="fe__group"><div class="fe__bar"><span class="field-label">Files</span><x-import component-from-global-scope="Raven.Button" size="sm">Add file</x-import></div></div>
+                <div class="fe__group"><span class="field-label fe__inline">Lessons <x-import component-from-global-scope="Raven.Chip">Private</x-import></span><x-import component-from-global-scope="Raven.Textarea" rows="3" default-value=""></x-import><span class="fe__hint">Never included in an export or report.</span></div>
+              </form>
+            </section>
+          </div>
+        </main>
+
+        <!-- Terminal panel -->
+        <section aria-label="Terminal" style="display: grid; grid-template-rows: 36px minmax(0, 1fr); border-top: 1px solid #3a3a3a; min-height: 0; min-width: 0;">
+          <div style="display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-items: center; padding-right: 8px; border-bottom: 1px solid #1f1f1f;">
+            <div role="tablist" aria-label="Terminals" style="display: grid; grid-auto-flow: column; justify-content: start; align-items: center;">
+              <button class="term-tab" role="tab" aria-selected="true" style="color: #ffffff;">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3"></path><path d="M8 11h5"></path></svg>
+                <span>kali</span>
+                <span style="position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; background: #c6ff00;"></span>
+              </button>
+              <button class="term-tab" role="tab" aria-selected="false">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3"></path><path d="M8 11h5"></path></svg>
+                <span>nc 4444</span>
+              </button>
+              <button class="term-tab" role="tab" aria-selected="false">
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l3 3-3 3"></path><path d="M8 11h5"></path></svg>
+                <span>python3 8008</span>
+              </button>
+              <x-import component-from-global-scope="Raven.IconButton" icon="Plus" label="New terminal" shortcut="⌃⇧`"></x-import>
+            </div>
+            <div style="display: grid; grid-auto-flow: column; gap: 8px; align-items: center;">
+              <x-import component-from-global-scope="Raven.Toggle" class-name="toggle--sm" on="{{yes}}" on-change="{{noop}}"><x-import component-from-global-scope="Raven.Icon" name="Circle" weight="fill" size="12"></x-import>Session Capture</x-import>
+              <button class="icon-button" aria-label="Screenshot pane" title="Screenshot pane · ⌘⇧S"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M208,56H180.28L166.65,35.56A8,8,0,0,0,160,32H96a8,8,0,0,0-6.65,3.56L75.71,56H48A24,24,0,0,0,24,80V192a24,24,0,0,0,24,24H208a24,24,0,0,0,24-24V80A24,24,0,0,0,208,56Zm8,136a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V80a8,8,0,0,1,8-8H80a8,8,0,0,0,6.66-3.56L100.28,48h55.43l13.63,20.44A8,8,0,0,0,176,72h32a8,8,0,0,1,8,8ZM128,88a44,44,0,1,0,44,44A44.05,44.05,0,0,0,128,88Zm0,72a28,28,0,1,1,28-28A28,28,0,0,1,128,160Z"></path></svg></button>
+              <button class="icon-button" aria-label="Split pane"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 256 256" fill="currentColor"><path d="M200,40H56A16,16,0,0,0,40,56V200a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V56A16,16,0,0,0,200,40ZM56,56h64V200H56ZM200,200H136V56h64V200Z"></path></svg></button>
+              <x-import component-from-global-scope="Raven.IconButton" icon="Minus" label="Minimize terminal"></x-import>
+              <x-import component-from-global-scope="Raven.IconButton" icon="ArrowsOut" label="Maximize terminal" shortcut="⌃⇧M"></x-import>
+              <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Hide terminal" shortcut="⌃`"></x-import>
+            </div>
+          </div>
+
+          <div class="ws-split" style="display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0;">
+            <!-- Main shell pane -->
+            <div class="mono" style="display: grid; align-content: start; padding: 12px 0; font-size: 13px; line-height: 20px; color: #e8e8e8; overflow: auto; white-space: pre;">
+              <div style="padding: 0 16px;"><span style="color: #c4c4c4;">kali@kali</span> <span style="color: #a8a8a8;">~/forge</span> <span style="color: #ffffff;">$</span> nmap -sC -sV -p- 10.10.11.42</div>
+              <div style="padding: 0 16px; color: #a8a8a8;">Starting Nmap 7.94SVN</div>
+              <div style="padding: 0 16px;">PORT   STATE    SERVICE VERSION</div>
+              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>21/tcp filtered ftp</div>
+              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>22/tcp open     ssh     OpenSSH 8.2p1 Ubuntu 4ubuntu0.3</div>
+              <div style="padding: 0 16px; position: relative;"><span style="position: absolute; left: 8px; top: 4px; bottom: 4px; width: 2px; background: #c6ff00;"></span>80/tcp open     http    Apache httpd 2.4.41</div>
+              <div style="padding: 0 16px; color: #a8a8a8;">Nmap done: 1 IP address (1 host up) scanned in 41.20 seconds</div>
+              <div style="padding: 0 16px;"><span style="color: #c4c4c4;">kali@kali</span> <span style="color: #a8a8a8;">~/forge</span> <span style="color: #ffffff;">$</span> ffuf -u http://forge.htb/FUZZ -w <span style="color: #8a8a8a;">/usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt</span><span style="display: inline-block; width: 8px; height: 16px; vertical-align: -3px; background: #c6ff00;"></span></div>
+              <!-- Arsenal suggestion (new): a compact chip under the prompt; Insert types the path, X dismisses it. -->
+              <div class="sugg" style="display: grid; grid-template-columns: 12px max-content max-content 20px; gap: 8px; align-items: center; height: 28px; box-sizing: border-box; margin: 4px 16px; padding: 0 4px 0 10px; border: 1px solid #1f1f1f; border-radius: 6px; background: #0b0b0b; font-family: var(--font-ui); font-size: 13px; line-height: 18px; white-space: nowrap; justify-self: start;">
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 256 256" fill="currentColor" style="color: #8a8a8a;"><path d="M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z"></path></svg>
+                <span style="color: #a8a8a8;">Wordlist from Arsenal</span>
+                <button type="button" class="sugg__insert">Insert</button>
+                <button type="button" class="sugg__close" aria-label="Dismiss suggestion" title="Dismiss"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 256 256" fill="currentColor"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"></path></svg></button>
+              </div>
+            </div>
+
+            <!-- Split: listener pane -->
+            <div class="ws-split-side" style="display: grid; grid-template-rows: 32px minmax(0, 1fr); border-left: 1px solid #1f1f1f; min-height: 0;">
+              <div style="display: grid; grid-template-columns: minmax(0, 1fr) 28px; align-items: center; padding: 0 4px 0 12px; border-bottom: 1px solid #1f1f1f; font-size: 13px; line-height: 18px; color: #a8a8a8;">
+                <span>nc 4444</span>
+                <x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close pane" shortcut="⌘⇧W"></x-import>
+              </div>
+              <div class="mono" style="padding: 12px; font-size: 13px; line-height: 20px; color: #e8e8e8; white-space: pre-wrap; overflow: auto;"><span style="color: #c4c4c4;">kali@kali</span> <span style="color: #ffffff;">$</span> nc -lvnp 4444
+<span style="color: #a8a8a8;">listening on [any] 4444 ...</span></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Status bar -->
+    <footer style="display: grid; grid-template-columns: repeat(7, max-content) minmax(0, 1fr) max-content max-content; align-items: center; gap: 24px; padding: 0 8px 0 16px; border-top: 1px solid #1f1f1f; font-size: 13px; line-height: 18px; color: #a8a8a8; white-space: nowrap; overflow: hidden;">
+      <div style="display: grid; grid-template-columns: 16px max-content max-content 28px; gap: 8px; align-items: center;">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#c6ff00" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"><path d="M8 1.75 13.25 3.5v4c0 3.25-2.25 5.5-5.25 6.75C5 13 2.75 10.75 2.75 7.5v-4z"></path><path d="M5.75 8 7.25 9.5 10.25 6.5"></path></svg>
+        <span class="section-label">LHOST</span>
+        <span class="mono" style="color: #ffffff;">192.168.45.181</span>
+        <x-import component-from-global-scope="Raven.IconButton" icon="Copy" label="Copy LHOST" shortcut="⌘⇧L"></x-import>
+      </div>
+      <span>2 listeners</span>
+      <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Rooted</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #ffffff;">0/6</span></span>
+      <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Flags</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #ffffff;">2/6</span></span>
+      <button style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap; height: 28px; padding: 0 8px; margin: 0 -8px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit;"><span style="color: #e8e8e8;"><svg class="ic" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.353 0h1.368q4.19.218 8.144 1.616.217.077.216.309-.015 4.033-.002 12.102 0 .81-.093 1.173c-.217.845-.76 1.635-1.326 2.325q-.318.388-1.024 1.046-2.955 2.75-6.01 5.094-.183.14-.516.335h-.17q-.627-.42-.945-.673-3.992-3.184-5.442-4.459-1.348-1.185-2.169-2.611c-.369-.64-.466-1.287-.465-2.099q.01-6.048.002-12.218c0-.183.09-.264.261-.325Q7.145.227 11.352 0ZM7.474 7.864q0-.094.069-.031l2.797 2.516a.374.372 21.2 0 1 .122.276l-.006 4.333a.182.182 0 0 0 .183.184l2.524-.018a.11.11 89.8 0 0 .108-.11q-.007-2.201.01-4.461.002-.173.146-.29 1.397-1.145 2.946-2.393.068-.055.068.032v10.881q0 .092.063.024.794-.865 1.628-1.838.71-.83.984-1.87.26-.989.262-1.997.007-4.754.009-9.768a.136.136 0 0 0-.137-.136q-1.15.004-2.424 0c-.287-.002-.441-.022-.619.149Q14.16 5.317 11.982 7.4a.046.046 0 0 1-.062 0Q9.782 5.437 7.769 3.525c-.234-.222-.515-.381-.843-.373q-1.09.026-2.33.005-.184-.004-.184.18-.003 4.54.005 9.032.002.536.036 1.027c.076 1.093.2 2.126.803 3.021.574.852 1.329 1.656 2.126 2.405q.023.022.054.026.04.006.04-.034z"></path></svg></span><span class="section-label">Metasploit</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #c4c4c4;">unused</span></button>
+      <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Threads</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #ffffff;">3</span></span>
+      <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Cleanup</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #ffffff;">1</span></span>
+      <span></span>
+      <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Timebox</span><button class="icon-button" aria-label="Pause timebox" style="margin: 0 -4px;"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M200,32H160a16,16,0,0,0-16,16V208a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V48A16,16,0,0,0,200,32Zm0,176H160V48h40ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Zm0,176H56V48H96Z"></path></svg></button><svg role="img" aria-label="12% of 24 hours used" width="16" height="16" viewBox="0 0 16 16" style="display: block; transform: rotate(-90deg);"><circle cx="8" cy="8" r="6" fill="none" stroke="#2a2a2a" stroke-width="2"></circle><circle cx="8" cy="8" r="6" fill="none" stroke="#c6ff00" stroke-width="2" stroke-dasharray="4.52 37.7"></circle></svg><span class="mono" style="font-size: 13px; line-height: 18px; color: #c6ff00;">21h 14m left</span></span>
+      <!-- Notifications (new): Bell, filled in --accent while anything is unread. -->
+      <button class="icon-button" aria-label="Notifications, 1 unread" title="Notifications" style="margin: 0 -4px 0 -8px; color: #c6ff00;"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" style="color: inherit;"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216Z"></path></svg></button>
+    </footer>
+  </div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"frameRadius":{"editor":"enum","options":[8,12,16,20],"default":16,"section":"Frame"},"terminalHeight":{"editor":"range","min":200,"max":520,"step":4,"unit":"px","default":360,"section":"Frame"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      noop: () => {},
+      optHost: [{ value: "all", label: "All" }, { value: "forge", label: "forge" }, { value: "web02", label: "web02" }, { value: "db01", label: "db01" }, { value: "none", label: "No host" }],
+      optKind: [{ value: "all", label: "All" }, { value: "command", label: "Command" }, { value: "screenshot", label: "Screenshot" }, { value: "http", label: "HTTP" }, { value: "note", label: "Other" }, { value: "flag", label: "Flag" }],
+      optRanon: [{ value: "all", label: "All" }, { value: "kali", label: "kali" }],
+      optSeverity: [{ value: "none", label: "Unrated" }, { value: "critical", label: "critical" }, { value: "high", label: "high" }, { value: "medium", label: "medium" }, { value: "low", label: "low" }, { value: "info", label: "info" }],
+      optStatus: [{ value: "draft", label: "draft" }, { value: "confirmed", label: "confirmed" }, { value: "reported", label: "reported" }],
+      no: false,
+      yes: true,
+      frameRadius: this.props.frameRadius ?? 16,
+      terminalHeight: this.props.terminalHeight ?? 360
+    };
+  }
+}
+</script>
+</body>
+</html>

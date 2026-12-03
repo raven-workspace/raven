@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spec 4: Engagements view</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="raven-tokens.css">
+<link rel="stylesheet" href="ds/raven/components/bundle.css">
+<script src="ds/raven/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#000}
+a{color:#e8e8e8}a:hover{color:#ffffff}
+.mono{font-family:var(--font-mono);font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
+.ic{display:block;flex-shrink:0}
+.sp{display:grid;gap:32px;align-content:start;box-sizing:border-box;padding:48px 56px;background:#000;color:#e8e8e8;font-family:var(--font-ui);font-size:14px;line-height:20px}
+.sp h1{margin:0;font-size:20px;line-height:28px;font-weight:600;color:#fff}
+.sp h2{margin:0;font-size:15px;line-height:22px;font-weight:600;color:#fff}
+.sp p{margin:0}
+.lede{color:#c4c4c4;max-width:96ch}
+.sec{display:grid;gap:16px;padding-top:24px;border-top:1px solid #1f1f1f}
+.sec__head{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:12px;align-items:baseline}
+.num{font-family:var(--font-mono);font-size:13px;line-height:18px;color:#a8a8a8}
+.tbl{display:grid;border-top:1px solid #1f1f1f}
+.tr{display:grid;gap:16px;align-items:start;padding:8px 0;border-bottom:1px solid #1f1f1f}
+.th{font-size:12px;line-height:16px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#a8a8a8;padding:8px 0}
+.code{font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#e8e8e8}
+.meta{font-size:13px;line-height:18px;color:#c4c4c4}
+.faint{color:#8a8a8a}
+.tag{display:inline-block;height:22px;padding:0 8px;border:1px solid #3a3a3a;border-radius:9999px;font-size:12px;line-height:20px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#e8e8e8;white-space:nowrap;box-sizing:border-box}
+.tag--new{border-color:#c6ff00;color:#c6ff00}
+.tag--ask{border-color:#e0a030;color:#e0a030}
+.pre{margin:0;padding:12px 16px;border:1px solid #1f1f1f;border-radius:6px;background:#0b0b0b;font-family:var(--font-mono);font-variant-ligatures:none;font-size:13px;line-height:20px;color:#e8e8e8;white-space:pre;overflow:hidden}
+.c-dim{color:#8a8a8a}.c-acc{color:#c6ff00}
+.box{position:absolute;box-sizing:border-box;border:1px solid #3a3a3a;border-radius:4px;display:grid;place-items:center;font-size:13px;line-height:18px;color:#c4c4c4}
+.dim{position:absolute;font-family:var(--font-mono);font-size:13px;line-height:18px;color:#c6ff00;white-space:nowrap}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
+.list{margin:0;padding-left:24px;display:grid;gap:8px}
+.swatch{width:16px;height:16px;border-radius:4px;border:1px solid #3a3a3a;box-sizing:border-box}
+</style>
+</helmet>
+<div class="sp" style="width: 1440px; min-height: 2300px;">
+  <header style="display: grid; gap: 8px;">
+    <span class="num">SPEC 4 OF 6</span>
+    <h1>Engagements view</h1>
+    <p class="lede">What Raven shows when no engagement is open: pick up the last one, open another, or start a new one. Built from develop's Dashboard (ActiveCard, PastTable, EngagementDialog at <span class="code">81398b6</span>); rows tagged <span class="tag tag--new">new</span> are additions. Artboards: Engagements, Engagements first run, and the two Archive and close-out boards.</p>
+  </header>
+  <section class="sec">
+    <div class="sec__head"><span class="num">4.1</span><h2>Window at home</h2></div>
+    <div class="tbl">
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Route</span><span class="meta">The index route (<span class="code">/</span>) in the workspace shell, shown whenever no engagement is open: at launch after unlock, and after leaving an engagement. It replaces today's full-window Dashboard; its data and components are the same (Dashboard, ActiveCard, PastTable).</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Window <span class="tag tag--new">new</span></span><span class="meta">The engagement window minus the Explorer, terminal and status bar: chrome bar 38, then grid <span class="code">56px minmax(0, 1fr)</span>: the rail, and the page in the same curved frame (1px <span class="code">--line</span>, <span class="code">--radius-frame</span> 16, 8px gutter right and bottom). Like VS Code's Welcome page, the shell stays put and only the work area changes.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Chrome bar</span><span class="meta">Controls track, empty picker track (no Engagement or Target picker), search, empty actions track (no Build report). As ChromeBar does today outside an engagement.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Rail <span class="tag tag--new">new</span></span><span class="meta">Shown, with no active marker. Engagement items are disabled until an engagement is open: Explorer, Terminals, Board, Log, Credentials, Findings, Network, Engagement checklist, Field notes. Disabled icons are <span class="code">--line-strong</span>, no hover, <span class="code">cursor: not-allowed</span>, tooltip "&lt;item&gt;: open an engagement first", and their number keys do nothing. Still live: the Raven mark (this view), Arsenal and Manual (their full pages, <span class="code">/arsenal</span> and <span class="code">/manual</span>), Shortcuts (?), Lock (⌘L) and Settings (⌘,), so the vault can be locked and Settings reached from here.</span></div>
+    </div>
+  </section>
+  <section class="sec">
+    <div class="sec__head"><span class="num">4.2</span><h2>Page</h2></div>
+    <div class="tbl">
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Column</span><span class="meta"><span class="code">DASHBOARD_COLUMN</span>: max 1120, inset 32, centred in the frame; padding 24 top, 32 bottom; sections 24 apart. The frame scrolls, not the window.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Header</span><span class="meta">"Engagements" in <span class="code">title</span> <span class="code">--fg</span>; at the end <span class="code">Button size="md"</span> "New engagement" with inline Kbd ⌘N. Ghost while Resume shows (one primary per view: Resume is it), primary when there is no Resume.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Order</span><span class="meta">Resume, Active, Past. A section label (<span class="code">label</span> type, <span class="code">--muted</span>, uppercase) over each. Past keeps today's 1px <span class="code">--line</span> rule and 32px above it.</span></div>
+    </div>
+  </section>
+  <section class="sec">
+    <div class="sec__head"><span class="num">4.3</span><h2>Resume</h2></div>
+    <div class="tbl">
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Which <span class="tag tag--new">new</span></span><span class="meta">The active engagement with the latest <span class="code">lastActivityAt</span>. No Resume section when no active engagement has any activity. That engagement is not repeated in Active.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Box</span><span class="meta">Grid <span class="code">minmax(0, 1fr) 300px max-content</span>, gap 32 (the last track holds Resume and the actions button, 16 apart), centred rows, padding 20 24, 1px <span class="code">--line-2</span>, <span class="code">--radius</span> 8, <span class="code">--surface</span> (lifted one step from the cards).</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Left</span><span class="meta">Name in <span class="code">title</span> <span class="code">--fg</span>, truncating. Under it in <span class="code">meta</span> <span class="code">--muted-2</span>, 16 apart: the kind, then the client or sub-label as on the card, then "Left off on" + the label of the tab that opening it will show (the tab <span class="code">useEditorTabsStore.restore</span> returns, labelled as Spec 2, 2.1: "forge", "Notes: forge", a finding's title) in <span class="code">--fg-2</span>, then "Last activity" + <span class="code">relativeTime</span> in code type.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Middle</span><span class="meta">The card's progress in one column: the timebox line and <span class="code">TimeBar</span> for a timed exam sim, else dates and scope; then Rooted, Flags, Threads, Cleanup as on the card. No host pips here.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Resume</span><span class="meta">Primary <span class="code">Button size="md"</span> "Resume" with inline Kbd ↩. Opens <span class="code">/e/:id</span>; tab restore puts the last tab in view (WorkspaceShell <span class="code">useTabRouting</span>). ↩ does the same when focus is on the page itself, not in search or on another control. The whole box is not a link; only the button is. Then, 16 to its right, the actions button <span class="tag tag--new">new</span>: the same <span class="code">DotsThree</span> IconButton ("Actions for OSCP exam sim 2") and menu as an active card (4.6), always shown. It is how this engagement is edited, duplicated or archived, since it isn't repeated in Active.</span></div>
+    </div>
+  </section>
+  <section class="sec">
+    <div class="sec__head"><span class="num">4.4</span><h2>Active</h2></div>
+    <div class="tbl">
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Grid</span><span class="meta">Today's <span class="code">dashboard__cards</span>: <span class="code">repeat(auto-fill, minmax(320px, 1fr))</span>, gap 12, each card five subgrid rows. Cards unchanged (ActiveCard): name, about, timebox or dates and scope, progress, last activity.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Actions <span class="tag tag--new">new</span></span><span class="meta">The name row becomes <span class="code">minmax(0, 1fr) 28px</span>: name, then an <span class="code">IconButton</span> <span class="code">DotsThree</span> "Actions for &lt;name&gt;", hidden until the card is hovered or has focus within (drawn on Dante, hovered). It opens the actions menu (4.6). A button can't sit inside a link, so the card stops being one <span class="code">Link</span>: it becomes a <span class="code">div</span>, the name is the link, and the link's <span class="code">::after</span> covers the card so a click anywhere still opens it; the button sits above that layer.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Empty</span><span class="meta">Only the Resume engagement active: "Nothing else active." in <span class="code">meta</span> <span class="code">--muted</span>. None active: today's note.</span></div>
+    </div>
+  </section>
+  <section class="sec">
+    <div class="sec__head"><span class="num">4.5</span><h2>Past</h2></div>
+    <div class="tbl">
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Table <span class="tag tag--new">new</span></span><span class="meta">Today's PastTable and search ("Search name or client", 16rem), unchanged, plus a sixth column 40px wide, header visually hidden ("Actions"): the same <span class="code">DotsThree</span> IconButton, shown on row hover or focus within (drawn on Wreath). Widths become 31 / 12 / 19 / 25 / rest / 40px.</span></div>
+    </div>
+  </section>
+  <section class="sec">
+    <div class="sec__head"><span class="num">4.6</span><h2>Actions menu</h2></div>
+    <div class="tbl">
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Menu <span class="tag tag--new">new</span></span><span class="meta">Opens under its button, right edges aligned: <span class="code">--surface</span>, 1px <span class="code">--line-2</span>, radius 8, <span class="code">--shadow-popover</span>, 4px padding, 220 wide; items 32 tall, grid <span class="code">16px minmax(0, 1fr) max-content</span>, icon in <span class="code">--muted</span>, label in <span class="code">body</span> <span class="code">--fg-2</span>, hovered or focused item <span class="code">--surface-hi</span>. Same look as the Explorer's Add menu (Spec 1, 1.4).</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Items <span class="tag tag--new">new</span></span><span class="meta">Open ↩. Edit… opens EngagementDialog on that engagement, as the engagement header's edit does. <b style="color: #ffffff;">Duplicate as new…</b> opens EngagementDialog to create, filled from that engagement: kind, client, sub-label, scope and timebox length; the name is "&lt;name&gt; copy", selected. Nothing else is copied: no hosts, log, notes, findings or credentials. For retakes ("OSCP exam sim 3"). Then a separator and Archive (active) or Unarchive (past), which follow the engagement header's rules: archiving an engagement whose folder has files in it opens the close-out prompt (4.9); with an empty or missing folder it archives without asking; unarchiving never asks.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Keys</span><span class="meta">↑↓ move, ↩ picks, Esc closes and returns focus to the button. Drawn below on an active card.</span></div>
+    </div>
+    <div style="display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; padding-top: 8px;"><span class="meta faint">Actions menu, active card</span><div style="display: grid; width: 220px; padding: 4px; border: 1px solid #2a2a2a; border-radius: 8px; background: #0b0b0b; box-shadow: var(--shadow-popover);"><div style="display: grid; grid-template-columns: 16px minmax(0, 1fr) max-content; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 4px; color: #e8e8e8;"><span style="display: grid; place-items: center; color: #a8a8a8;"><span></span></span><span>Open</span><x-import component-from-global-scope="Raven.Kbd" variant="inline">↩</x-import></div><div style="display: grid; grid-template-columns: 16px minmax(0, 1fr) max-content; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 4px; color: #e8e8e8; background: #111111;"><span style="display: grid; place-items: center; color: #a8a8a8;"><x-import component-from-global-scope="Raven.Icon" name="PencilSimple"></x-import></span><span>Edit…</span><span></span></div><div style="display: grid; grid-template-columns: 16px minmax(0, 1fr) max-content; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 4px; color: #e8e8e8;"><span style="display: grid; place-items: center; color: #a8a8a8;"><x-import component-from-global-scope="Raven.Icon" name="Copy"></x-import></span><span>Duplicate as new…</span><span></span></div><div style="height: 1px; margin: 4px 0; background: #2a2a2a;"></div><div style="display: grid; grid-template-columns: 16px minmax(0, 1fr) max-content; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 4px; color: #e8e8e8;"><span style="display: grid; place-items: center; color: #a8a8a8;"><x-import component-from-global-scope="Raven.Icon" name="Archive"></x-import></span><span>Archive</span><span></span></div></div></div>
+  </section>
+  <section class="sec">
+    <div class="sec__head"><span class="num">4.7</span><h2>First run</h2></div>
+    <div class="tbl">
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>When</span><span class="meta">No engagements at all (active or past). Replaces the Dashboard's EmptyState; the rail is the same as 4.1.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Content <span class="tag tag--new">new</span></span><span class="meta">Centred in the frame, max 420 wide, gap 16, text centred: <span class="code">Wordmark</span> 40 tall; 16 more space; "No engagements yet" in <span class="code">title</span> <span class="code">--fg</span>; the EmptyState body in <span class="code">body</span> <span class="code">--muted-2</span> ("An engagement holds one exam sim, lab or client job: its scope, hosts, log and findings."); 8 more space; two <span class="code">size="md"</span> buttons 8 apart: primary "New engagement ⌘N" and ghost "Open the Manual" (opens <span class="code">/manual</span>).</span></div>
+    </div>
+  </section>
+  <section class="sec">
+    <div class="sec__head"><span class="num">4.8</span><h2>Keys</h2></div>
+    <div class="tbl">
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>⌘N</span><span class="meta">New engagement (unchanged; outside an engagement ⌘N is New engagement, inside it is Add host).</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>↩ <span class="tag tag--new">new</span></span><span class="meta">Resume, when the page itself has focus.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>⌘L, ⌘, <span class="tag tag--new">new</span></span><span class="meta">Lock and Settings from the rail, now reachable here.</span></div>
+    </div>
+  </section>
+  <section class="sec">
+    <div class="sec__head"><span class="num">4.9</span><h2>Archive and close-out</h2></div>
+    <div class="tbl">
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>From</span><span class="meta">Archive in the actions menu (4.6), on an active card or Resume's engagement, and only there <span class="tag tag--new">new</span>: nothing inside an engagement archives it (develop's engagement header had an Archive button; the workspace has no such header, and none of its pickers, menus or Explorer rows gets one), so it can't be clicked by accident mid-work. Raven reads the close-out plan first: a folder with files opens the prompt, anything else archives at once. Develop's RAV-119, terminal.md SR-6 (Close-out).</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Prompt</span><span class="meta">Artboard "Archive: close-out prompt". Develop's <span class="code">CloseOutDialog</span>, a <span class="code">Dialog</span> at <span class="code">lg</span> (560, 8vh from the top): title "Archive Northwind external". Body, parts 12 apart: the question in <span class="code">body</span> <span class="code">--fg</span> ("Move 138 files (64.2 MB) into the vault and delete the folder?"); the folder's path in <span class="code">code</span> (tooltip: the full path); the note in <span class="code">meta</span> <span class="code">--muted</span> ("The files are stored encrypted in the vault, and you can export them again from Edit engagement. Keep the folder archives the engagement and leaves the folder as it is."). Over 1 GB in all adds "That's over 1 GB: moving it takes a while, and the vault grows by as much." in <span class="code">--warn</span>.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>What won't move</span><span class="meta">In <span class="code">--warn</span>: "This stays out of the vault, and Move and delete deletes it with the folder:" (or "These N stay…"), then a bordered list (1px <span class="code">--line</span>, radius 8, rows padding 4 8, 1px between, at most 12rem then it scrolls): the path in <span class="code">code</span> (truncates), and at the right why, in <span class="code">meta</span> <span class="code">--muted</span>: "412 MB, over 200 MB", "not a file", "name Raven can't store". A path already stored by an earlier close-out gets its own list ("Already stored in the vault from an earlier close-out, and Raven never replaces a stored file. Move it out of the folder first, or keep the folder:") and blocks Move and delete.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Open sessions <span class="tag tag--new">new</span></span><span class="meta">While any of the engagement's terminal sessions is open, Move and delete is disabled and the prompt says "Close the engagement's 2 open terminal sessions first. Raven won't move files a running tool may still be writing." (develop reads "Close this engagement's open terminal 2 sessions first."). Under it, new: the sessions themselves, in the same bordered list, name in <span class="code">code</span> and state in <span class="code">meta</span> <span class="code">--muted</span> ("idle", "running, 1h 12m"), so you know which ones to close (they live in another engagement's terminal panel). Raven looks again every 2 seconds; closing the last enables Move and delete without reopening.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Footer</span><span class="meta">Develop's: Cancel, Keep the folder (archives, folder untouched), Move and delete (<span class="code">danger</span>, "Moving…" while it runs). Nothing closes the prompt while a move runs. A failure keeps the prompt open with which file and step failed, in <span class="code">--warn</span>, and the folder as it was. If everything is stored but the folder can't be deleted afterwards, the engagement is archived and a message says the folder is still there.</span></div>
+      <div class="tr" style="grid-template-columns: 220px minmax(0, 1fr);"><span>Afterwards</span><span class="meta">Artboard "Archived: stored files in Edit engagement", OSCP exam sim 1 opened with Edit… from Past. Develop's <span class="code">EngagementDialog</span> (lg), its body scrolled to the end: Engagement folder ("~/Raven.noindex/OSCP exam sim 1" in <span class="code">code</span> <span class="code">--muted</span>, no Reveal, "It isn't on disk now. Raven makes it again when the engagement's next terminal opens.", then "Unencrypted: files here aren't protected by the vault."), then Stored files: label, "41 files, 18.6 MB" in <span class="code">meta</span> <span class="code">--muted</span>, Export all… (<span class="code">sm</span>) at the right; "Moved from the engagement folder when it was archived. Stored encrypted in the vault."; and a bordered list (at most 16rem, then it scrolls) of path in <span class="code">code</span>, size or "link to …" in <span class="code">meta</span>, and an Export button (<span class="code">DownloadSimple</span>). Exports go to a folder you pick, never overwrite, and report what they wrote or skipped under the list. Unchanged from develop.</span></div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2300}}'>
+class Component extends DCLogic { renderVals() { return {}; } }
+</script>
+</body>
+</html>

@@ -61,6 +61,7 @@ rounded:
   sm: "6px"
   md: "8px"
   full: "9999px"
+  frame: "16px"
 spacing:
   "1": "4px"
   "2": "8px"
@@ -138,7 +139,7 @@ The Manual is the one reading surface, and it adds two reading roles that nothin
 | Role | Size / line | Weight | Font | Use |
 |---|---|---|---|---|
 | title | 20 / 28 | 600 | UI | Page and entity titles (engagement, host, settings page) |
-| heading | 15 / 22 | 600 | UI | Section, panel and drawer headings; a finding title in the editor |
+| heading | 15 / 22 | 600 | UI | Section and panel headings; a finding title in the editor |
 | body | 14 / 20 | 400–500 | UI | The default: rows, buttons, inputs, menu items, table cells |
 | code | 13 / 20 | 400 | Mono | Commands, IPs, hashes, identifiers, timestamps, payloads |
 | meta | 13 / 18 | 400 | UI | Helper text, secondary row lines, hint labels, warnings, empty-state text, field labels |
@@ -148,7 +149,7 @@ The Manual is the one reading surface, and it adds two reading roles that nothin
 
 ### Named Rules
 
-- **The floor.** Nothing is below 12px. Only `text-label`, `Chip` and `Kbd` use 12px. Anything read as a sentence, a value or a warning is at least 13px.
+- **The floor.** Nothing is below 12px, except what the artboards draw on purpose: the small chip, `chip--sm` (18 tall, 11px type), for access chips in the Explorer, on Board cards and on Network nodes (design spec §1.4, §2.6, §5.2; owner decision, RAV-249), and the Credentials matrix's host IP in mono 11/16 (§2.9). Only `text-label`, `Chip`, `Kbd` and the report evidence column's output line (mono 12/18, §5.7) use 12px. Anything else read as a sentence, a value or a warning is at least 13px.
 - **No arbitrary sizes.** In `src/features/**` and `src/ui/**` a font size comes only from a type role (`@include type(<role>)`, or `var(--text-<role>)`): no literal `font-size`, and no `font` shorthand.
 - **Warnings are never smaller than what they warn about.** Guard and warning lines are `text-meta` in `--warn`.
 - **Uppercase is for sections, not fields.** A form field's label is `text-meta` in sentence case ("Timebox start"), in `--muted-2`. Uppercase `text-label` is only for section headings, so a field label and a section heading never look alike.
@@ -216,15 +217,16 @@ A section view fits its primary job in one viewport at 900×800, and the whole p
 
 Motion only explains a change: what opened, which tab is now selected. It is short, and nothing loops or performs (the lock screen is the one exception). The values live in `src/ui/motion.ts`.
 
-- **Tabs.** The selected tab's mark is drawn once per tab list by `TabMarker` and glides to the new tab in 180ms (`cubic-bezier(0.16, 1, 0.3, 1)`): the surface and underline, the Payloads ring, the Arsenal category wash. Resizes move it without a glide. The new panel fades in over 120ms, opacity only, never moving. Shared `TabsContent` does this; a hand-rolled panel uses `usePanelFade`.
-- **Sidebar.** The current section or host is lit by one `TabMarker` for the whole sidebar (`--surface-hi` and the accent bar). It slides to the new item in 180ms, between sections and hosts alike, on the rail too. The links draw no active background of their own.
+- **Tabs.** The selected tab's mark is drawn once per tab list by `TabMarker` and glides to the new tab in 180ms (`cubic-bezier(0.16, 1, 0.3, 1)`): the 2px accent underline (on the report's tab rows, with `--surface-hi`; design spec §5.7). Resizes move it without a glide. The new panel fades in over 120ms, opacity only, never moving. Shared `TabsContent` does this; a hand-rolled panel uses `usePanelFade`.
+- **Rail.** The current view is marked by a 2px accent bar at the slot's left edge, with no background, and the bar glides to the new item in 180ms (design spec §1.2, §3.3). Reduced motion: it jumps.
 - **Expand and collapse.** Content under a disclosure goes in `Collapse`: height and opacity open in 200ms and close in 150ms, and the parent's gap is part of the motion, so the rows below slide instead of jumping. While closing it is inert. Padding goes on `contentClassName`, not the wrapper.
 - **Carets.** One right caret that turns 90° in 150ms (`DisclosureCaret`, or `CARET_TURN` on an `IconButton`). Never two icons swapped.
-- **Drawers** (Arsenal `A`, Payloads `P`, Notes `N`, the host's stuck view `H`): slide 16px in from the right edge while fading (180ms), and back out on close (120ms), inert while leaving (`useDrawerPresence`). Going full screen slides the drawer out over the page. Notes and the stuck view share the right edge, so opening one slides the other out as it comes in.
+- **Arsenal, Payloads, the Manual and Notes are editor tabs, not drawers,** and Stuck? is a work tab on the host page (design spec §2.2, §2.8, §5.3–§5.5). The report's evidence column still becomes a drawer under 1200px (design spec §5.7).
+- **Terminal show and hide:** `Collapse` values, 200ms open and 150ms close; reduced motion, a 120ms fade (design spec §3.3).
 - **Dialogs, ⌘K search included:** the backdrop fades (140ms) and the panel settles from 98% scale, growing from its top edge (160ms); closing takes 100ms. CSS classes `raven-overlay` and `raven-dialog`.
-- **Full pages** (Arsenal, Manual, Payloads, Settings): the content under the title bar fades in when you arrive (`raven-page`, 140ms). The title bar never moves.
-- **New content in a pane that stays** (a Manual note, an Arsenal drawer card or category, a Payloads generator): a 120ms fade (`useFadeOnChange`). Never keyed to typing or arrow keys: search results and the full-screen Arsenal's arrowed reading pane change instantly.
-- **Not animated:** menus and pickers (they already have their own), the sidebar, content that swaps in place (Full checklist), and anything a keystroke repeats many times a minute.
+- **Settings** opens as an overlay over the window with the dialog motion, so the engagement underneath keeps its state (design spec §6.1). The chrome bar never moves.
+- **New content in a pane that stays** (a Manual note, an Arsenal card, a Payloads generator): a 120ms fade (`useFadeOnChange`). Never keyed to typing or arrow keys: search results and a card reached with the arrow keys change instantly.
+- **Not animated:** menus and pickers (they already have their own), the Explorer's selection, content that swaps in place (Full checklist), and anything a keystroke repeats many times a minute.
 - **Reduced motion.** No glide, slide, scale or height change. Opened content, new panels, pages and dialogs still fade in (120–140ms); sections and drawers close at once.
 
 ## The lock screen
@@ -241,7 +243,7 @@ The lock screen (and the one-time setup screen, which shares it) is the one plac
 
 ## Shapes
 
-- Radius 6px for controls, 8px for panels, dialogs and cards, and full for chips.
+- Radius 6px for controls, 8px for panels, dialogs and cards, and full for chips. `--radius-frame` (16px) is the workspace frame's and nothing else's; the Settings overlay borrows it (design spec §1.1, §6.1).
 - Borders are 1px.
 
 ## Components
@@ -278,27 +280,28 @@ All shared pieces live in `src/ui`. Feature code composes them and doesn't hand-
 ### Destructive actions
 
 - In rows, Delete is a neutral `Trash` icon in `--muted`. It turns `--warn` only on hover or focus, and in its confirm dialog.
-- Entity-level Delete (engagement, host) lives in the Edit dialog, not in a persistent header. Archive can stay in the header.
+- Entity-level Delete (engagement, host) lives in the Edit dialog, not in a persistent header.
+- Archive lives only in the Engagements view's actions menu. Nothing inside an engagement archives it (design spec §4.6, §4.9).
 - Every destructive action keeps its confirmation, plus undo where it's cheap.
 - One treatment app-wide.
 
-### Hint line
+### Key hints
 
-One `HintLine` component; feature code never builds hint strings.
-
-- Each hint is a unit, `[Kbd] label`, with 6px between the key and the label, `nowrap`, and the label in `text-meta` `--muted-2`.
-- Hints are separated by 24px of space: no middots, bullets or dividers.
-- A single line that never wraps. Each hint has a priority. When the container is too narrow, the lowest-priority hints drop out, and a final `?` hint opens the full list.
-- At most 5 hints visible. The primary action comes first and Esc/close last.
-- **Kbd:** 20px tall, at least 20px wide, 12px Ioskeley Mono Term, `--fg-2` on `--surface`, with a `--line-strong` border.
-  - Modifier and arrow keys are symbols (⌘ ⌥ ⇧ ↵ ⇥ → ←). In a key hint, Shift is drawn as Phosphor's `ArrowFatUp` (`KeyText`, `src/ui`), 1em square, and read to screen readers as ⇧; the design spec's 󰜷 is overridden (RAV-184).
+- **Keys live in the Shortcuts popover and in tooltips.** Every key goes in the Shortcuts popover (`usePageShortcuts`, `useSurfaceShortcuts`), and in its control's tooltip where the control has one (a control with a visible label has none; see Buttons). No workspace page, palette or reference tab draws a hint line (design spec §3.1, §5.3, §6.3, §6.6).
+- **Shortcuts popover:** keys in a 64px column so labels line up, each a `Kbd` cap; columns 32 apart and groups 16 apart: the page's own group, surface groups, Terminal, then Everywhere (design spec §6.6).
+- **Kbd:** 20px tall, at least 20px wide, 12px Ioskeley Mono Term, `--fg-2` on `--surface`, with a `--line-strong` border. Inside a bordered control (a button, the chrome bar's search field) it is `Kbd variant="inline"`, with no border or fill.
+  - Modifier and arrow keys are symbols (⌘ ⌥ ⇧ ↵ ⇥ → ←). Shift is always Phosphor's `ArrowFatUp` (`KeyText`, `src/ui`), 1em square, and read to screen readers as ⇧ (RAV-184). Text that can't hold an icon (a native `title`, an `aria-label`) keeps ⇧.
   - Named keys are words in Title case (`Esc`, `Tab`, `Space`).
   - A range is one cap: `⌥1–6`.
-- Shortcuts also live in the tooltips of the controls they trigger, so hint lines stay short.
+
+### Notifications
+
+- **Notices are toasts above the Bell** at the status bar's right end (design spec §1.5, cell 10): the capture, screenshot and proof notices among them. A toast shows for 5s, held while hovered or focused, then goes into Notifications unread; the Bell keeps the three most recent. A toast sits over the window's bottom-right, never over the terminal's newest lines at the left, never over the output, and never resizes a session (design spec §1.5, §2.3).
+- An IP-missing proof warning stays until Retake or Dismiss, and keeps its amber icon in the list.
 
 ### Dialogs and overlays
 
-- Every dialog, drawer and overlay has a close `IconButton` with an `X` icon in its top-right corner, with "Close · Esc" in the tooltip. There is no "esc" key-cap button.
+- Every dialog and overlay has a close `IconButton` with an `X` icon in its top-right corner, with "Close · Esc" in the tooltip. There is no "esc" key-cap button. The search palette is the exception: it drops from the chrome bar's search field with no header, and Esc closes it (design spec §6.3).
 - Esc always closes the topmost overlay.
 - Footer buttons are text: secondary on the left, primary on the right.
 
@@ -317,8 +320,8 @@ Each table declares its column policy; automatic layout never decides.
 | Number / time | `max-content` | `tabular-nums` |
 
 - Header text is `text-label` and never wraps. A column is never narrower than its header.
-- When its pane is narrow, a table drops its lowest-priority columns, in an order declared per table, or switches to a stacked list. It never squeezes every column. Drops use container queries on the pane, not the window, because the sidebar makes the pane narrower than the window.
-- **Master–detail dock** (Credentials): selecting a row docks its detail below the list; the dock's height is stable across selections, it folds to its header, and the selected item's secret and actions appear only there.
+- When its pane is narrow, a table drops its lowest-priority columns, in an order declared per table, or switches to a stacked list. It never squeezes every column. Drops use container queries on the pane, not the window, because the Explorer makes the pane narrower than the window.
+- **Master–detail dock** (Credentials): selecting a row docks its detail to the right of the list, 400px wide by default, 320 to 560 by its drag handle, remembered per engagement. Close or Esc dismisses it and the list takes the full width. The selected item's secret and actions appear only there (design spec §2.9).
 
 ### Chips
 
@@ -354,30 +357,22 @@ Each table declares its column policy; automatic layout never decides.
 
   An unknown required value shows an amber "Pick one" inside the control.
 
-  A **set** of them (the Payloads drawer's host, OS, paste context, port, then callbacks, filter and tools) isn't a table: it flows like the status strip, as runs of borderless "Label value ⌄" triggers (the background shows on hover), 24px apart, wrapping only when there's no room, never forced into columns. Where each value came from is in its tooltip, not a line of text.
+  Payloads lays out what it reads in its left column, each item's label over its control with the line saying where the value came from (design spec §5.5).
 
 ### Status strip and headers
 
 - The status strip is a grid of labelled cells (`grid-auto-flow: column`, 24px gaps). Each cell is a label and a value, `nowrap`.
-- Cells come in a fixed order of importance: timebox, rooted, flags, Metasploit lock, threads, cleanup, LHOST.
-- When space runs out, secondary parts drop first ("of 23h 45m", then the progress bar), then whole cells in this order: Cleanup, Threads, the engagement name (host pages), Metasploit lock, LHOST. LHOST is copied often during an exam, so it outlasts the cells shown before it. Nothing wraps or ellipsizes mid-value.
+- The status bar's cells, left to right: LHOST, Listeners, Rooted, Flags, Metasploit, Threads, Cleanup, a spacer, Timebox, then the Notifications Bell. On the Report tab, the report's cells stand in for the first seven (design spec §1.5).
+- When space runs out, whole cells drop in this order: Cleanup, Threads, Metasploit, then the rest. Timebox, Notifications and LHOST never drop (design spec §1.7). Nothing wraps or ellipsizes mid-value.
 - The strip carries no hint line.
-- **Headers** (engagement, host, drawer): row 1 is the title and its actions; row 2 is the metadata line. On the engagement and host headers the actions are icon buttons right after the title (Edit `PencilSimple`; Archive `Archive`), never out at the pane's far edge where they lose what they act on; the title truncates first. Drawer headers keep `grid-template-columns: minmax(0, 1fr) auto` with the close button at the end.
-- **A host page has no engagement header.** The status strip leads with the engagement's name (`body` 600, `--fg-2`, a link back to the board, truncated at 28ch); its details and actions stay on the engagement's own sections. The host's name is the page's only `title`, and the host header carries no rule of its own. Its Edit host pencil sits right after the name, not at the pane's far edge. Stuck? ends the work column's tab row on every tab, after that tab's own control.
-- **Title bar:** its controls are chrome, not page buttons: borderless, with the `--surface-hi` background only on hover. The control for the page on screen (Manual, Settings) or an open drawer (Arsenal, Payloads) sits on `--surface` in accent. The controls sit on the right, with their right edge on the main content column's right edge (the same x where the page header's actions end below), in three runs set apart by 16px of space, never a divider:
-  - references: Arsenal, Manual, Payloads (icon, word, inline key);
-  - Search (icon, word, ⌘K);
-  - the app itself: Shortcuts (`Question` icon), Lock and Settings, as icon buttons with the key in the tooltip. Shortcuts lists the page's own keys first (`usePageShortcuts`), then the keys that work everywhere; the `?` key opens it unless focus is in a surface with its own list (a drawer, the Manual, the palette) or a dialog. Pages carry no hint row of their own.
-- **Drawers dock under the title bar** (`BELOW_TITLE_BAR`), never over it, so its controls stay whole and the window keeps its drag region. A modal panel with an overlay (Capture) covers the whole window.
+- **Host header:** one row: the host's name as the page's only `title`, its Edit host pencil right after it, then the details run (IP, OS, access, stage, threads), never out at the pane's far edge; the title truncates first (design spec §2.2). The engagement's name is in the chrome bar's Engagement picker, not on the page.
+- **Host work tabs:** Next, Full checklist and Stuck? are tabs, with no buttons at the row's end (design spec §2.2).
+- **Chrome bar** (38px): window controls, the Engagement and Target pickers, the search field, and Build report. Its empty space is the drag region (design spec §1.3).
 
 ### Navigation
 
-- **Collapsed rail (56px):**
-  - Section icons only, each centred in a fixed box. The key number is in the icon's tooltip ("Board · 1"), not on the rail; the expanded sidebar shows the numbers.
-  - Hosts stay listed: the state glyph with a short name (first 4 characters, or the last octet) under it, and name and IP in the tooltip.
-  - The current host is lit with a `--surface-hi` background and the accent bar: the sidebar's one sliding marker (Motion).
-  - Add host is a `Plus` icon button at the end of the host list.
-- **Expanded sidebar:** Add host is an icon-only `Plus` button on its own, below the host list, aligned in the glyph column.
+- **Rail** (56px): the Raven mark, the view group (Explorer, Terminals, then the sections in Raven's order, then Field notes, Arsenal, Payloads, Manual), and at its foot Shortcuts, Lock and Settings. Icons only; each tooltip names the item and its key. The current view is the 2px accent bar only (design spec §1.2).
+- **Explorer** (264px): a tree of the engagement, its items, then each host as a folder; its Plus opens the Add menu (design spec §1.4).
 
 ### States
 
@@ -402,7 +397,7 @@ One `CommandBlock` everywhere a command appears:
 - The focus ring is 2px solid `--accent` with a 2px offset. On an element that is already accent-bordered, the ring is 2px `--fg`, so focus never looks like selection.
 - Focus, selection and current each look different:
   - focus: the ring;
-  - selection: `--surface-hi` plus a 2px accent left bar;
+  - selection: the one selected-row style for lists, pickers and the palette: `--surface-hi`, `--fg` text, a 2px accent bar at the left edge, radius 0 6 6 0 (square in the Explorer tree, whose rows run its full width, design spec §1.4; in the Payloads fit and Transfer method boxes the picked row is square, the box clipping it, and its name is `--accent` at 500, §5.5);
   - current navigation item: the left bar only.
 - Every interactive control is reachable with Tab, or belongs to a composite widget with documented arrow keys.
 - **Selection never follows the mouse.** A click or the keyboard sets the selection, and it stays put. Hover gives only a light highlight. It never changes what's selected or what the detail pane shows, so the mouse can travel over other items to reach the selected item's fields.
@@ -417,15 +412,18 @@ One `CommandBlock` everywhere a command appears:
 - **Do** align side-by-side siblings on shared rows (subgrid).
 - **Do** declare what every view does under 1000px.
 - **Do** scroll like VS Code: the frame never scrolls and the window never overflows; content regions scroll inside themselves (see [Scrolling](#scrolling)).
-- **Do** keep each hint's key and label together, with 24px between hints.
+- **Do** put every key in the Shortcuts popover, and in its control's tooltip where it has one; workspace pages draw no hint line.
+- **Do** show notices as toasts above the status bar's Bell, never over the terminal's newest lines.
+- **Do** give a selected row the one selected-row style: `--surface-hi`, `--fg`, a 2px accent bar at the left, radius 0 6 6 0 (square in the Explorer tree; in the Payloads fit and Transfer method boxes the picked row is square, its name in `--accent` at 500, §5.5).
 
 ### Don't:
 - **Don't** lay out feature code with flex (`display: flex`, `flex-direction`, `flex-wrap`, growth, `space-between`).
-- **Don't** set a font size that isn't a type role, or anything under 12px.
+- **Don't** set a font size that isn't a type role, or anything under 12px (owner-approved exceptions, all drawn by the artboards: `chip--sm` at 11px, design spec §1.4; the Credentials matrix's host IP in mono 11/16, §2.9; the report evidence column's output line in mono 12/18, §5.7).
 - **Don't** join structured values with " · ", " — " or " → ", in the UI or in titles Raven generates. They're for prose only.
 - **Don't** make an action a grey text link.
 - **Don't** use amber at rest for an action, or more than one amber control at rest per screen.
 - **Don't** put Delete in a persistent header.
+- **Don't** archive from inside an engagement: Archive lives only in the Engagements view.
 - **Don't** put a bordered `Kbd` inside a bordered button, or an "esc" cap in a dialog corner.
 - **Don't** put a tooltip on a control whose label is already visible. Tooltips are for icon-only controls and for naming a key.
 - **Don't** use text glyphs (✓ ? ◐ ○ ▸ ▾ ⌄) as icons.

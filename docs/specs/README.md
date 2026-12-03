@@ -6,6 +6,8 @@ Code comments cite specs by name and section, for example `(interpreters-and-pay
 
 Later specs override earlier ones where they overlap, and a few sections say so explicitly (for example `reports.md` §10 and §11).
 
+For workspace UI and behaviour, the design hand-off in [`docs/design/workspace-ide/`](../design/workspace-ide/README.md) (Specs 1–6, 2026-12-02) overrides the specs here where they overlap.
+
 | Spec | Covers | State |
 |---|---|---|
 | [foundation.md](foundation.md) | The original design: engagements, hosts, capture and log, checklists, credentials, findings, cleanup, exam sims, import from old Raven, and the Ink visual direction (§8) | Shipped; §5 and §6.4 partly replaced by `pen200-stages.md` and `host-page.md` |

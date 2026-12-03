@@ -261,7 +261,7 @@ describe("board", () => {
     expect(await main.findByText("No hosts yet")).toBeInTheDocument();
     expect(
       main.getByText(
-        "Hosts are added from single IPs in the scope, from capture, or by hand.",
+        "Hosts are added from single IPs in the scope, from log entries, or by hand.",
       ),
     ).toBeInTheDocument();
     await user.click(main.getByRole("button", { name: "Add host" }));
