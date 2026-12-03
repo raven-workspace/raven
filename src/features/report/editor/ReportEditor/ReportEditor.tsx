@@ -57,11 +57,12 @@ export function keepCopiedText(editor: Editor, entryId: string): boolean {
   });
 }
 
-/** The position of the node at an index path from the doc root ("0.2.1"), as the "long block" checks name it. */
-export function posAtPath(doc: PMNode, path: string): number | null {
+/** The position of the node at an index path from the doc root: "0.2.1" as the "long block" checks name it, or the
+ *  indexes themselves (a guide marker's block, `guidePlaces`). */
+export function posAtPath(doc: PMNode, path: string | readonly number[]): number | null {
   let node = doc;
   let pos = -1;
-  for (const part of path.split(".")) {
+  for (const part of typeof path === "string" ? path.split(".") : path) {
     const index = Number(part);
     if (!Number.isInteger(index) || index < 0 || index >= node.childCount) return null;
     pos += 1;

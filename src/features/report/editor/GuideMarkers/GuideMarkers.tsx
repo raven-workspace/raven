@@ -1,12 +1,12 @@
 import { Question, X } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
-import type { Node as PMNode } from "prosekit/pm/model";
 import { useDocChange, useEditor } from "prosekit/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { GUIDES, guideHidden, guidePlaces, type GuideId, type PageMeta, type ReportNode } from "../../../../engines/report/index";
 import type { SectionKind } from "../../../../types/report";
 import { cx } from "../../../../lib/cx";
 import { IconButton } from "../../../../ui/index";
+import { posAtPath } from "../ReportEditor/ReportEditor";
 import { useGuideSettings } from "./useGuideSettings";
 import "./GuideMarkers.scss";
 
@@ -30,19 +30,6 @@ interface Layout {
   box: Box | null;
   tops: Partial<Record<GuideId, number>>;
   inMargin: boolean;
-}
-
-/** The position of the node at an index path from the doc root. */
-function posOf(doc: PMNode, path: number[]): number | null {
-  let node = doc;
-  let pos = -1;
-  for (const index of path) {
-    if (index < 0 || index >= node.childCount) return null;
-    pos += 1;
-    for (let i = 0; i < index; i++) pos += node.child(i).nodeSize;
-    node = node.child(index);
-  }
-  return pos < 0 ? null : pos;
 }
 
 /** The nearest ancestor that scrolls the page: the gutter is what it shows right of the sheet. */
@@ -84,7 +71,7 @@ export function GuideMarkers({ kind, placement }: { kind: SectionKind; placement
     const tops: Partial<Record<GuideId, number>> = {};
     let last = -Infinity;
     for (const p of places) {
-      const pos = p.path === null ? null : posOf(view.state.doc, p.path);
+      const pos = p.path === null ? null : posAtPath(view.state.doc, p.path);
       const el = p.path === null ? (sheet.querySelector(".report-title") ?? view.dom.firstElementChild) : pos === null ? null : view.nodeDOM(pos);
       if (!(el instanceof HTMLElement)) continue;
       const top = Math.max(Math.round(el.getBoundingClientRect().top - box.top) - LIFT, last + STEP);
@@ -109,7 +96,7 @@ export function GuideMarkers({ kind, placement }: { kind: SectionKind; placement
       const same = sameBox && prev.inMargin === inMargin && Object.keys(tops).length === Object.keys(prev.tops).length && places.every((p) => prev.tops[p.id] === tops[p.id]);
       return same ? prev : { box: next, tops, inMargin };
     });
-  }, [sheetOf, places]);
+  }, [editor, sheetOf, places]);
 
   // Measured after every redraw of the page, and whenever the sheet, the page or the pane changes size (a pane
   // resized, an image loaded, a line wrapping).
