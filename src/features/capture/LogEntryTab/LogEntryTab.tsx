@@ -65,7 +65,7 @@ function LogEntryTabForm({ engagement }: { engagement: Engagement }) {
           <LogEntryPaste form={form} fill takesDrop />
         </div>
         <div className="log-entry-tab__fields">
-          <LogEntryFields form={form} labelHosts />
+          <LogEntryFields form={form} hostsCombobox />
         </div>
       </div>
     </section>

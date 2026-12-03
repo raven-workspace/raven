@@ -1634,7 +1634,7 @@ test("workspace rail: slots, buttons, app group at the foot, and the current-vie
 // HTTP entry matches the Capture tab mockup to the pixel at 1440 × 900 (paste 173–471, Observations 383–441). With
 // the terminal closed the paste stops 32px past the fields instead of stretching to the whole editor. When the fields
 // are taller than the page, the paste ends with them and only the page scrolls, keeping its 24px bottom padding
-// (RAV-116). The linked host and "+ Host" share a line, as drawn. In Chromium and in WebKit (the app's WKWebView).
+// (RAV-116). The linked host's tag and the Hosts input share a line, as drawn. In Chromium and in WebKit (the app's WKWebView).
 test("workspace log entry tab: the paste area fills the room there is, up to the right column and 32px", async ({ page, playwright, baseURL }) => {
   await inBothEngines(page, playwright, baseURL, async (p) => {
     await p.setViewportSize({ width: 1440, height: 900 });
@@ -1659,8 +1659,8 @@ test("workspace log entry tab: the paste area fills the room there is, up to the
         const room = await tab.locator("xpath=..").evaluate((page) => page.getBoundingClientRect().bottom - parseFloat(getComputedStyle(page).paddingBottom));
         const bottom = Math.max(fields.y + fields.height, Math.min(fields.y + fields.height + 32, room));
         expect(Math.round(a.y + a.height), `${label}: paste bottom`).toBe(Math.round(bottom));
-        const [chip, add] = [await box(tab.locator(".host-chips__item").first()), await box(tab.locator(".host-chips__picker"))];
-        expect(Math.abs(chip.y + chip.height / 2 - (add.y + add.height / 2)), `${label}: chip and + Host on one line`).toBeLessThanOrEqual(1);
+        const [tag, find] = [await box(tab.locator(".hosts-combobox__tag").first()), await box(tab.getByRole("textbox", { name: "Find a host" }))];
+        expect(Math.abs(tag.y + tag.height / 2 - (find.y + find.height / 2)), `${label}: host tag and Find a host on one line`).toBeLessThanOrEqual(1);
         const scrolled = await p.evaluate(() => {
           const main = document.querySelector<HTMLElement>(".engagement-shell__main")!;
           const fields = document.querySelector(".log-entry-tab__fields")!.getBoundingClientRect();

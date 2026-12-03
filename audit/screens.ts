@@ -836,6 +836,13 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await tab.getByRole("radio", { name: /^Flag/ }).click();
     }),
   ]),
+  // The Hosts combobox open (design §2.5, Spec 2's drawing): a click on the field opens it, then ↓ highlights the
+  // host after the linked Target.
+  logEntryScreen("hosts-open", false, "role=listbox[name='Hosts']", async (page, tab) => {
+    await page.keyboard.insertText(LOG_ENTRY_HTTP);
+    await tab.getByRole("textbox", { name: "Find a host" }).click();
+    await page.keyboard.press("ArrowDown");
+  }),
   // The terminal panel (design §2.3) under the host page, shown with ^`: one audit session pinned to the Target, its
   // greeting drawn, the pane focused. Then maximized with ^⇧M from the page, over the editor.
   {

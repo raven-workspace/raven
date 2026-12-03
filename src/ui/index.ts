@@ -35,3 +35,4 @@ export { queryState, type QueryLike } from "./QueryState";
 export { highlight, rangesOf, MATCH_CLASS } from "./highlight";
 export { usePageShortcuts, useSurfaceShortcuts } from "./pageShortcuts";
 export { TimedNotice, useHeldTimeout } from "./TimedNotice";
+export { HostsCombobox, type HostsComboboxProps, type ComboboxHost } from "./HostsCombobox";
