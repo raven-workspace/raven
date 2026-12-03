@@ -1,12 +1,11 @@
 @use "@/styles/abstracts/index" as *;
 
 @layer features {
-  // The report's status strip: the cells, then the evidence toggle under 1200px.
+  // The report's status strip: its cells.
   .report-strip {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
     align-items: center;
-    gap: var(--space-sm);
     height: 2.25rem;
     padding-right: var(--space-lg);
     padding-left: var(--space-xl);

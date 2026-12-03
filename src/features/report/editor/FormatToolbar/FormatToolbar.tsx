@@ -339,7 +339,7 @@ export function FormatToolbar({
         {/* The row the groups share: the ones that fit, in order of use, then More with the rest (narrow panes). */}
         <div ref={roomRef} role="toolbar" aria-label="Formatting" className="format-toolbar__groups">
           {inline.map((g) => (
-            <Toolbar key={g.group}>{g.items.map((i) => i.node)}</Toolbar>
+            <Toolbar key={g.group} className="format-toolbar__group">{g.items.map((i) => i.node)}</Toolbar>
           ))}
           {more.length > 0 && (
             <Popover.Root>
@@ -354,7 +354,7 @@ export function FormatToolbar({
                   className="format-toolbar__more"
                 >
                   {more.map((g) => (
-                    <Toolbar key={g.group}>{g.items.map((i) => i.node)}</Toolbar>
+                    <Toolbar key={g.group} className="format-toolbar__group">{g.items.map((i) => i.node)}</Toolbar>
                   ))}
                 </Popover.Content>
               </Popover.Portal>
@@ -396,8 +396,8 @@ interface ItemGroup {
   items: Item[];
 }
 
-/** Gaps: 8px between a group's controls, 16px between groups. */
-const GAP_IN = 8;
+/** Gaps: 2px between a group's controls, 16px between groups (design spec §5.7). */
+const GAP_IN = 2;
 const GAP_GROUP = 16;
 /** The More button and the gap before it. */
 const MORE = GAP_GROUP + 28;

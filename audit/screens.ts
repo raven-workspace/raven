@@ -88,10 +88,10 @@ export const openReportItem = (label: string) => async (page: Page) => {
     await page.getByRole("tablist", { name: "Front matter parts" }).getByRole("tab", { name: "Details", exact: true }).click();
   } else await reportTab(page, label).click();
 };
-/** The open tab's checks: the To do panel, opened from the status strip's To do. */
+/** The open tab's checks: the To do list at the top of the evidence column, reached by the status strip's To do (which
+ *  opens the column first under 1200px). */
 export const reportChecks = async (page: Page) => {
-  const todo = page.getByRole("group", { name: "Report status" }).getByRole("button", { name: /^To do \d+$/ });
-  if ((await todo.getAttribute("aria-expanded")) !== "true") await todo.click();
+  await page.getByRole("group", { name: "Report status" }).getByRole("button", { name: /^To do \d+$/ }).click();
   return page.getByRole("list", { name: "Checks" }).and(page.locator(":visible")).first();
 };
 /** Opens a part of Front matter or Closing: its tab, then the part in the segmented row ("2 Summary" reads as Summary). */
@@ -553,7 +553,7 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    // The AD set's To do panel: the credential that moved from ad02 to app03 with no finding.
+    // The AD set's To do list: the credential that moved from ad02 to app03 with no finding.
     id: "report-todo", path: REPORT, ready: "role=list[name='Checks'] >> visible=true",
     setup: async (page) => {
       await openReportItem("AD set")(page);
@@ -570,7 +570,7 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    // The owner's window (1400, sidebar open): about 1160px of pane, so the evidence column opens from the strip and
+    // The owner's window (1400, sidebar open): about 1160px of pane, so the evidence column opens from the tab row and
     // docks beside the page, the paper narrowing to make room.
     id: "report-dock", path: REPORT, ready: "aside[aria-label='Evidence']:not(.evidence-drawer) >> role=tablist[name='Evidence']", widths: [1400],
     setup: async (page) => {
@@ -580,7 +580,7 @@ export const SCREENS: Screen[] = [
   },
   {
     // Under 1000px of pane the evidence column is a drawer over the page; from 1000 it docks beside the page, from
-    // 1200 it is always there. Both open from the strip's Evidence button.
+    // 1200 it is always there. Both open from the tab row's Evidence button.
     id: "report-narrow", path: REPORT, ready: "role=tablist[name='Evidence'] >> visible=true",
     setup: async (page) => {
       await openGarnet(page);

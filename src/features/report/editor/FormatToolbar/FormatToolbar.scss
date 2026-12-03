@@ -33,6 +33,11 @@
     gap: var(--space-lg);
   }
 
+  // One group's controls, 2 apart.
+  .format-toolbar__group {
+    gap: 2px;
+  }
+
   .format-toolbar__more {
     z-index: var(--z-popover);
     @include report-popup;

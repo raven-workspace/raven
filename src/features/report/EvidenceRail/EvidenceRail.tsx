@@ -197,16 +197,16 @@ function LogTab({
     <div role="group" aria-label="Unused log entries" data-rail-log="" className="evidence-rail__stack">
       {hosts.map((hostId) => (
         <section key={hostId} aria-label={`${name(hostId)} log`} className="evidence-rail__host">
-          <h3 className={cx(labelClass, "evidence-rail__host-label")}>
+          <h3 className={labelClass}>
             <span>{`${name(hostId)} log`}</span>{" "}
             <span className="evidence-rail__host-label-note">not in the report</span>
           </h3>
           {groups
             .filter((g) => g.hostId === hostId)
             .map((g) => (
-              <section key={g.phase} className="evidence-rail__block">
+              <section key={g.phase} className="evidence-rail__phase-block">
                 <h4 className="evidence-rail__phase">{g.label}</h4>
-                <ul aria-label={hosts.length > 1 ? `${name(hostId)} ${g.label}` : g.label} className="evidence-rail__list">
+                <ul aria-label={hosts.length > 1 ? `${name(hostId)} ${g.label}` : g.label} className="evidence-rail__log">
                   {g.rows.map((r) => (
                     <RailItem key={r.entry.id} row={r} onAct={act} />
                   ))}
@@ -388,16 +388,20 @@ export function EvidenceRail({
 }
 
 
-/** The rail as a drawer from the right edge (under 1200px): E or the strip button toggles it, Esc and the X close it. */
+/** The rail as a drawer from the right edge (under 1200px): E or the tab row's Evidence button toggles it, Esc and the
+ *  X close it. */
 export function EvidenceDrawer({
   open,
   focusKey,
+  focusIn,
   onClose,
   children,
 }: {
   open: boolean;
-  /** Changing it while open moves focus to the tabs again (⌥3 on an open drawer). */
+  /** Changing it while open moves focus in again (⌥3, or To do, on an open drawer). */
   focusKey: number;
+  /** Where focus goes in it, on opening and on a new `focusKey`: by default the evidence tabs' open tab. */
+  focusIn?(drawer: HTMLElement): void;
   onClose(): void;
   children: React.ReactNode;
 }) {
@@ -410,8 +414,15 @@ export function EvidenceDrawer({
       if (before?.isConnected) before.focus();
     };
   }, [open]);
+  const focusInRef = useRef(focusIn);
   useEffect(() => {
-    if (open && present) ref.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    focusInRef.current = focusIn;
+  });
+  useEffect(() => {
+    const drawer = ref.current;
+    if (!open || !present || !drawer) return;
+    if (focusInRef.current) focusInRef.current(drawer);
+    else drawer.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
   }, [open, present, focusKey, ref]);
   // Esc closes the drawer before anything else hears it: in the capture phase, so the engagement's own Esc (back to
   // the dashboard), registered before the drawer mounted, never runs first.

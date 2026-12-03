@@ -31,4 +31,9 @@
       cursor: not-allowed;
     }
   }
+
+  .toggle--sm {
+    height: 1.5rem;
+    @include type(meta);
+  }
 }

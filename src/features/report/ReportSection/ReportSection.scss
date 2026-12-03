@@ -27,10 +27,10 @@
     grid-template-columns: minmax(0, 1fr) 320px;
   }
 
-  // Part tabs, the To do panel, then the scrolling page.
+  // Part tabs, then the scrolling page.
   .report-section__main {
     display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
   }
 
@@ -41,12 +41,8 @@
     border-bottom: 1px solid var(--line);
   }
 
-  .report-section__todo {
-    grid-row-start: 2;
-  }
-
   .report-section__pane {
-    grid-row-start: 3;
+    grid-row-start: 2;
     display: grid;
     align-content: start;
     gap: var(--space-lg);
@@ -60,9 +56,11 @@
     margin-top: calc(var(--space-xl) * -1);
   }
 
+  // The evidence column: To do, then the evidence tabs, 16 apart.
   .report-section__rail {
     display: grid;
     align-content: start;
+    gap: var(--space-lg);
     min-height: 0;
     padding: var(--space-lg);
     overflow-y: auto;

@@ -2,7 +2,6 @@ import { DotsThree } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { cx } from "../../../lib/cx";
-import { TAB_MARK } from "../../../ui/shadcn/tabs";
 import { IconButton } from "../../../ui/IconButton";
 import { TabMarker } from "../../../ui/TabMarker";
 import { MENU, MENU_ITEM, MENU_ITEM_DESTRUCTIVE, walkMenuItems } from "../../../ui/menu";
@@ -153,8 +152,8 @@ function Tab({
       </span>
       <span
         data-tab-state
-        // `N to do` opens the tab and its To do panel; the rest of the tab only opens it. A mouse shortcut: from the
-        // keyboard, the strip's To do opens the panel.
+        // `N to do` opens the tab and moves focus to its To do list; the rest of the tab only opens it. A mouse
+        // shortcut: from the keyboard, the strip's To do does the same.
         onClick={
           tab.state === "todo" && onTodo
             ? (e) => {
@@ -206,7 +205,7 @@ function RenameInput({ initial, style, onDone }: { initial: string; style?: CSSP
 }
 
 /**
- * The report's tab row under the status strip (§10.1, mock A): Front matter, the targets in grading order, Closing and
+ * The report's tab row (§10.1, design spec §5.7): Front matter, the targets in grading order, Closing and
  * the appendices. It is a roving-tabindex tablist (←/→ move, ↵ opens, ⌥←/⌥→ reorder a target or a page) that scrolls
  * sideways when it overflows, keeping the open tab in view. The open page's actions (⋯), + Page and the export slot sit
  * after it, outside the scroller, so they never scroll away.
@@ -221,6 +220,7 @@ export function ReportTabs({
   onRenamePage,
   onDeletePage,
   exportSlot,
+  leadSlot,
   listRef,
   panelId,
   openActions,
@@ -233,7 +233,7 @@ export function ReportTabs({
   panelId?: string;
   onOpen(id: string): void;
   onReorder(id: string, delta: -1 | 1): void;
-  /** A tab's `N to do` was clicked: open its To do panel (the tab itself opens through `onOpen`). */
+  /** A tab's `N to do` was clicked: focus its To do list (the tab itself opens through `onOpen`). */
   onTodo?(id: string): void;
   /** Offered as + Page only when given. */
   onAddPage?(placement: "appendix" | "body"): void;
@@ -242,6 +242,8 @@ export function ReportTabs({
   /** Delete was asked for a page, from `from` (Page actions or the tab): the caller confirms, then gives focus back. */
   onDeletePage?(id: string, from: HTMLElement | null): void;
   exportSlot: ReactNode;
+  /** First in the actions, before Page actions (the evidence column's toggle, under 1200px). */
+  leadSlot?: ReactNode;
   listRef?: Ref<HTMLDivElement>;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -315,7 +317,7 @@ export function ReportTabs({
       <div ref={scroller} className="report-tabs__scroller">
         <div ref={row} className="report-tabs__row">
           <div ref={listRef} role="tablist" aria-label="Report pages" onKeyDown={onKeyDown} className="report-tabs__list">
-            <TabMarker className={TAB_MARK} />
+            <TabMarker className="report-tabs__mark" />
             {tabs.map((t) => (
               <Tab
                 key={t.id}
@@ -346,6 +348,7 @@ export function ReportTabs({
       {/* Outside the scroller, so they never scroll out of view; outside the tablist, which owns only tabs (F2 and
           Delete work on a page's tab itself). */}
       <div className="report-tabs__actions">
+        {leadSlot}
         {pageActions.length > 0 && (
           <MenuPopover
             label="Page actions"
@@ -386,7 +389,7 @@ export function PartTabs({ label, parts, openId, onOpen }: { label: string; part
       onKeyDown={(e) => walkTabs(e, onOpen)}
       className="part-tabs"
     >
-      <TabMarker className={TAB_MARK} />
+      <TabMarker className="part-tabs__mark" />
       {parts.map((p) => (
         <button
           key={p.id}

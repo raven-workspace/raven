@@ -1,15 +1,54 @@
 @use "@/styles/abstracts/index" as *;
 
 @layer features {
-  // The evidence rail's tabs (shadcn Tabs: its own grid and gap stay).
+  // The evidence column's tabs (design spec §5.7), 16 under To do and 16 over their content: underlined like the
+  // workspace's other tabs, 36 tall over a hairline.
   .evidence-rail {
     align-content: start;
+    gap: var(--space-lg);
+
+    .tabs__list {
+      display: grid;
+      justify-content: start;
+      height: 36px;
+      gap: 0;
+      box-shadow: inset 0 -1px 0 var(--line);
+    }
+
+    .tabs__trigger {
+      height: 100%;
+      padding-inline: var(--space-md);
+      border-radius: 0;
+      font-weight: 500;
+      color: var(--muted-2);
+
+      &[aria-selected="true"] {
+        color: var(--fg);
+      }
+    }
+
+    // The open tab's 2px accent underline, inset 8 each side, over the hairline.
+    .tab-mark {
+      border-radius: 0;
+      background-color: transparent;
+      box-shadow: none;
+
+      &::after {
+        content: "";
+        position: absolute;
+        right: var(--space-sm);
+        bottom: 0;
+        left: var(--space-sm);
+        height: 2px;
+        background-color: var(--accent);
+      }
+    }
   }
 
   // A line that says a tab has nothing to show.
   .evidence-rail__empty {
     @include type(meta);
-    color: var(--muted-2);
+    color: var(--muted);
   }
 
   .evidence-rail__stack {
@@ -22,16 +61,14 @@
     gap: var(--space-md);
   }
 
-  // "lnx02 log not in the report": the section label, its second half quieter.
-  .evidence-rail__host-label {
-    display: grid;
-    grid-auto-flow: column;
-    justify-content: start;
-    gap: var(--space-sm);
-  }
-
+  // "forge log not in the report": the section label, its second half in plain meta.
   .evidence-rail__host-label-note {
-    color: var(--muted-2);
+    margin-left: var(--space-xs);
+    @include type(meta);
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--faint);
   }
 
   .evidence-rail__block {
@@ -39,10 +76,21 @@
     gap: var(--space-sm);
   }
 
+  // A phase of the log: its label, then its rows, 4 apart.
+  .evidence-rail__phase-block {
+    display: grid;
+    gap: var(--space-xs);
+  }
+
+  .evidence-rail__log {
+    display: grid;
+  }
+
+  // A phase of the log: meta 500.
   .evidence-rail__phase {
-    @include type(body);
-    font-weight: 600;
-    color: var(--fg);
+    @include type(meta);
+    font-weight: 500;
+    color: var(--muted-2);
   }
 
   .evidence-rail__list {
@@ -75,14 +123,15 @@
     color: var(--fg);
   }
 
-  // An unused log entry: a rail-marked row with + add. Focusable; ↵ adds it, ↑↓ move.
+  // An unused log entry, with + add at the right. Focusable; ↵ adds it, ↑↓ move. Its text lines up with the phase
+  // label: the row's padding hangs out into the column's.
   .evidence-rail__row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
-    gap: var(--space-md);
-    padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
-    border-left: 2px solid var(--line-2);
+    gap: var(--space-sm);
+    margin-inline: calc(var(--space-sm) * -1);
+    padding: var(--space-sm);
     border-radius: var(--radius-sm);
     outline-style: none;
 
@@ -94,42 +143,40 @@
 
     &:focus-visible {
       background-color: var(--surface-hi);
-      box-shadow: 0 0 0 1px var(--accent);
+      box-shadow: inset 0 0 0 1px var(--accent);
     }
   }
 
   .evidence-rail__row-body {
     display: grid;
-    gap: var(--space-xs);
+    gap: 2px;
     min-width: 0;
   }
 
-  // Time, then what ran.
+  // Time, then what ran, on one line that truncates.
   .evidence-rail__row-lead {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: var(--space-sm);
+    @include truncate;
     @include type(code);
-    color: var(--muted);
+    color: var(--fg);
   }
 
   .evidence-rail__row-time {
     font-variant-numeric: tabular-nums;
+    color: var(--faint);
   }
 
-  .evidence-rail__row-what {
-    @include truncate;
-  }
-
+  // The first line of its output: code at 12.
   .evidence-rail__row-line {
     @include truncate;
-    @include type(meta);
-    color: var(--fg-2);
+    @include mono;
+    font-size: var(--text-label);
+    line-height: 18px;
+    color: var(--muted);
   }
 
   .evidence-rail__row-note {
     @include type(meta);
-    color: var(--muted-2);
+    color: var(--faint);
   }
 
   // A note's lines, read-only.
@@ -195,7 +242,11 @@
     border-bottom: 1px solid var(--line);
   }
 
+  // To do, then the evidence tabs, 16 apart, as in the column.
   .evidence-drawer__body {
+    display: grid;
+    align-content: start;
+    gap: var(--space-lg);
     min-height: 0;
     padding: var(--space-lg);
     overflow-y: auto;

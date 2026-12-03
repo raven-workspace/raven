@@ -385,7 +385,7 @@ Checks read what the page prints (the copy). Gone or private sources still mark 
 
 ### 11.2 Beside the page, not on it
 
-The To do panel (checks), the log column, Export, and the **guide notes** (dismissable, top of the right-hand column; `Settings.reportGuidesHidden` still honoured).
+The open tab's To do (its checks, always in view at the top of the evidence column; design spec §5.7), the log column, Export, and the **guide notes** (dismissable, in the right-hand column under To do; `Settings.reportGuidesHidden` still honoured).
 
 ### 11.3 Adding and refreshing
 
