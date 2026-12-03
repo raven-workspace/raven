@@ -65,7 +65,8 @@
     grid-template-rows: minmax(0, 1fr);
     min-width: 0;
     min-height: 0;
-    border-right: 1px solid var(--line);
+    // A panel edge, two steps brighter than the hairlines inside panes (design §1.4, Column).
+    border-right: 1px solid var(--line-strong);
   }
 
   // The terminal panel's row is as tall as the panel: its own height while shown, nothing while hidden.

@@ -1,6 +1,6 @@
 @use "@/styles/abstracts" as *;
 
-// The Explorer (design §1.4): a 40px header over the scrolling list of groups.
+// The Explorer (design §1.4): a 40px header over the scrolling tree.
 @layer features {
   .explorer {
     display: grid;
@@ -11,203 +11,168 @@
 
   .explorer__header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 28px;
     align-items: center;
     padding: 0 var(--space-sm) 0 var(--space-lg);
     border-bottom: 1px solid var(--line);
   }
 
-  .explorer__list {
+  .explorer__tree {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
-    gap: var(--space-sm);
     padding: var(--space-sm) 0;
     min-height: 0;
     overflow: auto;
   }
 
+  .explorer__item,
   .explorer__group {
     display: grid;
-    grid-template-rows: max-content;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
   }
 
-  // Label with its count, then the Plus button: all four buttons share the right edge.
-  .explorer__group-head {
+  // The hosts read as their own group.
+  .explorer__item--first-host {
+    margin-top: var(--space-sm);
+  }
+
+  // Focus sits on the tree item, which holds its subtree: the ring goes on its own row, inside the row's edges.
+  .explorer__item:focus-visible {
+    outline: none;
+  }
+
+  .explorer__item:focus-visible > .explorer__row {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  // Caret (or blank), icon, label, trailing count. Indented 16 per level.
+  .explorer__row {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 28px;
+    grid-template-columns: 16px 16px minmax(0, 1fr) max-content;
     align-items: center;
-    min-height: 28px;
-    padding: 0 var(--space-sm) 0 var(--space-lg);
+    gap: var(--space-sm);
+    min-height: 36px;
+    padding: 0 var(--space-md) 0 var(--space-lg);
+    cursor: default;
+    @include type(body);
+    color: var(--muted);
+    @include transition-colors;
+
+    &[data-depth="1"] {
+      padding-left: var(--space-2xl);
+    }
+
+    &[data-depth="2"] {
+      padding-left: 48px;
+    }
+
+    &[data-depth="3"] {
+      padding-left: 64px;
+    }
+
+    // The selected row: the raised surface and a full-height 2px accent bar, square, since the row runs full width.
+    &[data-selected] {
+      background-color: var(--surface-hi);
+      color: var(--fg);
+
+      &::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 2px;
+        background-color: var(--accent);
+      }
+    }
   }
 
-  .explorer__rows {
+  // The engagement: no icon cell, its name in body 600.
+  .explorer__row--engagement {
+    grid-template-columns: 16px minmax(0, 1fr) max-content;
+    font-weight: 600;
+    color: var(--fg);
+  }
+
+  // A host: name over IP, 44 tall; the caret and glyph sit in 20px cells on the name line.
+  .explorer__row--host {
+    align-items: start;
+    min-height: 44px;
+    padding-top: 3px;
+    padding-bottom: 3px;
+    font-weight: 500;
+    color: var(--fg);
+
+    .explorer__caret,
+    .explorer__glyph {
+      height: 20px;
+    }
+  }
+
+  // An indent guide per ancestor below the engagement, through the centre of its caret: x = 16 + 16 × depth + 7.5.
+  .explorer__guide {
+    position: absolute;
+    inset-block: 0;
+    width: 1px;
+    background-color: var(--line-2);
+  }
+
+  .explorer__guide--1 {
+    left: 39.5px;
+  }
+
+  .explorer__guide--2 {
+    left: 55.5px;
+  }
+
+  .explorer__caret,
+  .explorer__glyph {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    width: 16px;
   }
 
-  // Host rows: caret, then the host button (glyph, name over IP, access chip). Two lines, 44 tall.
+  // The caret takes the row's own text colour, --fg-2, as the artboard draws it (not the item's --muted label).
+  .explorer__caret {
+    color: var(--fg-2);
+  }
+
+  .explorer__icon {
+    color: var(--faint);
+  }
+
+  .explorer__label {
+    min-width: 0;
+    @include truncate;
+  }
+
+  .explorer__count {
+    @include mono;
+    @include type(meta);
+    color: var(--faint);
+  }
+
   .explorer__host {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
   }
 
-  .explorer__host-row {
-    position: relative;
+  // The name, then the access chip 8 after it: the name truncates before the chip does.
+  .explorer__host-line {
     display: grid;
-    grid-template-columns: 16px minmax(0, 1fr);
-    align-items: center;
-    gap: var(--space-sm);
-    min-height: 44px;
-    padding: 0 var(--space-md) 0 var(--space-lg);
-  }
-
-  // The selected host: the raised surface and a full-height 2px accent bar on the left edge.
-  .explorer__host[data-selected] > .explorer__host-row {
-    background-color: var(--surface-hi);
-
-    &::before {
-      content: "";
-      position: absolute;
-      inset: 0 auto 0 0;
-      width: 2px;
-      background-color: var(--accent);
-    }
-  }
-
-  // The caret's track is 16px, but its target is 24 wide and the row's full height: it reaches 8px into the row's left
-  // padding, so the glyph stays in its track.
-  .explorer__caret {
-    display: grid;
-    place-items: center end;
-    align-self: stretch;
-    width: 24px;
-    margin-left: calc(var(--space-sm) * -1);
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background-color: transparent;
-    color: var(--muted-2);
-    @include transition-colors;
-
-    @media (hover: hover) {
-      &:hover {
-        color: var(--fg);
-      }
-    }
-  }
-
-  .explorer__host-button {
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr) max-content;
+    grid-template-columns: minmax(0, max-content) max-content;
     align-items: center;
     gap: var(--space-sm);
     min-width: 0;
-    min-height: 44px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background-color: transparent;
-    text-align: left;
-    color: var(--fg-2);
-    @include transition-colors;
-
-    @media (hover: hover) {
-      &:hover {
-        color: var(--fg);
-      }
-    }
   }
 
-  .explorer__host[data-selected] .explorer__host-button {
-    color: var(--fg);
-  }
-
-  .explorer__host-text {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-  }
-
-  .explorer__host-name {
-    @include type(body);
-    @include truncate;
-  }
-
-  .explorer__host-ip {
+  .explorer__ip {
     @include truncate;
     @include mono;
     @include type(meta);
     color: var(--faint);
-  }
-
-  // Services under an open host, lined up with the host's name: the caret and glyph tracks stay blank.
-  .explorer__services {
-    display: grid;
-    grid-template-columns: 16px 16px minmax(0, 1fr);
-    column-gap: var(--space-sm);
-    padding: 0 var(--space-md) 0 var(--space-lg);
-  }
-
-  .explorer__service-list {
-    grid-column: 3;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-  }
-
-  .explorer__service {
-    display: grid;
-    grid-template-columns: 40px minmax(0, 1fr);
-    align-items: center;
-    min-height: 28px;
-    @include type(meta);
-    color: var(--muted-2);
-  }
-
-  .explorer__service--filtered,
-  .explorer__service--none {
-    color: var(--muted);
-  }
-
-  .explorer__service--none {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .explorer__port {
-    @include mono;
-  }
-
-  .explorer__service-name {
-    @include truncate;
-  }
-
-  // Note, finding and log rows: the first track is blank, so the text lines up past the group's edge.
-  .explorer__item {
-    display: grid;
-    grid-template-columns: 16px minmax(0, 1fr);
-    align-items: center;
-    gap: var(--space-sm);
-    width: 100%;
-    min-height: 36px;
-    padding: 0 var(--space-md) 0 var(--space-lg);
-    border: 0;
-    background-color: transparent;
-    text-align: left;
-    @include type(body);
-    color: var(--fg-2);
-    @include transition-colors;
-
-    @media (hover: hover) {
-      &:hover {
-        color: var(--fg);
-      }
-    }
-  }
-
-  .explorer__item-text {
-    grid-column: 2;
-    @include truncate;
   }
 }

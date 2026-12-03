@@ -14,12 +14,14 @@ function storedOpen(): boolean {
 interface ExplorerState {
   /** Whether the Explorer column shows. ⌘B or the rail's Explorer item toggles it. */
   open: boolean;
-  /** Host ids whose services are showing, in memory only. */
-  expanded: Record<string, true>;
+  /** Tree folders opened or folded by hand, by node id (`engines/explorer`), in memory only; the rest keep their default. */
+  folders: Record<string, boolean>;
   /** The Add host dialog, which ⌘N opens even while the Explorer is closed. */
   addingHost: boolean;
   toggle: () => void;
-  toggleHost: (hostId: string) => void;
+  setFolder: (nodeId: string, open: boolean) => void;
+  /** Opens every folder named, as revealing a row does. */
+  openFolders: (nodeIds: readonly string[]) => void;
   setAddingHost: (adding: boolean) => void;
   reset: () => void;
 }
@@ -27,7 +29,7 @@ interface ExplorerState {
 /** The Explorer's own state (design §1.4). */
 export const useExplorerStore = create<ExplorerState>()((set, get) => ({
   open: storedOpen(),
-  expanded: {},
+  folders: {},
   addingHost: false,
   toggle: () => {
     const open = !get().open;
@@ -38,13 +40,9 @@ export const useExplorerStore = create<ExplorerState>()((set, get) => ({
     }
     set({ open });
   },
-  toggleHost: (hostId) =>
-    set((s) => {
-      const expanded = { ...s.expanded };
-      if (expanded[hostId]) delete expanded[hostId];
-      else expanded[hostId] = true;
-      return { expanded };
-    }),
+  setFolder: (nodeId, open) => set((s) => ({ folders: { ...s.folders, [nodeId]: open } })),
+  openFolders: (nodeIds) =>
+    set((s) => (nodeIds.every((id) => s.folders[id] === true) ? s : { folders: { ...s.folders, ...Object.fromEntries(nodeIds.map((id) => [id, true])) } })),
   setAddingHost: (addingHost) => set({ addingHost }),
-  reset: () => set({ expanded: {}, addingHost: false }),
+  reset: () => set({ folders: {}, addingHost: false }),
 }));

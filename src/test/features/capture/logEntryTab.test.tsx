@@ -135,7 +135,7 @@ describe("log entry tab (design §2.5)", () => {
     expect(within(await page()).getByRole("group", { name: "Hosts" })).toHaveTextContent("zzweb01");
     expect(useTargetStore.getState().byEngagement.e1).toBe("h1");
     const explorer = screen.getByRole("complementary", { name: "Explorer" });
-    expect(within(explorer).getByRole("button", { name: /^zzweb01/ })).not.toHaveAttribute("aria-current");
+    expect(within(explorer).getByRole("treeitem", { name: /^zzweb01/ })).toHaveAttribute("aria-selected", "false");
     expect(explorer.querySelector("[aria-current], [aria-selected='true'], [data-selected='true']")).toBeNull();
   });
 
@@ -151,11 +151,10 @@ describe("log entry tab (design §2.5)", () => {
     await waitFor(async () => expect(await tabs()).toEqual(["zzweb01", "[New log entry]", "zzdb02"]));
     expect(await paste()).toHaveValue("remember the vhost");
 
-    // ⌘W closes it; the draft survives, and the Explorer's Plus brings it back.
+    // ⌘W closes it; the draft survives, and L brings it back.
     await user.keyboard("{Meta>}w{/Meta}");
     await waitFor(async () => expect(await tabs()).toEqual(["zzweb01", "[zzdb02]"]));
-    const logs = within(screen.getByRole("complementary", { name: "Explorer" })).getByRole("region", { name: /^Logs/ });
-    await user.click(within(logs).getByRole("button", { name: "Add log entry" }));
+    await pressL(user);
     await waitFor(async () => expect(await paste()).toHaveValue("remember the vhost"));
     await waitFor(async () => expect(await tabs()).toEqual(["zzweb01", "zzdb02", "[New log entry]"]));
   });
