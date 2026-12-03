@@ -136,7 +136,7 @@ The checklist (what they've done, what their options are next) and the host fact
 - **Arsenal.** The command library: built-in commands plus the owner's Field Manual vault (cards by stage and category), imported read-only. Decided by the owner (binding):
   - It's a full reference. The host only fills values in; nothing ranks or hides by host fit.
   - Search results are grouped by category, cards and commands together. Category aliases match like names: "lateral movement" finds Pivoting.
-  - In the Arsenal tab, cards come first, then built-in commands under tool headings. Field Manual commands are reached through their card; search still returns them one by one.
+  - In the Arsenal tab, an open category lists its cards first, then its other commands under one "Other tools" label, each with its tool at the right. Field Manual commands are reached through their card; search still returns them one by one.
   - **Copy guard:** with a placeholder still unfilled, ↵ or Copy moves focus to the first empty field instead of copying. A second ↵ in that empty field copies anyway.
 - **Manual.** The Field Manual's Foundations, Tools and Reporting notes in a reference tab, one per engagement (`M`): a filterable notes rail, the note with its commands filled for the host, and an outline; it reopens at the last note and scroll position.
 - **Ways in:** the Arsenal editor tab (`A`, or the rail): a search bar over a category tree. A card link in the Manual, a checklist step or a ⌘K hit opens the tab at that card. There's no drawer.
