@@ -96,13 +96,22 @@ describe("workspace shell", () => {
     expect(screen.getByRole("button", { name: "Build report" })).toBeVisible();
   });
 
-  it("outside an engagement: the chrome bar has only search, and the page has no frame", () => {
+  it("at home (design §4.1): the chrome bar has only search, and the page sits in the frame beside the rail", () => {
     const { container } = renderAt("/");
+    expect(screen.getByRole("main", { name: "Engagements" })).toHaveClass("workspace-shell__frame");
+    expect(screen.getByRole("main", { name: "Engagements" })).toContainElement(screen.getByTestId("where"));
+    expect([...container.querySelectorAll("[data-slot]")].map((el) => el.getAttribute("data-slot"))).toEqual(["rail"]);
+    expect(container.querySelector(".workspace-shell")).toHaveClass("workspace-shell--framed");
+    expect(screen.getByRole("button", { name: "Search hosts, notes and commands" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Engagement(:|$)/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Target/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Build report" })).toBeNull();
+  });
+
+  it("elsewhere outside an engagement (Settings) the page fills the window, with no rail or frame", () => {
+    const { container } = renderAt("/settings");
     expect(container.querySelector(".workspace-shell__frame")).toBeNull();
     expect(container.querySelector("[data-slot]")).toBeNull();
-    expect(screen.getByRole("button", { name: "Search hosts, notes and commands" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /^Engagement/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Build report" })).toBeNull();
   });
 
   it("on Linux the chrome bar has no controls track", () => {
@@ -253,5 +262,85 @@ describe("the rail (design §1.2)", () => {
     renderAt("/e/e1");
     await userEvent.keyboard("?");
     expect(await screen.findByRole("region", { name: "Everywhere" })).toBeVisible();
+  });
+});
+
+describe("the rail at home (design §4.1)", () => {
+  const rail = () => screen.getByRole("navigation", { name: "Workspace" });
+  const where = () => screen.getByTestId("where").textContent;
+  const ENGAGEMENT_ITEMS = [
+    "Explorer", "Terminals", "Board", "Log", "Credentials", "Findings", "Network", "Engagement checklist", "Field notes",
+    "Arsenal", "Payloads", "Manual",
+  ];
+
+  it("disables every view, Arsenal, Payloads and Manual included, with no current view; the app group stays live", () => {
+    renderAt("/");
+    const buttons = within(rail()).getAllByRole("button");
+    expect(buttons.map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-disabled")])).toEqual([
+      ...ENGAGEMENT_ITEMS.map((item) => [`${item}: open an engagement first`, "true"]),
+      ["Shortcuts", null],
+      ["Lock", null],
+      ["Settings", null],
+    ]);
+    for (const b of buttons.slice(0, ENGAGEMENT_ITEMS.length)) expect(b).not.toHaveAttribute("aria-keyshortcuts");
+    expect(within(rail()).queryByRole("button", { current: "page" })).toBeNull();
+    expect(rail().querySelector(".rail__marker")).toBeNull();
+    expect(within(rail()).getByRole("link", { name: "Raven home" })).toHaveAttribute("href", "/");
+  });
+
+  it("a disabled item's tooltip says why, and a click does nothing", async () => {
+    renderAt("/");
+    const board = within(rail()).getByRole("button", { name: "Board: open an engagement first" });
+    await userEvent.hover(board);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Board: open an engagement first$/);
+    await userEvent.click(board);
+    await userEvent.click(within(rail()).getByRole("button", { name: "Field notes: open an engagement first" }));
+    expect(where()).toBe("/");
+  });
+
+  it("Explorer and Terminals do nothing at home", async () => {
+    const explorer = useExplorerStore.getState().open;
+    renderAt("/");
+    await userEvent.click(within(rail()).getByRole("button", { name: "Explorer: open an engagement first" }));
+    expect(useExplorerStore.getState().open).toBe(explorer);
+  });
+
+  it("the number keys and A, P and M do nothing", async () => {
+    renderAt("/");
+    for (const key of ["1", "6", "a", "p", "m"]) await userEvent.keyboard(key);
+    expect(where()).toBe("/");
+  });
+
+  it("Arsenal, Payloads and Manual don't open from the rail", async () => {
+    renderAt("/");
+    for (const page of ["Arsenal", "Payloads", "Manual"]) {
+      await userEvent.click(within(rail()).getByRole("button", { name: `${page}: open an engagement first` }));
+    }
+    expect(where()).toBe("/");
+  });
+
+  it("? lists only the keys that work here, with ⌘N as New engagement (design §4.8)", async () => {
+    renderAt("/");
+    await userEvent.keyboard("?");
+    const everywhere = await screen.findByRole("region", { name: "Everywhere" });
+    const text = everywhere.textContent ?? "";
+    for (const label of ["new engagement", "search", "lock", "lock and clear", "settings"]) expect(text).toContain(label);
+    for (const label of ["add host", "Explorer", "terminal", "sections", "Report", "Field notes", "log entry", "Arsenal", "Payloads", "Manual", "close tab"]) {
+      expect(text).not.toContain(label);
+    }
+  });
+
+  it("inside an engagement ? still lists ⌘N as add host and the views' keys", async () => {
+    renderAt("/e/e1");
+    await userEvent.keyboard("?");
+    const text = (await screen.findByRole("region", { name: "Everywhere" })).textContent ?? "";
+    for (const label of ["add host", "Explorer", "sections", "Arsenal"]) expect(text).toContain(label);
+    expect(text).not.toContain("new engagement");
+  });
+
+  it("Settings and ⌘, open Settings from here (design §4.8)", async () => {
+    renderAt("/");
+    await userEvent.keyboard("{Meta>},{/Meta}");
+    expect(where()).toBe("/settings");
   });
 });

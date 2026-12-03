@@ -58,6 +58,19 @@
     }
   }
 
+  // An engagement item at home (design §4.1): --line-strong, no hover, not-allowed.
+  .rail .icon-button[aria-disabled="true"] {
+    color: var(--line-strong);
+    cursor: not-allowed;
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: transparent;
+        color: var(--line-strong);
+      }
+    }
+  }
+
   .rail__slot[data-current="true"] .icon-button {
     color: var(--fg);
   }

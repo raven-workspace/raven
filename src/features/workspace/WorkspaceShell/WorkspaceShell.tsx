@@ -110,13 +110,33 @@ function EngagementFrame({ engagementId }: { engagementId: string }) {
 }
 
 /**
+ * The window at home (design §4.1): the engagement window minus the Explorer, terminal and status bar. The rail, with its
+ * engagement items disabled, beside the same curved frame, which holds the Engagements view and scrolls it (§4.2). Like
+ * VS Code's Welcome page, the shell stays put and only the work area changes.
+ */
+function HomeFrame() {
+  return (
+    <div className="workspace-shell__workspace">
+      <div data-slot="rail" className="workspace-shell__rail">
+        <Rail />
+      </div>
+      <main aria-label="Engagements" className="workspace-shell__frame workspace-shell__frame--home">
+        <Outlet />
+      </main>
+    </div>
+  );
+}
+
+/**
  * The workspace shell (`npm run tauri:overhaul`, src/lib/shell.ts): the chrome bar over the page. Inside an engagement
- * the page sits in the frame, under its editor tab; outside one (the Dashboard, Settings, the full-page Arsenal, Manual
- * and Payloads) it fills the window under the chrome bar, with no rail, Explorer or terminal (docs/specs/terminal.md
- * §8). There are no drawers: what opened one opens its tab or full page (useDrawerTabs).
+ * the page sits in the frame, under its editor tab; at home (/, the Engagements view) it sits in the same frame beside
+ * the rail, with no Explorer, terminal or status bar. Elsewhere outside an engagement (Settings, the full-page Arsenal,
+ * Manual and Payloads) it fills the window under the chrome bar (docs/specs/terminal.md §8). There are no drawers: what
+ * opened one opens its tab or full page (useDrawerTabs).
  */
 export function WorkspaceShell() {
   const engagementId = useMatch("/e/:id/*")?.params.id;
+  const home = useMatch("/") !== null;
   const { pathname } = useLocation();
   const hostId = engagementId ? hostOfRoute(engagementId, pathname) : null;
   useTabRouting(engagementId);
@@ -129,10 +149,12 @@ export function WorkspaceShell() {
   }, [engagementId, hostId]);
 
   return (
-    <div className={engagementId ? "workspace-shell workspace-shell--engagement" : "workspace-shell"}>
+    <div className={cx("workspace-shell", (engagementId || home) && "workspace-shell--framed")}>
       <ChromeBar />
       {engagementId ? (
         <EngagementFrame engagementId={engagementId} />
+      ) : home ? (
+        <HomeFrame />
       ) : (
         <div className="workspace-shell__page">
           <Outlet />

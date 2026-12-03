@@ -9,8 +9,9 @@
     min-height: 0;
   }
 
-  // Inside an engagement the frame keeps 8px off the window's right and bottom edges; the rail is its left margin.
-  .workspace-shell--engagement {
+  // Inside an engagement and at home the frame keeps 8px off the window's right and bottom edges; the rail is its left
+  // margin.
+  .workspace-shell--framed {
     padding: 0 var(--space-sm) var(--space-sm) 0;
   }
 
@@ -40,6 +41,12 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-frame);
     background-color: var(--bg);
+  }
+
+  // At home (design §4.1) the frame holds only the Engagements view, and scrolls it: the window never does.
+  .workspace-shell__frame--home {
+    grid-template-rows: max-content;
+    overflow: auto;
   }
 
   .workspace-shell__frame-body {

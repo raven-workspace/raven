@@ -35,14 +35,19 @@ export function useOpenView() {
   };
   const onPage = (page: ReferencePage) => matched[page].some((m) => m !== null);
 
-  /** Shows a reference page: its tab where it was left (or `fresh`, a route of its own), else its full page. */
+  /**
+   * Shows a reference page's tab where it was left (or `fresh`, a route of its own). With no engagement open there is
+   * nothing for it to show, so it does nothing (owner, 2026-12-02: at home the rail's Arsenal, Payloads and Manual are
+   * disabled, and A, P and M with them; design §4.1).
+   */
   const showReference = (page: ReferencePage, fresh?: string) => {
-    if (!engagementId) return void navigate(fresh ?? `/${page}`);
+    if (!engagementId) return;
     const tab = useEditorTabsStore.getState().find(engagementId, page);
     void navigate(fresh ? `/e/${engagementId}${fresh}` : (tab?.route ?? `/e/${engagementId}/${page}`));
   };
   /** The page, or on it, its first control. */
   const openReference = (page: ReferencePage) => {
+    if (!engagementId) return;
     if (onPage(page)) document.getElementById(FOCUS[page])?.focus();
     else showReference(page);
   };
@@ -75,7 +80,7 @@ export function useOpenView() {
 
 /**
  * The drawers retired (docs/specs/terminal.md §8): in the workspace shell Arsenal, Manual, Payloads and Field notes
- * open as editor tabs inside an engagement, and Arsenal, Manual and Payloads as full pages from the Dashboard. Every
+ * open as editor tabs inside an engagement, and with no engagement open they don't open at all (design §4.1). Every
  * way in that used to open a drawer (A, P, N, ⌘K, a card link, More in Arsenal) still asks the drawer's store to open;
  * this turns that request into the page, and the drawer itself is never mounted. The log entry sheet went the same
  * way: this hands the log entry store an opener, so L and the Explorer's Plus open the log entry tab (design §2.5).
@@ -126,10 +131,10 @@ export function useDrawerTabs() {
     };
   }, []);
 
-  // A, M and P: the page, or on it, its first control.
+  // A, M and P: the page, or on it, its first control. With no engagement open they do nothing.
   useKeydown((e) => {
     const page = KEYS[e.key.toLowerCase()];
-    if (!page || !isFreeKey(e) || (page === "manual" && manualKeysBlocked())) return;
+    if (!page || !latest.current.engagementId || !isFreeKey(e) || (page === "manual" && manualKeysBlocked())) return;
     e.preventDefault();
     openReference(page);
   });
