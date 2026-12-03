@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { groupChecks, type Check, type CheckGroup, type FlagKind } from "../../../engines/report/index";
 import { cx } from "../../../lib/cx";
 import { Button, Disclosure, IconButton, labelClass, Toggle, Tooltip } from "../../../ui/index";
-import "./TodoList.scss";
+import "./ReportChecklist.scss";
 
 /** A check's one-press fix, offered under it (a long block's "Move to appendix"). */
 export interface CheckAction {
@@ -161,23 +161,23 @@ export function ExpectedFlags({
   );
 }
 
-/** The To do list's region inside `root` (the evidence column or its drawer). */
-const todoIn = (root: ParentNode | null) => root?.querySelector<HTMLElement>('section[aria-label="To do"]') ?? null;
+/** The report checklist's region inside `root` (the evidence column or its drawer). */
+const checklistIn = (root: ParentNode | null) => root?.querySelector<HTMLElement>('section[aria-label="To do"]') ?? null;
 
-/** Moves focus to the To do list in `root`: its first check, else the list itself. Returns whether it found it. */
-export function focusTodo(root: ParentNode | null): boolean {
-  const todo = todoIn(root);
-  if (!todo) return false;
-  (todo.querySelector<HTMLElement>('[aria-label="Checks"] button') ?? todo).focus();
+/** Moves focus to the report checklist in `root`: its first check, else the list itself. Returns whether it found it. */
+export function focusChecklist(root: ParentNode | null): boolean {
+  const region = checklistIn(root);
+  if (!region) return false;
+  (region.querySelector<HTMLElement>('[aria-label="Checks"] button') ?? region).focus();
   return true;
 }
 
 /**
- * The open tab's To do (design spec §5.7), always in view at the top of the evidence column: the head with the tab's gap
+ * The report checklist (design spec §5.7; the app labels it "To do"), always in view at the top of the evidence column: the head with the tab's gap
  * count, its checks in plain words, the ones the owner dismissed (folded, each can come back), and a target's expected
  * flags. A check click takes the page to its block. The status strip's To do and a tab's "N to do" move focus here.
  */
-export function TodoList({
+export function ReportChecklist({
   checks,
   flags,
   onPick,
@@ -200,19 +200,19 @@ export function TodoList({
   // Gaps only: a worth-a-look check is listed but not counted, as the tab's "N to do".
   const gaps = checks.filter((c) => c.level === "fail").length;
   return (
-    <section aria-label="To do" tabIndex={-1} className="todo-list">
-      <div className="todo-list__head">
+    <section aria-label="To do" tabIndex={-1} className="report-checklist">
+      <div className="report-checklist__head">
         <h2 className={labelClass}>To do</h2>
-        {gaps > 0 && <span className="todo-list__count">{gaps}</span>}
+        {gaps > 0 && <span className="report-checklist__count">{gaps}</span>}
       </div>
       <CheckList checks={checks} onPick={onPick} actionFor={actionFor} onDismiss={onDismiss} />
       {dismissed.length > 0 && onRestore && (
         <Disclosure label="Dismissed" count={dismissed.length} open={dismissedOpen} onOpenChange={setDismissedOpen}>
           <ul aria-label="Dismissed checks" className="check-list">
             {dismissed.map((c) => (
-              <li key={c.id} className="todo-list__dismissed-item">
+              <li key={c.id} className="report-checklist__dismissed-item">
                 <span aria-hidden />
-                <span className="todo-list__dismissed-text">{c.text}</span>
+                <span className="report-checklist__dismissed-text">{c.text}</span>
                 <IconButton icon={ArrowCounterClockwise} label="Bring back" onClick={() => onRestore([c.id])} />
               </li>
             ))}

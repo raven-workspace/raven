@@ -14,7 +14,7 @@ import { pruneRemoved } from "../features/report/queries";
 import { DRAFT_LAYOUT, needsFlatten, PAGE_NODE_TYPES, type ReportNode, type SectionMeta, placedIn, removalKeys } from "../engines/report";
 import { discardReports, flushReports, queueReportSave } from "../features/report/saveQueue";
 import { ReportTabs, type TabItem } from "../features/report/ReportTabs/ReportTabs";
-import { CheckList, TodoList } from "../features/report/TodoList/TodoList";
+import { CheckList, ReportChecklist } from "../features/report/ReportChecklist/ReportChecklist";
 import { makeQueryClient } from "../lib/queryClient";
 import type { LogContent, LogEntryInput } from "../types/log";
 import { RavenError } from "../types/errors";
@@ -102,7 +102,7 @@ const openPart = (group: "Front matter" | "Closing", part: RegExp) => {
   fireEvent.click(within(screen.getByRole("tablist", { name: `${group} parts` })).getByRole("tab", { name: part }));
 };
 const TARGETS = ["1 lnx02", "2 garnet", "3 ms01", "4 web01", "5 xfer03", "6 AD set"];
-/** The open tab's checks, in the To do list at the top of the evidence column. */
+/** The open tab's checks, in the report checklist at the top of the evidence column. */
 const openTodo = () => within(screen.getByRole("region", { name: "To do" })).getByRole("list", { name: "Checks" });
 
 async function ready() {
@@ -191,7 +191,7 @@ describe("Report view", () => {
     expect(document.activeElement).toBe(tab("Front matter"));
   });
 
-  it("clicking '3 to do' opens that target with focus in its To do list; a check click focuses its block", async () => {
+  it("clicking '3 to do' opens that target with focus in its report checklist; a check click focuses its block", async () => {
     // lnx02 has a long scan on its page and none of its flags: failing checks to do.
     await seedLnx(80);
     mount();
@@ -227,7 +227,7 @@ describe("Report view", () => {
     const tabs = within(column).getByRole("tablist", { name: "Evidence" });
     expect(todo.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const count = Number(rowFor("lnx02").querySelector<HTMLElement>("[data-tab-state]")?.textContent?.match(/^(\d+)/)?.[1]);
-    expect(todo.querySelector(".todo-list__count")?.textContent).toBe(String(count));
+    expect(todo.querySelector(".report-checklist__count")?.textContent).toBe(String(count));
     // No panel over the page, and no way to close To do.
     expect(screen.queryByRole("button", { name: "Close To do" })).toBeNull();
   });
@@ -272,7 +272,7 @@ describe("Report view", () => {
     expect(metas.at(-1)?.dismissedChecks?.[0]).toMatch(/^proof-missing:lnx02:/);
   });
 
-  it("the strip's To do moves focus to the To do list, its first check", async () => {
+  it("the strip's To do moves focus to the report checklist, its first check", async () => {
     await seedLnx(80);
     mount();
     await ready();
@@ -300,9 +300,9 @@ describe("Report view", () => {
   });
 
   it("an open tab with no checks says only that, with no count", () => {
-    render(<TodoList checks={[]} onPick={() => {}} />);
+    render(<ReportChecklist checks={[]} onPick={() => {}} />);
     expect(screen.getByText("Nothing to do on this tab")).toBeInTheDocument();
-    expect(document.querySelector(".todo-list__count")).toBeNull();
+    expect(document.querySelector(".report-checklist__count")).toBeNull();
   });
 
   it("Front matter's segmented row switches between Details, Introduction, Summary, Considerations, Methodology", async () => {
@@ -1824,7 +1824,7 @@ describe("ReportTabs", () => {
     expect(onAddPage).toHaveBeenCalledWith("body");
   });
 
-  it("states: ready, N to do, not started; N to do opens its tab and asks for its To do list", () => {
+  it("states: ready, N to do, not started; N to do opens its tab and asks for its report checklist", () => {
     const { onOpen, onTodo } = renderTabs({ openId: "front" });
     const state = (label: string) => screen.getAllByRole("tab").find((t) => t.textContent?.startsWith(label))!.querySelector("[data-tab-state]")!;
     expect(state("Front matter").textContent).toBe("ready");
@@ -1845,11 +1845,11 @@ describe("ReportTabs", () => {
   });
 });
 
-describe("TodoList", () => {
+describe("ReportChecklist", () => {
   it("lists the checks under its head, with the gap count (gaps only) in the head", () => {
     render(
       <TooltipProvider>
-        <TodoList
+        <ReportChecklist
           checks={[
             { id: "details", level: "fail", text: "Report details are missing the OSID." },
             { id: "look", level: "soft", text: "A screenshot caption is over 10 words." },
@@ -1860,12 +1860,12 @@ describe("TodoList", () => {
     );
     const todo = screen.getByRole("region", { name: "To do" });
     expect(within(todo).getByRole("heading", { name: "To do" })).toBeInTheDocument();
-    expect(todo.querySelector(".todo-list__count")?.textContent).toBe("1");
+    expect(todo.querySelector(".report-checklist__count")?.textContent).toBe("1");
     expect(within(within(todo).getByRole("list", { name: "Checks" })).getAllByRole("button")).toHaveLength(2);
   });
 });
 
-describe("TodoList dismissals", () => {
+describe("ReportChecklist dismissals", () => {
   it("dismisses the picked check, or all of its kind, and lists dismissed ones folded", () => {
     const onDismiss = vi.fn();
     const onRestore = vi.fn();
@@ -1875,7 +1875,7 @@ describe("TodoList dismissals", () => {
     ];
     render(
       <TooltipProvider>
-        <TodoList
+        <ReportChecklist
           checks={checks}
           dismissed={[{ id: "caption:x", level: "soft", text: "A screenshot caption is over 10 words." }]}
           onPick={() => {}}

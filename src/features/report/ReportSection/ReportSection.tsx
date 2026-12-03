@@ -62,7 +62,7 @@ import { GuidePanel } from "../GuidePanel/GuidePanel";
 import { ReportDetails } from "../ReportDetails/ReportDetails";
 import { ReportStrip } from "../ReportStrip/ReportStrip";
 import { focusReportTab, PartTabs, ReportTabs, reportTabDomId, type TabItem } from "../ReportTabs/ReportTabs";
-import { ExpectedFlags, focusTodo, TodoList, type CheckAction } from "../TodoList/TodoList";
+import { ExpectedFlags, focusChecklist, ReportChecklist, type CheckAction } from "../ReportChecklist/ReportChecklist";
 import {
   BACK_KINDS,
   createPage,
@@ -711,7 +711,7 @@ function ReportBody({
   const [railLeftOpen] = useState(() => localStorage.getItem(RAIL_OPEN_KEY) === "1");
   const [railChoice, setRailOpen] = useState<boolean | null>(null);
   const railOpen = railChoice ?? (railMode !== "drawer" && railLeftOpen);
-  // A request to move focus into the column (⌥3, or To do): the column itself, or its To do list.
+  // A request to move focus into the column (⌥3, or To do): the column itself, or its report checklist.
   const [railFocus, setRailFocus] = useState(0);
   const [railFocusTo, setRailFocusTo] = useState<"rail" | "todo">("rail");
   // The column takes its own grid track (the paper narrows beside it): always when wide, while open when docked.
@@ -741,13 +741,13 @@ function ReportBody({
   // itself, once it is in.
   useEffect(() => {
     if (railFocus === 0 || railMode === "drawer") return;
-    if (railFocusTo === "todo") focusTodo(railRef.current);
+    if (railFocusTo === "todo") focusChecklist(railRef.current);
     else if (railMode === "dock") railRef.current?.focus();
     // Only a new request moves focus, not a resize.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [railFocus]);
-  // The strip's To do and a tab's "N to do" move focus to the open tab's To do list, at the top of the evidence column
-  // (opened first under 1200px, where it may be closed).
+  // The strip's To do and a tab's "N to do" move focus to the open tab's report checklist, at the top of the
+  // evidence column (opened first under 1200px, where it may be closed).
   const toTodo = () => {
     if (narrow) toggleRail(true, "todo");
     else setRailFocusTo("todo");
@@ -834,7 +834,7 @@ function ReportBody({
     return undefined;
   };
 
-  // The To do list holds the open tab's checks: a target's own, Front matter's report-level ones.
+  // The report checklist holds the open tab's checks: a target's own, Front matter's report-level ones.
   const openChecks = open?.target ? (checks.get(open.section.id) ?? []) : open?.item.group === "front" ? reportLevel : [];
   // The open tab's dismissed checks that still fire (a dismissal whose check stopped firing lists nothing).
   const shown = new Set(openChecks.map((c) => c.id));
@@ -850,8 +850,8 @@ function ReportBody({
     }
   };
   const machines = open?.target ? open.target.hostIds.map((id) => ({ hostId: id, name: data.hosts.find((h) => h.id === id)?.name ?? "Host" })) : [];
-  const todoList = (
-    <TodoList
+  const checklist = (
+    <ReportChecklist
       checks={openChecks}
       onPick={pickCheck}
       actionFor={checkAction}
@@ -969,7 +969,7 @@ function ReportBody({
   // To do first, always in view; then the guide notes (until they move beside the page, RAV-256) and the evidence tabs.
   const rail = (
     <>
-      {todoList}
+      {checklist}
       {guides}
       <EvidenceRail
         target={open?.target}
@@ -1182,7 +1182,7 @@ function ReportBody({
               <EvidenceDrawer
                 open={railOpen}
                 focusKey={railFocus}
-                focusIn={railFocusTo === "todo" ? focusTodo : undefined}
+                focusIn={railFocusTo === "todo" ? focusChecklist : undefined}
                 onClose={() => toggleRail(false)}
               >
                 {rail}

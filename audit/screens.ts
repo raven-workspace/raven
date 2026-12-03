@@ -88,7 +88,7 @@ export const openReportItem = (label: string) => async (page: Page) => {
     await page.getByRole("tablist", { name: "Front matter parts" }).getByRole("tab", { name: "Details", exact: true }).click();
   } else await reportTab(page, label).click();
 };
-/** The open tab's checks: the To do list at the top of the evidence column, reached by the status strip's To do (which
+/** The open tab's checks: the report checklist at the top of the evidence column, reached by the status strip's To do (which
  *  opens the column first under 1200px). */
 export const reportChecks = async (page: Page) => {
   await page.getByRole("group", { name: "Report status" }).getByRole("button", { name: /^To do \d+$/ }).click();
@@ -553,7 +553,7 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    // The AD set's To do list: the credential that moved from ad02 to app03 with no finding.
+    // The AD set's report checklist: the credential that moved from ad02 to app03 with no finding.
     id: "report-todo", path: REPORT, ready: "role=list[name='Checks'] >> visible=true",
     setup: async (page) => {
       await openReportItem("AD set")(page);

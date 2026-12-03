@@ -152,7 +152,7 @@ function Tab({
       </span>
       <span
         data-tab-state
-        // `N to do` opens the tab and moves focus to its To do list; the rest of the tab only opens it. A mouse
+        // `N to do` opens the tab and moves focus to its report checklist; the rest of the tab only opens it. A mouse
         // shortcut: from the keyboard, the strip's To do does the same.
         onClick={
           tab.state === "todo" && onTodo
@@ -233,7 +233,7 @@ export function ReportTabs({
   panelId?: string;
   onOpen(id: string): void;
   onReorder(id: string, delta: -1 | 1): void;
-  /** A tab's `N to do` was clicked: focus its To do list (the tab itself opens through `onOpen`). */
+  /** A tab's `N to do` was clicked: focus its report checklist (the tab itself opens through `onOpen`). */
   onTodo?(id: string): void;
   /** Offered as + Page only when given. */
   onAddPage?(placement: "appendix" | "body"): void;

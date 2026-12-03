@@ -4,14 +4,14 @@
 @layer features {
   // The open tab's To do, at the top of the evidence column (design spec §5.7): the head, the checks, the dismissed
   // ones, then a target's expected flags, 8 apart.
-  .todo-list {
+  .report-checklist {
     display: grid;
     gap: var(--space-sm);
     outline-style: none;
   }
 
   // "To do" and the tab's gap count.
-  .todo-list__head {
+  .report-checklist__head {
     display: grid;
     grid-template-columns: auto auto;
     align-items: baseline;
@@ -19,7 +19,7 @@
     gap: var(--space-sm);
   }
 
-  .todo-list__count {
+  .report-checklist__count {
     @include mono;
     @include type(meta);
     font-variant-numeric: tabular-nums;
@@ -27,7 +27,7 @@
   }
 
   // A dismissed check: its words and Bring back.
-  .todo-list__dismissed-item {
+  .report-checklist__dismissed-item {
     display: grid;
     grid-template-columns: 16px minmax(0, 1fr) auto;
     align-items: center;
@@ -38,7 +38,7 @@
     color: var(--muted-2);
   }
 
-  .todo-list__dismissed-text {
+  .report-checklist__dismissed-text {
     min-width: 0;
   }
 

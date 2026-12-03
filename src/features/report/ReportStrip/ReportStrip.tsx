@@ -18,7 +18,7 @@ export function dueIn(dueAt: number, now: number): string {
   return `${Math.floor(left / HOUR)}h ${Math.floor((left % HOUR) / MIN)}m`;
 }
 
-/** The report's To do count: a button that moves focus to the open tab's To do list, at the top of the evidence column. */
+/** The report's To do count: a button that moves focus to the open tab's report checklist, at the top of the evidence column. */
 function TodoCell({ count, onFocus }: { count: number; onFocus(): void }) {
   return (
     <button type="button" aria-label={`To do ${count}`} onClick={onFocus} className="report-strip__todo">
@@ -45,7 +45,7 @@ export function ReportStrip({
   targets: number;
   /** Failing checks across the report. */
   todo: number;
-  /** Moves focus to the open tab's To do list (opening the evidence column first, under 1200px). */
+  /** Moves focus to the open tab's report checklist (opening the evidence column first, under 1200px). */
   onTodo(): void;
 }) {
   const now = useNow();
