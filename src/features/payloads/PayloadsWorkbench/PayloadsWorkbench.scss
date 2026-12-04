@@ -2,12 +2,12 @@
 
 // `/payloads`, design spec §5.5: Raven's read (320), the generator column, and What each part does (280), split by 1px
 // rules. Each scrolls on its own, flush to the terminal. Transfer has no parts column: the middle takes the width.
-// The side columns keep their drawn widths down to the 1440 window's editor (about 1128), then give way in step to 240
-// and 200, so the middle keeps about 330 at the 1100 minimum (§1.7 sets nothing for this tab).
+// The side columns keep their drawn 320 and 280 down to an editor of about 1080 (the 1440 window's is about 1110), then
+// give way in step to 240 and 200, so the middle keeps about 330 at the 1100 minimum (§1.7 sets nothing; RAV-296).
 @layer features {
   .payloads-workbench {
     display: grid;
-    grid-template-columns: clamp(240px, 29%, 320px) minmax(0, 1fr) clamp(200px, 25%, 280px);
+    grid-template-columns: clamp(240px, 30%, 320px) minmax(0, 1fr) clamp(200px, 26%, 280px);
     height: 100%;
     min-height: 0;
     min-width: 0;
@@ -15,7 +15,7 @@
   }
 
   .payloads-workbench--two {
-    grid-template-columns: clamp(240px, 29%, 320px) minmax(0, 1fr);
+    grid-template-columns: clamp(240px, 30%, 320px) minmax(0, 1fr);
   }
 
   .payloads-workbench__read {

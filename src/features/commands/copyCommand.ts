@@ -37,6 +37,9 @@ export interface CopyWarning {
   warnKey?: string;
 }
 
+/** One warning, or several that hold back in turn (Payloads' Send: the Metasploit lock or "Rebuild first", then the lines). */
+export type Warnings = CopyWarning | readonly (CopyWarning | undefined)[] | undefined;
+
 /** Identifies a command in its current fill state: the arm and the on-screen note belong to one key. */
 export const copyKey = (cmd: Pick<FilledCommand, "id" | "unresolved">): string => `${cmd.id}|${cmd.unresolved.join(",")}`;
 
@@ -108,7 +111,7 @@ export function createCommandCopy(clipboard: Clipboard) {
   let armed: Armed | null = null;
 
   /** The guard: a held-back press arms the copier and says why; null lets the press through and spends the arm. */
-  const hold = (as: Pick<FilledCommand, "id" | "unresolved">, action: GuardedAction, repeat: string, w: CopyWarning | undefined): HeldBack | null => {
+  const hold = (as: Pick<FilledCommand, "id" | "unresolved">, action: GuardedAction, repeat: string, ws: Warnings): HeldBack | null => {
     const key = copyKey(as);
     const a = armed?.action === action ? armed : null;
     // A warning arm (`key|warnKey`) also means the unresolved step was already passed.
@@ -118,13 +121,14 @@ export function createCommandCopy(clipboard: Clipboard) {
       // Secret tokens come from the credential chip, not a fill field (USER and DOMAIN are fields when the credential does not supply them).
       return { outcome: "guarded", key, hint: `{${r.token}} not filled. Press ${repeat} again to ${action} anyway`, focus: { token: r.token, cred: SECRET_TOKENS.has(r.token) } };
     }
-    // Unresolved tokens are settled; a warning is a second, separate hold-back, armed on its own key.
-    if (w) {
-      const warnArm = `${key}|${w.warnKey ?? w.warn}`;
-      if (!(a && a.id === as.id && a.key === warnArm)) {
-        armed = { id: as.id, key: warnArm, action };
-        return { outcome: "guarded", key, hint: `${w.warn}. Press ${repeat} again to ${action} anyway`, focus: null };
-      }
+    // Unresolved tokens are settled; each warning is a separate hold-back after them, in order, armed on its own key.
+    const warnings = [ws].flat().filter((w): w is CopyWarning => w !== undefined);
+    const armOf = (w: CopyWarning) => `${key}|${w.warnKey ?? w.warn}`;
+    const passed = a && a.id === as.id ? warnings.findIndex((w) => a.key === armOf(w)) : -1;
+    const next = warnings[passed + 1];
+    if (next) {
+      armed = { id: as.id, key: armOf(next), action };
+      return { outcome: "guarded", key, hint: `${next.warn}. Press ${repeat} again to ${action} anyway`, focus: null };
     }
     armed = null;
     return null;
@@ -155,9 +159,9 @@ export function createCommandCopy(clipboard: Clipboard) {
 
   /**
    * Send to terminal through the copy guard (RAV-156): held back once while a token is unresolved, then once for the
-   * `warning` (a multi-line command the shell may run line by line, RAV-157), and otherwise `type` types the command.
+   * `warning` (or each of several in turn: a multi-line command the shell may run line by line, RAV-157), and otherwise `type` types the command.
    */
-  const send = (cmd: FilledCommand, opts: { repeatKey: string; warning?: CopyWarning | undefined }, type: () => void): SendResult => {
+  const send = (cmd: FilledCommand, opts: { repeatKey: string; warning?: Warnings }, type: () => void): SendResult => {
     const held = hold(cmd, "send", opts.repeatKey, opts.warning);
     if (held) return held;
     type();

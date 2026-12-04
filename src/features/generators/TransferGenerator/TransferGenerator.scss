@@ -115,21 +115,9 @@
     @include truncate;
   }
 
-  // In the Payloads Workbench's Raven's read (design spec §5.5): File and Folder full width, then LHOST and Port side by
-  // side, 12 apart, each label in meta over its field.
-  .transfer-generator__read-field {
-    display: grid;
-    gap: var(--space-sm);
-    min-width: 0;
-  }
-
-  .transfer-generator__read-label {
-    @include type(meta);
-    color: var(--muted-2);
-  }
-
-  .transfer-generator__read-field .transfer-generator__folder,
-  .transfer-generator__read-field .transfer-generator__port {
+  // In the Payloads Workbench's Raven's read (design spec §5.5), a portal outside the section: File and Folder full width
+  // (after their own widths), then LHOST and Port side by side, 12 apart.
+  .transfer-generator__fill {
     width: 100%;
   }
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { cx } from "../../../lib/cx";
 import { examList } from "../../../engines/exam";
 import { isHttp, transferMethods, TRANSFER_CARD, withToolsDirs } from "../../../engines/generators/transfer";
 import { useLibrary } from "../../../engines/library/store";
@@ -10,6 +11,7 @@ import { ChipSet, Input, Kbd, Select, labelClass, KeyText } from "../../../ui/in
 import { copyTo, useCommandCopy } from "../../commands/useCommandCopy";
 import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import { CommandList } from "../../checklist/CommandList/CommandList";
+import { ReadItem } from "../../payloads/ReadItem/ReadItem";
 import { fillLibraryCommand, joinCommands } from "../../commands/filledCommand";
 import { useFillBase } from "../../commands/fillData";
 import { FilePicker } from "../FilePicker/FilePicker";
@@ -151,14 +153,20 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
 
   const folder = (
     <Input
-      mono aria-label="Folder" className="transfer-generator__folder" placeholder={DEFAULT_DIR[os]} value={dir}
+      mono aria-label="Folder" className={cx("transfer-generator__folder", inRead && "transfer-generator__fill")} placeholder={DEFAULT_DIR[os]} value={dir}
       onChange={(e) => {
         setDirs((x) => ({ ...x, [os]: e.target.value }));
         saveDir(os, e.target.value);
       }}
     />
   );
-  const portInput = <Input mono aria-label="Port" className="transfer-generator__port" value={port} onChange={(e) => setPort(e.target.value)} />;
+  const osSelect = (
+    <Select
+      aria-label="Target OS" value={osPick} onValueChange={(v) => setOsPick(v as Os)} className="transfer-generator__os"
+      options={[{ value: "windows", label: "Windows" }, { value: "linux", label: "Linux" }]}
+    />
+  );
+  const portInput = <Input mono aria-label="Port" className={cx("transfer-generator__port", inRead && "transfer-generator__fill")} value={port} onChange={(e) => setPort(e.target.value)} />;
 
   return (
     <section aria-label="Transfer a file" className="transfer-generator">
@@ -172,10 +180,7 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
           {!contextOs && (
             <div className="transfer-generator__field">
               <span>OS</span>
-              <Select
-                aria-label="Target OS" value={osPick} onValueChange={(v) => setOsPick(v as Os)} className="transfer-generator__os"
-                options={[{ value: "windows", label: "Windows" }, { value: "linux", label: "Linux" }]}
-              />
+              {osSelect}
             </div>
           )}
           <label className="transfer-generator__field">
@@ -192,25 +197,15 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
       )}
       {fieldsIn && createPortal(
         <>
-          <label className="transfer-generator__read-field">
-            <span className="transfer-generator__read-label">File</span>
+          <ReadItem field label="File">
             <FilePicker ref={fileRef} name="FILE" os={os} className="transfer-generator__file" value={file} onChange={setFile} />
-          </label>
-          <label className="transfer-generator__read-field">
-            <span className="transfer-generator__read-label">Folder</span>
-            {folder}
-          </label>
+          </ReadItem>
+          {/* With no OS known, Transfer's own OS (Windows until picked) shows here, as it did beside the fields. */}
+          {!contextOs && <ReadItem label="OS">{osSelect}</ReadItem>}
+          <ReadItem field label="Folder">{folder}</ReadItem>
           <div className="transfer-generator__read-listen">
-            <label className="transfer-generator__read-field">
-              <span className="transfer-generator__read-label">LHOST</span>
-              {lhostInput}
-            </label>
-            {usesPort && (
-              <label className="transfer-generator__read-field">
-                <span className="transfer-generator__read-label">Port</span>
-                {portInput}
-              </label>
-            )}
+            <ReadItem field label="LHOST">{lhostInput}</ReadItem>
+            {usesPort && <ReadItem field label="Port">{portInput}</ReadItem>}
           </div>
         </>,
         fieldsIn,

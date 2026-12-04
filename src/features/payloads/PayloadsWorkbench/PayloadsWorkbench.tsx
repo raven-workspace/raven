@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { PASTE_CONTEXTS } from "../../../engines/payloads/context";
 import { filterChoices } from "../../../engines/payloads/filters";
@@ -11,25 +11,26 @@ import { Input, labelClass, Toggle, useFadeOnChange } from "../../../ui/index";
 import type { ChipPickerHandle } from "../../arsenal/ChipPicker/ChipPicker";
 import { HostChip } from "../../arsenal/HostChip/HostChip";
 import { useFillScope } from "../../arsenal/useFillScope";
-import { GeneratorTabs } from "../GeneratorTabs/GeneratorTabs";
+import { GeneratorTabs, generatorTabId } from "../GeneratorTabs/GeneratorTabs";
 import { PayloadParts } from "../PayloadParts/PayloadParts";
 import { PayloadBlock, PayloadView } from "../PayloadView/PayloadView";
-import { ReadGroup, ReadItem } from "../ReadItem/ReadItem";
+import { ReadGroup } from "../ReadGroup/ReadGroup";
+import { ReadItem } from "../ReadItem/ReadItem";
 import { SqlEngineRead, SqlInjectionRead, SqlPanel } from "../SqlPanel/SqlPanel";
 import { TransferPanel } from "../TransferPanel/TransferPanel";
 import { ToolsPicker } from "../ToolsPicker/ToolsPicker";
 import { FILTER_LABEL, hasToggles, OS_LABEL, showsFilter } from "../usePayloadFit";
-import { GENERATORS, inGeneratorList, isGenerator, lhostPlaceholder, otherDrawerOpen, usePayloadSession } from "../usePayloadSession/usePayloadSession";
+import { inGeneratorList, isGenerator, lhostPlaceholder, otherDrawerOpen, usePayloadSession } from "../usePayloadSession/usePayloadSession";
 import { usePayloadsStore, type PayloadOverride } from "../usePayloadsStore";
 import "./PayloadsWorkbench.scss";
 
 /**
- * What Raven's read shows for each generator, under the Target (design spec §5.5, Left column by generator). SQL
- * injection's Engine and Transfer's own settings come from their panels.
+ * What Raven's read shows for each generator, under the Target (design spec §5.5, Left column by generator). The
+ * callback and tool toggles follow `hasToggles`; SQL injection's Engine and Transfer's own settings come from their panels.
  */
-const READS: Record<GeneratorId, { os?: boolean; context?: boolean; listen?: boolean; toggles?: boolean }> = {
-  shell: { os: true, context: true, listen: true, toggles: true },
-  msfvenom: { os: true, listen: true, toggles: true },
+const READS: Record<GeneratorId, { os?: boolean; context?: boolean; listen?: boolean }> = {
+  shell: { os: true, context: true, listen: true },
+  msfvenom: { os: true, listen: true },
   sql: { listen: true },
   transfer: { os: true },
   encode: {},
@@ -83,7 +84,8 @@ function WorkbenchBody({ engagementId, hostId: scopeHostId }: { engagementId: st
     (field ?? bodyRef.current)?.focus();
   };
   // SQL injection and Transfer name their own regions; the rest are the payload in view.
-  const label = generator === "sql" || generator === "transfer" ? undefined : generator === "shell" ? "Payload" : GENERATORS.find((g) => g.id === generator)!.label;
+  // The generator panel, which every generator tab controls; the picked tab names it.
+  const panelId = useId();
 
   return (
     <main
@@ -138,17 +140,13 @@ function WorkbenchBody({ engagementId, hostId: scopeHostId }: { engagementId: st
         )}
         {reads.listen && (
           <div className="payloads-workbench__listen">
-            <label className="read-item">
-              <span className="read-item__label">LHOST</span>
-              {lhostInput}
-            </label>
-            <label className="read-item">
-              <span className="read-item__label">LPORT</span>
+            <ReadItem field label="LHOST">{lhostInput}</ReadItem>
+            <ReadItem field label="LPORT">
               <Input
                 mono aria-label="LPORT" ref={register("LPORT")} value={fit.portInput} placeholder={fit.settingsPort ? `Settings: ${fit.settingsPort}` : "443"} inputMode="numeric"
                 onChange={(e) => override({ port: e.target.value.replace(/\D/g, "") })}
               />
-            </label>
+            </ReadItem>
           </div>
         )}
         {toggles && (
@@ -195,8 +193,11 @@ function WorkbenchBody({ engagementId, hostId: scopeHostId }: { engagementId: st
       </aside>
 
       <div className="payloads-workbench__column">
-        <GeneratorTabs generator={generator} onEnter={enterOutput} />
-        <section ref={bodyRef} tabIndex={-1} aria-label={label} className="payloads-workbench__output">
+        <GeneratorTabs generator={generator} panelId={panelId} onEnter={enterOutput} />
+        <div
+          id={panelId} ref={bodyRef} role="tabpanel" tabIndex={-1} aria-labelledby={generatorTabId(panelId, generator)}
+          className="payloads-workbench__output"
+        >
           {ranked && (
             <PayloadView
               fits={ranked.fits} misfits={ranked.misfits} marks={ranked.marks} index={index} onIndex={setIndex} ordered={ranked.ordered}
@@ -205,10 +206,9 @@ function WorkbenchBody({ engagementId, hostId: scopeHostId }: { engagementId: st
           )}
           {generator === "encode" && (
             <div className="payloads-workbench__encode">
-              <label className="read-item">
-                <span className="read-item__label">PowerShell command to encode</span>
+              <ReadItem field label="PowerShell command to encode">
                 <Input mono ref={psRef} aria-label="PowerShell command" value={s.psCommand} onChange={(e) => s.setPsCommand(e.target.value)} />
-              </label>
+              </ReadItem>
               {built && (
                 <PayloadBlock
                   built={built} pasteLabel="Paste into cmd.exe or PowerShell" numbered parts={!partsColumn} note={note} noteWarn={guard.hint !== null}
@@ -225,7 +225,7 @@ function WorkbenchBody({ engagementId, hostId: scopeHostId }: { engagementId: st
           )}
           {generator === "sql" && <SqlPanel fit={fit} onFocusToken={s.focusToken} settings={false} {...(partsColumn ? { partsIn: partsEl } : {})} />}
           {s.status && <p role="alert" className="payloads-workbench__status">{s.status}</p>}
-        </section>
+        </div>
       </div>
 
       {partsColumn && (

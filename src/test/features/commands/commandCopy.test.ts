@@ -220,6 +220,17 @@ describe("Send to terminal through the copy guard (RAV-156)", () => {
     expect(type).toHaveBeenCalledOnce();
   });
 
+  it("holds back for several warnings in turn, each once, then types it", () => {
+    const { copier } = standIns();
+    const type = vi.fn();
+    const cmd = commandText({ id: "a", title: "A", text: "whoami" });
+    const warning = [{ warn: "Built with 192.0.2.9; rebuild first", warnKey: "stale" }, undefined, { warn: "2 lines", warnKey: "lines" }];
+    expect(copier.send(cmd, { repeatKey: "⌘↵", warning }, type)).toMatchObject({ outcome: "guarded", hint: "Built with 192.0.2.9; rebuild first. Press ⌘↵ again to send anyway" });
+    expect(copier.send(cmd, { repeatKey: "⌘↵", warning }, type)).toMatchObject({ outcome: "guarded", hint: "2 lines. Press ⌘↵ again to send anyway" });
+    expect(copier.send(cmd, { repeatKey: "⌘↵", warning }, type)).toEqual({ outcome: "sent" });
+    expect(type).toHaveBeenCalledOnce();
+  });
+
   it("one action's hold-back never lets the other through: a held Copy holds Send back, and a held Send holds Copy back", async () => {
     const { copier, clipboard } = standIns();
     const type = vi.fn();

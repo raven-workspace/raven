@@ -5,7 +5,7 @@ import { shortHostName } from "../../lib/hostName";
 import { keyLabel, SHORTCUTS } from "../../lib/shortcuts";
 import type { Host } from "../../types/host";
 import { logCommand } from "../capture/logCommand";
-import { CONFIRM_MS, copyKey, createCommandCopy, type Clipboard, type CopyOptions, type CopyWarning, type HeldBack, type LogTarget } from "./copyCommand";
+import { CONFIRM_MS, copyKey, createCommandCopy, type Clipboard, type CopyOptions, type HeldBack, type Warnings, type LogTarget } from "./copyCommand";
 import type { EngagementFillData } from "./fillData";
 import type { FilledCommand } from "./filledCommand";
 
@@ -108,7 +108,7 @@ export function useCommandCopy({ to = NOWHERE, hostName: named, focusToken, focu
    * Send drops Copy's notes, since it has taken or spent the arm they were about.
    */
   const send = useCallback(
-    (cmd: FilledCommand, opts: { warning?: CopyWarning | undefined }, type: () => void): HeldBack | null => {
+    (cmd: FilledCommand, opts: { warning?: Warnings }, type: () => void): HeldBack | null => {
       clearTimeout(timer.current);
       setState(null);
       const r = copier.current!.send(cmd, { ...opts, repeatKey: keyLabel(SHORTCUTS.sendToTerminal) }, type);

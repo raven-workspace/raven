@@ -1,7 +1,7 @@
 @use "@/styles/abstracts/index" as *;
 
-// What each part does, design spec §5.5: a sticky head (16 above, 12 below) over the parts, 12 apart, each token in
-// code over its explanation.
+// What each part does. In the Workbench's column (design spec §5.5): a sticky head (16 above, 12 below) over the parts,
+// 12 apart, each token in code over its explanation. Inline and folded (no column): token and explanation side by side.
 @layer features {
   .payload-parts {
     display: grid;
@@ -45,5 +45,31 @@
   .payload-parts__explain {
     @include type(meta);
     color: var(--muted);
+  }
+
+  .payload-parts--inline {
+    gap: var(--space-sm);
+  }
+
+  .payload-parts--folded {
+    padding: var(--space-xs) var(--space-xs) 0;
+  }
+
+  .payload-parts--inline,
+  .payload-parts--folded {
+    .payload-parts__list {
+      grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
+      column-gap: var(--space-md);
+      row-gap: var(--space-xs);
+      @include type(meta);
+    }
+
+    .payload-parts__item {
+      display: contents;
+    }
+
+    .payload-parts__token {
+      word-break: break-all;
+    }
   }
 }

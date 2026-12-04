@@ -1,7 +1,8 @@
 @use "@/styles/abstracts/index" as *;
 
 // The generator tabs, design spec §5.5: a 48px row with a hairline under it, 20 in from the left, underline tabs 36 tall
-// sitting on the line.
+// sitting on the line. The hairline is an inset shadow, as the editor tabs draw theirs: the row scrolls, so a border
+// would sit outside its clip and cut the 2px underline to 1.
 @layer features {
   .generator-tabs {
     position: relative;
@@ -12,7 +13,7 @@
     align-items: end;
     height: 48px;
     padding-left: 20px;
-    border-bottom: 1px solid var(--line);
+    box-shadow: inset 0 -1px 0 var(--line);
     outline-style: none;
     // A narrow middle column scrolls the row, as the editor tabs do; the frame never does.
     overflow-x: auto;
@@ -45,12 +46,12 @@
     }
   }
 
-  // The picked tab's 2px accent underline, inset 8px each side, on the row's hairline.
+  // The picked tab's 2px accent underline, inset 8px each side, over the row's hairline.
   .generator-tabs__marker::after {
     content: "";
     position: absolute;
     right: var(--space-sm);
-    bottom: -1px;
+    bottom: 0;
     left: var(--space-sm);
     height: 2px;
     background-color: var(--accent);

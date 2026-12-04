@@ -150,29 +150,6 @@
     color: var(--muted);
   }
 
-  .sql-parts {
-    display: grid;
-    grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
-    column-gap: var(--space-md);
-    row-gap: var(--space-xs);
-    padding: var(--space-xs) var(--space-xs) 0;
-    @include type(meta);
-  }
-
-  .sql-parts__item {
-    display: contents;
-  }
-
-  .sql-parts__token {
-    @include type(code);
-    color: var(--fg);
-    word-break: break-all;
-  }
-
-  .sql-parts__explain {
-    color: var(--muted);
-  }
-
   // A step's heading: plain until finished, then a button that folds it to one line with its result.
   .fold-heading {
     @include type(heading);

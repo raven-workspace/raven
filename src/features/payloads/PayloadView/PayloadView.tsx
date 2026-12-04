@@ -1,9 +1,10 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { LISTENERS } from "../../../engines/payloads/listeners";
-import type { BuiltPayload, ListenerId, PayloadDef, PayloadPart } from "../../../engines/payloads/types";
+import type { BuiltPayload, ListenerId, PayloadDef } from "../../../engines/payloads/types";
 import { cx } from "../../../lib/cx";
 import { CommandBlock, Disclosure, Kbd, labelClass } from "../../../ui/index";
 import { ChipPicker } from "../../arsenal/ChipPicker/ChipPicker";
+import { PayloadParts } from "../PayloadParts/PayloadParts";
 import "./PayloadView.scss";
 
 type CopyResult = Promise<"copied" | "guarded">;
@@ -49,7 +50,7 @@ export function PayloadBlock({
   onSend?: (() => void) | undefined; onSendPrepare?: (() => void) | undefined; onSendListener?: (() => void) | undefined; onSendTrigger?: (() => void) | undefined;
 }) {
   /** A CommandBlock's Send props, named for the block it sends. */
-  const send = (fn: (() => void) | undefined, what: string) => (fn ? { onSend: () => fn(), sendLabel: `Send to terminal: ${what}` } : {});
+  const send = sendProps;
   type Step = "prepare" | "listener" | "payload" | "trigger";
   const present: Step[] = [
     ...(built.prepare ? ["prepare" as const] : []), ...(built.listener ? ["listener" as const] : []),
@@ -126,12 +127,7 @@ export function PayloadBlock({
     <div className="payload-block">
       {fields}
       {order.map((step) => blocks[step]())}
-      {parts && (
-        <>
-          <PartsList title="What each part does" parts={built.parts.filter((p) => !p.decoded)} />
-          <PartsList title="Inside the base64 script" parts={built.parts.filter((p) => p.decoded)} />
-        </>
-      )}
+      {parts && <PayloadParts parts={built.parts} layout="inline" />}
       {built.notes.length > 0 && (
         <ul className="payload-block__notes">
           {built.notes.map((n) => <li key={n}>{n}</li>)}
@@ -141,24 +137,8 @@ export function PayloadBlock({
   );
 }
 
-/** A "what each part does" list; decoded parts (inside an encoded blob) get their own list. Nothing when empty. */
-function PartsList({ title, parts }: { title: string; parts: PayloadPart[] }) {
-  const id = useId();
-  if (parts.length === 0) return null;
-  return (
-    <section aria-labelledby={id} className="payload-block__parts">
-      <h3 id={id} className={labelClass}>{title}</h3>
-      <dl className="payload-block__parts-list">
-        {parts.map((p) => (
-          <div key={p.token} className="payload-block__parts-item">
-            <dt className="payload-block__parts-token">{p.token}</dt>
-            <dd className="payload-block__parts-explain">{p.explain}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  );
-}
+/** A command block's Send to terminal props for `fn`; none (no Send button) without it. */
+export const sendProps = (fn: (() => void) | undefined, what: string) => (fn ? { onSend: () => fn(), sendLabel: `Send to terminal: ${what}` } : {});
 
 /** What each `requires` entry means for a fit, as the row's reason. */
 const REQUIRE_REASON: Record<PayloadDef["requires"][number], string> = {

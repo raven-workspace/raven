@@ -211,31 +211,4 @@
     @include type(meta);
     color: var(--muted);
   }
-
-  .payload-block__parts {
-    display: grid;
-    gap: var(--space-sm);
-  }
-
-  .payload-block__parts-list {
-    display: grid;
-    grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
-    column-gap: var(--space-md);
-    row-gap: var(--space-xs);
-    @include type(meta);
-  }
-
-  .payload-block__parts-item {
-    display: contents;
-  }
-
-  .payload-block__parts-token {
-    @include type(code);
-    color: var(--fg);
-    word-break: break-all;
-  }
-
-  .payload-block__parts-explain {
-    color: var(--muted);
-  }
 }

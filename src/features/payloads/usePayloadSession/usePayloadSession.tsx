@@ -12,6 +12,7 @@ import type { PayloadBuild } from "../../../types/payloadBuild";
 import { Input, type Hint } from "../../../ui/index";
 import type { ChipPickerHandle } from "../../arsenal/ChipPicker/ChipPicker";
 import { commandText, type FilledCommand } from "../../commands/filledCommand";
+import type { CopyWarning } from "../../commands/copyCommand";
 import { copyTo, useCommandCopy, type CommandCopy } from "../../commands/useCommandCopy";
 import { isHostPickKey, type HostChipHandle } from "../../arsenal/HostChip/HostChip";
 import { contextLabel, hasToggles, isRanked, OS_LABEL, showsFilter, usePayloadFit } from "../usePayloadFit";
@@ -264,14 +265,15 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
    */
   const terminal = useSendToTerminal();
   const [heldSend, setHeldSend] = useState<{ id: string; text: string; hint: string } | null>(null);
-  const sendFor = (cmd: FilledCommand | null, after?: () => void) => {
+  const sendFor = (cmd: FilledCommand | null, { after, warning }: { after?: (() => void) | undefined; warning?: CopyWarning | undefined } = {}) => {
     if (!terminal || !cmd) return undefined;
     return () => {
       const lines = terminal.hold(cmd.copied);
-      const warning = lines
+      const linesWarn = lines
         ? { warn: `${lines.lines} lines, and this shell ${lines.known ? "would" : "may"} run each as it arrives`, warnKey: `lines|${cmd.copied}` }
         : undefined;
-      const r = guard.send(cmd, { warning }, () => {
+      // Copy's own hold (the Metasploit lock, or "Rebuild first") comes first, then the lines.
+      const r = guard.send(cmd, { warning: [warning, linesWarn] }, () => {
         terminal.type(cmd.copied);
         after?.();
       });
@@ -391,17 +393,21 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
     pasteLabel, pasteFile: uploadFile, fields, note, noteWarn: guard.hint !== null && !guard.hint.startsWith(CHECKING_BUILD), prepareNote: noteFor(prepareCmd), triggerNote: noteFor(triggerCmd), listenerNote: noteFor(listenerCmd)?.replace("Press ↵ again", "Press ⌥L again") ?? null,
     stale: stale ? `Rebuild first: built with ${stale.was}, now ${stale.now}` : null, buildStep, lock,
     onCopy: () => copy(false), onCopyPrepare: copyPrepare, onCopyTrigger: copyTrigger, onCopyListener: copyListener, onPickListener: pickListener,
-    onSend: built?.def.keypress ? undefined : sendFor(payloadCmd, def && buildStep === "payload" ? () => void record(def) : undefined),
-    onSendPrepare: sendFor(prepareCmd, def ? () => void record(def) : undefined),
+    // Each Send holds and records exactly as its Copy does.
+    onSend: built?.def.keypress ? undefined : sendFor(payloadCmd, {
+      warning: (buildStep !== "payload" ? triggerWarn : undefined) ?? lockWarn,
+      after: def && (buildStep === "payload" || (stale === null && !unknownBuild)) ? () => void record(def) : undefined,
+    }),
+    onSendPrepare: sendFor(prepareCmd, { after: def ? () => void record(def) : undefined }),
     onSendListener: sendFor(listenerCmd),
-    onSendTrigger: sendFor(triggerCmd, def && stale === null && !unknownBuild ? () => void record(def) : undefined),
+    onSendTrigger: sendFor(triggerCmd, { warning: triggerWarn, after: def && stale === null && !unknownBuild ? () => void record(def) : undefined }),
   };
 
   return {
     blockProps, generator, hostId, setHostId, fit, ranked, index, setIndex, def, built, guard, note, copy, copyListener, onKeyDown,
     // A build memory that failed to load shows here, as a failed copy does.
     status: status ?? fit.buildsError ?? undefined, psCommand, setPsCommand, pasteLabel, fitsLine, fields, focusToken, hostRef, osRef, contextRef, portRef, psRef, fieldEls,
-    callbacksRef, filterRef, toolsRef, pickListener, sendFor,
+    callbacksRef, filterRef, toolsRef, pickListener,
   };
 }
 
