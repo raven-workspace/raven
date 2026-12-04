@@ -554,7 +554,7 @@ const hops: Hop[] = [
 
 const notes: Note[] = [
   { ownerId: "e-lab", engagementId: "e-lab", hostId: null, body: "Scope: 10.10.20.0/24 and 10.10.21.0/24 once the pivot is up.\n\nTODO: re-run the UDP scan, SNMP looked interesting.", private: false, updatedAt: ago(30 * MIN) },
-  { ownerId: "h-web", engagementId: "e-lab", hostId: "h-web", body: "Apache and nginx both listening; nginx on 443 proxies to Tomcat on 8443.", private: false, updatedAt: ago(35 * MIN) },
+  { ownerId: "h-web", engagementId: "e-lab", hostId: "h-web", body: "Apache and nginx both listening; nginx on 443 proxies to Tomcat on 8443.\n\n? Tomcat manager on 8443: default credentials not tried yet\n? nginx alias on /static/ may allow traversal one level up", private: false, updatedAt: ago(35 * MIN) },
 ];
 
 const cleanup: CleanupItem[] = [

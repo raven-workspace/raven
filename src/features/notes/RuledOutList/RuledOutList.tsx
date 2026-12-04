@@ -30,10 +30,8 @@ export function RuledOutList({ items }: { items: RuledOut[] }) {
         {items.map((r) => (
           <li key={r.id} className="ruled-out-list__item">
             <span className="ruled-out-list__body">
-              <span className="ruled-out-list__head">
-                <span className="ruled-out-list__text" title={r.text}>{r.text}</span>
-                {r.private && <span className="ruled-out-list__meta">Private</span>}
-              </span>
+              <span className="ruled-out-list__text" title={r.text}>{r.text}</span>
+              {r.private && <span className="ruled-out-list__meta">Private</span>}
               {r.reason && <span className="ruled-out-list__meta ruled-out-list__meta--truncate" title={r.reason}>{r.reason}</span>}
             </span>
             {r.sourceKind ? (

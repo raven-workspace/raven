@@ -16,6 +16,8 @@ describe("ThreadsList", () => {
     const section = screen.getByRole("region", { name: "3 open threads" });
     expect(within(section).getByRole("heading", { name: /Open threads 3/ })).toBeInTheDocument();
     expect(within(section).getByText("(empty)")).toBeInTheDocument();
+    // The text truncates in its half of the row; the full text stays a hover away.
+    expect(within(section).getByText("is 445 reachable from the DMZ")).toHaveAttribute("title", "is 445 reachable from the DMZ");
     await user.click(within(section).getByRole("button", { name: "Close thread: who owns svc_sql" }));
     expect(onClose).toHaveBeenCalledWith(4, "who owns svc_sql");
   });

@@ -24,6 +24,31 @@
     min-height: 0;
   }
 
+  // The Notes tab (design §2.8): lists, text and status 12 apart.
+  .note-editor--page {
+    gap: var(--space-md);
+
+    // Open threads and Ruled out side by side, so the note keeps its height with the terminal open; one alone takes
+    // the full width. Each scrolls on its own. Their content sits 24 apart: 8 between the panes plus their padding (12
+    // on the right for overlay scrollbars, 4 on the left). The 4 is pulled out on the left and top, so the text lines up
+    // with the title and the note. The right keeps its padding: pulled out, it would overflow the page.
+    .note-editor__lists {
+      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-flow: column;
+      align-items: start;
+      gap: var(--space-sm);
+      margin: calc(-1 * var(--space-xs));
+      margin-right: 0;
+    }
+
+    // Code 13/20 in --fg-2, 12 all round, filling the rest and scrolling inside itself.
+    .note-editor__text {
+      padding: var(--space-md);
+      color: var(--fg-2);
+      resize: none;
+    }
+  }
+
   .note-editor__footer {
     display: grid;
     gap: var(--space-sm);

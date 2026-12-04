@@ -18,7 +18,7 @@ export function ThreadsList({ body, onClose }: { body: string; onClose: (line: n
         {threads.map((t) => (
           <li key={t.line} className="threads-list__item">
             <span aria-hidden className="threads-list__dot" />
-            <span className="threads-list__text">{t.text || "(empty)"}</span>
+            <span className="threads-list__text" title={t.text || undefined}>{t.text || "(empty)"}</span>
             <Button size="sm" aria-label={`Close thread: ${t.text}`} onClick={() => onClose(t.line, t.text)}>
               Close
             </Button>

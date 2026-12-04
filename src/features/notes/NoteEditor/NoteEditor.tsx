@@ -25,12 +25,14 @@ const NO_TEXT_SERVICES = {
 
 /**
  * One note's text: open threads, the textarea (autosaved through the notes store, so text is never dropped),
- * ⌘/ to toggle a thread on the caret line, and the Private toggle. Used by the notes panel and the finding split.
+ * ⌘/ to toggle a thread on the caret line, and the Private toggle. Used by the Notes tab, the notes panel and the
+ * finding split. `page` is the Notes tab (design §2.8): the two lists side by side, a small Private toggle.
  */
-export function NoteEditor({ target, textRef, className }: {
+export function NoteEditor({ target, textRef, className, page }: {
   target: NoteTarget;
   textRef?: RefObject<HTMLTextAreaElement | null>;
   className?: string;
+  page?: boolean;
 }) {
   const key = noteKey(target);
   const note = useNote(target.engagementId, target.hostId);
@@ -76,6 +78,7 @@ export function NoteEditor({ target, textRef, className }: {
     <div
       className={cx(
         "note-editor",
+        page && "note-editor--page",
         // Threads and ruled-out items (when any), the text, then the footer: the text takes the slack.
         (openThreads(body).length > 0 || ruledOut.length > 0) && "note-editor--lists",
         className,
@@ -114,7 +117,7 @@ export function NoteEditor({ target, textRef, className }: {
           </p>
         )}
         <div className="note-editor__status-row">
-          <Toggle on={isPrivate} onChange={(on) => edit(target, body, on)} disabled={!ready}>
+          <Toggle on={isPrivate} onChange={(on) => edit(target, body, on)} disabled={!ready} size={page ? "sm" : undefined}>
             Private
           </Toggle>
           <span className="note-editor__status" aria-live="polite">
