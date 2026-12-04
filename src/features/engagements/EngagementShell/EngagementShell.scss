@@ -31,6 +31,17 @@
     padding: var(--space-xl);
   }
 
+  // Workspace pages that scroll inside their own panes, flush to the terminal (the Findings tab, a finding): no padding
+  // at the foot and no scroll of their own. Each pane keeps 24 at its own foot under this class only (FindingEditor,
+  // SplitLeftPane, FindingsSection), so the same panes under a padded main (the host page's finding split, the sidebar
+  // shell) don't add a second 24.
+  .engagement-shell__main--flush {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    padding-bottom: 0;
+    overflow: hidden;
+  }
+
   // Not found, loading and error states.
   .engagement-shell__state {
     padding: var(--space-xl) var(--space-2xl);

@@ -1,17 +1,34 @@
 @use "@/styles/abstracts/index" as *;
 
-// The engagement's Findings page: a header, then one grid for the column names and the rows.
+// The engagement's Findings page (design §5.1): one scroll pane holding two groups 32 apart, Findings and Attempts, each
+// a heading row with the list 8 under it. The Findings group is one grid for the column names and the rows.
 @layer features {
+  // With .scroll-pane, pulled out over the page padding by the pane's own 4 (top, left) and 12 (right), so the content
+  // sits where the artboard draws it while focus rings and the overlay scrollbar keep their room.
   .findings-section {
     display: grid;
-    gap: var(--space-lg);
+    align-content: start;
+    gap: var(--space-2xl);
+    height: calc(100% + var(--space-xs));
+    margin: calc(var(--space-xs) * -1) calc(var(--space-md) * -1) 0 calc(var(--space-xs) * -1);
+    padding-bottom: 0;
+  }
+
+  // 24 at the foot where the page runs flush to the terminal (EngagementShell's flush main, so two classes).
+  .engagement-shell__main--flush .findings-section {
+    padding-bottom: var(--space-xl);
+  }
+
+  .findings-section__group {
+    display: grid;
+    gap: var(--space-sm);
   }
 
   .findings-section__header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: var(--space-md);
+    gap: var(--space-lg);
   }
 
   // The finding split in place of the list; FindingSplit's container queries read this container.
@@ -30,7 +47,7 @@
   .findings-section__table {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr) max-content max-content max-content;
-    column-gap: var(--space-md);
+    column-gap: var(--space-lg);
   }
 
   .findings-section__head {

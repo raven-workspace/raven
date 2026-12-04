@@ -236,6 +236,26 @@ describe("findings section", () => {
     expect(within(dlg).getByLabelText("Title")).toHaveValue("");
   });
 
+  it("the title is the bar's input: a new one shows the placeholder with the caret in it, and Save empty warns above the form", async () => {
+    const user = userEvent.setup();
+    mount([]);
+    const dlg = await openNew(user);
+    const title = within(dlg).getByRole("textbox", { name: "Title" });
+    expect(title).toHaveAttribute("placeholder", "Finding title");
+    await waitFor(() => expect(title).toHaveFocus());
+    expect(title).not.toHaveAttribute("aria-invalid");
+    await user.click(within(dlg).getByRole("button", { name: "Save" }));
+    const warning = await within(dlg).findByRole("alert");
+    expect(warning).toHaveTextContent("Give it a title");
+    expect(title).toHaveAttribute("aria-invalid", "true");
+    expect(title).toHaveAccessibleDescription("Give it a title");
+    // The first line of the form, under the bar.
+    expect(warning.parentElement!.firstElementChild).toBe(warning);
+    await user.type(title, "Shell upload");
+    await user.click(within(dlg).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(m.findingCreate).toHaveBeenCalledWith("e1", expect.objectContaining({ title: "Shell upload" })));
+  });
+
   it("requires a title and deletes after confirming", async () => {
     const user = userEvent.setup();
     m.findingDelete.mockResolvedValue(null);

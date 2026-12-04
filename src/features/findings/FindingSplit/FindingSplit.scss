@@ -1,7 +1,9 @@
 @use "@/styles/abstracts/index" as *;
 
-// Adding or editing a finding in place. From the host page's two-column width (760px of the `host` container) the
-// context and the form sit side by side; below it one pane shows at a time (data-pane) and a button flips them.
+// Adding or editing a finding in place, laid out like the host page (design §5.1). From the host page's two-column
+// width (760px of the `host` container) the context and the form sit side by side with a hairline between them; each
+// column is a 36px bar over its own scroll pane, so the bars line up and the two scroll on their own. Below that width
+// one column shows at a time (data-pane) and a button flips them.
 @layer features {
   .finding-split {
     display: grid;
@@ -11,30 +13,28 @@
     min-height: 0;
   }
 
-  .finding-split__context {
+  // Each column lays out its own bar and pane (SplitLeftPane, FindingEditor).
+  .finding-split__context,
+  .finding-split__editor {
     display: none;
     grid-template-rows: minmax(0, 1fr);
     min-width: 0;
     min-height: 0;
   }
 
-  .finding-split[data-pane="context"] .finding-split__context {
+  .finding-split[data-pane="context"] .finding-split__context,
+  .finding-split[data-pane="editor"] .finding-split__editor {
     display: grid;
   }
 
-  // With .scroll-pane.
-  .finding-split__editor {
+  .finding-split__rule {
     display: none;
-    min-width: 0;
-  }
-
-  .finding-split[data-pane="editor"] .finding-split__editor {
-    display: block;
+    background-color: var(--line);
   }
 
   @container host (min-width: 760px) {
     .finding-split {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+      grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1.2fr);
       grid-template-rows: repeat(1, minmax(0, 1fr));
       gap: var(--space-xl);
     }
@@ -43,12 +43,10 @@
       display: none;
     }
 
-    .finding-split .finding-split__context {
+    .finding-split .finding-split__context,
+    .finding-split .finding-split__editor,
+    .finding-split .finding-split__rule {
       display: grid;
-    }
-
-    .finding-split .finding-split__editor {
-      display: block;
     }
   }
 }
