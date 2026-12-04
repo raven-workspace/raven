@@ -33,7 +33,7 @@ export function NotesPage() {
         <span className={labelClass}>Notes</span>{" "}
         {name && <span className="notes-page__name" title={name}>{name}</span>}
       </h2>
-      <NoteEditor target={target} textRef={textRef} className="notes-page__editor" />
+      <NoteEditor target={target} textRef={textRef} className="notes-page__editor" page />
     </section>
   );
 }
