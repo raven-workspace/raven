@@ -1,5 +1,5 @@
 import type { Icon, IconWeight } from "@phosphor-icons/react";
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cx } from "../lib/cx";
 import type { Keys } from "../lib/shortcuts";
 import { KeyText } from "./KeyText";
@@ -17,6 +17,10 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   weight?: IconWeight;
   /** Where the tooltip opens; above by default (the rail's open to the right). */
   tooltipSide?: "top" | "right" | "bottom" | "left";
+  /** The glyph's size in px: 16 by default; 18 for a status icon (a checklist step's status, design spec §2.2). */
+  iconSize?: number;
+  /** The tooltip, when it says more than the label (what a click and an ⌥-click do); the label stays the aria-label. */
+  tooltip?: ReactNode;
 }
 
 export function IconButton({
@@ -27,6 +31,8 @@ export function IconButton({
   active,
   weight = "regular",
   tooltipSide,
+  iconSize = 16,
+  tooltip,
   type = "button",
   className,
   ...rest
@@ -35,10 +41,12 @@ export function IconButton({
     <Tooltip
       {...(tooltipSide ? { side: tooltipSide } : {})}
       content={
-        <>
-          <span>{label}</span>
-          {shortcut && <span className="tooltip__key"><KeyText keys={shortcut} /></span>}
-        </>
+        tooltip ?? (
+          <>
+            <span>{label}</span>
+            {shortcut && <span className="tooltip__key"><KeyText keys={shortcut} /></span>}
+          </>
+        )
       }
     >
       <button
@@ -48,7 +56,7 @@ export function IconButton({
         className={cx("icon-button", tone === "destructive" && "icon-button--destructive", className)}
         {...rest}
       >
-        <Glyph size={16} weight={weight} aria-hidden />
+        <Glyph size={iconSize} weight={weight} aria-hidden />
       </button>
     </Tooltip>
   );

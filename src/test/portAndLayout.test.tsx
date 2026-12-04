@@ -59,7 +59,7 @@ describe("new credential notice", () => {
     const title = screen.getByTestId("goal-title-col");
     expect(status.parentElement).toBe(li);
     expect(title.parentElement).toBe(li);
-    expect(status.className).toBe("goal-row__status");
+    expect(status.className).toBe("icon-button goal-row__status");
     expect(rule("src/features/checklist/GoalRow/GoalRow.scss", ".goal-row__title-col")).not.toMatch(/margin|align-self|align-items/);
     expect(rule("src/features/checklist/GoalRow/GoalRow.scss", ".goal-row__status")).not.toMatch(/margin|align-self/);
     await userEvent.click(screen.getByRole("button", { name: /New credentials since done/ }));

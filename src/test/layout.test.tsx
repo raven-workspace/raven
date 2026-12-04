@@ -66,7 +66,7 @@ describe("layout (U5–U7)", () => {
         </ul>,
       );
       const btn = screen.getByRole("button", { name: c.name });
-      expect(btn).toHaveClass("goal-row__status");
+      expect(btn).toHaveClass("icon-button", "goal-row__status");
       expect(btn).toHaveAttribute("data-status", c.status);
       expect(btn.querySelector("svg")).toHaveAttribute("width", "18");
       expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
@@ -74,7 +74,7 @@ describe("layout (U5–U7)", () => {
     }
     const scss = readFileSync("src/features/checklist/GoalRow/GoalRow.scss", "utf8");
     expect(scss).toMatch(/\.goal-row \{[^}]*grid-template-columns: 28px 28px minmax\(0, 1fr\);[^}]*column-gap: var\(--space-xs\);[^}]*row-gap: var\(--space-md\);/);
-    expect(scss).toMatch(/\.goal-row__status \{[^}]*width: 28px;[^}]*height: 28px;[^}]*color: var\(--muted\);/);
+    expect(scss).toMatch(/\.goal-row__status \{\s*color: var\(--muted\);/);
     expect(scss).toMatch(/&\[data-status="done"\] \{\s*color: var\(--accent\);/);
     expect(scss).toMatch(/&\[data-status="na"\] \{\s*color: var\(--faint\);/);
     expect(scss).toMatch(/\.goal-row__body \{[^}]*gap: var\(--space-md\);/);
@@ -123,16 +123,22 @@ describe("layout (U5–U7)", () => {
     expect(onStatus).toHaveBeenCalledExactlyOnceWith("g", "na");
   });
 
-  it("the status tooltip says what a click and an ⌥-click do", async () => {
-    render(
-      <ul>
-        <GoalRow goal={{ id: "g", title: "Scan it" }} state={{ status: "todo" }} commands={[]} evidence={[]} onStatus={vi.fn()} onNotes={vi.fn()} />
-      </ul>,
-    );
-    await userEvent.setup().hover(screen.getByRole("button", { name: /^Status: Scan it: / }));
-    const hint = (await screen.findAllByText("click to mark done, ⌥-click for N/A"))[0]!;
-    expect(hint).toHaveClass("goal-row__status-hint");
-    expect(hint.previousElementSibling).toHaveTextContent("To do");
+  it("the status tooltip is the artboard's line: the status, then what a click and an ⌥-click do", async () => {
+    const tips = {
+      todo: "To do · click to mark done, ⌥-click for N/A",
+      done: "Done · click to mark to do, ⌥-click for N/A",
+      na: "N/A · click or ⌥-click to mark to do",
+    } as const;
+    for (const [status, tip] of Object.entries(tips) as [keyof typeof tips, string][]) {
+      const { unmount } = render(
+        <ul>
+          <GoalRow goal={{ id: "g", title: "Scan it" }} state={{ status }} commands={[]} evidence={[]} onStatus={vi.fn()} onNotes={vi.fn()} />
+        </ul>,
+      );
+      await userEvent.setup().hover(screen.getByRole("button", { name: /^Status: Scan it: / }));
+      expect((await screen.findAllByText(tip)).length, status).toBeGreaterThan(0);
+      unmount();
+    }
   });
 
   it("a command wraps only at spaces: each word is a nowrap token, the text and copy unchanged", () => {

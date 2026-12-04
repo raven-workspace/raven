@@ -16,18 +16,10 @@
     grid-template-columns: 28px 28px minmax(0, 1fr) auto;
   }
 
-  // 18px icon in a 28px button; hover lifts the surface and the icon to --fg, except Done keeps its accent.
+  // The status IconButton (28px, hover --surface-hi): coloured by status. This layer beats the primitive's, so the
+  // hover's --fg is set again here, for every status but Done, which keeps its accent.
   .goal-row__status {
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background-color: transparent;
     color: var(--muted);
-    cursor: default;
-    @include transition-colors;
 
     &[data-status="done"] {
       color: var(--accent);
@@ -38,20 +30,10 @@
     }
 
     @media (hover: hover) {
-      &:hover {
-        background-color: var(--surface-hi);
-      }
-
       &:not([data-status="done"]):hover {
         color: var(--fg);
       }
     }
-  }
-
-  // What a click and an ⌥-click do, after the status's name in its tooltip (spaced like a tooltip's key).
-  .goal-row__status-hint {
-    margin-left: var(--space-sm);
-    color: var(--muted);
   }
 
   // 4px further in than the column gap.

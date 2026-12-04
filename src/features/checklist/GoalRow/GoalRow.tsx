@@ -4,7 +4,7 @@ import { useLibrary } from "../../../engines/library/store";
 import type { ChecklistStatus, ItemState } from "../../../types/checklist";
 import { ArrowSquareOut, CaretRightIcon, CheckCircleIcon, CircleIcon, MinusCircleIcon, type Icon, type IconWeight } from "@phosphor-icons/react";
 import { cx } from "../../../lib/cx";
-import { Button, CARET_TURN, ChipSet, Collapse, Disclosure, IconButton, Textarea, Tooltip, fieldLabelClass } from "../../../ui/index";
+import { Button, CARET_TURN, ChipSet, Collapse, Disclosure, IconButton, Textarea, fieldLabelClass } from "../../../ui/index";
 import { useArsenalStore } from "../../arsenal/useArsenalStore";
 import { CommandList } from "../CommandList/CommandList";
 import type { FilledCommand } from "../../commands/filledCommand";
@@ -15,45 +15,39 @@ import "./GoalRow.scss";
 
 export type { FilledCommand, EvidenceLink };
 
-/** What each status draws, says, and becomes on a click and an ⌥-click (design spec §2.2). */
-const STATUS: Record<ChecklistStatus, { icon: Icon; weight: IconWeight; name: string; spoken: string; hint: string; click: ChecklistStatus; altClick: ChecklistStatus }> = {
-  todo: { icon: CircleIcon, weight: "regular", name: "To do", spoken: "to do. Mark done", hint: "click to mark done, ⌥-click for N/A", click: "done", altClick: "na" },
-  done: { icon: CheckCircleIcon, weight: "fill", name: "Done", spoken: "done. Mark to do", hint: "click to mark to do, ⌥-click for N/A", click: "todo", altClick: "na" },
-  na: { icon: MinusCircleIcon, weight: "regular", name: "N/A", spoken: "N/A. Mark to do", hint: "click to mark to do", click: "todo", altClick: "todo" },
+/**
+ * What each status draws, says, and becomes on a click and an ⌥-click (design spec §2.2). The tooltip is the artboard's
+ * line, as prose.
+ */
+const STATUS: Record<ChecklistStatus, { icon: Icon; weight: IconWeight; spoken: string; tip: ReactNode; click: ChecklistStatus; altClick: ChecklistStatus }> = {
+  todo: { icon: CircleIcon, weight: "regular", spoken: "to do. Mark done", tip: <p>To do · click to mark done, ⌥-click for N/A</p>, click: "done", altClick: "na" },
+  done: { icon: CheckCircleIcon, weight: "fill", spoken: "done. Mark to do", tip: <p>Done · click to mark to do, ⌥-click for N/A</p>, click: "todo", altClick: "na" },
+  na: { icon: MinusCircleIcon, weight: "regular", spoken: "N/A. Mark to do", tip: <p>N/A · click or ⌥-click to mark to do</p>, click: "todo", altClick: "todo" },
 };
 
 /**
- * A step's status as one 28px button with an 18px icon: To do (Circle), Done (CheckCircle, filled, accent) or N/A
+ * A step's status as one IconButton with an 18px icon: To do (Circle), Done (CheckCircle, filled, accent) or N/A
  * (MinusCircle). Click: To do ↔ Done. ⌥-click: N/A. Any click on an N/A step makes it To do. Space and ⌥-Space do the same.
  */
 export function StatusButton({ title, status, onStatus }: { title: string; status: ChecklistStatus; onStatus: (status: ChecklistStatus) => void }) {
   const s = STATUS[status];
-  const Glyph = s.icon;
   return (
-    <Tooltip
-      content={
-        <>
-          <span>{s.name}</span>
-          <span className="goal-row__status-hint">{s.hint}</span>
-        </>
-      }
-    >
-      <button
-        type="button"
-        aria-label={`Status: ${title}: ${s.spoken}`}
-        data-status={status}
-        className="goal-row__status"
-        onClick={(e) => onStatus(e.altKey ? s.altClick : s.click)}
-        onKeyDown={(e) => {
-          // ⌥-Space: the native Space activation carries no ⌥, so it is handled here and the activation cancelled.
-          if (e.code !== "Space" || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
-          e.preventDefault();
-          if (!e.repeat) onStatus(s.altClick);
-        }}
-      >
-        <Glyph size={18} weight={s.weight} aria-hidden />
-      </button>
-    </Tooltip>
+    <IconButton
+      icon={s.icon}
+      iconSize={18}
+      weight={s.weight}
+      label={`Status: ${title}: ${s.spoken}`}
+      tooltip={s.tip}
+      data-status={status}
+      className="goal-row__status"
+      onClick={(e) => onStatus(e.altKey ? s.altClick : s.click)}
+      onKeyDown={(e) => {
+        // ⌥-Space: the native Space activation carries no ⌥, so it is handled here and the activation cancelled.
+        if (e.code !== "Space" || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        if (!e.repeat) onStatus(s.altClick);
+      }}
+    />
   );
 }
 
