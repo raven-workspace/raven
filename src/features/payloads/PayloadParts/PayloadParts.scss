@@ -1,0 +1,49 @@
+@use "@/styles/abstracts/index" as *;
+
+// What each part does, design spec §5.5: a sticky head (16 above, 12 below) over the parts, 12 apart, each token in
+// code over its explanation.
+@layer features {
+  .payload-parts {
+    display: grid;
+  }
+
+  .payload-parts--next {
+    margin-top: var(--space-xl);
+  }
+
+  // Sticky inside the scrolling column, on the page's black so the parts slide under it.
+  .payload-parts__head {
+    position: sticky;
+    top: 0;
+    display: grid;
+    gap: var(--space-xs);
+    padding: var(--space-lg) 0 var(--space-md);
+    background-color: var(--bg);
+  }
+
+  .payload-parts__for {
+    @include type(meta);
+    color: var(--fg-2);
+  }
+
+  .payload-parts__list {
+    display: grid;
+    gap: var(--space-md);
+  }
+
+  .payload-parts__item {
+    display: grid;
+    gap: 2px;
+  }
+
+  .payload-parts__token {
+    @include type(code);
+    color: var(--fg);
+    overflow-wrap: anywhere;
+  }
+
+  .payload-parts__explain {
+    @include type(meta);
+    color: var(--muted);
+  }
+}

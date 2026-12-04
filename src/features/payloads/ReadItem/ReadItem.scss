@@ -1,0 +1,32 @@
+@use "@/styles/abstracts/index" as *;
+
+// Raven's read, design spec §5.5: each item's label, its control, and where the value came from.
+@layer features {
+  .read-item {
+    display: grid;
+    gap: var(--space-sm);
+    min-width: 0;
+  }
+
+  .read-item__label {
+    @include type(meta);
+    color: var(--muted-2);
+  }
+
+  .read-item__why {
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  .read-item__unknown {
+    @include type(meta);
+    color: var(--warn);
+  }
+
+  // In the read's 16px-gap column: 8 more above the rule makes 24, and 16 under it to the label.
+  .read-group {
+    margin-top: var(--space-sm);
+    padding-top: var(--space-lg);
+    border-top: 1px solid var(--line);
+  }
+}

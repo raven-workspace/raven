@@ -368,20 +368,16 @@ describe("Workbench toggles", () => {
     expect(r.queryByText("Filter", { selector: "span.read-item__label" })).not.toBeInTheDocument();
     await user.keyboard("{Alt>}2{/Alt}");
     expect(r.queryByText("Callbacks", { selector: "span.read-item__label" })).not.toBeInTheDocument();
-    expect(r.getByText("No exam limits.")).toBeInTheDocument();
   });
 
-  it("exam rules in an exam sim name the Meterpreter limit", async () => {
+  it("Exam rules is gone from the read; a Meterpreter payload still shows the lock line (design spec §5.5)", async () => {
+    const user = userEvent.setup();
     mount("/payloads", { ...E1, kind: "exam-sim" });
     const w = within(await screen.findByRole("main", { name: "Payloads" }));
     await w.findByRole("heading", { name: "Bash /dev/tcp" });
-    expect(read().getByText("Meterpreter: one machine only. Not locked yet.")).toBeInTheDocument();
-  });
-
-  it("exam rules say which host Meterpreter is locked to", async () => {
-    mount("/payloads", { ...E1, kind: "exam-sim", msfHostId: "h3" });
-    const w = within(await screen.findByRole("main", { name: "Payloads" }));
-    await w.findByRole("heading", { name: "Bash /dev/tcp" });
-    expect(read().getByText("Meterpreter: one machine only. Locked to zzlin03.")).toBeInTheDocument();
+    expect(read().queryByText("Exam rules")).not.toBeInTheDocument();
+    await user.keyboard("{Alt>}4{/Alt}");
+    await user.click(w.getByRole("listbox", { name: "Fits" }).querySelector<HTMLElement>("[role=option][title*='Meterpreter']")!);
+    expect(w.getByText("Using Metasploit here makes this your Metasploit machine")).toHaveClass("payload-block__lock");
   });
 });

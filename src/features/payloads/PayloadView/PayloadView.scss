@@ -212,12 +212,12 @@
     color: var(--muted);
   }
 
-  .payload-parts {
+  .payload-block__parts {
     display: grid;
     gap: var(--space-sm);
   }
 
-  .payload-parts__list {
+  .payload-block__parts-list {
     display: grid;
     grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
     column-gap: var(--space-md);
@@ -225,17 +225,17 @@
     @include type(meta);
   }
 
-  .payload-parts__item {
+  .payload-block__parts-item {
     display: contents;
   }
 
-  .payload-parts__token {
+  .payload-block__parts-token {
     @include type(code);
     color: var(--fg);
     word-break: break-all;
   }
 
-  .payload-parts__explain {
+  .payload-block__parts-explain {
     color: var(--muted);
   }
 }

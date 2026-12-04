@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { examList } from "../../../engines/exam";
 import { isHttp, transferMethods, TRANSFER_CARD, withToolsDirs } from "../../../engines/generators/transfer";
 import { useLibrary } from "../../../engines/library/store";
@@ -48,7 +49,7 @@ const saveDir = (os: Os, dir: string) => {
  * guard: an unfilled token (a blank LHOST) copies nothing on the first try and focuses its field.
  * It runs inside Payloads, which supplies the OS and LHOST it settled on and the field for a token this has none for.
  */
-export function TransferGenerator({ engagementId, hostId: viewHostId, os: contextOs, lhost, focusToken: focusOuter, autoFocus = true }: {
+export function TransferGenerator({ engagementId, hostId: viewHostId, os: contextOs, lhost, focusToken: focusOuter, autoFocus = true, fieldsIn, lhostInput }: {
   engagementId: string; hostId: string | null;
   /** Payloads' OS for the host (inferred or overridden); null asks here. */
   os: Os | null;
@@ -56,9 +57,18 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   lhost: string;
   /** Focus the field for a token this generator has no input for (LHOST). */
   focusToken: (token: string) => void;
-  /** Start in the File field (off while you move through the Workbench's generator list). */
+  /** Start in the File field (off while you move through the Workbench's generator tabs). */
   autoFocus?: boolean;
+  /**
+   * The Workbench's Raven's read (design spec §5.5): File, Folder, then LHOST and Port side by side go there, and the
+   * "Transfer a file" title is dropped (the tab says it). The read's OS choice stands in for this one's. Undefined keeps
+   * the fields in a row at the top, as the drawer has them.
+   */
+  fieldsIn?: HTMLElement | null;
+  /** The Workbench's LHOST field, beside Port in the read. */
+  lhostInput?: ReactNode;
 }) {
+  const inRead = fieldsIn !== undefined;
   const library = useLibrary();
   // The host is the screen's own (the browse bar's HostChip); there is no second host control here.
   const hostId = viewHostId;
@@ -74,9 +84,10 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   const fileRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [startFocused] = useState(autoFocus);
+  // In the Workbench the File field mounts once the read's slot is there.
   useEffect(() => {
     if (startFocused) fileRef.current?.focus();
-  }, [startFocused]);
+  }, [startFocused, fieldsIn]);
 
   const methods = useMemo(() => {
     const cardId = TRANSFER_CARD[os];
@@ -138,44 +149,72 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
     tabRefs.current[next]?.focus();
   };
 
+  const folder = (
+    <Input
+      mono aria-label="Folder" className="transfer-generator__folder" placeholder={DEFAULT_DIR[os]} value={dir}
+      onChange={(e) => {
+        setDirs((x) => ({ ...x, [os]: e.target.value }));
+        saveDir(os, e.target.value);
+      }}
+    />
+  );
+  const portInput = <Input mono aria-label="Port" className="transfer-generator__port" value={port} onChange={(e) => setPort(e.target.value)} />;
+
   return (
     <section aria-label="Transfer a file" className="transfer-generator">
-      <h2 className="transfer-generator__title">Transfer a file</h2>
-      <div className={`transfer-generator__fields transfer-generator__fields--${2 + Number(!contextOs) + Number(usesPort)}`}>
-        <label className="transfer-generator__field">
-          <span>File</span>
-          <FilePicker ref={fileRef} name="FILE" os={os} className="transfer-generator__file" value={file} onChange={setFile} />
-        </label>
-        {!contextOs && (
-          <div className="transfer-generator__field">
-            <span>OS</span>
-            <Select
-              aria-label="Target OS" value={osPick} onValueChange={(v) => setOsPick(v as Os)} className="transfer-generator__os"
-              options={[{ value: "windows", label: "Windows" }, { value: "linux", label: "Linux" }]}
-            />
-          </div>
-        )}
-        <label className="transfer-generator__field">
-          <span>Folder</span>
-          <Input
-            mono
-            aria-label="Folder"
-            className="transfer-generator__folder"
-            placeholder={DEFAULT_DIR[os]}
-            value={dir}
-            onChange={(e) => {
-              setDirs((x) => ({ ...x, [os]: e.target.value }));
-              saveDir(os, e.target.value);
-            }}
-          />
-        </label>
-        {usesPort && (
+      {!inRead && <h2 className="transfer-generator__title">Transfer a file</h2>}
+      {!inRead && (
+        <div className={`transfer-generator__fields transfer-generator__fields--${2 + Number(!contextOs) + Number(usesPort)}`}>
           <label className="transfer-generator__field">
-            <span>Port</span>
-            <Input mono aria-label="Port" className="transfer-generator__port" value={port} onChange={(e) => setPort(e.target.value)} />
+            <span>File</span>
+            <FilePicker ref={fileRef} name="FILE" os={os} className="transfer-generator__file" value={file} onChange={setFile} />
           </label>
-        )}
-      </div>
+          {!contextOs && (
+            <div className="transfer-generator__field">
+              <span>OS</span>
+              <Select
+                aria-label="Target OS" value={osPick} onValueChange={(v) => setOsPick(v as Os)} className="transfer-generator__os"
+                options={[{ value: "windows", label: "Windows" }, { value: "linux", label: "Linux" }]}
+              />
+            </div>
+          )}
+          <label className="transfer-generator__field">
+            <span>Folder</span>
+            {folder}
+          </label>
+          {usesPort && (
+            <label className="transfer-generator__field">
+              <span>Port</span>
+              {portInput}
+            </label>
+          )}
+        </div>
+      )}
+      {fieldsIn && createPortal(
+        <>
+          <label className="transfer-generator__read-field">
+            <span className="transfer-generator__read-label">File</span>
+            <FilePicker ref={fileRef} name="FILE" os={os} className="transfer-generator__file" value={file} onChange={setFile} />
+          </label>
+          <label className="transfer-generator__read-field">
+            <span className="transfer-generator__read-label">Folder</span>
+            {folder}
+          </label>
+          <div className="transfer-generator__read-listen">
+            <label className="transfer-generator__read-field">
+              <span className="transfer-generator__read-label">LHOST</span>
+              {lhostInput}
+            </label>
+            {usesPort && (
+              <label className="transfer-generator__read-field">
+                <span className="transfer-generator__read-label">Port</span>
+                {portInput}
+              </label>
+            )}
+          </div>
+        </>,
+        fieldsIn,
+      )}
 
       <div className="transfer-generator__methods">
         {METHOD_GROUPS.map(({ label, test }) => {

@@ -99,11 +99,6 @@ beforeEach(() => {
 afterEach(() => setImported({ commands: [], cards: [] }));
 
 const workbench = () => screen.findByRole("main", { name: "Payloads" });
-/** The hints the line shows (not the full `?` list), as "keys label". */
-const shownHints = (surface: HTMLElement) =>
-  [...within(surface).getByRole("group", { name: "Payloads shortcuts" }).querySelectorAll(":scope > [data-hint]")].map(
-    (u) => `${[...u.querySelectorAll("kbd")].map((k) => k.textContent).join(" ")} ${u.lastElementChild?.textContent}`,
-  );
 const read = () => within(screen.getByRole("complementary", { name: "Raven's read" }));
 
 describe("Payloads Workbench", () => {
@@ -121,12 +116,16 @@ describe("Payloads Workbench", () => {
     expect(r.getByText("from your 14:02 log entry")).toBeInTheDocument();
     expect(r.getByRole("textbox", { name: "LHOST" })).toHaveValue(LHOST);
     expect(r.getByRole("textbox", { name: "LPORT" })).toHaveValue(LPORT);
-    expect(r.getByText("No exam limits.")).toBeInTheDocument();
-    expect(r.getByRole("listbox", { name: "Generator" })).toBeInTheDocument();
+    // Exam rules is gone (the status bar's Metasploit cell shows the lock), and the generators are tabs over the output.
+    expect(r.queryByText("Exam rules")).not.toBeInTheDocument();
+    expect(r.queryByRole("tablist", { name: "Generator" })).not.toBeInTheDocument();
+    expect(w.getByRole("tab", { name: "Shell" })).toHaveAttribute("aria-selected", "true");
     expect(w.getByText("1. Listener on Kali")).toBeInTheDocument();
     expect(w.getByText("2. Paste into Web shell ?cmd=")).toBeInTheDocument();
     expect(w.getByLabelText("Command: Payload").textContent).toBe(buildPayload(def("ps-b64"), "webshell-param", { LHOST, LPORT }).text);
+    // The engagement shell keeps the parts under the steps; the workspace shell's column is in payloadsTab.test.
     expect(w.getByText("What each part does")).toBeInTheDocument();
+    expect(w.queryByRole("complementary", { name: "What each part does" })).not.toBeInTheDocument();
     expect(w.getByRole("button", { name: /^Don't fit here \(\d+\)$/ })).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -168,7 +167,11 @@ describe("Payloads Workbench", () => {
     await user.click(await screen.findByRole("option", { name: /^Transfer a file/ }));
     const w = within(await workbench());
     expect(await w.findByRole("region", { name: "Transfer a file" })).toBeInTheDocument();
-    expect(read().getByRole("option", { name: /Transfer/ })).toHaveAttribute("aria-selected", "true");
+    expect(w.getByRole("tab", { name: "Transfer" })).toHaveAttribute("aria-selected", "true");
+    // Transfer's own settings sit under Raven's read, and it has no parts column.
+    expect(read().getByRole("heading", { name: "Transfer" })).toBeInTheDocument();
+    for (const name of ["Folder", "LHOST"]) expect(read().getByRole("textbox", { name })).toBeInTheDocument();
+    expect(w.queryByRole("complementary", { name: "What each part does" })).not.toBeInTheDocument();
   });
 
   it("Transfer from the Arsenal drawer opens the Payloads drawer on Transfer", async () => {
@@ -191,8 +194,12 @@ describe("Payloads Workbench", () => {
     mount(["/payloads?generator=sql"]);
     const w = within(await workbench());
     const sql = within(await w.findByRole("region", { name: "SQL injection" }));
-    expect(await sql.findByRole("button", { name: "PostgreSQL" })).toHaveAttribute("aria-pressed", "true");
-    expect(sql.getByText("from nmap (postgresql on 5432)")).toBeInTheDocument();
+    // Engine sits in Raven's read; Inject into and Break under its Injection label.
+    expect(await read().findByRole("button", { name: "PostgreSQL" })).toHaveAttribute("aria-pressed", "true");
+    expect(read().getByText("from nmap (postgresql on 5432)")).toBeInTheDocument();
+    expect(read().getByRole("heading", { name: "Injection" })).toBeInTheDocument();
+    expect(read().getByRole("textbox", { name: "Break" })).toHaveValue("'");
+    expect(sql.queryByRole("button", { name: "PostgreSQL" })).not.toBeInTheDocument();
     const steps = within(sql.getByRole("list", { name: "SQL steps" })).getAllByRole("listitem");
     expect(steps.map((s) => within(s).getByRole("heading").textContent)).toEqual(SQL_STEPS.map((s, i) => `${i + 1}. ${s.title}`));
     // A column count typed once carries into the later steps.
@@ -202,7 +209,7 @@ describe("Payloads Workbench", () => {
     const exec = within(sql.getByRole("list", { name: "Run commands" }));
     expect(exec.getAllByRole("listitem").map((s) => within(s).getByRole("heading").textContent)).toEqual(["COPY FROM PROGRAM reverse shell"]);
     // A step that does not apply in a client session is a muted line, not a crash.
-    await user.click(sql.getByRole("button", { name: "Client session" }));
+    await user.click(read().getByRole("button", { name: "Client session" }));
     expect(within(steps[0]!).getByText(/does not apply in a client session/)).toHaveClass("sql-payload__muted");
   });
 
@@ -218,7 +225,7 @@ describe("Payloads Workbench", () => {
     expect(within(sql.getByRole("list", { name: "SQL steps" })).getAllByRole("listitem")).toHaveLength(10);
   });
 
-  it("P focuses the generator list; ⇥ on the payload moves the fit, ⇥ on a button moves focus", async () => {
+  it("P focuses the generator tabs; ←→ pick; ⇥ on the payload moves the fit, ⇥ on a button moves focus", async () => {
     const user = userEvent.setup();
     mount(["/payloads"]);
     const w = within(await workbench());
@@ -226,10 +233,12 @@ describe("Payloads Workbench", () => {
     await user.keyboard("{Tab}");
     expect(w.getByRole("heading", { name: "nc.exe -e" })).toBeInTheDocument();
     await user.keyboard("p");
-    expect(read().getByRole("listbox", { name: "Generator" })).toHaveFocus();
-    await user.keyboard("{ArrowDown}");
-    expect(read().getByRole("option", { name: /Transfer/ })).toHaveAttribute("aria-selected", "true");
-    await user.keyboard("{ArrowUp}");
+    expect(w.getByRole("tab", { name: "Shell" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(w.getByRole("tab", { name: "Transfer" })).toHaveAttribute("aria-selected", "true");
+    expect(w.getByRole("tab", { name: "Transfer" })).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(w.getByRole("tab", { name: "Shell" })).toHaveAttribute("aria-selected", "true");
     const copy = w.getByRole("button", { name: "Copy payload" });
     copy.focus();
     await user.keyboard("{Tab}");
@@ -264,7 +273,7 @@ describe("Payloads Workbench", () => {
     expect(sql.getByRole("textbox", { name: "Columns" })).toHaveFocus();
     expect(sql.getByText("{COLUMNS} not filled. Copy again to copy anyway")).toHaveClass("sql-payload__armed");
     // Another injection point is another payload: the old confirm does not carry over.
-    await user.click(sql.getByRole("button", { name: "Form field" }));
+    await user.click(read().getByRole("button", { name: "Form field" }));
     await user.click(sql.getByRole("button", { name: "Copy Version" }));
     expect(await navigator.clipboard.readText()).toBe("untouched");
     await user.click(sql.getByRole("button", { name: "Copy Version" }));
@@ -274,23 +283,21 @@ describe("Payloads Workbench", () => {
     expect(await navigator.clipboard.readText()).toBe(buildSql("column-count", "postgres", "form-field", { columns: 3 }).text);
   });
 
-  it("the hint line lists only the keys that work for the generator", async () => {
+  it("⌥1–⌥6 pick the generator tabs; there is no hint line or generator list (design spec §5.5)", async () => {
     const user = userEvent.setup();
     mount(["/payloads"]);
     const w = within(await workbench());
     await w.findByRole("heading", { name: "PowerShell base64 (-e)" });
-    const main = screen.getByRole("main", { name: "Payloads" });
-    expect(main).toHaveAttribute("data-hint-surface");
-    expect(shownHints(main)).toEqual(["↵ copy payload", "⌘↵ copy and log", "⌥L copy listener", "⇥ next fit", "Esc back"]);
-    // The rest are one "?" away.
-    await user.click(within(main).getByRole("button", { name: "All shortcuts" }));
-    expect(await screen.findByText("generators")).toBeInTheDocument();
-    expect(screen.getByText("where you paste")).toBeInTheDocument();
-    await user.keyboard("{Escape}");
+    expect(w.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Shell", "Transfer", "SQL injection", "msfvenom", "Encode", "Upgrade"]);
+    expect(screen.queryByRole("group", { name: "Payloads shortcuts" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("listbox", { name: "Generator" })).not.toBeInTheDocument();
     await user.keyboard("{Alt>}3{/Alt}");
-    expect(shownHints(main)).toEqual(["↵ copy step", "⌥1–6 generator", "P generators", "Esc back"]);
-    await user.keyboard("{Alt>}2{/Alt}");
-    expect(shownHints(main)).toEqual(["⌘↵ copy and log", "⌥1–6 generator", "P generators", "Esc back"]);
+    expect(w.getByRole("tab", { name: "SQL injection" })).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Alt>}6{/Alt}");
+    expect(w.getByRole("tab", { name: "Upgrade" })).toHaveAttribute("aria-selected", "true");
+    // Upgrade reads the Target and OS only.
+    expect(read().queryByRole("textbox", { name: "LHOST" })).not.toBeInTheDocument();
+    expect(read().getByRole("button", { name: "Windows" })).toBeInTheDocument();
   });
 
   it("⌥O and ⌥W jump to the OS and where-you-paste-it choices", async () => {
@@ -324,7 +331,7 @@ describe("Payloads Workbench", () => {
     const w = within(await workbench());
     await w.findByRole("heading", { name: "PowerShell base64 (-e)" });
     await user.keyboard("p");
-    expect(read().getByRole("listbox", { name: "Generator" })).toHaveFocus();
+    expect(w.getByRole("tab", { name: "Shell" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(await screen.findByRole("tab", { name: "Next" })).toBeInTheDocument();
   });
@@ -337,7 +344,7 @@ describe("Payloads Workbench", () => {
     await vi.waitFor(() => expect(screen.queryByRole("main", { name: "Payloads" })).not.toBeInTheDocument());
   });
 
-  it("P typed in a field types, and does not jump to the generator list", async () => {
+  it("P typed in a field types, and does not jump to the generator tabs", async () => {
     const user = userEvent.setup();
     mount(["/payloads"]);
     const w = within(await workbench());
@@ -347,7 +354,7 @@ describe("Payloads Workbench", () => {
     await user.type(field, "pP");
     expect(field).toHaveValue("pP");
     expect(field).toHaveFocus();
-    expect(read().getByRole("listbox", { name: "Generator" })).not.toHaveFocus();
+    expect(w.getByRole("tab", { name: "Shell" })).not.toHaveFocus();
   });
 
   it("paste-context choices carry their full label as a title; the host chip has a minimum width", async () => {
@@ -390,12 +397,12 @@ describe("SQL panel folds finished steps", () => {
     expect(sql.queryByRole("button", { name: "Copy Break the query" })).not.toBeInTheDocument();
     expect(sql.getByRole("button", { name: "Copy Boolean test" })).toHaveFocus();
     // Another engine or injection point is other text, not yet copied: open again; back, it is folded again.
-    await user.click(sql.getByRole("button", { name: "MySQL" }));
+    await user.click(read().getByRole("button", { name: "MySQL" }));
     expect(sql.queryByRole("button", { name: /^1\. Break the query/ })).not.toBeInTheDocument();
     expect(sql.getByRole("button", { name: "Copy Break the query" })).toBeInTheDocument();
-    await user.click(sql.getByRole("button", { name: "PostgreSQL" }));
+    await user.click(read().getByRole("button", { name: "PostgreSQL" }));
     expect(sql.getByRole("button", { name: "1. Break the query: copied" })).toHaveAttribute("aria-expanded", "false");
-    await user.click(sql.getByRole("button", { name: "Form field" }));
+    await user.click(read().getByRole("button", { name: "Form field" }));
     expect(sql.getByRole("button", { name: "Copy Break the query" })).toBeInTheDocument();
   });
 
@@ -529,7 +536,7 @@ describe("SQL panel folds finished steps", () => {
     useLastEngagementStore.setState({ engagementId: "e1", hostId: "h2" });
     mount(["/payloads?generator=sql"]);
     const sql = await sqlIn();
-    await user.click(sql.getByRole("button", { name: "MSSQL" }));
+    await user.click(read().getByRole("button", { name: "MSSQL" }));
     const item = within(within(sql.getByRole("list", { name: "Run commands" })).getAllByRole("listitem").find((li) => within(li).queryByRole("heading", { name: "xp_cmdshell reverse shell" }))!);
     await user.click(item.getByRole("button", { name: "What each part does" }));
     await user.click(item.getByRole("button", { name: "Inside the base64 script" }));

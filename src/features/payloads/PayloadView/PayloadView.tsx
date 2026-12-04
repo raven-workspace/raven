@@ -21,8 +21,8 @@ const Note = ({ text, warn }: { text?: string | null; warn?: boolean }) =>
  * Shared by every generator that builds a payload.
  */
 export function PayloadBlock({
-  built, pasteLabel, pasteFile, stale, buildStep, lock, note, prepareNote, triggerNote, listenerNote, noteWarn, fields, numbered,
-  onCopy, onCopyPrepare, onCopyTrigger, onCopyListener, onPickListener,
+  built, pasteLabel, pasteFile, stale, buildStep, lock, note, prepareNote, triggerNote, listenerNote, noteWarn, fields, numbered, parts = true,
+  onCopy, onCopyPrepare, onCopyTrigger, onCopyListener, onPickListener, onSend, onSendPrepare, onSendListener, onSendTrigger,
 }: {
   built: BuiltPayload; pasteLabel: string;
   /** The uploaded file's name inside `pasteLabel`: shown as typed (a Linux name is case-sensitive), not in the label's capitals. */
@@ -39,11 +39,17 @@ export function PayloadBlock({
   fields?: ReactNode;
   /** Number the copy blocks as steps ("1. Listener on Kali", "2. Paste into …"), as the Workbench does. */
   numbered?: boolean;
+  /** List what each part does under the steps (the drawer); the Workbench lists them in its own column. */
+  parts?: boolean;
   /** The payload's Copy (the copy guard); the prepare step's and the trigger's; the listener's Copy (⌥L). */
   onCopy: () => CopyResult; onCopyPrepare?: () => CopyResult; onCopyTrigger?: () => CopyResult; onCopyListener: () => CopyResult;
   /** Picks another of the def's listeners (session memory, per payload); a picker shows when it has more than one. */
   onPickListener?: (id: ListenerId) => void;
+  /** Send to terminal (⌘↵ in the block) for the payload, the prepare step, the listener and the trigger; none, no Send. */
+  onSend?: (() => void) | undefined; onSendPrepare?: (() => void) | undefined; onSendListener?: (() => void) | undefined; onSendTrigger?: (() => void) | undefined;
 }) {
+  /** A CommandBlock's Send props, named for the block it sends. */
+  const send = (fn: (() => void) | undefined, what: string) => (fn ? { onSend: () => fn(), sendLabel: `Send to terminal: ${what}` } : {});
   type Step = "prepare" | "listener" | "payload" | "trigger";
   const present: Step[] = [
     ...(built.prepare ? ["prepare" as const] : []), ...(built.listener ? ["listener" as const] : []),
@@ -79,7 +85,7 @@ export function PayloadBlock({
       <section key="prepare" className="payload-block__step">
         {staleLine("prepare")}
         <h3 className={labelClass}>{heading("prepare", "Prepare on Kali")}</h3>
-        <CommandBlock text={built.prepare!} name="Prepare on Kali" copyLabel="Copy prepare on Kali" onCopyAction={onCopyPrepare} placeholders />
+        <CommandBlock text={built.prepare!} name="Prepare on Kali" copyLabel="Copy prepare on Kali" onCopyAction={onCopyPrepare} placeholders {...send(onSendPrepare, "prepare on Kali")} />
         <Note text={prepareNote} warn={noteWarn} />
       </section>
     ),
@@ -92,7 +98,7 @@ export function PayloadBlock({
           </h3>
           {listenerPicker}
         </div>
-        <CommandBlock text={built.listener!} name="Listener" copyLabel="Copy listener" onCopyAction={onCopyListener} placeholders />
+        <CommandBlock text={built.listener!} name="Listener" copyLabel="Copy listener" onCopyAction={onCopyListener} placeholders {...send(onSendListener, "listener")} />
         <Note text={listenerNote} warn={noteWarn} />
       </section>
     ),
@@ -104,14 +110,14 @@ export function PayloadBlock({
         {/* A key to press (Ctrl-Z) is shown as a key, with no Copy. */}
         {built.def.keypress
           ? <p><Kbd className="payload-block__key">{built.text}</Kbd></p>
-          : <CommandBlock text={built.text} name="Payload" copyLabel="Copy payload" onCopyAction={onCopy} placeholders />}
+          : <CommandBlock text={built.text} name="Payload" copyLabel="Copy payload" onCopyAction={onCopy} placeholders {...send(onSend, "payload")} />}
         <Note text={note} warn={noteWarn} />
       </section>
     ),
     trigger: () => (
       <section key="trigger" className="payload-block__step">
         <h3 className={labelClass}>{heading("trigger", "Trigger it")}</h3>
-        <CommandBlock text={built.trigger!.text} name="Trigger" copyLabel="Copy trigger" onCopyAction={onCopyTrigger} placeholders />
+        <CommandBlock text={built.trigger!.text} name="Trigger" copyLabel="Copy trigger" onCopyAction={onCopyTrigger} placeholders {...send(onSendTrigger, "trigger")} />
         <Note text={triggerNote} warn={noteWarn} />
       </section>
     ),
@@ -120,8 +126,12 @@ export function PayloadBlock({
     <div className="payload-block">
       {fields}
       {order.map((step) => blocks[step]())}
-      <PartsList title="What each part does" parts={built.parts.filter((p) => !p.decoded)} />
-      <PartsList title="Inside the base64 script" parts={built.parts.filter((p) => p.decoded)} />
+      {parts && (
+        <>
+          <PartsList title="What each part does" parts={built.parts.filter((p) => !p.decoded)} />
+          <PartsList title="Inside the base64 script" parts={built.parts.filter((p) => p.decoded)} />
+        </>
+      )}
       {built.notes.length > 0 && (
         <ul className="payload-block__notes">
           {built.notes.map((n) => <li key={n}>{n}</li>)}
@@ -136,13 +146,13 @@ function PartsList({ title, parts }: { title: string; parts: PayloadPart[] }) {
   const id = useId();
   if (parts.length === 0) return null;
   return (
-    <section aria-labelledby={id} className="payload-parts">
+    <section aria-labelledby={id} className="payload-block__parts">
       <h3 id={id} className={labelClass}>{title}</h3>
-      <dl className="payload-parts__list">
+      <dl className="payload-block__parts-list">
         {parts.map((p) => (
-          <div key={p.token} className="payload-parts__item">
-            <dt className="payload-parts__token">{p.token}</dt>
-            <dd className="payload-parts__explain">{p.explain}</dd>
+          <div key={p.token} className="payload-block__parts-item">
+            <dt className="payload-block__parts-token">{p.token}</dt>
+            <dd className="payload-block__parts-explain">{p.explain}</dd>
           </div>
         ))}
       </dl>

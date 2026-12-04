@@ -1,0 +1,58 @@
+@use "@/styles/abstracts/index" as *;
+
+// The generator tabs, design spec §5.5: a 48px row with a hairline under it, 20 in from the left, underline tabs 36 tall
+// sitting on the line.
+@layer features {
+  .generator-tabs {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: end;
+    height: 48px;
+    padding-left: 20px;
+    border-bottom: 1px solid var(--line);
+    outline-style: none;
+    // A narrow middle column scrolls the row, as the editor tabs do; the frame never does.
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .generator-tabs__tab {
+    height: 2.25rem;
+    padding: 0 var(--space-md);
+    @include type(body);
+    font-weight: 500;
+    color: var(--muted-2);
+    white-space: nowrap;
+    cursor: default;
+    @include transition-colors;
+
+    &[aria-selected="true"] {
+      color: var(--fg);
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        color: var(--fg);
+      }
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  // The picked tab's 2px accent underline, inset 8px each side, on the row's hairline.
+  .generator-tabs__marker::after {
+    content: "";
+    position: absolute;
+    right: var(--space-sm);
+    bottom: -1px;
+    left: var(--space-sm);
+    height: 2px;
+    background-color: var(--accent);
+  }
+}

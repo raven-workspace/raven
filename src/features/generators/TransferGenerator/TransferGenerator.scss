@@ -114,4 +114,28 @@
   .transfer-generator__half-title--truncate {
     @include truncate;
   }
+
+  // In the Payloads Workbench's Raven's read (design spec §5.5): File and Folder full width, then LHOST and Port side by
+  // side, 12 apart, each label in meta over its field.
+  .transfer-generator__read-field {
+    display: grid;
+    gap: var(--space-sm);
+    min-width: 0;
+  }
+
+  .transfer-generator__read-label {
+    @include type(meta);
+    color: var(--muted-2);
+  }
+
+  .transfer-generator__read-field .transfer-generator__folder,
+  .transfer-generator__read-field .transfer-generator__port {
+    width: 100%;
+  }
+
+  .transfer-generator__read-listen {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-md);
+  }
 }
