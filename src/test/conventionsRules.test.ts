@@ -96,6 +96,13 @@ describe("tiny-type and joined-strings", () => {
     expect(breaks("joined-strings", U, "<p>{a} → {b}</p>")).toBe(true);
     expect(breaks("joined-strings", U, "<p>{a} and {b}</p>")).toBe(false);
   });
+  it("joined-strings allows a native title of a name and its key, as the artboards draw it, and nothing wider", () => {
+    expect(breaks("joined-strings", U, "<button title={`${g.label} · ⌥${i + 1}`} />")).toBe(false);
+    expect(breaks("joined-strings", U, "<button title={`Notes · ⌘N`} />")).toBe(false);
+    expect(breaks("joined-strings", U, "<button title={`${a} · ${b}`} />")).toBe(true);
+    expect(breaks("joined-strings", U, "<button title={`${a} · ⌥1 · ${b}`} />")).toBe(true);
+    expect(breaks("joined-strings", U, "<button aria-label={`${g.label} · ⌥1`} />")).toBe(true);
+  });
   it("joined-strings catches escaped separators", () => {
     for (const j of ["\\u00B7", "\\u2014", "\\u2192", "&middot;", "&mdash;", "&rarr;"])
       expect(breaks("joined-strings", U, `const s = \`a ${j} b\`;`)).toBe(true);

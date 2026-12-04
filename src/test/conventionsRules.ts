@@ -94,6 +94,12 @@ const stripComments = (s: string) =>
 const stripProse = (s: string) =>
   stripComments(s.replace(/<p\b[^>]*>[\s\S]*?<\/p>/g, ""));
 
+/**
+ * Drops native titles the artboards draw as a name and its key, "Shell · ⌥1" (Payloads.dc.html; RAV-299): a `title`
+ * template whose only separator is one " · " before a modifier-key chord. Any other joined title still breaks the rule.
+ */
+const stripKeyTitles = (s: string) => s.replace(/\btitle=\{`[^`·—→]*\s·\s[⌥⌘⌃⇧](?:\$\{[^}`]*\}|[^`·—→\s])*`\}/g, "title={``}");
+
 /** Text from just after `open` (index of "(") to its balanced ")". */
 function balanced(src: string, open: number): string {
   let depth = 0;
@@ -375,7 +381,7 @@ export function breaks(rule: RuleId, file: string, src: string): boolean {
     case "joined-strings":
       return (
         /\s(·|—|→|&middot;|&mdash;|&rarr;|\\u00B7|\\u2014|\\u2192|\\u\{(b7|2014|2192)\}|&#(183|8212|8594);|&#x(b7|2014|2192);)\s/i.test(
-          stripProse(src),
+          stripProse(stripKeyTitles(src)),
         ) ||
         // A separator between two expressions is a joined string even inside <p>: `{a} · {b}`.
         /\}\s+(·|—|→|&middot;|&mdash;|&rarr;)\s+\{/i.test(stripComments(src))

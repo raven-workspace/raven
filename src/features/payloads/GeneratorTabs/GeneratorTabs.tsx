@@ -43,14 +43,13 @@ export function GeneratorTabs({ generator, panelId, onEnter }: { generator: Gene
       <TabMarker className="generator-tabs__marker" />
       {GENERATORS.map((g, i) => (
         // A native title, as the artboard and the drawer's tabs have: a Radix tooltip opens on focus and takes the first
-        // Esc, so P then Esc would no longer leave in one press. The artboard's "Shell · ⌥1" joins with " · ", which
-        // DESIGN.md bars; "Shell (⌥1)" is the app's own form for a native title with its key (RAV-299).
+        // Esc, so P then Esc would no longer leave in one press. The artboard's text, "Shell · ⌥1" (RAV-299).
         <button
           key={g.id}
           ref={(el) => {
             refs.current[i] = el;
           }}
-          id={generatorTabId(panelId, g.id)} type="button" role="tab" aria-selected={generator === g.id} aria-controls={panelId} tabIndex={generator === g.id ? 0 : -1} title={`${g.label} (⌥${i + 1})`}
+          id={generatorTabId(panelId, g.id)} type="button" role="tab" aria-selected={generator === g.id} aria-controls={panelId} tabIndex={generator === g.id ? 0 : -1} title={`${g.label} · ⌥${i + 1}`}
           onClick={() => pick(i)} onKeyDown={(e) => onKey(e, i)}
           className="generator-tabs__tab"
         >
