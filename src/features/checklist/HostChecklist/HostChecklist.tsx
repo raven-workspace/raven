@@ -113,7 +113,7 @@ export function HostChecklist({ engagementId, host, onOpenEntry, focusGoal, scop
   const commandsFor = (goalId: string) => goalCommands(goalId, input, eng, library.commands);
   const isOpen = (goalId: string) => {
     const s = state[goalId]?.status;
-    return s === undefined || s === "todo" || s === "in_progress";
+    return s === undefined || s === "todo";
   };
   // Next is the host's current stage, its board column: earlier stages' open steps stay in the full checklist.
   const boardGroup = groups.find((g) => g.stage.id === host.boardColumn);

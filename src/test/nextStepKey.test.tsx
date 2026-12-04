@@ -79,7 +79,7 @@ beforeEach(() => {
 });
 
 describe("J: next open step", () => {
-  it("focuses the first step that is To do or Doing, in checklist order", async () => {
+  it("focuses the first step that is To do, in checklist order", async () => {
     const user = userEvent.setup();
     mount(done(enumIds.slice(0, 2)));
     await screen.findByRole("heading", { name: "Information gathering" });
@@ -88,12 +88,12 @@ describe("J: next open step", () => {
     expect(target).toContainElement(document.activeElement as HTMLElement);
   });
 
-  it("a Doing step ahead of a later To do wins; a Doing step behind an earlier To do does not", async () => {
+  it("skips Done and N/A steps", async () => {
     const user = userEvent.setup();
-    mount([item(enumIds[0]!, "done"), item(enumIds[1]!, "in_progress")]);
+    mount([item(enumIds[0]!, "done"), item(enumIds[1]!, "na")]);
     await screen.findByRole("heading", { name: "Information gathering" });
     await user.keyboard("J");
-    expect(row(enumIds[1]!)).toContainElement(document.activeElement as HTMLElement);
+    expect(row(enumIds[2]!)).toContainElement(document.activeElement as HTMLElement);
   });
 
   it("switches to the Next tab from the Log tab", async () => {

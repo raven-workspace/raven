@@ -254,7 +254,7 @@ describe("engagement checklist", () => {
     await user.click(screen.getByRole("button", { name: "Tick from log" }));
     await waitFor(() => {
       const row = screen.getAllByText("Sync the clock to the DC")[0]!.closest("li")!;
-      expect(within(row).getByRole("radio", { name: "Done" })).toHaveAttribute("aria-checked", "true");
+      expect(within(row).getByRole("button", { name: /^Status: Sync the clock to the DC: done\./ })).toHaveAttribute("data-status", "done");
     });
     await waitFor(() => expect(m.hostsList.mock.calls.length).toBeGreaterThan(hostReads));
   });
@@ -317,7 +317,7 @@ describe("engagement checklist", () => {
     mount({ hosts: [{ ...H1, dualHomed: true }, H2] });
     await screen.findByRole("region", { name: "Lateral movement" });
     const li = document.querySelector('li[data-goal-id="h-pivot-tunnel"]') as HTMLElement;
-    await user.click(within(li).getByRole("radio", { name: /done/i }));
+    await user.click(within(li).getByRole("button", { name: /^Status: .*Mark done$/ }));
     expect(m.checklistPut).toHaveBeenCalledWith("e1", [expect.objectContaining({ ownerId: "h1", goalId: "h-pivot-tunnel" })]);
   });
 

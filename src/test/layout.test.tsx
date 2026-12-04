@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { CommandList } from "../features/checklist/CommandList/CommandList";
@@ -53,37 +53,86 @@ describe("layout (U5–U7)", () => {
     expect(block).not.toContainElement(desc);
     expect(desc.className).not.toMatch(/truncate/);
   });
-  it("status is one segmented control: four radios in a radiogroup, exactly one on, 28px tall", () => {
-    render(
-      <ul>
-        <GoalRow goal={{ id: "g", title: "Scan it", why: "Because." }} state={{ status: "in_progress" }} commands={[]} evidence={[]} onStatus={vi.fn()} onNotes={vi.fn()} />
-      </ul>,
-    );
-    const group = screen.getByRole("radiogroup", { name: "Status: Scan it" });
-    const segs = within(group).getAllByRole("radio");
-    expect(segs.map((b) => b.textContent)).toEqual(["To do", "Doing", "Done", "N/A"]);
-    expect(segs.filter((b) => b.getAttribute("aria-checked") === "true").map((b) => b.textContent)).toEqual(["Doing"]);
-    // A 28px pill whose segments fill its height.
-    expect(group).toHaveClass("toggle-group");
-    for (const s of segs) expect(s).toHaveClass("toggle-group__item");
-    const scss = readFileSync("src/ui/shadcn/toggle-group.scss", "utf8");
-    expect(scss).toMatch(/\.toggle-group \{[^}]*height: 1\.75rem;[^}]*border-radius: var\(--radius-sm\);/);
-    expect(scss).toMatch(/\.toggle-group__item \{[^}]*height: 100%;/);
-    expect(screen.getByText("Because.").parentElement).toHaveClass("goal-row__body");
-    expect(readFileSync("src/features/checklist/GoalRow/GoalRow.scss", "utf8")).toMatch(/\.goal-row__body \{[^}]*gap: var\(--space-md\);/);
+  it("status is one 28px button with an 18px icon per status, named for the step and what a click does (§2.2)", () => {
+    const cases = [
+      { status: "todo", name: "Status: Scan it: to do. Mark done", icon: "Circle" },
+      { status: "done", name: "Status: Scan it: done. Mark to do", icon: "CheckCircle" },
+      { status: "na", name: "Status: Scan it: N/A. Mark to do", icon: "MinusCircle" },
+    ] as const;
+    for (const c of cases) {
+      const { unmount } = render(
+        <ul>
+          <GoalRow goal={{ id: "g", title: "Scan it", why: "Because." }} state={{ status: c.status }} commands={[]} evidence={[]} onStatus={vi.fn()} onNotes={vi.fn()} />
+        </ul>,
+      );
+      const btn = screen.getByRole("button", { name: c.name });
+      expect(btn).toHaveClass("goal-row__status");
+      expect(btn).toHaveAttribute("data-status", c.status);
+      expect(btn.querySelector("svg")).toHaveAttribute("width", "18");
+      expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+      unmount();
+    }
+    const scss = readFileSync("src/features/checklist/GoalRow/GoalRow.scss", "utf8");
+    expect(scss).toMatch(/\.goal-row \{[^}]*grid-template-columns: 28px 28px minmax\(0, 1fr\);[^}]*column-gap: var\(--space-xs\);[^}]*row-gap: var\(--space-md\);/);
+    expect(scss).toMatch(/\.goal-row__status \{[^}]*width: 28px;[^}]*height: 28px;[^}]*color: var\(--muted\);/);
+    expect(scss).toMatch(/&\[data-status="done"\] \{\s*color: var\(--accent\);/);
+    expect(scss).toMatch(/&\[data-status="na"\] \{\s*color: var\(--faint\);/);
+    expect(scss).toMatch(/\.goal-row__body \{[^}]*gap: var\(--space-md\);/);
   });
 
-  it("pressing the selected status again keeps it", async () => {
+  it("click toggles To do and Done; ⌥-click sets N/A; any click on N/A makes it To do", async () => {
+    const onStatus = vi.fn();
+    const mount = (status: "todo" | "done" | "na") =>
+      render(
+        <ul>
+          <GoalRow goal={{ id: "g", title: "Scan it" }} state={{ status }} commands={[]} evidence={[]} onStatus={onStatus} onNotes={vi.fn()} />
+        </ul>,
+      );
+    const user = userEvent.setup();
+    const cases: [status: "todo" | "done" | "na", alt: boolean, to: string][] = [
+      ["todo", false, "done"], ["done", false, "todo"], ["na", false, "todo"],
+      ["todo", true, "na"], ["done", true, "na"], ["na", true, "todo"],
+    ];
+    for (const [status, alt, to] of cases) {
+      onStatus.mockClear();
+      const { unmount } = mount(status);
+      const btn = screen.getByRole("button", { name: /^Status: Scan it: / });
+      if (alt) {
+        await user.keyboard("{Alt>}");
+        await user.click(btn);
+        await user.keyboard("{/Alt}");
+      } else await user.click(btn);
+      expect(onStatus, `${status} alt=${alt}`).toHaveBeenCalledExactlyOnceWith("g", to);
+      unmount();
+    }
+  });
+
+  it("Space and ⌥-Space do what a click and an ⌥-click do", async () => {
     const onStatus = vi.fn();
     render(
       <ul>
-        <GoalRow goal={{ id: "g", title: "Scan it" }} state={{ status: "done" }} commands={[]} evidence={[]} onStatus={onStatus} onNotes={vi.fn()} />
+        <GoalRow goal={{ id: "g", title: "Scan it" }} state={{ status: "todo" }} commands={[]} evidence={[]} onStatus={onStatus} onNotes={vi.fn()} />
       </ul>,
     );
-    await userEvent.click(screen.getByRole("radio", { name: "Done" }));
-    expect(onStatus).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("radio", { name: "N/A" }));
-    expect(onStatus).toHaveBeenCalledWith("g", "na");
+    const user = userEvent.setup();
+    screen.getByRole("button", { name: /^Status: Scan it: / }).focus();
+    await user.keyboard(" ");
+    expect(onStatus).toHaveBeenCalledExactlyOnceWith("g", "done");
+    onStatus.mockClear();
+    await user.keyboard("{Alt>} {/Alt}");
+    expect(onStatus).toHaveBeenCalledExactlyOnceWith("g", "na");
+  });
+
+  it("the status tooltip says what a click and an ⌥-click do", async () => {
+    render(
+      <ul>
+        <GoalRow goal={{ id: "g", title: "Scan it" }} state={{ status: "todo" }} commands={[]} evidence={[]} onStatus={vi.fn()} onNotes={vi.fn()} />
+      </ul>,
+    );
+    await userEvent.setup().hover(screen.getByRole("button", { name: /^Status: Scan it: / }));
+    const hint = (await screen.findAllByText("click to mark done, ⌥-click for N/A"))[0]!;
+    expect(hint).toHaveClass("goal-row__status-hint");
+    expect(hint.previousElementSibling).toHaveTextContent("To do");
   });
 
   it("a command wraps only at spaces: each word is a nowrap token, the text and copy unchanged", () => {

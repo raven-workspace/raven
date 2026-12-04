@@ -2,10 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DA_COVER_LABEL, isCoverMarked, type ChecklistGoal } from "../../../engines/checklist/index";
 import { useLibrary } from "../../../engines/library/store";
 import type { ChecklistStatus, ItemState } from "../../../types/checklist";
-import { ArrowSquareOut, CaretRightIcon } from "@phosphor-icons/react";
+import { ArrowSquareOut, CaretRightIcon, CheckCircleIcon, CircleIcon, MinusCircleIcon, type Icon, type IconWeight } from "@phosphor-icons/react";
 import { cx } from "../../../lib/cx";
-import { Button, CARET_TURN, ChipSet, Collapse, Disclosure, IconButton, Textarea, fieldLabelClass } from "../../../ui/index";
-import { ToggleGroup, ToggleGroupItem } from "../../../ui/shadcn/toggle-group";
+import { Button, CARET_TURN, ChipSet, Collapse, Disclosure, IconButton, Textarea, Tooltip, fieldLabelClass } from "../../../ui/index";
 import { useArsenalStore } from "../../arsenal/useArsenalStore";
 import { CommandList } from "../CommandList/CommandList";
 import type { FilledCommand } from "../../commands/filledCommand";
@@ -16,24 +15,45 @@ import "./GoalRow.scss";
 
 export type { FilledCommand, EvidenceLink };
 
-const STATUSES: { value: ChecklistStatus; label: string }[] = [
-  { value: "todo", label: "To do" },
-  { value: "in_progress", label: "Doing" },
-  { value: "done", label: "Done" },
-  { value: "na", label: "N/A" },
-];
+/** What each status draws, says, and becomes on a click and an ⌥-click (design spec §2.2). */
+const STATUS: Record<ChecklistStatus, { icon: Icon; weight: IconWeight; name: string; spoken: string; hint: string; click: ChecklistStatus; altClick: ChecklistStatus }> = {
+  todo: { icon: CircleIcon, weight: "regular", name: "To do", spoken: "to do. Mark done", hint: "click to mark done, ⌥-click for N/A", click: "done", altClick: "na" },
+  done: { icon: CheckCircleIcon, weight: "fill", name: "Done", spoken: "done. Mark to do", hint: "click to mark to do, ⌥-click for N/A", click: "todo", altClick: "na" },
+  na: { icon: MinusCircleIcon, weight: "regular", name: "N/A", spoken: "N/A. Mark to do", hint: "click to mark to do", click: "todo", altClick: "todo" },
+};
 
 /**
- * To do / Doing / Done / N/A for one step: a 28px segmented control (shadcn ToggleGroup), exactly one segment on,
- * the selected one in accent. Pressing the selected segment again keeps it.
+ * A step's status as one 28px button with an 18px icon: To do (Circle), Done (CheckCircle, filled, accent) or N/A
+ * (MinusCircle). Click: To do ↔ Done. ⌥-click: N/A. Any click on an N/A step makes it To do. Space and ⌥-Space do the same.
  */
-export function StatusToggles({ label, status, onStatus }: { label: string; status: ChecklistStatus; onStatus: (status: ChecklistStatus) => void }) {
+export function StatusButton({ title, status, onStatus }: { title: string; status: ChecklistStatus; onStatus: (status: ChecklistStatus) => void }) {
+  const s = STATUS[status];
+  const Glyph = s.icon;
   return (
-    <ToggleGroup type="single" aria-label={label} value={status} onValueChange={(v) => v && onStatus(v as ChecklistStatus)}>
-      {STATUSES.map((s) => (
-        <ToggleGroupItem key={s.value} value={s.value}>{s.label}</ToggleGroupItem>
-      ))}
-    </ToggleGroup>
+    <Tooltip
+      content={
+        <>
+          <span>{s.name}</span>
+          <span className="goal-row__status-hint">{s.hint}</span>
+        </>
+      }
+    >
+      <button
+        type="button"
+        aria-label={`Status: ${title}: ${s.spoken}`}
+        data-status={status}
+        className="goal-row__status"
+        onClick={(e) => onStatus(e.altKey ? s.altClick : s.click)}
+        onKeyDown={(e) => {
+          // ⌥-Space: the native Space activation carries no ⌥, so it is handled here and the activation cancelled.
+          if (e.code !== "Space" || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
+          e.preventDefault();
+          if (!e.repeat) onStatus(s.altClick);
+        }}
+      >
+        <Glyph size={18} weight={s.weight} aria-hidden />
+      </button>
+    </Tooltip>
   );
 }
 
@@ -93,7 +113,7 @@ function NewCredNotice({ labels }: { labels: string[] }) {
 
 export function GoalRow({ goal, state, commands, evidence, emptyCommandsText, newCredLabels, onStatus, onNotes, onOpenEntry, hostName, focus, children }: GoalRowProps) {
   const status = state?.status ?? "todo";
-  const [open, setOpen] = useState(focus !== undefined || status === "todo" || status === "in_progress");
+  const [open, setOpen] = useState(focus !== undefined || status === "todo");
   const [seenFocus, setSeenFocus] = useState(focus);
   if (focus !== seenFocus) {
     setSeenFocus(focus);
@@ -117,13 +137,11 @@ export function GoalRow({ goal, state, commands, evidence, emptyCommandsText, ne
         className={CARET_TURN}
         onClick={() => setOpen((o) => !o)}
       />
+      <StatusButton title={goal.title} status={status} onStatus={(s) => onStatus(goal.id, s)} />
       <div data-testid="goal-title-col" className="goal-row__title-col">
         <span className={cx("goal-row__title", titleClass)}>{goal.title}</span>
       </div>
       {cover && <span className="goal-row__cover">{DA_COVER_LABEL}</span>}
-      <div data-testid="goal-status">
-        <StatusToggles label={`Status: ${goal.title}`} status={status} onStatus={(s) => onStatus(goal.id, s)} />
-      </div>
       {status === "done" && newCredLabels && newCredLabels.length > 0 && (
         <div className="goal-row__wide"><NewCredNotice labels={newCredLabels} /></div>
       )}

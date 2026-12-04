@@ -299,7 +299,7 @@ describe("an entry deleted", () => {
     const s1 = await fake.logCreate(eng.id, scanInput());
     await put(
       eng.id,
-      { ownerId: dc01.id, goalId: "h-enum-full-tcp", status: "done", completedAt: 50, auto: true, autoFrom: "in_progress", notes: "slow over VPN", evidence: [{ entryId: s1.id, commandId: "enum-nmap-full-tcp" }] },
+      { ownerId: dc01.id, goalId: "h-enum-full-tcp", status: "done", completedAt: 50, auto: true, autoFrom: "na", notes: "slow over VPN", evidence: [{ entryId: s1.id, commandId: "enum-nmap-full-tcp" }] },
       { ownerId: dc01.id, goalId: "h-enum-udp", status: "done", completedAt: 40, notes: "manual" },
     );
     renderApp(`/e/${eng.id}/s/log`);
@@ -307,7 +307,7 @@ describe("an entry deleted", () => {
     await deleteOpenEntry(user);
     await waitFor(async () => expect(await fake.logList(eng.id)).toEqual([]));
     expect(await row(eng.id, dc01.id, "h-enum-full-tcp")).toMatchObject({
-      status: "in_progress", notes: "slow over VPN", completedAt: null, auto: false, autoFrom: null, statusManual: false, evidence: [],
+      status: "na", notes: "slow over VPN", completedAt: null, auto: false, autoFrom: null, statusManual: false, evidence: [],
     });
     expect(await row(eng.id, dc01.id, "h-enum-udp")).toMatchObject({ status: "done", completedAt: 40, notes: "manual" });
   });
@@ -332,21 +332,21 @@ describe("an entry deleted", () => {
     await put(eng.id, { ownerId: dc01.id, goalId: "h-orient-proof", status: "done", completedAt: 50, auto: true, evidence: [{ entryId: f1.id, commandId: "flag" }] });
     renderApp(`/e/${eng.id}/s/log`);
     await openEntry(user, /local.txt · dc01/);
-    // Between the sync's read and its write, the user sets the goal to In progress by hand.
+    // Between the sync's read and its write, the user sets the goal to N/A by hand.
     const list = fake.checklistList.bind(fake);
     let armed = false;
     vi.spyOn(fake, "checklistList").mockImplementation(async (id) => {
       const items = await list(id);
       if (armed) {
         armed = false;
-        await put(id, { ownerId: dc01.id, goalId: "h-orient-proof", status: "in_progress", auto: false, statusManual: true, evidence: [{ entryId: f1.id, commandId: "flag" }] });
+        await put(id, { ownerId: dc01.id, goalId: "h-orient-proof", status: "na", auto: false, statusManual: true, evidence: [{ entryId: f1.id, commandId: "flag" }] });
       }
       return items;
     });
     armed = true;
     await deleteOpenEntry(user);
     await waitFor(async () => expect(await fake.logList(eng.id)).toEqual([]));
-    expect(await row(eng.id, dc01.id, "h-orient-proof")).toMatchObject({ status: "in_progress", statusManual: true, evidence: [] });
+    expect(await row(eng.id, dc01.id, "h-orient-proof")).toMatchObject({ status: "na", statusManual: true, evidence: [] });
   });
 
   it("a delete whose checklist write fails keeps the entry and shows why", async () => {
@@ -671,7 +671,7 @@ describe("useChecklistMutations", () => {
   }
 
   it("setStatus done is manual, clears autoFrom and stamps completedAt; evidence and notes stay", async () => {
-    const { eng, dc01, result } = await seeded({ status: "in_progress", completedAt: null });
+    const { eng, dc01, result } = await seeded({ status: "todo", completedAt: null });
     const t0 = Date.now();
     await act(() => result.current.setStatus.mutateAsync({ ownerId: dc01.id, goalId: "h-enum-udp", status: "done" }));
     const r = (await row(eng.id, dc01.id, "h-enum-udp"))!;

@@ -112,7 +112,7 @@ describe("Next tab", () => {
     mount({ items: ids.slice(0, -1).map((id) => item(id, "done")) });
     const tab = await next();
     await tab.findByRole("heading", { name: "Information gathering" });
-    await user.click(within(tab.getByRole("radiogroup", { name: /^Status: / })).getByRole("radio", { name: "Done" }));
+    await user.click(tab.getByRole("button", { name: /^Status: .*: to do\. Mark done$/ }));
     expect(m.checklistPut).toHaveBeenCalledWith("e1", [expect.objectContaining({ goalId: last, status: "done" })]);
     expect(await tab.findByRole("heading", { name: "Vulnerability detection" })).toBeInTheDocument();
     await waitFor(() => expect(m.hostSyncBoard).toHaveBeenCalledWith("h1", "vulnerability-detection"));
@@ -140,13 +140,17 @@ describe("Next tab", () => {
     expect(title.className).not.toMatch(/truncate/);
   });
 
-  it("Doing sets in progress", async () => {
+  it("⌥-click marks a step N/A, and it leaves Next", async () => {
     const user = userEvent.setup();
     mount();
     const tab = await next();
     await tab.findByRole("heading", { name: "Information gathering" });
-    await user.click(within(tab.getAllByRole("radiogroup", { name: /^Status: / })[0]).getByRole("radio", { name: "Doing" }));
-    await waitFor(() => expect(m.checklistPut).toHaveBeenCalledWith("e1", [expect.objectContaining({ status: "in_progress" })]));
+    const first = tab.getAllByRole("button", { name: /^Status: / })[0]!;
+    const title = first.closest("li")!.getAttribute("data-goal-id");
+    await user.keyboard("{Alt>}");
+    await user.click(first);
+    await user.keyboard("{/Alt}");
+    await waitFor(() => expect(m.checklistPut).toHaveBeenCalledWith("e1", [expect.objectContaining({ goalId: title, status: "na", statusManual: true })]));
   });
 
   it("exam-sim never shows a banned command", async () => {

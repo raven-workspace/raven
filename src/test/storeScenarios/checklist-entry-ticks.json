@@ -9,7 +9,7 @@
       "do": "checklistPut",
       "args": ["$eng", [
         { "ownerId": "$h", "goalId": "na", "status": "na", "notes": "filtered" },
-        { "ownerId": "$h", "goalId": "prog", "status": "in_progress" },
+        { "ownerId": "$h", "goalId": "prog", "status": "todo" },
         { "ownerId": "$h", "goalId": "hand", "status": "done", "completedAt": 5, "statusManual": true }
       ]]
     },
@@ -25,13 +25,13 @@
       "expect": [
         { "goalId": "new", "status": "done", "auto": true, "autoFrom": null, "completedAt": 1000, "statusManual": false, "evidence": [{ "entryId": "l1", "commandId": "nmap" }] },
         { "goalId": "na", "status": "done", "auto": true, "autoFrom": "na", "completedAt": 1000, "notes": "filtered" },
-        { "goalId": "prog", "status": "done", "auto": true, "autoFrom": "in_progress", "completedAt": 1000 },
+        { "goalId": "prog", "status": "done", "auto": true, "autoFrom": null, "completedAt": 1000 },
         { "goalId": "hand", "status": "done", "auto": false, "completedAt": 5, "statusManual": true, "evidence": [{ "entryId": "l1", "commandId": "nmap" }] }
       ]
     },
     {
       "do": "checklistPut",
-      "args": ["$eng", [{ "ownerId": "$h", "goalId": "prog", "status": "in_progress", "statusManual": true, "evidence": [{ "entryId": "l1", "commandId": "nmap" }] }]]
+      "args": ["$eng", [{ "ownerId": "$h", "goalId": "prog", "status": "na", "statusManual": true, "evidence": [{ "entryId": "l1", "commandId": "nmap" }] }]]
     },
     {
       "do": "checklistApplyEntryTicks",
@@ -39,7 +39,7 @@
       "expect": [
         { "goalId": "new", "status": "todo", "auto": false, "autoFrom": null, "completedAt": null, "evidence": [] },
         { "goalId": "na", "status": "na", "auto": false, "autoFrom": null, "completedAt": null, "notes": "filtered", "evidence": [] },
-        { "goalId": "prog", "status": "in_progress", "auto": false, "statusManual": true, "evidence": [] },
+        { "goalId": "prog", "status": "na", "auto": false, "statusManual": true, "evidence": [] },
         { "goalId": "hand", "status": "done", "auto": false, "completedAt": 5, "statusManual": true, "evidence": [] }
       ]
     },

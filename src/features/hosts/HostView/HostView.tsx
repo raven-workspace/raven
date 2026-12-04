@@ -49,9 +49,9 @@ const SPLIT_HINTS = HINTS.filter((h) => h.keys !== "J" && h.keys !== "⌥1–3")
 
 /** The Arsenal or Payloads drawer is open over this page: its keys win (they are not role=dialog). Notes is left out: H and F still work over it, and J below checks it too. */
 
-/** The first To do or Doing step on screen, in checklist order: its expand button gets focus and the row scrolls into view. */
+/** The first To do step on screen, in checklist order: its expand button gets focus and the row scrolls into view. */
 function focusFirstOpenStep(): boolean {
-  const row = document.querySelector<HTMLElement>('li[data-goal-id][data-status="todo"], li[data-goal-id][data-status="in_progress"]');
+  const row = document.querySelector<HTMLElement>('li[data-goal-id][data-status="todo"]');
   const target = row?.querySelector<HTMLElement>("button");
   if (!row || !target) return false;
   target.focus();
