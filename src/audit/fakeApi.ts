@@ -504,7 +504,7 @@ function replaceEntryTicks(engagementId: string, e: EntryTicks): void {
     }
     r.evidence = r.evidence.filter((x) => x.entryId !== e.entryId);
     if (r.auto && r.evidence.length === 0) {
-      const status = r.autoFrom === "na" || r.autoFrom === "in_progress" ? r.autoFrom : "todo";
+      const status = r.autoFrom === "na" ? "na" : "todo";
       Object.assign(r, { status, completedAt: null, auto: false, autoFrom: null });
     }
     Object.assign(r, stamp);
@@ -519,7 +519,7 @@ function replaceEntryTicks(engagementId: string, e: EntryTicks): void {
     r.evidence = [...r.evidence, { entryId: e.entryId, commandId: t.commandId ?? null }];
     if (r.status !== "done") {
       const coverMarked = r.status === "na" && r.auto && !r.statusManual;
-      const autoFrom = r.status === "in_progress" || (r.status === "na" && !coverMarked) ? r.status : null;
+      const autoFrom = r.status === "na" && !coverMarked ? "na" : null;
       Object.assign(r, { status: "done", completedAt: e.at, auto: true, autoFrom });
     }
     Object.assign(r, stamp);
@@ -1201,8 +1201,8 @@ const base = {
     engagementMustExist(engagementId);
     for (const it of items) {
       if (!it.goalId.trim()) throw invalid("goalId", "goal id is required");
-      if (!["todo", "in_progress", "done", "na"].includes(it.status)) throw invalid("status", "status must be todo, in_progress, done or na");
-      if (it.autoFrom != null && it.autoFrom !== "na" && it.autoFrom !== "in_progress") throw invalid("autoFrom", "autoFrom must be na or in_progress");
+      if (!["todo", "done", "na"].includes(it.status)) throw invalid("status", "status must be todo, done or na");
+      if (it.autoFrom != null && it.autoFrom !== "na") throw invalid("autoFrom", "autoFrom must be na");
       checkOwned(engagementId, it.ownerId);
     }
     for (const it of items) {

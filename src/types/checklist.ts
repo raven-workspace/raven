@@ -1,4 +1,5 @@
-export type ChecklistStatus = "todo" | "in_progress" | "done" | "na";
+/** A step's status: To do, Done or N/A (design spec §2.2; Doing went in RAV-225). */
+export type ChecklistStatus = "todo" | "done" | "na";
 
 export interface Evidence {
   entryId: string;
@@ -13,7 +14,7 @@ export interface ChecklistItem {
   notes: string | null;
   completedAt: number | null;
   auto: boolean;
-  autoFrom: "na" | "in_progress" | null;
+  autoFrom: "na" | null;
   /** Set by hand (a status button): the domain admin cover never changes it. */
   statusManual?: boolean;
   evidence: Evidence[];
@@ -30,7 +31,7 @@ export interface ItemState {
   notes?: string;
   completedAt?: number;
   auto?: boolean;
-  autoFrom?: "na" | "in_progress";
+  autoFrom?: "na";
   statusManual?: boolean;
   evidence?: Evidence[];
 }

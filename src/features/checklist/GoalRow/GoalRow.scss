@@ -1,25 +1,47 @@
 @use "@/styles/abstracts/index" as *;
 
 @layer features {
-  // Caret, title, (cover label,) status toggles; the body spans from the title column to the end.
+  // Caret, status button, title (, cover label); the body spans from the title column to the end (design spec §2.2).
   .goal-row {
     display: grid;
-    grid-template-columns: 28px minmax(0, 1fr) auto;
+    grid-template-columns: 28px 28px minmax(0, 1fr);
     align-items: flex-start;
-    column-gap: var(--space-sm);
+    column-gap: var(--space-xs);
     row-gap: var(--space-md);
     border-bottom: 1px solid var(--line);
     padding-block: var(--space-md);
   }
 
   .goal-row--cover {
-    grid-template-columns: 28px minmax(0, 1fr) auto auto;
+    grid-template-columns: 28px 28px minmax(0, 1fr) auto;
   }
 
+  // The status IconButton (28px, hover --surface-hi): coloured by status. This layer beats the primitive's, so the
+  // hover's --fg is set again here, for every status but Done, which keeps its accent.
+  .goal-row__status {
+    color: var(--muted);
+
+    &[data-status="done"] {
+      color: var(--accent);
+    }
+
+    &[data-status="na"] {
+      color: var(--faint);
+    }
+
+    @media (hover: hover) {
+      &:not([data-status="done"]):hover {
+        color: var(--fg);
+      }
+    }
+  }
+
+  // 4px further in than the column gap.
   .goal-row__title-col {
     display: grid;
     min-width: 0;
     gap: var(--space-xs);
+    padding-left: var(--space-xs);
   }
 
   .goal-row__title {
@@ -44,10 +66,12 @@
     color: var(--muted);
   }
 
+  // Under the title, 4px further in like it.
   .goal-row__wide {
-    grid-column-start: 2;
+    grid-column-start: 3;
     grid-column-end: -1;
     min-width: 0;
+    padding-left: var(--space-xs);
   }
 
   .goal-row__body {

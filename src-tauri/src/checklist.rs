@@ -89,12 +89,12 @@ pub fn put(conn: &Connection, engagement_id: &str, items: &[ChecklistItemInput])
         if it.goal_id.trim().is_empty() {
             return Err(AppError::validation("goalId", "goal id is required"));
         }
-        if !matches!(it.status.as_str(), "todo" | "in_progress" | "done" | "na") {
-            return Err(AppError::validation("status", "status must be todo, in_progress, done or na"));
+        if !matches!(it.status.as_str(), "todo" | "done" | "na") {
+            return Err(AppError::validation("status", "status must be todo, done or na"));
         }
         if let Some(a) = &it.auto_from
-            && !matches!(a.as_str(), "na" | "in_progress") {
-                return Err(AppError::validation("autoFrom", "autoFrom must be na or in_progress"));
+            && a != "na" {
+                return Err(AppError::validation("autoFrom", "autoFrom must be na"));
             }
         check_owned(&tx, engagement_id, &it.owner_id)?;
         let evidence = serde_json::to_string(&it.evidence)?;
@@ -247,7 +247,7 @@ fn cover_marked(it: &ChecklistItem) -> bool {
 /// - A goal it no longer ticks loses the entry's evidence. Only when its status came from auto-tick (`auto`) and no
 ///   evidence is left does it go back to its `auto_from` status (else `todo`), so a status set by hand stays.
 /// - A goal it newly ticks gains the evidence and, unless already `done`, becomes `done` with `auto` set, stamped
-///   `at`. It remembers an `in_progress`, or an `na` that isn't a cover mark, in `auto_from`.
+///   `at`. It remembers an `na` that isn't a cover mark in `auto_from`.
 fn replace_entry_ticks(rows: &mut Vec<ChecklistItem>, e: &EntryTicks) -> Vec<usize> {
     let mut changed = Vec::new();
     let mut wanted: Vec<&EntryTick> = Vec::new();
@@ -269,7 +269,7 @@ fn replace_entry_ticks(rows: &mut Vec<ChecklistItem>, e: &EntryTicks) -> Vec<usi
         it.evidence.retain(|ev| ev.entry_id != e.entry_id);
         if it.auto && it.evidence.is_empty() {
             it.status = match it.auto_from.as_deref() {
-                Some(from @ ("na" | "in_progress")) => from.to_string(),
+                Some("na") => "na".to_string(),
                 _ => "todo".to_string(),
             };
             it.completed_at = None;
@@ -304,7 +304,7 @@ fn replace_entry_ticks(rows: &mut Vec<ChecklistItem>, e: &EntryTicks) -> Vec<usi
         }
         it.evidence.push(Evidence { entry_id: e.entry_id.clone(), command_id: t.command_id.clone() });
         if it.status != "done" {
-            let remembered = it.status == "in_progress" || (it.status == "na" && !cover_marked(it));
+            let remembered = it.status == "na" && !cover_marked(it);
             it.auto_from = if remembered { Some(it.status.clone()) } else { None };
             it.status = "done".into();
             it.completed_at = Some(e.at);
@@ -432,10 +432,10 @@ mod tests {
         let mut noted = item(&h, "noted", "todo");
         noted.notes = Some("keep".into());
         noted.evidence = vec![Evidence { entry_id: "x1".into(), command_id: None }];
-        let mut auto_prog = item(&h, "autoprog", "in_progress");
-        auto_prog.auto = true;
-        put(c, &e, &[manual, noted, item(&h, "prog", "in_progress"), item(&h, "done", "done"), auto_prog]).unwrap();
-        let goals: Vec<GoalRef> = ["missing", "manual", "noted", "prog", "done", "autoprog"].iter().map(|g| gref(&h, g)).collect();
+        let mut auto_todo = item(&h, "autotodo", "todo");
+        auto_todo.auto = true;
+        put(c, &e, &[manual, noted, item(&h, "done", "done"), auto_todo]).unwrap();
+        let goals: Vec<GoalRef> = ["missing", "manual", "noted", "done", "autotodo"].iter().map(|g| gref(&h, g)).collect();
         let out = apply_cover(c, &e, &goals, &[]).unwrap();
         let m = row(&out, &h, "missing").unwrap();
         assert_eq!((m.status.as_str(), m.auto), ("na", true));
@@ -443,7 +443,7 @@ mod tests {
         assert_eq!((n.status.as_str(), n.auto), ("na", true));
         assert_eq!(n.notes.as_deref(), Some("keep"));
         assert_eq!(n.evidence.len(), 1);
-        for g in ["manual", "prog", "done", "autoprog"] {
+        for g in ["manual", "done", "autotodo"] {
             assert_ne!(row(&out, &h, g).unwrap().status, "na", "{g}");
         }
         assert!(!row(&out, &h, "manual").unwrap().auto);
@@ -505,8 +505,8 @@ mod tests {
         let h = host(c, &e, "10.0.0.5");
         let mut manual = item(&h, "manual", "todo");
         manual.status_manual = Some(true);
-        put(c, &e, &[item(&h, "untouched", "todo"), manual, item(&h, "prog", "in_progress"), item(&h, "done", "done")]).unwrap();
-        let goals: Vec<GoalRef> = ["missing", "untouched", "manual", "prog", "done"].iter().map(|g| gref(&h, g)).collect();
+        put(c, &e, &[item(&h, "untouched", "todo"), manual, item(&h, "na", "na"), item(&h, "done", "done")]).unwrap();
+        let goals: Vec<GoalRef> = ["missing", "untouched", "manual", "na", "done"].iter().map(|g| gref(&h, g)).collect();
         let out = apply_facts(c, &e, &goals, &[]).unwrap();
         for g in ["missing", "untouched"] {
             let r = row(&out, &h, g).unwrap();
@@ -515,7 +515,7 @@ mod tests {
         }
         let m = row(&out, &h, "manual").unwrap();
         assert_eq!((m.status.as_str(), m.auto), ("todo", false));
-        assert_eq!(row(&out, &h, "prog").unwrap().status, "in_progress");
+        assert_eq!(row(&out, &h, "na").unwrap().status, "na");
         assert!(!row(&out, &h, "done").unwrap().auto);
         assert!(apply_facts(c, &e, &[gref("nope", "g")], &[]).is_err());
     }
@@ -601,14 +601,14 @@ mod tests {
         let e = eng(c);
         let h = host(c, &e, "192.0.2.5");
         apply_entry_ticks(c, &e, &[ticks("l1", NOW, &[(&h, "g", "flag")])]).unwrap();
-        // The caller read the auto tick; then the user sets In progress by hand, then the entry is deleted.
-        let mut hand = item(&h, "g", "in_progress");
+        // The caller read the auto tick; then the user sets N/A by hand, then the entry is deleted.
+        let mut hand = item(&h, "g", "na");
         hand.status_manual = Some(true);
         hand.evidence = vec![ev("l1", "flag")];
         put(c, &e, &[hand]).unwrap();
         let out = apply_entry_ticks(c, &e, &[ticks("l1", LATER, &[])]).unwrap();
         let r = row(&out, &h, "g").unwrap();
-        assert_eq!((r.status.as_str(), r.auto, r.status_manual, r.evidence.len()), ("in_progress", false, true, 0));
+        assert_eq!((r.status.as_str(), r.auto, r.status_manual, r.evidence.len()), ("na", false, true, 0));
         // A Done set by hand while an entry's ticks were worked out keeps its time and stays manual.
         let mut done = item(&h, "k", "done");
         done.completed_at = Some(7);
@@ -638,17 +638,17 @@ mod tests {
     }
 
     #[test]
-    fn an_untick_restores_a_remembered_na_or_in_progress() {
+    fn an_untick_restores_a_remembered_na() {
         let (_d, v) = unlocked();
         let c = v.conn().unwrap();
         let e = eng(c);
         let h = host(c, &e, "192.0.2.5");
-        put(c, &e, &[item(&h, "na", "na"), item(&h, "prog", "in_progress")]).unwrap();
-        let out = apply_entry_ticks(c, &e, &[ticks("l1", NOW, &[(&h, "na", "a"), (&h, "prog", "a")])]).unwrap();
+        put(c, &e, &[item(&h, "na", "na"), item(&h, "todo", "todo")]).unwrap();
+        let out = apply_entry_ticks(c, &e, &[ticks("l1", NOW, &[(&h, "na", "a"), (&h, "todo", "a")])]).unwrap();
         assert_eq!(row(&out, &h, "na").unwrap().auto_from.as_deref(), Some("na"));
-        assert_eq!(row(&out, &h, "prog").unwrap().auto_from.as_deref(), Some("in_progress"));
+        assert_eq!(row(&out, &h, "todo").unwrap().auto_from, None);
         let out = apply_entry_ticks(c, &e, &[ticks("l1", LATER, &[])]).unwrap();
-        for (g, s) in [("na", "na"), ("prog", "in_progress")] {
+        for (g, s) in [("na", "na"), ("todo", "todo")] {
             let r = row(&out, &h, g).unwrap();
             assert_eq!((r.status.as_str(), r.auto, r.auto_from.clone(), r.completed_at), (s, false, None, None), "{g}");
         }
@@ -815,9 +815,13 @@ mod tests {
         let c = v.conn().unwrap();
         let e = eng(c);
         assert!(matches!(put(c, &e, &[item(&e, "g", "finished")]), Err(AppError::Validation { .. })));
-        let mut bad = item(&e, "g", "todo");
-        bad.auto_from = Some("done".into());
-        assert!(matches!(put(c, &e, &[bad]), Err(AppError::Validation { .. })));
+        // Doing is gone (RAV-225): three statuses, and only N/A is remembered under an auto-tick.
+        assert!(matches!(put(c, &e, &[item(&e, "g", "in_progress")]), Err(AppError::Validation { .. })));
+        for from in ["done", "in_progress"] {
+            let mut bad = item(&e, "g", "todo");
+            bad.auto_from = Some(from.into());
+            assert!(matches!(put(c, &e, &[bad]), Err(AppError::Validation { .. })), "{from}");
+        }
         let many: Vec<_> = (0..501).map(|i| item(&e, &format!("g{i}"), "todo")).collect();
         assert!(matches!(put(c, &e, &many), Err(AppError::Validation { .. })));
         assert!(list(c, &e).unwrap().is_empty());

@@ -105,7 +105,7 @@ describe("engagementStuck lines", () => {
     const base = { hosts, byOwner: { DC: FOOT_DONE }, services: { DC: [svc("DC", 88, "kerberos-sec"), svc("DC", 389, "ldap")] }, usernames: [uname("u1"), uname("u2")] };
     const l = run(base).filter((x) => x.text.includes("AS-REP"));
     expect(l).toEqual([{ area: "credentials", subject: null, text: "2 usernames not yet AS-REP-checked", hostId: null, goalId: "e-ad-user-asrep" }]);
-    const nocreds = run({ ...base, usernames: [uname("u1")], byOwner: { ...base.byOwner, e1: { "e-ad-nocreds-asrep": { status: "in_progress" } } } });
+    const nocreds = run({ ...base, usernames: [uname("u1")], byOwner: { ...base.byOwner, e1: { "e-ad-nocreds-asrep": { status: "na" } } } });
     expect(nocreds.find((x) => x.text.includes("AS-REP"))).toMatchObject({ text: "1 username not yet AS-REP-checked", goalId: "e-ad-nocreds-asrep" });
     const done = run({ ...base, byOwner: { ...base.byOwner, e1: { "e-ad-user-asrep": { status: "done" } } } });
     expect(done.filter((x) => x.text.includes("AS-REP"))).toEqual([]);

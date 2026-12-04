@@ -40,13 +40,13 @@ describe("new credential notice", () => {
       expect(li).toHaveAttribute("title", li.textContent);
     }
   });
-  it("title column is min-w-0 and wraps; the status control sits in its own column", () => {
+  it("title column is min-w-0 and wraps; the status button sits in its own column", () => {
     render(row());
     const col = screen.getByTestId("goal-title-col");
     expect(col).toHaveClass("goal-row__title-col");
     expect(rule("src/features/checklist/GoalRow/GoalRow.scss", ".goal-row__title-col")).toMatch(/min-width: 0;/);
     expect(rule("src/features/checklist/GoalRow/GoalRow.scss", ".goal-row__title-col")).not.toMatch(/white-space/);
-    expect(screen.getByTestId("goal-status")).toContainElement(screen.getByRole("radiogroup", { name: /Status/ }));
+    expect(screen.getByRole("button", { name: /^Status: / }).parentElement).toBe(document.querySelector("li[data-goal-id]"));
     expect(rule("src/features/checklist/GoalRow/GoalRow.scss", ".goal-row__title")).not.toMatch(/white-space/);
   });
   it("goal status stays on the title line when new credentials open", async () => {
@@ -55,12 +55,13 @@ describe("new credential notice", () => {
     // jsdom has no layout: the row is a start-aligned grid and nothing offsets the status or the title.
     expect(li).toHaveClass("goal-row");
     expect(rule("src/features/checklist/GoalRow/GoalRow.scss", ".goal-row")).toMatch(/display: grid;[^]*align-items: flex-start;/);
-    const status = screen.getByTestId("goal-status");
+    const status = screen.getByRole("button", { name: /^Status: / });
     const title = screen.getByTestId("goal-title-col");
     expect(status.parentElement).toBe(li);
     expect(title.parentElement).toBe(li);
-    expect(status.className).toBe("");
+    expect(status.className).toBe("icon-button goal-row__status");
     expect(rule("src/features/checklist/GoalRow/GoalRow.scss", ".goal-row__title-col")).not.toMatch(/margin|align-self|align-items/);
+    expect(rule("src/features/checklist/GoalRow/GoalRow.scss", ".goal-row__status")).not.toMatch(/margin|align-self/);
     await userEvent.click(screen.getByRole("button", { name: /New credentials since done/ }));
     expect(status.parentElement).toBe(li);
     expect(li).toHaveClass("goal-row");

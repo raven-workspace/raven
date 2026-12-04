@@ -20,7 +20,7 @@ The owner wants as much done as possible before the next lab, then one batch tes
 Every unticked item under "Payload content", "SQL", "Fit and memory", "Drawer and Workbench" and "Found in 2b-C", except the two already closed by the 2b-C final fix wave (listener placeholders as fields; Filter on Shell only). Unverified hints (WAR `/rev/`, `rundll32 rev.dll,<export>`, hta-psh x64) are checked against the owner's msfvenom card and Metasploit docs; anything still unverifiable gets an honest "check this" note instead of a claim.
 
 ### Audit triage (open or unverified on main)
-- **8a Next step key:** a single key that focuses the first To-do or Doing step of the host's checklist (target: 1 key instead of 13 Tabs).
+- **8a Next step key:** a single key that focuses the first To-do step of the host's checklist (target: 1 key instead of 13 Tabs).
 - **8d Capture intake:** pasting `user:pass`, `DOMAIN\user:pass`, `user:hash` (the formats `parseCredentialPaste` already reads) into capture offers the credential, through the existing credential intake, instead of saving a note.
 - **Board:** a host whose access is `root` is at least in Post-exploitation, even before the proof step is ticked. Reporting still needs proof and closed late goals.
 - **10 / §4 states:** the board never shows a loading or failed query as an empty board with zero counts; error states use the shared `ErrorState`/`queryState`; empty Hashes has an empty state.

@@ -10,13 +10,13 @@
       "args": ["$eng", [
         { "ownerId": "$h", "goalId": "manual", "status": "todo", "statusManual": true },
         { "ownerId": "$h", "goalId": "noted", "status": "todo", "notes": "keep", "evidence": [{ "entryId": "x1" }] },
-        { "ownerId": "$h", "goalId": "prog", "status": "in_progress" },
+        { "ownerId": "$h", "goalId": "prog", "status": "na" },
         { "ownerId": "$h", "goalId": "done", "status": "done" }
       ]],
       "expect": [
         { "goalId": "manual", "statusManual": true },
         { "goalId": "noted", "statusManual": false, "notes": "keep", "evidence": [{ "entryId": "x1" }] },
-        { "goalId": "prog", "status": "in_progress", "statusManual": false, "auto": false, "autoFrom": null, "completedAt": null },
+        { "goalId": "prog", "status": "na", "statusManual": false, "auto": false, "autoFrom": null, "completedAt": null },
         { "goalId": "done", "status": "done", "statusManual": false }
       ]
     },
@@ -30,7 +30,7 @@
         { "goalId": "missing", "status": "na", "auto": true, "statusManual": false, "evidence": [] },
         { "goalId": "manual", "status": "todo", "auto": false, "statusManual": true },
         { "goalId": "noted", "status": "na", "auto": true, "notes": "keep", "evidence": [{ "entryId": "x1" }] },
-        { "goalId": "prog", "status": "in_progress", "auto": false },
+        { "goalId": "prog", "status": "na", "auto": false },
         { "goalId": "done", "status": "done", "auto": false }
       ]
     },
@@ -41,7 +41,7 @@
         { "goalId": "missing", "status": "todo", "auto": false, "completedAt": null },
         { "goalId": "manual", "status": "todo" },
         { "goalId": "noted", "status": "na", "auto": true },
-        { "goalId": "prog", "status": "in_progress" },
+        { "goalId": "prog", "status": "na" },
         { "goalId": "done", "status": "done" }
       ]
     },
@@ -53,7 +53,7 @@
         { "goalId": "fact", "status": "done", "auto": true, "statusManual": false },
         { "goalId": "manual", "status": "todo" },
         { "goalId": "noted", "status": "na" },
-        { "goalId": "prog", "status": "in_progress" },
+        { "goalId": "prog", "status": "na" },
         { "goalId": "done", "status": "done", "auto": false }
       ]
     },
@@ -65,7 +65,7 @@
         { "goalId": "fact", "status": "todo", "auto": false, "completedAt": null },
         { "goalId": "manual", "status": "todo" },
         { "goalId": "noted", "status": "na" },
-        { "goalId": "prog", "status": "in_progress" },
+        { "goalId": "prog", "status": "na" },
         { "goalId": "done", "status": "done" }
       ]
     },
@@ -81,6 +81,8 @@
     { "do": "checklistApplyFacts", "args": ["$eng", [{ "ownerId": "$h", "goalId": " " }], []], "error": { "code": "validation", "field": "goalId" } },
     { "do": "checklistPut", "args": ["$eng", [{ "ownerId": "$foreign", "goalId": "x", "status": "todo" }]], "error": { "code": "not_found" } },
     { "do": "checklistPut", "args": ["$eng", [{ "ownerId": "$h", "goalId": "x", "status": "skipped" }]], "error": { "code": "validation", "field": "status" } },
+    { "do": "checklistPut", "args": ["$eng", [{ "ownerId": "$h", "goalId": "x", "status": "in_progress" }]], "error": { "code": "validation", "field": "status" } },
+    { "do": "checklistPut", "args": ["$eng", [{ "ownerId": "$h", "goalId": "x", "status": "done", "autoFrom": "in_progress" }]], "error": { "code": "validation", "field": "autoFrom" } },
     { "do": "checklistList", "args": ["$other"], "expect": [] }
   ]
 }

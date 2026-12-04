@@ -253,10 +253,9 @@ describe("host checklist tab", () => {
 
   it("status buttons call checklistPut with auto false", async () => {
     const user = userEvent.setup();
-    mount({ items: [item("h-enum-smb", { status: "in_progress", auto: true })] });
+    mount({ items: [item("h-enum-smb", { status: "todo", auto: true })] });
     await openChecklist(user);
-    const group = await screen.findByRole("radiogroup", { name: "Status: Check SMB shares and null/guest access" });
-    await user.click(within(group).getByRole("radio", { name: "Done" }));
+    await user.click(await screen.findByRole("button", { name: "Status: Check SMB shares and null/guest access: to do. Mark done" }));
     await vi.waitFor(() => expect(m.checklistPut).toHaveBeenCalled());
     const sent = m.checklistPut.mock.calls[0][1][0];
     expect(sent).toMatchObject({ ownerId: "h1", goalId: "h-enum-smb", status: "done", auto: false });

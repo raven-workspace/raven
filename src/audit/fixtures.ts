@@ -575,7 +575,7 @@ const checklist: ChecklistItem[] = [
   // Ticked by hand: h-web still has an unidentified port, so an automatic (fact) tick would be reverted on load, as the
   // store reverts it.
   done("h-web", "h-enum-identified", ago(5 * HOUR)),
-  { ownerId: "h-web", goalId: "h-enum-os", status: "in_progress", notes: "Ubuntu 22.04 by banner.", completedAt: null, auto: false, autoFrom: null, statusManual: true, evidence: [{ entryId: "l-1" }], updatedAt: ago(30 * MIN) },
+  { ownerId: "h-web", goalId: "h-enum-os", status: "todo", notes: "Ubuntu 22.04 by banner.", completedAt: null, auto: false, autoFrom: null, statusManual: true, evidence: [{ entryId: "l-1" }], updatedAt: ago(30 * MIN) },
 ];
 
 // ---------------------------------------------------------------- misc

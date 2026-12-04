@@ -89,7 +89,7 @@ describe('domain admin cover', () => {
   const manual: ChecklistState = {
     'h-pe-win-privs': { status: 'done', auto: false },
     'h-pe-win-groups': { status: 'na', auto: false },
-    'h-loot-sweep': { status: 'in_progress' },
+    'h-loot-sweep': { status: 'todo', statusManual: true },
     'h-loot-hashes': { status: 'todo', notes: 'check SAM' },
   };
 
@@ -97,7 +97,7 @@ describe('domain admin cover', () => {
     const out = run(hosts, [attempt('DC', 'admin')], new Map([['WS01', manual]])).get('WS01')!;
     expect(out['h-pe-win-privs']).toEqual({ status: 'done', auto: false });
     expect(out['h-pe-win-groups']).toEqual({ status: 'na', auto: false });
-    expect(out['h-loot-sweep']).toEqual({ status: 'in_progress' });
+    expect(out['h-loot-sweep']).toEqual({ status: 'todo', statusManual: true });
     expect(out['h-loot-hashes']).toEqual({ status: 'na', auto: true, notes: 'check SAM' });
   });
 
@@ -120,7 +120,7 @@ describe('domain admin cover', () => {
     expect(out['h-pe-win-services']).toEqual({ status: 'todo' });
     expect(out['h-pe-win-groups']).toEqual({ status: 'na', auto: false });
     expect(out['h-pe-win-privs']).toEqual({ status: 'done', auto: false });
-    expect(out['h-loot-sweep']).toEqual({ status: 'in_progress' });
+    expect(out['h-loot-sweep']).toEqual({ status: 'todo', statusManual: true });
   });
 
   it('a host added later is covered', () => {
