@@ -68,6 +68,11 @@ const pickUploaded = (root: string) => async (page: Page) => {
     await page.getByRole("option", { name: /^Uploaded file/ }).click();
   } else await page.locator(root).getByRole("button", { name: "Uploaded file" }).click();
 };
+/**
+ * The Workbench's three columns (design spec §5.5) are drawn down to the window's minimum, 1100 (tauri.conf.json
+ * minWidth; §1.7): narrower, the middle column has no room for a payload's longer tokens, and no window gets there.
+ */
+const WORKBENCH_WIDTHS = [1100, 1280, 1440];
 const openPayloads = async (page: Page) => { await focusBody(page); await page.keyboard.press("p"); };
 const MANUAL_LONG = `/manual/${AUDIT_NOTE_IDS.long}`;
 const REPORT = `/e/${AUDIT_IDS.examEngagement}/s/report`;
@@ -434,7 +439,7 @@ export const SCREENS: Screen[] = [
   },
   {
     // In-app navigation, so the Workbench keeps the IIS host the drawer was opened on.
-    id: "payloads-workbench", path: IIS, ready: "main[aria-label='Payloads'] h2",
+    id: "payloads-workbench", path: IIS, widths: WORKBENCH_WIDTHS, ready: "main[aria-label='Payloads'] h2",
     setup: async (page) => {
       await openPayloads(page);
       await page.locator("aside[aria-label='Payloads']").getByRole("button", { name: "Full screen" }).click();
@@ -449,7 +454,7 @@ export const SCREENS: Screen[] = [
     setup: async (page) => { await openPayloads(page); await page.keyboard.press("Alt+KeyT"); },
   },
   {
-    id: "payloads-workbench-read", path: IIS, ready: `${WORKBENCH} >> text=Callbacks failed here twice`,
+    id: "payloads-workbench-read", path: IIS, widths: WORKBENCH_WIDTHS, ready: `${WORKBENCH} >> text=Callbacks failed here twice`,
     setup: async (page) => {
       await openPayloads(page);
       await page.locator(DRAWER).getByRole("button", { name: "Full screen" }).click();
@@ -460,7 +465,7 @@ export const SCREENS: Screen[] = [
     setup: async (page) => { await openPayloads(page); await pickUploaded(DRAWER)(page); },
   },
   {
-    id: "payloads-workbench-upload", path: IIS, ready: `${WORKBENCH} >> text=/Save as|Make /`,
+    id: "payloads-workbench-upload", path: IIS, widths: WORKBENCH_WIDTHS, ready: `${WORKBENCH} >> text=/Save as|Make /`,
     setup: async (page) => {
       await openPayloads(page);
       await page.locator(DRAWER).getByRole("button", { name: "Full screen" }).click();
@@ -839,6 +844,24 @@ export const WORKSPACE_SCREENS: Screen[] = [
   { id: "workspace-arsenal-tab", path: workspace(`${E}/arsenal`), ready: "role=main[name='Arsenal']", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-manual-tab", path: workspace(`${E}${MANUAL_LONG}`), ready: `${NOTE_PANE} article[aria-label='Zz Status Codes'] table`, widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-payloads-tab", path: workspace(`${E}/payloads`), ready: "role=main[name='Payloads']", widths: [1100, 1440], setup: chromeReady },
+  // The Payloads tab's three columns (design spec §5.5), one per artboard: Shell at a PowerShell prompt (Payloads),
+  // SQL injection on the PostgreSQL host (Payloads-SQL), Transfer with no parts column (Payloads-Transfer) and msfvenom
+  // (Payloads-msfvenom). P from the host page opens the tab with that host as Target.
+  ...([
+    { name: "shell", host: IIS, key: null, tab: "Shell" },
+    { name: "sql", host: PG, key: "Alt+Digit3", tab: "SQL injection" },
+    { name: "transfer", host: IIS, key: "Alt+Digit2", tab: "Transfer" },
+    { name: "msfvenom", host: IIS, key: "Alt+Digit4", tab: "msfvenom" },
+  ] as const).map(({ name, host, key, tab }): Screen => ({
+    id: `workspace-payloads-${name}`, path: workspace(host), ready: `${WORKBENCH} >> role=tab[name='${tab}'][selected]`, widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await openPayloads(page);
+      await page.locator(WORKBENCH).waitFor();
+      if (name === "shell") await page.locator(WORKBENCH).getByRole("button", { name: "PowerShell prompt" }).click();
+      if (key) await page.keyboard.press(key);
+    },
+  })),
   // The log entry tab (design §2.5), as on the Log entry tab artboard: an HTTP request pasted, Target linked; then a
   // screenshot (Caption and "Saved as" in the right column, the preview spanning the paste area's width from the top)
   // and a flag (local.txt / proof.txt in the right column). Each with the terminal closed, then open as the artboard

@@ -114,4 +114,16 @@
   .transfer-generator__half-title--truncate {
     @include truncate;
   }
+
+  // In the Payloads Workbench's Raven's read (design spec §5.5), a portal outside the section: File and Folder full width
+  // (after their own widths), then LHOST and Port side by side, 12 apart.
+  .transfer-generator__fill {
+    width: 100%;
+  }
+
+  .transfer-generator__read-listen {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-md);
+  }
 }

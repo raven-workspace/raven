@@ -1,0 +1,10 @@
+@use "@/styles/abstracts/index" as *;
+
+// In the read's 16px-gap column: 8 more above the rule makes 24, and 16 under it to the label.
+@layer features {
+  .read-group {
+    margin-top: var(--space-sm);
+    padding-top: var(--space-lg);
+    border-top: 1px solid var(--line);
+  }
+}

@@ -82,9 +82,18 @@ afterEach(() => setImported({ commands: [], cards: [] }));
 
 const pre = (root: { findByText: typeof screen.findByText }, text: string) =>
   root.findByText((_, el) => el?.tagName === "PRE" && el.textContent === text);
-/** The generator once its host has loaded (it remounts when the engagement resolves). */
+/**
+ * The generator once its host has loaded (it remounts when the engagement resolves), with its fields: in the Workbench
+ * they sit in Raven's read (design spec §5.5), so the whole page.
+ */
 const generator = async () => {
   await vi.waitFor(() => expect(screen.getByRole("button", { name: "Fill for host MS02" })).toBeInTheDocument());
+  const region = screen.getByRole("region", { name: "Transfer a file" });
+  return screen.queryByRole("main", { name: "Payloads" }) ?? region;
+};
+/** The generator's own region: its method tabs, without the Workbench's generator tabs. */
+const methodsRegion = async () => {
+  await generator();
   return screen.getByRole("region", { name: "Transfer a file" });
 };
 
@@ -298,7 +307,7 @@ describe("Transfer a file: layout", () => {
 
   it("method pills are grouped under HTTP and Other with about 6 per group (the Windows HTTP group has 7)", async () => {
     mount("/payloads?generator=transfer");
-    const g = within(await generator());
+    const g = within(await methodsRegion());
     await g.findAllByRole("tab");
     const groups = g.getAllByRole("tablist");
     expect(groups.map((x) => x.getAttribute("aria-label"))).toEqual(["HTTP methods", "Other methods"]);
@@ -313,9 +322,9 @@ describe("Transfer a file: keyboard", () => {
   it("focuses the File field and keeps the method tabs to one Tab stop with arrow keys", async () => {
     const user = userEvent.setup();
     mount("/payloads?generator=transfer");
-    const g = within(await generator());
-    await vi.waitFor(() => expect(g.getByRole("combobox", { name: "Value for FILE" })).toHaveFocus());
-    const tabs = g.getAllByRole("tab");
+    const page = within(await generator());
+    await vi.waitFor(() => expect(page.getByRole("combobox", { name: "Value for FILE" })).toHaveFocus());
+    const tabs = within(await methodsRegion()).getAllByRole("tab");
     expect(tabs.filter((t) => t.tabIndex === 0)).toHaveLength(1);
     tabs[0]!.focus();
     await user.keyboard("{ArrowRight}");

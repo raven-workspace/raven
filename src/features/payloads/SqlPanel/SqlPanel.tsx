@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 import { buildSql, SQL_ENGINES, SQL_EXEC, SQL_STEPS, sqlExecIds, type SqlEngine, type SqlPoint, type SqlValues } from "../../../engines/payloads/sql";
-import type { BuiltPayload, PayloadPart } from "../../../engines/payloads/types";
+import type { BuiltPayload } from "../../../engines/payloads/types";
 import { copyPlain } from "../../../lib/clipboard";
 import { reportError } from "../../../lib/lockSignal";
-import { CommandBlock, Disclosure, DisclosureCaret, Input, labelClass, Toggle } from "../../../ui/index";
+import { ChipSet, CommandBlock, DisclosureCaret, Input, labelClass, Toggle } from "../../../ui/index";
+import { PayloadParts } from "../PayloadParts/PayloadParts";
+import { sendProps } from "../PayloadView/PayloadView";
+import { ReadItem } from "../ReadItem/ReadItem";
 import type { PayloadFit } from "../usePayloadFit";
 import { lhostPlaceholder } from "../usePayloadSession/usePayloadSession";
 import { usePayloadsStore, type PayloadOverride } from "../usePayloadsStore";
 import { RavenError } from "../../../types/errors";
+import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import "./SqlPanel.scss";
 
 const ENGINE_LABEL: Record<SqlEngine, string> = { mssql: "MSSQL", mysql: "MySQL", postgres: "PostgreSQL", oracle: "Oracle", sqlite: "SQLite" };
@@ -33,8 +38,8 @@ const STEP_INPUT: Partial<Record<(typeof SQL_STEPS)[number]["id"], { key: CarryK
 const TOKEN_INPUT: Record<string, string> = { COLUMNS: "columns", TABLE: "table", COLUMN: "column", PATH: "path", LHOST: "lhost" };
 /** Exec payloads that embed a reverse shell, so need LHOST. */
 const CALLS_BACK = new Set(["mssql-xp_cmdshell", "postgres-copy-program"]);
-/** Armed for one exact payload: any change to it (engine, point, values) needs a fresh confirm. */
-const armKey = (id: string, b: BuiltPayload) => `${id}|${b.text}`;
+/** Armed for one exact block, for one action: any change to it (engine, point, values) needs a fresh confirm. */
+const armKey = (action: "copy" | "send", id: string, text: string) => `${action}|${id}|${text}`;
 
 /** buildSql, with its refusals (a step that has no client-session form, a bad name) as a line to show, not a crash. */
 function tryBuild(id: string, title: string, engine: SqlEngine, point: SqlPoint, values: SqlValues): { built: BuiltPayload } | { error: string } {
@@ -45,45 +50,39 @@ function tryBuild(id: string, title: string, engine: SqlEngine, point: SqlPoint,
   }
 }
 
-/** One step or exec payload: its text with a Copy button, the listener if it calls back, what each part does, notes. */
-function SqlPayload({ id, title, result, armedKey, onCopy }: {
-  id: string; title: string; result: ReturnType<typeof tryBuild>; armedKey: string | null;
-  /** "guarded" when an unfilled token held the copy back. */
+/** One step or exec payload: its text with Copy and Send, the listener if it calls back, what each part does, notes. */
+function SqlPayload({ title, result, note, onCopy, onSend, parts = true }: {
+  title: string; result: ReturnType<typeof tryBuild>;
+  /** The guard's note for this payload's blocks (why it held a Copy or Send back), if it holds one. */
+  note: (b: BuiltPayload) => string | null;
+  /** Fold what each part does in under it (the drawer); the Workbench shows the parts in its own column. */
+  parts?: boolean;
+  /** "guarded" when the guard held the copy back. */
   onCopy: (b: BuiltPayload) => "copied" | "guarded";
+  /** Send to terminal for a block of the payload, through the same guard; none, no Send. */
+  onSend?: ((b: BuiltPayload, block: SqlBlock) => void) | undefined;
 }) {
   if ("error" in result) return <p className="sql-payload__muted">Skip here: {result.error}.</p>;
   const b = result.built;
-  const armed = armedKey === armKey(id, b);
+  const held = note(b);
+  const send = (block: SqlBlock, what: string) => sendProps(onSend && (() => onSend(b, block)), what);
   return (
     <div className="sql-payload">
-      {b.prepare && <CommandBlock text={b.prepare} name={`${title} prepare on Kali`} copyLabel={`Copy ${title} prepare on Kali`} placeholders />}
-      {b.listener && <CommandBlock text={b.listener} name={`${title} listener`} copyLabel={`Copy ${title} listener`} placeholders />}
-      <CommandBlock text={b.text} name={`${title} payload`} copyLabel={`Copy ${title}`} onCopyAction={() => Promise.resolve(onCopy(b))} placeholders />
-      {armed && <p role="status" className="sql-payload__armed">{b.unresolved.map((u) => `{${u}}`).join(" ")} not filled. Copy again to copy anyway</p>}
-      <PartsList label="What each part does" parts={b.parts.filter((p) => !p.decoded)} />
-      <PartsList label="Inside the base64 script" parts={b.parts.filter((p) => p.decoded)} />
+      {b.prepare && <CommandBlock text={b.prepare} name={`${title} prepare on Kali`} copyLabel={`Copy ${title} prepare on Kali`} placeholders {...send("prepare", `${title} prepare on Kali`)} />}
+      {b.listener && <CommandBlock text={b.listener} name={`${title} listener`} copyLabel={`Copy ${title} listener`} placeholders {...send("listener", `${title} listener`)} />}
+      <CommandBlock text={b.text} name={`${title} payload`} copyLabel={`Copy ${title}`} onCopyAction={() => Promise.resolve(onCopy(b))} placeholders {...send("payload", title)} />
+      {held && <p role="status" className="sql-payload__armed">{held}</p>}
+      {parts && <PayloadParts parts={b.parts} layout="folded" />}
       {b.notes.map((n) => <p key={n} className="sql-payload__muted">{n}</p>)}
     </div>
   );
 }
 
-/** A folded list of what each part does; decoded parts (inside the base64 script) get their own. Nothing when empty. */
-function PartsList({ label, parts }: { label: string; parts: PayloadPart[] }) {
-  const [open, setOpen] = useState(false);
-  if (parts.length === 0) return null;
-  return (
-    <Disclosure label={label} open={open} onOpenChange={setOpen}>
-      <dl className="sql-parts">
-        {parts.map((p) => (
-          <div key={p.token} className="sql-parts__item">
-            <dt className="sql-parts__token">{p.token}</dt>
-            <dd className="sql-parts__explain">{p.explain}</dd>
-          </div>
-        ))}
-      </dl>
-    </Disclosure>
-  );
-}
+/** A payload's command blocks, each guarded (and sent) on its own. */
+type SqlBlock = "prepare" | "listener" | "payload";
+const blockText = (b: BuiltPayload, block: SqlBlock) => (block === "payload" ? b.text : (b[block] ?? ""));
+/** The unfilled tokens showing in one block (the payload's own list covers all three). */
+const blockTokens = (b: BuiltPayload, block: SqlBlock) => b.unresolved.filter((u) => blockText(b, block).includes(`{${u}}`));
 
 /**
  * A step's or run command's heading. Once it is finished it is a button: folded, one line with the result (the value
@@ -108,26 +107,79 @@ function FoldHeading({ label, level, finished, folded, result, mono, onToggle }:
   );
 }
 
+/** The SQL settings stick per host, in the Payloads store. */
+function useSqlSettings(fit: PayloadFit) {
+  const ov = usePayloadsStore((s) => s.overrides[fit.hostKey]);
+  const set = (patch: PayloadOverride) => usePayloadsStore.getState().override(fit.hostKey, patch);
+  const engine: SqlEngine = fit.dbEngine ?? "mysql";
+  const point: SqlPoint = ov?.sqlPoint ?? "url-param";
+  const values: SqlValues = ov?.sqlValues ?? {};
+  return { ov, set, engine, point, values, setValues: (patch: SqlValues) => set({ sqlValues: { ...values, ...patch } }) };
+}
+
+const ENGINE_UNKNOWN = "Not known from the host's ports: showing MySQL; pick one";
+const BREAK_HINT = "' for a string; empty for a number";
+
+/** The Workbench's Engine, in Raven's read (design spec §5.5): the five toggles wrap by their width. */
+export function SqlEngineRead({ fit }: { fit: PayloadFit }) {
+  const { set, engine } = useSqlSettings(fit);
+  return (
+    <ReadItem label="Engine" why={fit.evidence.dbEngine} unknown={ENGINE_UNKNOWN}>
+      <ChipSet className="sql-panel__engines">
+        {SQL_ENGINES.map((e) => (
+          <Toggle key={e} on={e === engine} onChange={() => set({ sqlEngine: e })} className="sql-panel__engine">{ENGINE_LABEL[e]}</Toggle>
+        ))}
+      </ChipSet>
+    </ReadItem>
+  );
+}
+
+/** The Workbench's Injection settings under Raven's read: Inject into as two-up toggles, then Break (6rem). */
+export function SqlInjectionRead({ fit }: { fit: PayloadFit }) {
+  const { set, point, values, setValues } = useSqlSettings(fit);
+  return (
+    <>
+      <ReadItem label="Inject into">
+        <div className="sql-panel__points">
+          {POINTS.map((p) => (
+            <Toggle key={p.id} on={p.id === point} onChange={() => set({ sqlPoint: p.id })} title={p.label} className="sql-panel__point">
+              <span className="sql-panel__point-text">{p.label}</span>
+            </Toggle>
+          ))}
+        </div>
+      </ReadItem>
+      {point !== "client-session" && (
+        <ReadItem label="Break" why={BREAK_HINT}>
+          <Input mono aria-label="Break" value={values.prefix ?? "'"} onChange={(e) => setValues({ prefix: e.target.value })} className="sql-panel__break-input" />
+        </ReadItem>
+      )}
+    </>
+  );
+}
+
 /**
  * SQL injection (drawer and Workbench): the engine (inferred from the host's database port, overridable), where you
  * inject, then the ten steps in order. Each step builds from what earlier steps found (column count, shown column,
  * table, column), typed once in the step that finds it. The engine's exec payloads follow. Choices stick per host.
  * A finished step (its value filled, or copied when it has no value) folds to one line; ↵ or a click reopens it.
  */
-export function SqlPanel({ fit, onFocusToken, lhostField }: {
+export function SqlPanel({ fit, onFocusToken, lhostField, settings = true, partsIn }: {
   fit: PayloadFit;
+  /** Engine, Inject into and Break at the top (the drawer); the Workbench has them in Raven's read. */
+  settings?: boolean;
+  /**
+   * The Workbench's parts column: what each part of the step or run command in focus does goes there (the first
+   * unfinished step until focus moves into another). Undefined folds the parts in under each step, as the drawer does.
+   */
+  partsIn?: HTMLElement | null;
   /** Focus the field for a token this panel has no input for (LHOST, LPORT): the view's own. */
   onFocusToken?: (token: string) => void;
   /** Show an LHOST field above the run commands that call back (the drawer; the Workbench has one on the left). */
   lhostField?: boolean;
 }) {
-  const ov = usePayloadsStore((s) => s.overrides[fit.hostKey]);
-  const set = (patch: PayloadOverride) => usePayloadsStore.getState().override(fit.hostKey, patch);
-  const engine: SqlEngine = fit.dbEngine ?? "mysql";
-  const point: SqlPoint = ov?.sqlPoint ?? "url-param";
-  const values: SqlValues = ov?.sqlValues ?? {};
-  const setValues = (patch: SqlValues) => set({ sqlValues: { ...values, ...patch } });
-  const [armed, setArmed] = useState<string | null>(null);
+  const { ov, set, engine, point, values, setValues } = useSqlSettings(fit);
+  const columned = partsIn !== undefined;
+  const [armed, setArmed] = useState<{ arm: string; hint: string } | null>(null);
   const [status, setStatus] = useState<string>();
 
   const inputs = useRef(new Map<string, HTMLInputElement>());
@@ -135,18 +187,40 @@ export function SqlPanel({ fit, onFocusToken, lhostField }: {
     if (el) inputs.current.set(key, el);
     else inputs.current.delete(key);
   };
-  /** Copies; an unfilled token first jumps to its field and arms, and a second copy of the same payload goes through. */
-  const copy = (id: string, b: BuiltPayload): "copied" | "guarded" => {
-    const key = armKey(id, b);
-    if (b.unresolved.length > 0 && armed !== key) {
-      setArmed(key);
-      const t = b.unresolved[0]!;
+  const terminal = useSendToTerminal();
+  /**
+   * The one guard for Copy and Send (as the Arsenal's copy guard): an unfilled token in the block jumps to its field and
+   * holds the press back once; then, for a Send, a multi-line block for a shell that may run each line as it arrives
+   * holds it back once more (RAV-157). The held press's note names its action. True when it held the press back.
+   */
+  const holds = (action: "copy" | "send", id: string, b: BuiltPayload, block: SqlBlock): boolean => {
+    const text = blockText(b, block);
+    const arm = armKey(action, id, text);
+    const again = action === "copy" ? "Copy again to copy anyway" : "Send again to send anyway";
+    const tokens = blockTokens(b, block);
+    const passedTokens = armed !== null && (armed.arm === arm || armed.arm === `${arm}|lines`);
+    if (tokens.length > 0 && !passedTokens) {
+      setArmed({ arm, hint: `${tokens.map((u) => `{${u}}`).join(" ")} not filled. ${again}` });
+      const t = tokens[0]!;
       const el = TOKEN_INPUT[t] ? inputs.current.get(TOKEN_INPUT[t]) : undefined;
       if (el) el.focus();
       else onFocusToken?.(t);
-      return "guarded";
+      return true;
+    }
+    const lines = action === "send" ? terminal?.hold(text) : null;
+    if (lines && armed?.arm !== `${arm}|lines`) {
+      setArmed({ arm: `${arm}|lines`, hint: `${lines.lines} lines, and this shell ${lines.known ? "would" : "may"} run each as it arrives. ${again}` });
+      return true;
     }
     setArmed(null);
+    return false;
+  };
+  /** The guard's note under a payload, while it holds one of that payload's blocks. */
+  const noteFor = (id: string) => (b: BuiltPayload) =>
+    armed && (["prepare", "listener", "payload"] as const).some((k) => [armKey("copy", id, blockText(b, k)), armKey("send", id, blockText(b, k))].some((a) => armed.arm === a || armed.arm === `${a}|lines`)) ? armed.hint : null;
+  /** Copies a payload through the guard; "guarded" when it held the copy back. */
+  const copy = (id: string, b: BuiltPayload): "copied" | "guarded" => {
+    if (holds("copy", id, b, "payload")) return "guarded";
     setStatus(undefined);
     copyPlain(b.text).then(() => setStatus(`Copied: ${b.def.title}`), (e: unknown) => {
       reportError(e);
@@ -154,6 +228,13 @@ export function SqlPanel({ fit, onFocusToken, lhostField }: {
     });
     return "copied";
   };
+  /** Send to terminal (design spec §5.5) for one block, through the guard. A sent payload counts as copied: it folds. */
+  const send = (id: string, key: CarryKey | undefined, b: BuiltPayload, block: SqlBlock) => {
+    if (!terminal || holds("send", id, b, block)) return;
+    terminal.type(blockText(b, block));
+    if (block === "payload") done(id, key);
+  };
+
   const carry = (key: CarryKey, numeric: boolean | undefined, raw: string) => {
     if (!numeric) return setValues({ [key]: raw });
     const digits = raw.replace(/\D/g, "");
@@ -188,6 +269,11 @@ export function SqlPanel({ fit, onFocusToken, lhostField }: {
     ...SQL_STEPS.map((s) => ({ id: s.id as string, title: s.title as string, key: STEP_INPUT[s.id]?.key })),
     ...execIds.map((id) => ({ id, title: SQL_EXEC.find((e) => e.id === id)!.title as string })),
   ];
+  // The item whose parts the Workbench's column explains: the one focus last went into, else the first unfinished step.
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const inFocus = order.find((o) => o.id === focusId) ?? order.find((o) => !finished(o.id, o.key)) ?? order[0]!;
+  const focusStep = SQL_STEPS.findIndex((s) => s.id === inFocus.id);
+  const focusBuilt = columned ? tryBuild(inFocus.id, inFocus.title, engine, point, focusStep >= 0 ? values : execValues) : null;
   const rootRef = useRef<HTMLElement>(null);
   // Focus to move after a render: into one item (its field, else its Copy), or to the next open item after one.
   const focusTo = useRef<{ id: string; after: boolean } | null>(null);
@@ -217,12 +303,15 @@ export function SqlPanel({ fit, onFocusToken, lhostField }: {
   /** Copies a step or run command; a finished one folds and focus moves on; a step still waiting for its value goes to its field. */
   const copyItem = (id: string, key: CarryKey | undefined, b: BuiltPayload) => {
     const r = copy(id, b);
-    if (r !== "copied") return r;
+    if (r === "copied") done(id, key);
+    return r;
+  };
+  /** A step or run command copied or sent: it counts as copied, folds once finished, and focus moves on. */
+  function done(id: string, key: CarryKey | undefined) {
     if (!copied.has(copiedKey(id))) set({ sqlCopied: [...copied, copiedKey(id)] });
     hold(id, false);
     setFocusTo({ id, after: !key || filled(key) });
-    return r;
-  };
+  }
   const toggle = (id: string, key: CarryKey | undefined) => {
     if (!isFolded(id, key)) return hold(id, false);
     hold(id, true);
@@ -274,7 +363,7 @@ export function SqlPanel({ fit, onFocusToken, lhostField }: {
 
   return (
     <section ref={rootRef} aria-label="SQL injection" className="sql-panel">
-      <div className="sql-panel__settings">
+      {settings && <div className="sql-panel__settings">
         <span className={labelClass}>Engine</span>
         <div className="sql-panel__choices sql-panel__choices--5">
           {SQL_ENGINES.map((e) => (
@@ -285,7 +374,7 @@ export function SqlPanel({ fit, onFocusToken, lhostField }: {
         {fit.evidence.dbEngine ? (
           <span className="sql-panel__hint">{fit.evidence.dbEngine}</span>
         ) : (
-          <span className="sql-panel__unknown">Not known from the host's ports: showing MySQL; pick one</span>
+          <span className="sql-panel__unknown">{ENGINE_UNKNOWN}</span>
         )}
         <span className={labelClass}>Inject into</span>
         <div className="sql-panel__choices sql-panel__choices--3">
@@ -298,11 +387,11 @@ export function SqlPanel({ fit, onFocusToken, lhostField }: {
             <span className={labelClass}>Break</span>
             <label className="sql-panel__break">
               <Input mono aria-label="Break" value={values.prefix ?? "'"} onChange={(e) => setValues({ prefix: e.target.value })} />
-              <span className="sql-panel__hint">' for a string; empty for a number</span>
+              <span className="sql-panel__hint">{BREAK_HINT}</span>
             </label>
           </>
         )}
-      </div>
+      </div>}
 
       <ol aria-label="SQL steps" className="sql-panel__steps">
         {SQL_STEPS.map((step, i) => {
@@ -323,12 +412,12 @@ export function SqlPanel({ fit, onFocusToken, lhostField }: {
               result={key ? String(values[key]) : "copied"} mono={!!key} onToggle={() => toggle(step.id, key)}
             />
           );
-          if (folded) return <li key={step.id} data-sql-item={step.id} className="sql-panel__step-folded">{heading}</li>;
+          if (folded) return <li key={step.id} data-sql-item={step.id} onFocus={() => setFocusId(step.id)} className="sql-panel__step-folded">{heading}</li>;
           return (
-            <li key={step.id} data-sql-item={step.id} onKeyDown={onKey} onBlur={onLeave(step.id)} className="sql-panel__step">
+            <li key={step.id} data-sql-item={step.id} onKeyDown={onKey} onBlur={onLeave(step.id)} onFocus={() => setFocusId(step.id)} className="sql-panel__step">
               {heading}
               <p className="sql-panel__hint">{step.explain}</p>
-              <SqlPayload id={step.id} title={step.title} result={result} armedKey={armed} onCopy={(b) => copyItem(step.id, key, b)} />
+              <SqlPayload title={step.title} result={result} note={noteFor(step.id)} parts={!columned} onCopy={(b) => copyItem(step.id, key, b)} onSend={terminal ? (b, block) => send(step.id, key, b, block) : undefined} />
               {input && (
                 <label className="sql-panel__found">
                   <span className="sql-panel__field-label">{input.label} found</span>
@@ -385,11 +474,11 @@ export function SqlPanel({ fit, onFocusToken, lhostField }: {
               const heading = (
                 <FoldHeading label={x.title} level="h4" finished={finished(id)} folded={folded} result="copied" mono={false} onToggle={() => toggle(id, undefined)} />
               );
-              if (folded) return <li key={id} data-sql-item={id}>{heading}</li>;
+              if (folded) return <li key={id} data-sql-item={id} onFocus={() => setFocusId(id)}>{heading}</li>;
               return (
-                <li key={id} data-sql-item={id} onBlur={onLeave(id)} className="sql-panel__exec-item">
+                <li key={id} data-sql-item={id} onBlur={onLeave(id)} onFocus={() => setFocusId(id)} className="sql-panel__exec-item">
                   {heading}
-                  <SqlPayload id={id} title={x.title} result={tryBuild(id, x.title, engine, point, execValues)} armedKey={armed} onCopy={(b) => copyItem(id, undefined, b)} />
+                  <SqlPayload title={x.title} result={tryBuild(id, x.title, engine, point, execValues)} note={noteFor(id)} parts={!columned} onCopy={(b) => copyItem(id, undefined, b)} onSend={terminal ? (b, block) => send(id, undefined, b, block) : undefined} />
                 </li>
               );
             })}
@@ -397,6 +486,10 @@ export function SqlPanel({ fit, onFocusToken, lhostField }: {
         )}
       </section>
       {status && <p role="status" className="sql-panel__hint">{status}</p>}
+      {partsIn && focusBuilt && createPortal(
+        <PayloadParts parts={"built" in focusBuilt ? focusBuilt.built.parts : []} name={focusStep >= 0 ? `${focusStep + 1}. ${inFocus.title}` : inFocus.title} />,
+        partsIn,
+      )}
     </section>
   );
 }

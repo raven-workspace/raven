@@ -12,12 +12,14 @@ import type { PayloadBuild } from "../../../types/payloadBuild";
 import { Input, type Hint } from "../../../ui/index";
 import type { ChipPickerHandle } from "../../arsenal/ChipPicker/ChipPicker";
 import { commandText, type FilledCommand } from "../../commands/filledCommand";
+import type { CopyWarning } from "../../commands/copyCommand";
 import { copyTo, useCommandCopy, type CommandCopy } from "../../commands/useCommandCopy";
 import { isHostPickKey, type HostChipHandle } from "../../arsenal/HostChip/HostChip";
 import { contextLabel, hasToggles, isRanked, OS_LABEL, showsFilter, usePayloadFit } from "../usePayloadFit";
 import { usePayloadsStore } from "../usePayloadsStore";
 import { RavenError } from "../../../types/errors";
 import { anyDrawerOpen } from "../../drawers";
+import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import "./usePayloadSession.scss";
 import { isTerminalTarget, matches, SHORTCUTS } from "../../../lib/shortcuts";
 
@@ -62,7 +64,7 @@ export function hintsFor(g: GeneratorId, esc: string, extra: Hint[] = [], ordere
 }
 /** The Arsenal or Notes drawer is open over this view: its keys win. */
 export const otherDrawerOpen = () => anyDrawerOpen("payloads");
-/** The Workbench's generator list (`P` focuses it). */
+/** The Workbench's generator tabs (`P` focuses the picked one). */
 export const GENERATOR_LIST_ID = "payloads-generators";
 export const inGeneratorList = () => document.activeElement?.closest(`#${GENERATOR_LIST_ID}`) != null;
 export const isGenerator = (g: string | null): g is GeneratorId => GENERATORS.some((x) => x.id === g);
@@ -151,7 +153,7 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
   useEffect(() => resetGuard(), [builtId, generator, resetGuard]);
 
   // The generator's body takes focus, so ↵ ⇥ and ⌥L work at once; Encode starts in its field, Transfer in its own.
-  // Not while you move through the Workbench's generator list: focus stays there until ↵.
+  // Not while you move through the Workbench's generator tabs: focus stays there until ↵.
   useEffect(() => {
     if (inGeneratorList()) return;
     if (generator === "encode") psRef.current?.focus();
@@ -255,6 +257,33 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
       logAs: { payloadId: def.id, ...(def.generator === "encode" ? {} : { payloadValues: { LHOST: fit.lhost, LPORT: fit.port } }) },
     });
   };
+  /**
+   * Send to terminal (design spec §5.5, as the Arsenal's commands): through the copy guard, so an unfilled token holds it
+   * back once and focuses its field, and a multi-line command for a shell that may run each line as it arrives holds it
+   * back once more (RAV-157). A held-back Send's note shows under its block. A build step sent records the build, as its
+   * copy does. Null where there is no terminal panel (the engagement shell): the blocks show no Send button.
+   */
+  const terminal = useSendToTerminal();
+  const [heldSend, setHeldSend] = useState<{ id: string; text: string; hint: string } | null>(null);
+  const sendFor = (cmd: FilledCommand | null, { after, warning }: { after?: (() => void) | undefined; warning?: CopyWarning | undefined } = {}) => {
+    if (!terminal || !cmd) return undefined;
+    return () => {
+      const lines = terminal.hold(cmd.copied);
+      const linesWarn = lines
+        ? { warn: `${lines.lines} lines, and this shell ${lines.known ? "would" : "may"} run each as it arrives`, warnKey: `lines|${cmd.copied}` }
+        : undefined;
+      // Copy's own hold (the Metasploit lock, or "Rebuild first") comes first, then the lines.
+      const r = guard.send(cmd, { warning: [warning, linesWarn] }, () => {
+        terminal.type(cmd.copied);
+        after?.();
+      });
+      setHeldSend(r ? { id: cmd.id, text: cmd.copied, hint: r.hint } : null);
+    };
+  };
+  /** A held-back Send's note, while the guard still holds that Send. */
+  const sendNoteFor = (cmd: FilledCommand | null) =>
+    cmd && heldSend && heldSend.id === cmd.id && heldSend.text === cmd.copied && guard.sendHeld(cmd) ? heldSend.hint : null;
+
   /** Copies the listener (⌥L, its Copy): an unresolved placeholder focuses its field first. A failure only reports. */
   const copyListener = async (): Promise<"copied" | "guarded"> => {
     if (!listenerCmd) return "guarded";
@@ -289,7 +318,8 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
       } else if (hasToggles(generator) && (code === "KeyB" || code === "KeyT" || (code === "KeyF" && showsFilter(generator, fit.filterApplies)))) {
         e.preventDefault();
         (code === "KeyB" ? callbacksRef : code === "KeyT" ? toolsRef : filterRef).current?.open();
-      } else if (engagementId && isHostPickKey(e)) {
+      } else if (engagementId && isHostPickKey(e) && hostRef.current) {
+        // The workspace shell's Payloads tab has no host chip (Target sets the host), so ⌥H is left alone there.
         e.preventDefault();
         hostRef.current?.open();
       } else if (
@@ -324,7 +354,9 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
     }
   };
 
-  const { noteFor } = guard;
+  const { noteFor: copyNoteFor } = guard;
+  /** The note under a block: a held-back Send's, else the copy guard's. */
+  const noteFor = (cmd: FilledCommand | null) => sendNoteFor(cmd) ?? copyNoteFor(cmd);
   const note = noteFor(payloadCmd);
   const pasteContext = built ? (fit.context && built.def.contexts.includes(fit.context) ? fit.context : built.def.contexts[0]!) : null;
   // An uploaded file is saved as (or made on Kali into) its FILE, then triggered.
@@ -361,6 +393,14 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
     pasteLabel, pasteFile: uploadFile, fields, note, noteWarn: guard.hint !== null && !guard.hint.startsWith(CHECKING_BUILD), prepareNote: noteFor(prepareCmd), triggerNote: noteFor(triggerCmd), listenerNote: noteFor(listenerCmd)?.replace("Press ↵ again", "Press ⌥L again") ?? null,
     stale: stale ? `Rebuild first: built with ${stale.was}, now ${stale.now}` : null, buildStep, lock,
     onCopy: () => copy(false), onCopyPrepare: copyPrepare, onCopyTrigger: copyTrigger, onCopyListener: copyListener, onPickListener: pickListener,
+    // Each Send holds and records exactly as its Copy does.
+    onSend: built?.def.keypress ? undefined : sendFor(payloadCmd, {
+      warning: (buildStep !== "payload" ? triggerWarn : undefined) ?? lockWarn,
+      after: def && (buildStep === "payload" || (stale === null && !unknownBuild)) ? () => void record(def) : undefined,
+    }),
+    onSendPrepare: sendFor(prepareCmd, { after: def ? () => void record(def) : undefined }),
+    onSendListener: sendFor(listenerCmd),
+    onSendTrigger: sendFor(triggerCmd, { warning: triggerWarn, after: def && stale === null && !unknownBuild ? () => void record(def) : undefined }),
   };
 
   return {
