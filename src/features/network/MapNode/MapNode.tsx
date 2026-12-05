@@ -132,6 +132,8 @@ export function HostNode({ host, node, ctx, style, focused, onHover, ref }: {
             <Tooltip content={`Published as ${host.publishedIp}`}>
               <span className="map-node__published">
                 {host.ip && <span aria-hidden className="map-node__published-dot">·</span>}
+                {/* The tooltip only opens on hover: a screen reader hears what the address is from here. */}
+                <span className="map-node__sr-only">{host.ip ? " published as " : "Published as "}</span>
                 {host.publishedIp}
               </span>
             </Tooltip>

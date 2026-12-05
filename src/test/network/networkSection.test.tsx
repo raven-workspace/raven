@@ -332,10 +332,13 @@ describe("Network section: segments (design spec §5.2)", () => {
     mount({ hosts: [{ ...WEB, publishedIp: "203.0.113.10" }, FILES], hops: [], tunnels: [] });
     const s = await section();
     const web = nodeOf(await within(s).findByRole("link", { name: "WEB01" }));
-    // The dot between them is drawn, not read: its spacing is the stylesheet's.
-    expect(web.querySelector(".map-node__ip")).toHaveTextContent(/^10\.10\.10\.5·203\.0\.113\.10$/);
-    const published = within(web).getByText("203.0.113.10");
-    expect(published).toHaveClass("map-node__published");
+    // The dot between them is drawn, not read; a screen reader hears "published as" instead, hidden from sight.
+    const ip = web.querySelector<HTMLElement>(".map-node__ip")!;
+    const read = ip.cloneNode(true) as HTMLElement;
+    read.querySelectorAll("[aria-hidden]").forEach((el) => el.remove());
+    expect(read.textContent).toBe("10.10.10.5 published as 203.0.113.10");
+    expect(within(ip).getByText(/published as/)).toHaveClass("map-node__sr-only");
+    const published = ip.querySelector<HTMLElement>(".map-node__published")!;
     // One without a published address shows its IP alone.
     const files = nodeOf(within(s).getByRole("link", { name: "FILES" }));
     expect(files.querySelector(".map-node__ip")).toHaveTextContent(/^10\.10\.10\.9$/);
