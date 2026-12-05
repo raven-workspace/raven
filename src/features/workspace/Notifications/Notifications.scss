@@ -43,7 +43,7 @@
     box-shadow: var(--shadow-popover);
   }
 
-  // Icon and text, then one track per action (Edit, Undo; Retake to come), then X.
+  // Icon and text, then one track per action (Edit, Undo, Retake), then X.
   .notice-toast {
     position: absolute;
     right: var(--space-sm);
@@ -63,6 +63,17 @@
     @include type(meta);
     @include truncate;
     color: var(--muted-2);
+  }
+
+  // A proof missing its IP (§2.3): the warning in --warn, wrapped to two lines rather than truncated.
+  .notice-toast__text--warn {
+    color: var(--warn);
+    white-space: normal;
+  }
+
+  // `ip a` in a proof warning, in the mono face.
+  .notice__mono {
+    @include mono;
   }
 
   .notice-toast__icon--accent {

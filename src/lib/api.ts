@@ -17,6 +17,7 @@ import type {
   Filed,
   LogEntry,
   LogEntryInput,
+  NewAttachment,
   OutputTick,
   Progress,
 } from "../types/log";
@@ -216,6 +217,8 @@ export const api = {
   /** Whether the entry's interpreters finished: false only when a reload cut them off after the entry was saved. */
   logInterpreted: (id: string) => call<boolean>("log_interpreted", { id }),
   logDelete: (id: string) => call<null>("log_delete", { id }),
+  /** Retake (design spec §2.3): a flag entry's screenshot becomes `attachment`, keeping a stored picture's id. */
+  logFlagSetImage: (id: string, attachment: NewAttachment) => call<LogEntry>("log_flag_set_image", { id, attachment }),
   checklistList: (engagementId: string) => call<ChecklistItem[]>("checklist_list", { engagementId }),
   checklistPut: (engagementId: string, items: ChecklistItemInput[]) =>
     call<ChecklistItem[]>("checklist_put", { engagementId, items }),

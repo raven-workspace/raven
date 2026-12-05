@@ -36,7 +36,8 @@ const USUAL_PATHS = [/\/root\//i, /\/home\/[^/\s]+\//i, /C:\\Users\\[^\\]+\\Desk
 /** A read whose argument names its folder: `/x/proof.txt`, `C:\x\proof.txt`, `~/local.txt`. */
 const ABSOLUTE = /^["']?(?:\/|~\/|[A-Za-z]:\\)/;
 
-const hasIp = (text: string, ip: string) =>
+/** Whether `text` shows `ip` whole: not as part of a longer address (10.10.11.4 in 10.10.11.42). */
+export const hasIp = (text: string, ip: string) =>
   new RegExp(`(?<![\\d.])${ip.replace(/\./g, "\\.")}(?!\\d|\\.\\d)`).test(text);
 
 /** Where `cd arg` lands from `base`: an absolute or home argument as is, a relative one under `base` (`..` goes up). */

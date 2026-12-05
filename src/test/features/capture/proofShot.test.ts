@@ -1,0 +1,164 @@
+// Proof (design spec §2.3, RAV-222): with Session Capture on, a flag a finished command prints is saved with a
+// screenshot of its pane, taken right then, and the pane's text is checked for the Target host's IP. Through the
+// store, as terminalCapture.test.ts files commands: the fake terminal queues them, and a stand-in pane is drawn.
+import { QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeTerminal, type FakeFinished } from "../../../audit/fakeTerminal";
+import { drainCaptured, setCaptureOn, undoCaptured, type FiledProof } from "../../../features/capture/terminalCapture";
+import { useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
+import { registerPane } from "../../../features/terminal/paneShots";
+import { retakeProof } from "../../../features/terminal/useProofNotice";
+import { useNotificationStore } from "../../../features/workspace/useNotificationStore";
+import { useTargetStore } from "../../../features/workspace/useTargetStore";
+import { fake, resetFake } from "../../support/fakeStore";
+
+vi.mock("../../../lib/api", () => import("../../../audit/fakeApi"));
+
+const PROOF = "0123456789abcdef0123456789abcdef";
+/** Read in a root shell on forge, whose prompt says where it ran. */
+const onForge = (command: string) => ({ prompt: "root@forge:~# ", command, output: PROOF, exitCode: null });
+const CAT_PROOF = onForge("cat /root/proof.txt");
+
+let qc: QueryClient;
+let unregister: (() => void) | null = null;
+
+beforeEach(() => {
+  resetFake();
+  qc = new QueryClient();
+  useCaptureStore.getState().reset();
+  useNotificationStore.getState().reset();
+  useTargetStore.getState().reset();
+});
+
+afterEach(() => {
+  unregister?.();
+  unregister = null;
+});
+
+/** forge (192.0.2.20), the Target, with a session pinned to it. */
+async function seed() {
+  const eng = await fake.engagementCreate({ name: "Forge lab", kind: "lab", scopeCidrs: ["192.0.2.0/24"] });
+  const forge = await fake.hostCreate(eng.id, { name: "forge", ip: "192.0.2.20" });
+  const session = await fake.terminalSpawn(eng.id, forge.id, 80, 24, () => {});
+  useTargetStore.getState().pick(eng.id, forge.id);
+  return { eng, forge, session };
+}
+
+/** A pane drawing `sessionId` that shows `text`, its picture the bytes of `picture`. Counts its shots. */
+function drawPane(sessionId: string, text: string, picture = "shot-1") {
+  const shoot = vi.fn(async () => ({ png: new Blob([picture], { type: "image/png" }), text }));
+  unregister = registerPane(sessionId, shoot);
+  return shoot;
+}
+
+async function run(sessionId: string, command: FakeFinished): Promise<CaptureEvent> {
+  const id = fakeTerminal.finish(sessionId, command);
+  await drainCaptured(qc);
+  return useCaptureStore.getState().events.find((e) => e.commandId === id)!;
+}
+
+const proofOf = (event: CaptureEvent): FiledProof | undefined => (event.outcome === "filed" ? event.proof : undefined);
+
+async function attachmentText(attachmentId: string): Promise<string> {
+  return atob((await fake.attachmentGet(attachmentId)).dataBase64);
+}
+
+describe("Proof", () => {
+  it("saves one flag entry with its pane's screenshot, and its notice says the shot shows the IP", async () => {
+    const { eng, forge, session } = await seed();
+    const shoot = drawPane(session.id, `kali@kali$ cat /root/proof.txt\n${PROOF}\ninet 192.0.2.20/24 brd 192.0.2.255`);
+    const event = await run(session.id, CAT_PROOF);
+
+    const log = await fake.logList(eng.id);
+    expect(log).toHaveLength(1);
+    expect(log[0]).toMatchObject({ kind: "flag", hostIds: [forge.id] });
+    const content = log[0]!.content;
+    expect(content).toMatchObject({ kind: "flag", flagKind: "proof", value: PROOF, proof: `cat /root/proof.txt\n${PROOF}` });
+    expect(content.kind === "flag" && content.attachmentId).toBeTruthy();
+    expect(await attachmentText(content.kind === "flag" ? content.attachmentId! : "")).toBe("shot-1");
+    expect(shoot).toHaveBeenCalledTimes(1);
+
+    expect(proofOf(event)).toEqual({ flagKind: "proof", ip: "192.0.2.20", missing: null });
+    expect(useNotificationStore.getState().notices.map((n) => n.kind)).toEqual(["proof"]);
+    expect(useNotificationStore.getState().notices[0]).toMatchObject({ kind: "proof", missing: null });
+  });
+
+  it("still saves the flag when the shot doesn't show the IP, and its notice says which IP is missing", async () => {
+    const { eng, session } = await seed();
+    // 192.0.2.2 is not 192.0.2.20: an address that only starts the same doesn't count.
+    drawPane(session.id, `kali@kali$ cat /root/proof.txt\n${PROOF}\ninet 192.0.2.2/24`);
+    const event = await run(session.id, onForge("cat local.txt"));
+
+    const log = await fake.logList(eng.id);
+    expect(log.map((e) => e.content.kind === "flag" && e.content.flagKind)).toEqual(["local"]);
+    expect(proofOf(event)).toEqual({ flagKind: "local", ip: "192.0.2.20", missing: "192.0.2.20" });
+    expect(useNotificationStore.getState().notices[0]).toMatchObject({ kind: "proof", missing: "192.0.2.20" });
+  });
+
+  it("checks the flag entry's host when there is no Target", async () => {
+    const { session } = await seed();
+    useTargetStore.getState().reset();
+    drawPane(session.id, PROOF);
+    const event = await run(session.id, CAT_PROOF);
+    expect(proofOf(event)).toMatchObject({ ip: "192.0.2.20", missing: "192.0.2.20" });
+  });
+
+  it("files a flag no pane draws as before: no screenshot, and Capture's own notice", async () => {
+    const { eng, session } = await seed();
+    const event = await run(session.id, CAT_PROOF);
+    const log = await fake.logList(eng.id);
+    expect(log.map((e) => e.kind)).toEqual(["flag"]);
+    expect(log[0]!.content.kind === "flag" && log[0]!.content.attachmentId).toBeFalsy();
+    expect(proofOf(event)).toBeUndefined();
+    expect(useNotificationStore.getState().notices.map((n) => n.kind)).toEqual(["capture"]);
+  });
+
+  it("files a flag as before when the pane's picture fails", async () => {
+    const { eng, session } = await seed();
+    unregister = registerPane(session.id, () => Promise.reject(new Error("no canvas")));
+    const event = await run(session.id, CAT_PROOF);
+    expect((await fake.logList(eng.id)).map((e) => e.kind)).toEqual(["flag"]);
+    expect(proofOf(event)).toBeUndefined();
+  });
+
+  it("shoots no pane for a command that prints no flag", async () => {
+    const { session } = await seed();
+    const shoot = drawPane(session.id, "anything");
+    const event = await run(session.id, { command: "id", output: "uid=0(root)" });
+    expect(shoot).not.toHaveBeenCalled();
+    expect(proofOf(event)).toBeUndefined();
+  });
+
+  it("changes nothing with Session Capture off: no entry, no notice", async () => {
+    const { eng, session } = await seed();
+    drawPane(session.id, `${PROOF}\n192.0.2.20`);
+    await setCaptureOn(qc, eng.id, false);
+    const event = await run(session.id, CAT_PROOF);
+    expect(event).toMatchObject({ outcome: "skipped", reason: "off" });
+    expect(await fake.logList(eng.id)).toEqual([]);
+    expect(useNotificationStore.getState().notices).toEqual([]);
+  });
+
+  it("Retake puts a new screenshot in the old one's place, keeping its id", async () => {
+    const { eng, session } = await seed();
+    drawPane(session.id, PROOF);
+    await run(session.id, CAT_PROOF);
+    const [entry] = await fake.logList(eng.id);
+    const attachmentId = entry!.content.kind === "flag" ? entry!.content.attachmentId! : "";
+    await retakeProof(qc, entry!.id, new Blob(["shot-2"], { type: "image/png" }));
+    const [after] = await fake.logList(eng.id);
+    expect(after!.content).toMatchObject({ kind: "flag", attachmentId, value: PROOF });
+    expect(await attachmentText(attachmentId)).toBe("shot-2");
+  });
+
+  it("Undo removes the flag entry and its screenshot", async () => {
+    const { eng, session } = await seed();
+    drawPane(session.id, `${PROOF}\n192.0.2.20`);
+    const event = await run(session.id, CAT_PROOF);
+    const [entry] = await fake.logList(eng.id);
+    const attachmentId = entry!.content.kind === "flag" ? entry!.content.attachmentId! : "";
+    await undoCaptured(qc, eng.id, event.outcome === "filed" ? event.entryId : "");
+    expect(await fake.logList(eng.id)).toEqual([]);
+    await expect(fake.attachmentGet(attachmentId)).rejects.toThrow();
+  });
+});

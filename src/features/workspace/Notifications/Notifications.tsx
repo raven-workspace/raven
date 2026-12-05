@@ -6,8 +6,9 @@ import { useNow } from "../../../lib/keys";
 import { Button, IconButton, labelClass, useHeldTimeout } from "../../../ui/index";
 import { relativeTime } from "../../engagements/format";
 import { useCaptureNotice } from "../../terminal/useCaptureNotice";
+import { useProofNotice } from "../../terminal/useProofNotice";
 import { useScreenshotNotice } from "../../terminal/useScreenshotNotice";
-import { bellLabel, unreadCount, useNotificationStore, type Notice, type SavedShot } from "../useNotificationStore";
+import { bellLabel, staysUntilActedOn, unreadCount, useNotificationStore, type Notice, type SavedShot } from "../useNotificationStore";
 import "./Notifications.scss";
 
 /** "Just now", "8m ago": when a notice came, as its row says it. */
@@ -128,16 +129,23 @@ interface NoticeView {
   icon: Icon;
   tone: "accent" | "muted" | "warn";
   text: string;
+  /** The text as it shows, when it is more than plain text (a proof warning's `ip a` in mono). */
+  shown?: ReactNode;
+  /** A warning: its toast's text is in --warn and wraps to two lines rather than truncating. */
+  warn?: boolean;
   /** Its Edit (a screenshot's, while its entry is there): opens the entry's edit in the log, in Caption. */
   edit: (() => void) | null;
   /** Its Undo, while the entry can still be undone. */
   undo: { busy: boolean; run: () => Promise<boolean> } | null;
+  /** Its Retake (a proof whose shot misses the IP); disabled while no pane draws the flag's session. */
+  retake?: { busy: boolean; disabled: boolean; run: () => Promise<boolean> } | null;
 }
 
 /** A notice's view, from the hook for its kind: each kind is its own component, so each calls its own hooks. */
 function WithView({ notice, children }: { notice: Notice; children: (view: NoticeView) => ReactNode }) {
   if (notice.kind === "capture") return <CaptureView notice={notice}>{children}</CaptureView>;
   if (notice.kind === "screenshot") return <ScreenshotView shot={notice.shot}>{children}</ScreenshotView>;
+  if (notice.kind === "proof") return <ProofView notice={notice}>{children}</ProofView>;
   return children({ icon: WarningCircle, tone: "warn", text: notice.message, edit: null, undo: null });
 }
 
@@ -149,6 +157,37 @@ function CaptureView({ notice, children }: { notice: Extract<Notice, { kind: "ca
     text: capture.text,
     edit: null,
     undo: capture.canUndo ? { busy: capture.undoing, run: capture.undo } : null,
+  });
+}
+
+/**
+ * A flag Capture filed with its pane's screenshot (§2.3, Proof). The IP shown: Check in --accent, the text, then Undo.
+ * The IP missing: WarningCircle in --warn, the warning with `ip a` in mono, then Retake; no Undo, as drawn.
+ */
+function ProofView({ notice, children }: { notice: Extract<Notice, { kind: "proof" }>; children: (view: NoticeView) => ReactNode }) {
+  const proof = useProofNotice(notice);
+  if (proof.missing) {
+    return children({
+      icon: WarningCircle,
+      tone: "warn",
+      text: proof.text,
+      shown: (
+        <>
+          The screenshot doesn&rsquo;t show {proof.missing}. Run <span className="notice__mono">ip a</span>, then retake.
+        </>
+      ),
+      warn: true,
+      edit: null,
+      undo: null,
+      retake: { busy: proof.retaking, disabled: !proof.canRetake, run: proof.retake },
+    });
+  }
+  return children({
+    icon: Check,
+    tone: "accent",
+    text: proof.text,
+    edit: null,
+    undo: proof.canUndo ? { busy: proof.undoing, run: proof.undo } : null,
   });
 }
 
@@ -168,9 +207,10 @@ function ScreenshotView({ shot, children }: { shot: SavedShot; children: (view: 
 }
 
 /**
- * The newest notice's toast (§1.5, cell 10): icon, text, Edit for a screenshot, Undo, then X "Dismiss". Edit marks it
- * read and opens the entry's edit. It shows for 5s, held while hovered
- * or focused, then goes into Notifications unread; Undo or Dismiss marks it read. A click on it never takes focus from
+ * The newest notice's toast (§1.5, cell 10): icon, text, Edit for a screenshot, Undo, Retake for a proof missing its IP,
+ * then X "Dismiss". Edit marks it read and opens the entry's edit. It shows for 5s, held while hovered or focused, then
+ * goes into Notifications unread; Undo or Dismiss marks it read. A proof missing its IP stays until Retake shows the IP
+ * or Dismiss (§2.3), and its text wraps to two lines rather than truncating. A click on it never takes focus from
  * where it is (the terminal keeps its keys); reached with Tab, focus goes back where it came from when it closes.
  */
 function NoticeToast({ notice }: { notice: Notice }) {
@@ -180,7 +220,10 @@ function NoticeToast({ notice }: { notice: Notice }) {
 function NoticeToastOf({ notice, view }: { notice: Notice; view: NoticeView }) {
   const endToast = useNotificationStore((s) => s.endToast);
   const settle = useNotificationStore((s) => s.settle);
-  const timeout = useCallback(() => endToast(notice.id), [endToast, notice.id]);
+  const stays = staysUntilActedOn(notice);
+  const timeout = useCallback(() => {
+    if (!stays) endToast(notice.id);
+  }, [endToast, notice.id, stays]);
   const hold = useHeldTimeout(timeout, notice.id);
   const root = useRef<HTMLDivElement>(null);
   const cameFrom = useRef<HTMLElement | null>(null);
@@ -204,8 +247,8 @@ function NoticeToastOf({ notice, view }: { notice: Notice; view: NoticeView }) {
       onMouseDown={(e) => e.preventDefault()}
     >
       <view.icon size={16} className={`notice-toast__icon notice-toast__icon--${view.tone}`} aria-hidden />
-      <span className="notice-toast__text" title={view.text}>
-        {view.text}
+      <span className={cx("notice-toast__text", view.warn && "notice-toast__text--warn")} title={view.warn ? undefined : view.text}>
+        {view.shown ?? view.text}
       </span>
       {view.edit && (
         <Button
@@ -222,6 +265,11 @@ function NoticeToastOf({ notice, view }: { notice: Notice; view: NoticeView }) {
       {view.undo && (
         <Button variant="ghost" size="sm" disabled={view.undo.busy} onClick={() => void view.undo?.run().then((done) => done && close())}>
           Undo
+        </Button>
+      )}
+      {view.retake && (
+        <Button variant="ghost" size="sm" disabled={view.retake.busy || view.retake.disabled} onClick={() => void view.retake?.run()}>
+          Retake
         </Button>
       )}
       <IconButton icon={X} label="Dismiss" onClick={close} />
@@ -244,7 +292,7 @@ function NoticeRowOf({ notice, view, onActed, onLeave }: { notice: Notice; view:
       <view.icon size={16} className={`notice-row__icon notice-row__icon--${view.tone}`} aria-hidden />
       <span className="notice-row__body">
         <span className="notice-row__text" title={view.text}>
-          {view.text}
+          {view.shown ?? view.text}
         </span>
         <span className="notice-row__when">{noticeWhen(notice.at, now)}</span>
       </span>
@@ -263,6 +311,11 @@ function NoticeRowOf({ notice, view, onActed, onLeave }: { notice: Notice; view:
       {view.undo && (
         <Button variant="ghost" size="sm" disabled={view.undo.busy} onClick={() => void view.undo?.run().then((done) => done && onActed())}>
           Undo
+        </Button>
+      )}
+      {view.retake && (
+        <Button variant="ghost" size="sm" disabled={view.retake.busy || view.retake.disabled} onClick={() => void view.retake?.run()}>
+          Retake
         </Button>
       )}
     </li>

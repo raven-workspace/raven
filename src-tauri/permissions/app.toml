@@ -70,6 +70,7 @@ permissions = [
   "allow-log-set-interpreted",
   "allow-log-interpreted",
   "allow-log-delete",
+  "allow-log-flag-set-image",
   "allow-checklist-list",
   "allow-checklist-put",
   "allow-checklist-apply-cover",

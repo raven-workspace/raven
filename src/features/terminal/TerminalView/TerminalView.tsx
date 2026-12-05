@@ -18,11 +18,12 @@ import { reportError } from "../../../lib/lockSignal";
 import { RavenError } from "../../../types/errors";
 import { useFlash } from "../../../ui";
 import { TERMINAL_OPTIONS } from "../terminalOptions";
-import { paneImage } from "../paneImage";
+import { paneImage, RENDER_WAIT_MS } from "../paneImage";
+import { registerPane } from "../paneShots";
 import { trackCaptureMarks } from "./captureMarks";
 import { trackBracketedPaste } from "../bracketedPaste";
 import { compareEmulatorsOn, watchEmulators } from "../../../engines/terminal/emulatorCompare";
-import { activeRows } from "../../../engines/terminal/screenRows";
+import { activeRows, viewportRows } from "../../../engines/terminal/screenRows";
 import "./TerminalView.scss";
 
 /** Search options without match decorations: how matches are highlighted is find's own issue. */
@@ -233,6 +234,14 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       // No WebGL2 here: the DOM renderer draws instead.
     }
     termRef.current = { term, search, serialize };
+    // Proof (design spec §2.3): Capture shoots the pane a flag printed in, and reads what it shows for the host's IP.
+    // Once what has arrived is parsed, the rows in view are what the picture shows. A pane disposed meanwhile parses
+    // nothing more, so the wait is capped.
+    const unregister = registerPane(sessionId, async () => {
+      await Promise.race([new Promise<void>((resolve) => term.write("", resolve)), new Promise((resolve) => setTimeout(resolve, RENDER_WAIT_MS))]);
+      const text = viewportRows(term.buffer.active, term.rows).join("\n");
+      return { png: await paneImage(term, screen), text };
+    });
     const marks = trackCaptureMarks(term, sessionId);
     // Send to terminal reads the shell's bracketed paste mode from here, as this pane last parsed it (RAV-157).
     const pasteMode = trackBracketedPaste(term, sessionId);
@@ -387,6 +396,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       observer.disconnect();
       cancelAnimationFrame(frame);
       termRef.current = null;
+      unregister();
       hadFocus.current = term.textarea !== undefined && term.textarea === document.activeElement;
       marks.dispose();
       pasteMode.dispose();

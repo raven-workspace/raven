@@ -153,6 +153,7 @@ pub fn run() {
             commands::log_set_interpreted,
             commands::log_interpreted,
             commands::log_delete,
+            commands::log_flag_set_image,
             commands::checklist_list,
             commands::checklist_put,
             commands::checklist_apply_cover,

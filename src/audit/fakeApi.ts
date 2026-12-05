@@ -1240,6 +1240,21 @@ const base = {
     if (clearPayload) Object.assign(rest, { payloadId: null, payloadValues: null });
     return clone(assign(find(db.log, id), rest, { kind: rest.content.kind, ...(at != null ? { at } : {}), updatedAt: now() }));
   },
+  // As the Rust: a stored picture keeps its id and takes the new bytes; a flag with none gets one.
+  logFlagSetImage: async (id: string, attachment) => {
+    const e = find(db.log, id);
+    const content = e.content;
+    if (content.kind !== "flag") throw new RavenError("validation", "only a flag entry's screenshot can be retaken");
+    const stored = content.attachmentId ? db.attachments.find((a) => a.id === content.attachmentId) : undefined;
+    if (stored) Object.assign(stored, { mime: attachment.mime, dataBase64: attachment.dataBase64 });
+    else {
+      const attId = nid("a");
+      db.attachments.push({ id: attId, mime: attachment.mime, dataBase64: attachment.dataBase64 });
+      e.content = { ...content, attachmentId: attId };
+    }
+    e.updatedAt = now();
+    return clone(e);
+  },
   logDelete: async (id: string) => {
     find(db.log, id);
     dropLogEntries(new Set([id]));

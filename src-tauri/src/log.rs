@@ -420,6 +420,45 @@ pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
     delete_by_id(conn, "log_entries", id)
 }
 
+/// Retake (design spec §2.3): a flag entry's screenshot becomes `attachment`. A stored one keeps its id, so whatever
+/// points at it (the report's figures) shows the new picture; a flag with none gets one. Nothing else changes.
+pub fn flag_set_image(conn: &Connection, id: &str, attachment: &NewAttachment) -> AppResult<LogEntry> {
+    let old = get(conn, id)?;
+    let LogContent::Flag { attachment_id, .. } = &old.content else {
+        return Err(AppError::validation("content", "only a flag entry's screenshot can be retaken"));
+    };
+    let bytes = decode_attachment(attachment)?;
+    let tx = conn.unchecked_transaction()?;
+    let now = now_ms();
+    // A stored id whose row is gone is replaced like a missing one.
+    let updated = match attachment_id {
+        Some(att) => tx.execute(
+            "UPDATE attachments SET mime = ?2, bytes = ?3, size = ?4 WHERE id = ?1 AND entry_id = ?5",
+            params![att, attachment.mime, bytes, bytes.len() as i64, id],
+        )?,
+        None => 0,
+    };
+    if updated == 0 {
+        let att = uuid::Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT INTO attachments (id, engagement_id, entry_id, mime, bytes, size, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![att, old.engagement_id, id, attachment.mime, bytes, bytes.len() as i64, now],
+        )?;
+        let mut content = old.content.clone();
+        if let LogContent::Flag { attachment_id, .. } = &mut content {
+            *attachment_id = Some(att);
+        }
+        tx.execute(
+            "UPDATE log_entries SET content = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, serde_json::to_string(&content)?, now],
+        )?;
+    } else {
+        tx.execute("UPDATE log_entries SET updated_at = ?2 WHERE id = ?1", params![id, now])?;
+    }
+    tx.commit()?;
+    get(conn, id)
+}
+
 pub fn attachment_get(conn: &Connection, id: &str) -> AppResult<Attachment> {
     let (id, mime, bytes) = conn.query_row("SELECT id, mime, bytes FROM attachments WHERE id = ?1", [id], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Vec<u8>>(2)?))
@@ -698,6 +737,49 @@ mod tests {
         let i = input(LogContent::Flag { flag_kind: "local".into(), value: "deadbeef".into(), attachment_id: Some("forged".into()), proof: None });
         let en = create(c, &e, i).unwrap();
         assert!(matches!(&en.content, LogContent::Flag { attachment_id: None, .. }), "got {:?}", en.content);
+    }
+
+    #[test]
+    fn flag_set_image_replaces_the_picture_in_place() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng(c);
+        let mut f = input(flag("proof"));
+        f.attachment = Some(png(&[1]));
+        let fe = create(c, &e, f).unwrap();
+        let LogContent::Flag { attachment_id: Some(att), .. } = &fe.content else { panic!() };
+        let up = flag_set_image(c, &fe.id, &png(&[7, 7])).unwrap();
+        // Same id, new bytes: a report figure pointing at it shows the retake.
+        assert!(matches!(&up.content, LogContent::Flag { attachment_id: Some(a), .. } if a == att));
+        assert_eq!(STANDARD.decode(attachment_get(c, att).unwrap().data_base64).unwrap(), vec![7, 7]);
+        let n: i64 = c.query_row("SELECT count(*) FROM attachments WHERE entry_id=?1", [&fe.id], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn flag_set_image_gives_a_flag_without_one_its_picture() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng(c);
+        let fe = create(c, &e, input(flag("local"))).unwrap();
+        let up = flag_set_image(c, &fe.id, &png(&[3])).unwrap();
+        let LogContent::Flag { attachment_id: Some(att), value, .. } = &up.content else { panic!("got {:?}", up.content) };
+        assert_eq!(STANDARD.decode(attachment_get(c, att).unwrap().data_base64).unwrap(), vec![3]);
+        let LogContent::Flag { value: was, .. } = &fe.content else { panic!() };
+        assert_eq!(value, was);
+    }
+
+    #[test]
+    fn flag_set_image_refuses_other_kinds_and_bad_images() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng(c);
+        let cmd_entry = create(c, &e, input(cmd())).unwrap();
+        assert_eq!(field(flag_set_image(c, &cmd_entry.id, &png(&[1]))), "content");
+        let fe = create(c, &e, input(flag("proof"))).unwrap();
+        let svg = NewAttachment { mime: "image/svg+xml".into(), data_base64: STANDARD.encode(b"x") };
+        assert_eq!(field(flag_set_image(c, &fe.id, &svg)), "attachment");
+        assert_eq!(flag_set_image(c, "nope", &png(&[1])), Err(AppError::NotFound));
     }
 
     #[test]

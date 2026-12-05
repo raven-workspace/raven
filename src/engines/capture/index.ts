@@ -5,3 +5,4 @@ export * from './kind';
 export * from './titles';
 export * from './credentials';
 export * from './terminal';
+export * from './proofShot';

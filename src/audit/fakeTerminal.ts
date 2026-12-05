@@ -2,7 +2,9 @@
 // session here is a synthetic one: it greets with the ANSI palette (design spec §2.4) and echoes what is typed, with a
 // prompt after each Enter. Enough to see the renderer, its colours, typing and a remount; nothing runs. Each line
 // entered finishes as a command, queued for Capture as Rust's `CaptureQueue` queues a real one. It prints nothing,
-// except `nmap`, which prints a canned scan of the web host, so Capture's marks and notice can be seen (RAV-130).
+// except `nmap`, which prints a canned scan of the web host, so Capture's marks and notice can be seen (RAV-130), and
+// `cat proof.txt` / `cat local.txt` and `ip a`, which print a synthetic flag and the web host's address, so a proof's
+// screenshot, its IP check and Retake can be seen (RAV-222).
 // Prompts and commands carry OSC 133 marks signed with a stand-in secret, as Raven's shell integration prints them;
 // a redraw leaves them out, as Rust's does.
 import type { AttachedSession, CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
@@ -43,6 +45,26 @@ const NMAP_OUTPUT = [
   "80/tcp open     http    Apache httpd 2.4.41",
   "Nmap done: 1 IP address (1 host up) scanned in 41.20 seconds",
 ];
+
+/** What `cat proof.txt` (or `local.txt`) prints here: a synthetic flag. */
+const FLAG_OUTPUT = ["a3f1c9e07b2d4e6f8a0b1c2d3e4f5a6b"];
+
+/** What `ip a` prints here: the web host's address (10.10.20.15), in iproute2's form. */
+const IP_A_OUTPUT = [
+  "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000",
+  "    inet 127.0.0.1/8 scope host lo",
+  "2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP group default qlen 1000",
+  "    inet 10.10.20.15/24 brd 10.10.20.255 scope global eth0",
+];
+
+/** The canned output of a command line, by what it runs; nothing for anything else. */
+function cannedOutput(command: string): string[] {
+  const line = command.trim();
+  if (/^nmap\b/.test(line)) return NMAP_OUTPUT;
+  if (/^cat\s+\S*\b(?:proof|local)\.txt$/.test(line)) return FLAG_OUTPUT;
+  if (/^ip\s+a(?:ddr)?$/.test(line)) return IP_A_OUTPUT;
+  return [];
+}
 
 /** The greeting: the sixteen ANSI colours, normal then bright, each named, then the prompt. */
 function greeting(): string {
@@ -130,7 +152,7 @@ function echo(session: FakeSession, bytes: Uint8Array) {
     if (ch === "\r") {
       const command = session.line;
       session.line = "";
-      const output = /^nmap\b/.test(command.trim()) ? NMAP_OUTPUT : [];
+      const output = cannedOutput(command);
       const printed = output.map((l) => `${l}\r\n`).join("");
       const upToStart = `\r\n${mark(`C;cmdline_url=${encodeURIComponent(command)}`)}`;
       const upToEnd = `${upToStart}${printed}${mark("D;0")}`;
@@ -139,7 +161,10 @@ function echo(session: FakeSession, bytes: Uint8Array) {
         ? { attach: stream.attach, outputStart: stream.sent + byteLength(upToStart), outputEnd: stream.sent + byteLength(upToEnd) }
         : NOT_SHOWN;
       print(session, `${upToEnd}${SIGNED_PROMPT}`);
-      finish(session, { command, output: output.join("\n") }, shown);
+      // A flag is read on the target: its capture carries a root prompt on the session's host, as a caught shell's would,
+      // so it is filed there (the screen keeps the audit prompt).
+      const onTarget = output === FLAG_OUTPUT && session.info.hostName ? { prompt: `root@${session.info.hostName}:~# ` } : {};
+      finish(session, { command, output: output.join("\n"), ...onTarget }, shown);
     } else if (ch === "\x7f") {
       print(session, "\b \b");
       session.line = session.line.slice(0, -1);
