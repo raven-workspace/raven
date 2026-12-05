@@ -133,7 +133,7 @@ export function LogEntryRow({ entry, hosts, defaultOpen = false, currentHostId, 
   ) : rowButton;
 
   return (
-    <li ref={rowRef} className="log-entry-row">
+    <li ref={rowRef} className={cx("log-entry-row", open && "log-entry-row--open")}>
       {/* An open entry's Edit and Delete end its own row, beside the title, however long the entry below runs. */}
       {/* The highlight is the whole row's, so it runs under an open entry's Edit and Delete too. */}
       <div className="log-entry-row__line">

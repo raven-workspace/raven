@@ -31,10 +31,20 @@
     grid-template-columns: minmax(0, 1fr) 28px 28px;
   }
 
-  // Joined to what follows (a filled preview's notes).
+  // A logged command with its output joined below (design §2.7, Open entry): the box reads as the output's header,
+  // --surface-hi with a --line-2 border and the command in 600 --fg, its bottom corners square.
   .command-block__box--attached {
+    border-color: var(--line-2);
     border-bottom-right-radius: 0;
     border-bottom-left-radius: 0;
+    background-color: var(--surface-hi);
+
+    // 4 down, so a one-line command sits level with Copy's 28px.
+    .command-block__text {
+      padding-top: var(--space-xs);
+      font-weight: 600;
+      color: var(--fg);
+    }
   }
 
   .command-block__text {

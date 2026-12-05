@@ -49,10 +49,11 @@
     overflow-wrap: break-word;
   }
 
-  // Joined under its command's box: same border, no top edge.
+  // Joined under its command's box: same border, no top edge, on --bg (darker than the open entry's --surface).
   .log-entry-body__pre--attached {
     padding-block: var(--space-sm);
-    border: 1px solid var(--line);
+    border: 1px solid var(--line-2);
+    background-color: var(--bg);
     border-top-width: 0;
     border-bottom-right-radius: var(--radius-sm);
     border-bottom-left-radius: var(--radius-sm);

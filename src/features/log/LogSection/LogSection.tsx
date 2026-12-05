@@ -96,24 +96,26 @@ export function LogSection({ hostId }: { hostId?: string } = {}) {
         </div>
         <OrderButton className="log-section__order" order={order} onChange={setOrder} />
       </div>
-      <LogDays
-        entries={shown}
-        row={(e) =>
-          e.id === edit?.id ? (
-            <LogEntryRow
-              key={`${e.id}:${edit.key}`}
-              entry={e}
-              hosts={hosts}
-              currentHostId={hostId}
-              editOnArrival={!edit.taken}
-              onArrived={() => setEdit((x) => (x && x.key === edit.key ? { ...x, taken: true } : x))}
-            />
-          ) : (
-            <LogEntryRow key={e.id} entry={e} hosts={hosts} currentHostId={hostId} />
-          )
-        }
-      />
-      {shown.length === 0 && log.isSuccess && <p className="log-section__none">No entries match these filters.</p>}
+      <div role="region" aria-label="Entries" className="log-section__list">
+        <LogDays
+          entries={shown}
+          row={(e) =>
+            e.id === edit?.id ? (
+              <LogEntryRow
+                key={`${e.id}:${edit.key}`}
+                entry={e}
+                hosts={hosts}
+                currentHostId={hostId}
+                editOnArrival={!edit.taken}
+                onArrived={() => setEdit((x) => (x && x.key === edit.key ? { ...x, taken: true } : x))}
+              />
+            ) : (
+              <LogEntryRow key={e.id} entry={e} hosts={hosts} currentHostId={hostId} />
+            )
+          }
+        />
+        {shown.length === 0 && log.isSuccess && <p className="log-section__none">No entries match these filters.</p>}
+      </div>
     </section>
   );
 }

@@ -1880,3 +1880,39 @@ test("the vault screens draw a masked password in the mono face, whose bullet is
     }
   });
 });
+
+// The log (design §2.7, Page): the filters stay put and the entries are the one scroll pane, its 24px foot above the
+// terminal, in the engagement log and a host's. The frame and the page around the entries never scroll (RAV-229).
+test("workspace log: only the entries scroll, and the oldest clears the terminal", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const path of ["/e/e-lab/s/log?workspace", "/e/e-lab/log/h-web?workspace"]) {
+    await page.goto(path);
+    await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+    await page.locator("body").click({ position: { x: 1, y: 1 } });
+    await page.keyboard.press("Control+Backquote");
+    await page.getByRole("region", { name: "Terminal" }).locator(".terminal-view .xterm").waitFor();
+    const entries = page.getByRole("region", { name: "Entries" });
+    const filters = page.getByRole("combobox", { name: "Kind" });
+    const before = (await filters.boundingBox())!;
+    const pane = await entries.evaluate((el) => ({ scrolls: el.scrollHeight > el.clientHeight, overflow: getComputedStyle(el).overflowY }));
+    expect(pane, `${path}: the entries overflow and scroll inside themselves`).toEqual({ scrolls: true, overflow: "auto" });
+    await entries.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    expect(await filters.boundingBox(), `${path}: the filters stay put`).toEqual(before);
+    // Nothing around the entries scrolls: every ancestor up to the document is as tall as it shows.
+    const scrolled = await entries.evaluate((el) => {
+      const out: string[] = [];
+      for (let a = el.parentElement; a; a = a.parentElement) if (a.scrollHeight > a.clientHeight + 1 || a.scrollTop > 0) out.push(a.className || a.tagName);
+      return out;
+    });
+    expect(scrolled, `${path}: no ancestor of the entries scrolls`).toEqual([]);
+    // Scrolled to the end, the last row's bottom sits 24px above the pane's foot, which meets the terminal.
+    const gap = await entries.evaluate((el) => {
+      const rows = el.querySelectorAll("li");
+      return el.getBoundingClientRect().bottom - rows[rows.length - 1]!.getBoundingClientRect().bottom;
+    });
+    expect(Math.round(gap), `${path}: the oldest entry ends 24px above the terminal`).toBe(24);
+    const terminal = (await page.getByRole("region", { name: "Terminal" }).boundingBox())!;
+    const paneBottom = await entries.evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(Math.round(paneBottom), `${path}: the pane runs to the terminal`).toBeLessThanOrEqual(Math.round(terminal.y));
+  }
+});
