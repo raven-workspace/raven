@@ -53,9 +53,8 @@ function useTabRouting(engagementId: string | undefined) {
 /**
  * The window grid around an engagement (design §1.1): the rail beside the frame, and in the frame the Explorer, the
  * editor area (editor tabs over the page) and the terminal panel under it. The status bar is the window's bottom row,
- * under the frame (§1.5). Hidden, the panel's
- * row takes no height; maximized, the panel fills the editor area and the editor tabs and page stay mounted under it,
- * out of view.
+ * under the frame (§1.5). Hidden, the panel's row takes no height; maximized, the panel fills the editor area and the
+ * editor tabs and page stay mounted under it, out of view.
  *
  * ⌘B toggles the Explorer (closed, the editor takes its 264px back) and ⌘N adds a host, open or closed. Both are
  * chords, so `isFreeKey` (which refuses modifiers) does not apply; a dialog, or an editor that took the key (the
@@ -170,7 +169,13 @@ export function WorkspaceShell() {
   }, [engagementId, hostId]);
 
   return (
-    <div className={cx("workspace-shell", (engagementId || home) && "workspace-shell--framed", engagementId && "workspace-shell--status")}>
+    <div
+      className={cx(
+        "workspace-shell",
+        (engagementId || home) && "workspace-shell--framed",
+        engagementId && "workspace-shell--status",
+      )}
+    >
       <ChromeBar />
       {engagementId ? (
         <EngagementFrame engagementId={engagementId} />
