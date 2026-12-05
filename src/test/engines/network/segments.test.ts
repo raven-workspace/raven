@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPublic, scopeSegments, storedSegment } from "../../../engines/network/segments";
+import { inheritedSegment, isPublic, scopeSegments, storedSegment } from "../../../engines/network/segments";
 import type { Subnet } from "../../../types/network";
 
 describe("isPublic (design spec §5.2: Public is automatic outside the private and special ranges)", () => {
@@ -81,5 +81,15 @@ describe("storedSegment", () => {
     expect(storedSegment("10.1.2.0/24", rows)).toBe("dmz");
     expect(storedSegment("10.2.0.0/24", rows)).toBe("internal");
     expect(storedSegment("192.168.1.0/24", rows)).toBeNull();
+  });
+
+  it("a row set to none gives none, clearing a wider range's; inheritedSegment ignores the subnet's own row", () => {
+    const rows = [row("10.0.0.0/8", "internal"), row("10.1.0.0/16", "none"), row("10.2.3.0/24", "none"), row("10.2.4.0/24", "dmz")];
+    expect(storedSegment("10.2.3.0/24", rows)).toBeNull();
+    expect(storedSegment("10.1.5.0/24", rows)).toBeNull();
+    expect(storedSegment("10.2.5.0/24", rows)).toBe("internal");
+    expect(inheritedSegment("10.2.3.0/24", rows)).toBe("internal");
+    expect(inheritedSegment("10.2.4.0/24", rows)).toBe("internal");
+    expect(inheritedSegment("10.1.5.0/24", rows)).toBeNull();
   });
 });

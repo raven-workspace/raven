@@ -19,7 +19,7 @@ import { RavenError } from "../types/errors";
 import type { Report, ReportSection } from "../types/report";
 import type { ServiceVerdict } from "../types/hostFacts";
 import type { Extraction, ExtractionProofs, ExtractionRecord, Filed, PlannedAttemptProof, Progress } from "../types/log";
-import { SEGMENTS, type Segment } from "../types/network";
+import { SEGMENTS, type Segment, type SubnetSegment } from "../types/network";
 import type { Service } from "../types/service";
 import { AUDIT_NOTE_SOURCES, AUDIT_NOW, FIXTURES, type AuditFixtures } from "./fixtures";
 import { fakeTerminal } from "./fakeTerminal";
@@ -206,6 +206,15 @@ function cleanSegment(segment: string | null | undefined): Segment | null {
   if (s === null) return null;
   if (!(SEGMENTS as readonly string[]).includes(s)) throw invalid("segment", "segment must be public, dmz or internal");
   return s as Segment;
+}
+/** A subnet's segment (network.rs `clean_subnet_segment`): one of the three, or `none`. */
+function cleanSubnetSegment(segment: string | null | undefined): SubnetSegment | null {
+  if (blank(segment) === "none") return "none";
+  try {
+    return cleanSegment(segment);
+  } catch {
+    throw invalid("segment", "segment must be public, dmz, internal or none");
+  }
 }
 /** The engagement must exist (db.rs `check_scope` with no host). */
 function engagementMustExist(id: string): void {
@@ -1325,7 +1334,7 @@ const base = {
     engagementMustExist(engagementId);
     const c = cidr.trim();
     if (!c.includes("/") || !validCidr(c)) throw invalid("cidr", `invalid IPv4 CIDR: ${c}`);
-    const segment = cleanSegment(input.segment);
+    const segment = cleanSubnetSegment(input.segment);
     const name = blank(input.name);
     if (name !== null && [...name].length > 40) throw invalid("name", "name must be at most 40 characters");
     db.subnets = db.subnets.filter((s) => !(s.engagementId === engagementId && s.cidr === c));

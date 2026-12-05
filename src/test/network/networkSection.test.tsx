@@ -270,6 +270,38 @@ describe("Network section: segments (design spec §5.2)", () => {
     expect(m.subnetSet).toHaveBeenCalledWith("e1", "203.0.113.0/24", { segment: null, name: null });
   });
 
+  it("under a labelled wider range, No segment stores none, which clears the range's segment; Rename keeps it inherited", async () => {
+    const user = userEvent.setup();
+    m.subnetSet.mockResolvedValue(null);
+    mount({ hosts: [WEB], hops: [], tunnels: [], subnets: [subnet("10.10.0.0/16", "internal")] });
+    const s = await section();
+    expect(await within(s).findByRole("region", { name: "Internal network" })).toHaveTextContent("Internal network10.10.10.0/24");
+    await user.click(within(s).getByRole("button", { name: "Actions for 10.10.10.0/24" }));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitemradio", { name: "No segment" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "10.10.10.0/24", { segment: "none", name: null });
+    // Rename writes the subnet's own row, so the segment still follows the /16.
+    await user.click(within(s).getByRole("button", { name: "Actions for 10.10.10.0/24" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    await user.keyboard("Servers{Enter}");
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "10.10.10.0/24", { segment: null, name: "Servers" });
+  });
+
+  it("a subnet stored as none has no segment though a wider range has one; a public one is Public again", async () => {
+    const user = userEvent.setup();
+    m.subnetSet.mockResolvedValue(null);
+    mount({
+      hosts: [WEB, VPN], hops: [], tunnels: [],
+      subnets: [subnet("10.10.0.0/16", "internal"), subnet("10.10.10.0/24", "none"), subnet("203.0.0.0/16", "dmz")],
+    });
+    const s = await section();
+    const map = await within(s).findByRole("group", { name: "Network map" });
+    expect(await within(map).findByRole("region", { name: "10.10.10.0/24" })).toHaveTextContent("1 host");
+    expect(within(map).getByRole("region", { name: "DMZ" })).toHaveTextContent("DMZ203.0.113.0/24");
+    await user.click(within(s).getByRole("button", { name: "Actions for 203.0.113.0/24" }));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitemradio", { name: "Public" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "203.0.113.0/24", { segment: "none", name: null });
+  });
+
   it("Rename… names the subnet in place: ↵ keeps it, Esc puts it back", async () => {
     const user = userEvent.setup();
     m.subnetSet.mockResolvedValue(null);

@@ -1,8 +1,8 @@
 import type { Host } from "../../types/host";
-import { SEGMENTS, type Segment, type Subnet, type Tunnel } from "../../types/network";
+import { SEGMENTS, type Segment, type Subnet, type SubnetSegment, type Tunnel } from "../../types/network";
 import { ipToInt, networkOf, parseCidr } from "../parse/scope";
 import type { NetworkPath, PathNode } from "./path";
-import { isPublic, storedSegment } from "./segments";
+import { inheritedSegment, isPublic, storedSegment } from "./segments";
 
 /*
  * The network map's layout (design §5.2): every host in its subnet zone, Kali left of the zones, hops and tunnels as
@@ -65,6 +65,10 @@ export interface MapZone {
   part: boolean;
   /** The subnet's name ("Servers"), as set by hand. */
   name: string | null;
+  /** The segment stored on the subnet's own row (`none` clears a wider range's); null with no row or none set. */
+  own: SubnetSegment | null;
+  /** The segment a wider range gives the subnet (a scope label on a /16), which its own row overrides. */
+  inherited: Segment | null;
 }
 
 /** A segment's box holding more than one subnet (one subnet is drawn as the box itself, a `MapZone`). */
@@ -555,6 +559,8 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], size, kaliHeight
         tunnels: (tunnelsInto.get(m.id) ?? []).map((x) => ({ tunnelId: x.id, pivotId: x.viaHostId })),
         segment: m.segment, nested: boxOf.get(m.id)!.members.length > 1, part: m.part,
         name: m.part ? null : stored.get(m.cidr)?.name ?? null,
+        own: m.part ? null : stored.get(m.cidr)?.segment ?? null,
+        inherited: m.cidr === NO_IP ? null : inheritedSegment(m.cidr, subnets),
       };
     })
     .sort((a, b) => colOfZone(a.id) - colOfZone(b.id) || a.y - b.y);

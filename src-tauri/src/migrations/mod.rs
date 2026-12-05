@@ -982,6 +982,8 @@ mod tests {
         assert_eq!(count(&c, "SELECT count(*) FROM hosts WHERE id = 'h' AND name = 'web01' AND segment IS NULL"), 1);
         assert!(c.execute("UPDATE hosts SET segment = 'dmz' WHERE id = 'h'", []).is_ok());
         assert!(c.execute("UPDATE hosts SET segment = 'guest' WHERE id = 'h'", []).is_err(), "public, dmz or internal");
+        assert!(c.execute("UPDATE hosts SET segment = 'none' WHERE id = 'h'", []).is_err(), "only a subnet takes none");
+        c.execute("INSERT INTO subnets (engagement_id,cidr,segment,name,updated_at) VALUES ('l','10.0.2.0/24','none',NULL,1)", []).unwrap();
         c.execute("INSERT INTO subnets (engagement_id,cidr,segment,name,updated_at) VALUES ('l','10.0.0.0/24','internal','Servers',1)", []).unwrap();
         assert!(
             c.execute("INSERT INTO subnets (engagement_id,cidr,segment,name,updated_at) VALUES ('l','10.0.0.0/24',NULL,'x',1)", []).is_err(),
@@ -989,7 +991,7 @@ mod tests {
         );
         assert!(
             c.execute("INSERT INTO subnets (engagement_id,cidr,segment,name,updated_at) VALUES ('l','10.0.1.0/24','edge',NULL,1)", []).is_err(),
-            "public, dmz or internal"
+            "public, dmz, internal or none"
         );
         c.execute_batch("PRAGMA foreign_keys = ON").unwrap();
         c.execute("DELETE FROM engagements WHERE id = 'l'", []).unwrap();

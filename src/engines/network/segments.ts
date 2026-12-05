@@ -1,4 +1,4 @@
-import type { Segment, Subnet } from "../../types/network";
+import type { Segment, Subnet, SubnetSegment } from "../../types/network";
 import { networkOf, parseCidr } from "../parse/scope";
 
 /*
@@ -73,18 +73,24 @@ export function scopeSegments(text: string): { cidr: string; segment: Segment }[
 
 /**
  * A subnet's segment as set: its own row's, else the narrowest wider range's (a scope label on a /16 covers its /24s),
- * else null. The automatic Public rule is the caller's.
+ * else null. A row set to `none` gives none, clearing what a wider range would. The automatic Public rule is the
+ * caller's.
  */
 export function storedSegment(cidr: string, subnets: Subnet[]): Segment | null {
   const own = subnets.find((s) => s.cidr === cidr)?.segment;
-  if (own) return own;
+  if (own) return own === "none" ? null : own;
+  return inheritedSegment(cidr, subnets);
+}
+
+/** The segment a subnet gets from the narrowest wider range that has one set (`none` there gives none), else null. */
+export function inheritedSegment(cidr: string, subnets: Subnet[]): Segment | null {
   const c = parseCidr(cidr);
   if (!c) return null;
-  let best: { segment: Segment; mask: number } | undefined;
+  let best: { segment: SubnetSegment; mask: number } | undefined;
   for (const s of subnets) {
     const w = s.segment ? parseCidr(s.cidr) : null;
     if (!w || w.mask >= c.mask || ((c.base & w.mask) >>> 0) !== w.base) continue;
     if (!best || w.mask > best.mask) best = { segment: s.segment!, mask: w.mask };
   }
-  return best?.segment ?? null;
+  return !best || best.segment === "none" ? null : best.segment;
 }

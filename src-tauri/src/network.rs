@@ -277,6 +277,14 @@ pub(crate) fn clean_segment(segment: Option<&str>) -> AppResult<Option<String>> 
     }
 }
 
+/// A subnet's stored segment: one of the three, or `none`, which clears what a wider range would give it.
+fn clean_subnet_segment(segment: Option<&str>) -> AppResult<Option<String>> {
+    match blank_to_none(segment) {
+        Some(s) if s == "none" => Ok(Some(s)),
+        _ => clean_segment(segment).map_err(|_| AppError::validation("segment", "segment must be public, dmz, internal or none")),
+    }
+}
+
 /// What the user set on one subnet of the map: its segment and its name. A subnet with neither has no row.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -317,7 +325,7 @@ pub fn subnet_set(conn: &Connection, engagement_id: &str, cidr: &str, input: Sub
     if !cidr.contains('/') || !valid_cidr(cidr) {
         return Err(AppError::validation("cidr", format!("invalid IPv4 CIDR: {cidr}")));
     }
-    let segment = clean_segment(input.segment.as_deref())?;
+    let segment = clean_subnet_segment(input.segment.as_deref())?;
     let name = blank_to_none(input.name.as_deref());
     if name.as_ref().is_some_and(|n| n.chars().count() > MAX_SUBNET_NAME) {
         return Err(AppError::validation("name", format!("name must be at most {MAX_SUBNET_NAME} characters")));
@@ -520,6 +528,9 @@ mod tests {
         assert_eq!(set("10.0.20.0/24", Some(""), Some("  ")).unwrap(), None);
         assert_eq!(subnets_list(c, &e).unwrap().len(), 1);
         assert_eq!(field(set("10.0.10.0/24", Some("guest"), None)), "segment");
+        // `none` clears a wider range's segment for one subnet; a host can't take it.
+        assert_eq!(set("10.0.30.0/24", Some("none"), None).unwrap().unwrap().segment.as_deref(), Some("none"));
+        set("10.0.30.0/24", None, None).unwrap();
         assert_eq!(field(set("10.0.10.5", Some("dmz"), None)), "cidr");
         assert_eq!(field(set("10.0.10.0/33", Some("dmz"), None)), "cidr");
         assert_eq!(field(set("10.0.10.0/24", None, Some(&"x".repeat(41)))), "name");
@@ -538,6 +549,7 @@ mod tests {
         assert_eq!(hosts::set_segment(c, &h, Some("dmz")).unwrap().segment.as_deref(), Some("dmz"));
         assert_eq!(hosts::list(c, &e).unwrap()[0].segment.as_deref(), Some("dmz"));
         assert_eq!(field(hosts::set_segment(c, &h, Some("edge"))), "segment");
+        assert_eq!(field(hosts::set_segment(c, &h, Some("none"))), "segment");
         assert_eq!(hosts::set_segment(c, &h, None).unwrap().segment, None);
         assert_eq!(hosts::set_segment(c, "missing", Some("dmz")), Err(AppError::NotFound));
     }

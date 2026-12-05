@@ -5,7 +5,7 @@ import type { MapSegment, MapZone as Zone } from "../../../engines/network/map";
 import { SEGMENT_NAME, SEGMENT_SHORT, isPublic } from "../../../engines/network/segments";
 import { shortHostLabel } from "../../../lib/hostName";
 import type { Host } from "../../../types/host";
-import { SEGMENTS, type Segment, type SubnetInput } from "../../../types/network";
+import { SEGMENTS, type Segment, type SubnetInput, type SubnetSegment } from "../../../types/network";
 import { IconButton } from "../../../ui/index";
 import { MENU, MENU_ITEM, walkMenuItems } from "../../../ui/menu";
 import "./MapZone.scss";
@@ -49,7 +49,7 @@ export function MapZone({ zone, pivot, onSet }: { zone: Zone; pivot: Host | unde
   const cidr = zone.cidr;
   const set = (input: Partial<SubnetInput>) => {
     if (!cidr) return;
-    onSet(cidr, { segment: storedSegment(zone), name: zone.name, ...input });
+    onSet(cidr, { segment: zone.own, name: zone.name, ...input });
   };
   return (
     <section
@@ -75,7 +75,7 @@ export function MapZone({ zone, pivot, onSet }: { zone: Zone; pivot: Host | unde
         <span className={cidr ? "map-zone__cidr" : "map-zone__meta"}>{cidr ?? "No IP"}</span>
         {!zone.segment && <span className="map-zone__meta">{meta}</span>}
         {cidr && !zone.part && (
-          <SubnetMenu zone={zone} cidr={cidr} onSegment={(segment) => set({ segment })} onRename={() => setRenaming(true)} />
+          <SubnetMenu zone={zone} cidr={cidr} onSegment={(segment) => set({ segment: toStore(zone, cidr, segment) })} onRename={() => setRenaming(true)} />
         )}
       </header>
       {n === 0 && <p className="map-zone__empty">No hosts yet</p>}
@@ -83,9 +83,15 @@ export function MapZone({ zone, pivot, onSet }: { zone: Zone; pivot: Host | unde
   );
 }
 
-/** What the store holds for a zone's segment: none for a public subnet left Public, which is Public by rule. */
-function storedSegment(zone: Zone): Segment | null {
-  return zone.segment === "public" && zone.cidr && isPublic(zone.cidr) ? null : zone.segment;
+/**
+ * What the subnet's row stores for a segment picked from its menu. The Public rule's own answer (Public for a public
+ * subnet, none for a private one) needs no row, unless a wider range (a scope label on a /16) would give the subnet
+ * another segment: then `none` clears that, leaving the rule.
+ */
+function toStore(zone: Zone, cidr: string, segment: Segment | null): SubnetSegment | null {
+  const rule: Segment | null = isPublic(cidr) ? "public" : null;
+  if (segment !== rule) return segment;
+  return zone.inherited !== null && zone.inherited !== rule ? "none" : null;
 }
 
 /**
@@ -179,7 +185,7 @@ function SubnetMenu({ zone, cidr, onSegment, onRename }: {
                 role="menuitemradio"
                 aria-checked={on}
                 className={`${MENU_ITEM} map-zone-menu__item`}
-                onClick={() => pick(() => !on && onSegment(isPub && o.segment === "public" ? null : o.segment))}
+                onClick={() => pick(() => !on && onSegment(o.segment))}
               >
                 {on ? <Check size={16} aria-hidden className="map-zone-menu__icon" /> : <span />}
                 <span>{o.label}</span>

@@ -1,13 +1,15 @@
 /** A network segment (design spec §5.2), in trust order: Public, DMZ, Internal. */
 export const SEGMENTS = ["public", "dmz", "internal"] as const;
 export type Segment = (typeof SEGMENTS)[number];
+/** A subnet's stored segment: one of the three, or `none`, which clears what a wider range would give it. */
+export type SubnetSegment = Segment | "none";
 
 /** Mirrors the Rust `Subnet`: what the user set on one subnet of the map. A subnet with neither has no row. */
 export interface Subnet {
   engagementId: string;
   /** As the map draws it: the tunnel subnet that holds a host, else its /24. */
   cidr: string;
-  segment: Segment | null;
+  segment: SubnetSegment | null;
   /** The subnet's name ("Servers"); null when unnamed. */
   name: string | null;
   updatedAt: number;
@@ -15,7 +17,7 @@ export interface Subnet {
 
 /** Mirrors the Rust `SubnetInput`: both set at once; null or blank clears either. */
 export interface SubnetInput {
-  segment: Segment | null;
+  segment: SubnetSegment | null;
   name: string | null;
 }
 
