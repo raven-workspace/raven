@@ -344,16 +344,37 @@ describe("layoutMap with segment suggestions (design spec §5.2, Segment suggest
 
   const geometry = (m: ReturnType<typeof map>) => m.zones.map(({ id, x, y, w, h }) => [id, x, y, w, h]);
 
-  it("Accept moves and resizes nothing: a one-host subnet alone in its segment keeps its own width", () => {
+  it("a suggestion alone in its segment takes a line under the label: its box is 48 taller until Accept, nothing else moves", () => {
     const hosts = [WEXT, host("ws-0142", "10.0.20.42")];
     const hops = [hop("n1", null, "web-ext01", 1)];
     const t = tunnel("t9", "web-ext01", ["10.0.20.0/24"]);
     const dmz = [subnet("172.20.10.0/24", "dmz")];
     const suggested = withSuggestions(hosts, hops, [t], dmz);
     const accepted = map(hosts, hops, [t], {}, [...dmz, subnet("10.0.20.0/24", "internal")]);
-    expect(zone(suggested, "10.0.20.0/24")).toMatchObject({ nested: false, segment: "internal", w: 48 + NODE_W });
-    expect(zone(suggested, "10.0.20.0/24").suggestions).toHaveLength(1);
+    const ws = zone(suggested, "10.0.20.0/24");
+    const after = zone(accepted, "10.0.20.0/24");
+    expect(ws).toMatchObject({ nested: false, segment: "internal", w: 48 + NODE_W });
+    expect(ws.suggestions).toHaveLength(1);
+    // Still centred on its tunnel's line, its hosts 48 lower inside it.
+    expect([ws.x, ws.w, ws.h, ws.y + ws.h / 2]).toEqual([after.x, after.w, after.h + 48, after.y + after.h / 2]);
+    expect(at(suggested, "ws-0142").x).toBe(at(accepted, "ws-0142").x);
+    expect(at(suggested, "ws-0142").y - ws.y).toBe(at(accepted, "ws-0142").y - after.y + 48);
+    const others = (m: ReturnType<typeof map>) => geometry(m).filter(([id]) => id !== "10.0.20.0/24");
+    expect(others(suggested)).toEqual(others(accepted));
+  });
+
+  it("a host suggested DMZ alone in its part starts 48 lower, under the suggestion's line", () => {
+    const m = withSuggestions(NW, NW_HOPS, [NW_TUNNEL], [subnet("10.0.10.0/24", "internal"), subnet("10.0.20.0/24", "internal")]);
+    const accepted = map([{ ...WEXT, segment: "dmz" }, ...NW.slice(1)], NW_HOPS, [NW_TUNNEL], {}, [subnet("10.0.10.0/24", "internal"), subnet("10.0.20.0/24", "internal")]);
+    expect(zone(m, "172.20.10.0/24|dmz").nested).toBe(false);
+    expect(at(m, "web-ext01").y).toBe(at(accepted, "web-ext01").y + 48);
+  });
+
+  it("nested in its segment's box, a suggestion shares the label's row: Accept moves and resizes nothing", () => {
+    const suggested = withSuggestions(NW, NW_HOPS, [NW_TUNNEL], [...SET, subnet("10.0.20.0/24", null, "Workstations")]);
+    const accepted = map(NW, NW_HOPS, [NW_TUNNEL], {}, [...SET, subnet("10.0.20.0/24", "internal", "Workstations")]);
     expect(geometry(suggested)).toEqual(geometry(accepted));
+    expect(at(suggested, "ws-0142").y).toBe(at(accepted, "ws-0142").y);
   });
 
   it("a host suggested DMZ leaves its subnet for the DMZ part Accept puts it in, its subnet stacked above it", () => {

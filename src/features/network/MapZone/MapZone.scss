@@ -125,19 +125,31 @@
     background-color: transparent;
   }
 
-  // Its label row: what it is at the left, the suggestion at the right, on the 28px row Accept sets. The box keeps its
-  // accepted width (no jump on Accept), so in a narrow one the reason truncates first, then the CIDR; the chip, Accept
-  // and Dismiss always show. A segment's own box starts it 6 down, as the artboard's suggested label does; a nested
-  // subnet keeps its 8.
+  // Nested in its segment's box, its label row: what it is at the left, the suggestion at the right, on the 28px row
+  // Accept sets. The box keeps its accepted width (no jump on Accept), so in a narrow one the reason truncates first,
+  // then the CIDR; the chip, Accept and Dismiss always show.
   .map-zone__label--suggested {
     grid-auto-flow: row;
     grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr);
     align-items: center;
-    padding-top: 6px;
   }
 
-  .map-zone--nested .map-zone__label--suggested {
-    padding-top: var(--space-sm);
+  // Alone in its box: the label keeps its own row, and the suggestion takes the 28px line under it, the chip and the
+  // reason at the left, Accept and Dismiss at the right. The map starts the hosts 48 lower while it's suggested.
+  .map-zone__label--below {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
+
+    .map-zone__suggest {
+      grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
+      justify-self: stretch;
+    }
+
+    .map-zone__why {
+      justify-self: start;
+      max-width: 100%;
+    }
   }
 
   .map-zone__lead {

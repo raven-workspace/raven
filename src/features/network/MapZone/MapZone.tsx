@@ -110,8 +110,10 @@ export function MapZone({ zone, pivot, onSet, onAccept, onDismiss }: {
       style={{ left: zone.x, top: zone.y, width: zone.w, height: zone.h }}
     >
       {suggested ? (
-        // A suggested segment: Accept or Dismiss it first. The subnet's menu comes back once it is settled.
-        <header className="map-zone__label map-zone__label--suggested">
+        // A suggested segment: Accept or Dismiss it first. The subnet's menu comes back once it is settled. Nested, the
+        // suggestion shares the label's row, as the artboard draws Workstations; alone in its box, it takes a line
+        // under the label, which the map makes room for.
+        <header className={`map-zone__label ${zone.nested ? "map-zone__label--suggested" : "map-zone__label--below"}`}>
           <span className="map-zone__lead">{lead}</span>
           <Suggested
             suggestions={suggestions}

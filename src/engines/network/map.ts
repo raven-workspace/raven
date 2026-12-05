@@ -22,6 +22,8 @@ const ROW_GAP = 24;
 const ZONE_PAD = 24;
 /** …and this far below its top (under the label). */
 const ZONE_TOP = 48;
+/** A suggestion alone in its box takes a line under the label: the box is this much taller while it's suggested. */
+const SUGGEST_ROW = 48;
 /** Between zones left to right. */
 const ZONE_GAP_X = 64;
 /** Between subnets nested in a segment's box. */
@@ -331,7 +333,7 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], suggestions = []
   // no hop yet in the next free cells, reading order, across at least `minCols` columns. Kali, when it sits in the
   // member, takes the first cell and its first hops the next column.
   interface Local { w: number; h: number; cols: number; at: Map<string, { x: number; y: number }> }
-  const gridOf = (m: Member, withKali: boolean, minCols: number): Local => {
+  const gridOf = (m: Member, withKali: boolean, minCols: number, top = ZONE_TOP): Local => {
     const inZone = new Set(m.hostIds);
     const cell = new Map<string, { r: number; c: number }>();
     const taken = new Set<string>();
@@ -368,23 +370,26 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], suggestions = []
     const rowH = Array.from({ length: rows }, () => 0);
     for (const [id, { r }] of cell) rowH[r] = Math.max(rowH[r], heightOf(id));
     const rowY: number[] = [];
-    let y = ZONE_TOP;
+    let y = top;
     for (const h of rowH) {
       rowY.push(y);
       y += h + ROW_GAP;
     }
     const at = new Map<string, { x: number; y: number }>();
     for (const [id, { r, c }] of cell) at.set(id, { x: ZONE_PAD + c * (NODE_W + COL_GAP), y: rowY[r] });
-    const h = rows === 0 ? ZONE_TOP + NODE_H + ZONE_PAD : y - ROW_GAP + ZONE_PAD;
+    const h = rows === 0 ? top + NODE_H + ZONE_PAD : y - ROW_GAP + ZONE_PAD;
     return { w: 2 * ZONE_PAD + cols * NODE_W + (cols - 1) * COL_GAP, h, cols, at };
   };
 
   // Each box: one subnet is the box itself; more nest inside it, 24 in, 48 below its top, 24 apart, all as wide as
-  // the widest. Kali in a box of nested subnets sits above them.
+  // the widest. Kali in a box of nested subnets sits above them. A suggested subnet that is its box's whole content
+  // puts its suggestion on a line under the label, so its hosts start lower; nested, the suggestion shares the label's
+  // row.
   const local = new Map<string, Local>();
   for (const b of boxes) {
     if (b.members.length === 1) {
-      const g = gridOf(b.members[0], b.kali, 1);
+      const m = b.members[0];
+      const g = gridOf(m, b.kali, 1, ZONE_TOP + (m.suggestions.length > 0 ? SUGGEST_ROW : 0));
       local.set(b.members[0].id, g);
       b.at.set(b.members[0].id, { x: 0, y: 0 });
       if (b.kali) b.at.set(KALI, g.at.get(KALI)!);
