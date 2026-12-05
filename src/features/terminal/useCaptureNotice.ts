@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { noticeText } from "../../engines/terminal/captureNotice";
-import { reportError } from "../../lib/lockSignal";
 import { undoCaptured } from "../capture/terminalCapture";
 import { useCaptureStore } from "../capture/useCaptureStore";
 import { useHosts } from "../hosts/queries";
 import { useCaptureNoticeStore, type FiledEvent } from "./useCaptureNoticeStore";
+import { useUndo } from "./useUndo";
 
 /** A capture notice as its toast and its Notifications row show it. */
 export interface CaptureNotice {
@@ -29,21 +29,10 @@ export function useCaptureNotice(event: FiledEvent): CaptureNotice {
   const hosts = useHosts(event.engagementId).data;
   const names = useMemo(() => (hosts ? new Map(hosts.map((h) => [h.id, h.name])) : null), [hosts]);
   const canUndo = useCaptureStore((s) => s.events.some((e) => e.outcome === "filed" && e.entryId === event.entryId));
-  const [undoing, setUndoing] = useState(false);
+  const undo = useUndo(async () => {
+    await undoCaptured(qc, event.engagementId, event.entryId);
+    useCaptureNoticeStore.getState().undo(event.sessionId, event.commandId);
+  });
 
-  const undo = async () => {
-    setUndoing(true);
-    try {
-      await undoCaptured(qc, event.engagementId, event.entryId);
-      useCaptureNoticeStore.getState().undo(event.sessionId, event.commandId);
-      return true;
-    } catch (e) {
-      reportError(e);
-      return false;
-    } finally {
-      setUndoing(false);
-    }
-  };
-
-  return { text: noticeText(event, names), canUndo, undoing, undo };
+  return { text: noticeText(event, names), canUndo, undoing: undo.undoing, undo: undo.run };
 }

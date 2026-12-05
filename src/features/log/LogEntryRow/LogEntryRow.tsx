@@ -47,17 +47,22 @@ interface LogEntryRowProps {
    * and focus in Caption.
    */
   editOnArrival?: boolean;
+  /** Called once the row has taken `editOnArrival`, so its owner can drop it: a later remount opens no edit. */
+  onArrived?: () => void;
 }
 
-export function LogEntryRow({ entry, hosts, defaultOpen = false, currentHostId, onPick, stepNumber, editOnArrival = false }: LogEntryRowProps) {
+export function LogEntryRow({ entry, hosts, defaultOpen = false, currentHostId, onPick, stepNumber, editOnArrival = false, onArrived }: LogEntryRowProps) {
   const [open, setOpen] = useState(defaultOpen || editOnArrival);
   const [editing, setEditing] = useState(editOnArrival);
   // Only the edit it arrived with starts in Caption; the Edit button's start in Title.
   const [captionFirst, setCaptionFirst] = useState(editOnArrival);
   const rowRef = useRef<HTMLLIElement>(null);
+  // The arrival is taken once: the owner drops it, so `editOnArrival` only ever goes from true to false.
   useEffect(() => {
-    if (editOnArrival) rowRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [editOnArrival]);
+    if (!editOnArrival) return;
+    rowRef.current?.scrollIntoView?.({ block: "nearest" });
+    onArrived?.();
+  }, [editOnArrival, onArrived]);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string>();
   const { remove } = useLogMutations(entry.engagementId);

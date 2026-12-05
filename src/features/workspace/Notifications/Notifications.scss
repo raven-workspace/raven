@@ -73,6 +73,10 @@
     color: var(--muted);
   }
 
+  .notice-toast__icon--warn {
+    color: var(--warn);
+  }
+
   .notifications {
     display: grid;
     gap: var(--space-xs);
@@ -119,6 +123,10 @@
 
   .notice-row__icon--muted {
     color: var(--muted);
+  }
+
+  .notice-row__icon--warn {
+    color: var(--warn);
   }
 
   .notice-row__body {

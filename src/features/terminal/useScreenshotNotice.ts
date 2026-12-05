@@ -1,14 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useNavigate } from "react-router";
 import { screenshotNoticeText } from "../../engines/terminal/captureNotice";
 import { shortHostLabel } from "../../lib/hostName";
-import { reportError } from "../../lib/lockSignal";
 import { useHosts } from "../hosts/queries";
 import { entryChanged } from "../log/entryChange";
 import { editInLog } from "../log/editInLog";
 import { useLog } from "../log/queries";
 import type { SavedShot } from "../workspace/useNotificationStore";
+import { useUndo } from "./useUndo";
 
 /** A pane screenshot's notice as its toast and its Notifications row show it. */
 export interface ScreenshotNotice {
@@ -34,25 +34,14 @@ export function useScreenshotNotice(shot: SavedShot): ScreenshotNotice {
   const hosts = useHosts(shot.engagementId).data;
   const names = useMemo(() => (hosts ? new Map(hosts.map((h) => [h.id, shortHostLabel(h)])) : null), [hosts]);
   const saved = useLog(shot.engagementId).data?.some((e) => e.id === shot.entryId) ?? false;
-  const [undoing, setUndoing] = useState(false);
-
-  const undo = async () => {
-    setUndoing(true);
-    try {
-      await entryChanged({ qc, engagementId: shot.engagementId, change: { change: "deleted", id: shot.entryId } });
-      return true;
-    } catch (e) {
-      reportError(e);
-      return false;
-    } finally {
-      setUndoing(false);
-    }
-  };
+  const undo = useUndo(async () => {
+    await entryChanged({ qc, engagementId: shot.engagementId, change: { change: "deleted", id: shot.entryId } });
+  });
 
   const edit = () => {
     const to = editInLog(shot.engagementId, shot.hostIds[0] ?? null, shot.entryId);
     void navigate(to.to, { state: to.state });
   };
 
-  return { text: screenshotNoticeText(shot.hostIds, names), saved, undoing, undo, edit };
+  return { text: screenshotNoticeText(shot.hostIds, names), saved, undoing: undo.undoing, undo: undo.run, edit };
 }

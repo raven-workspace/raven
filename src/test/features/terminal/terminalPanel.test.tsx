@@ -27,6 +27,7 @@ import { usePageShortcutsStore } from "../../../ui/pageShortcuts";
 import type { Engagement } from "../../../types/engagement";
 import { RavenError } from "../../../types/errors";
 import type { Host } from "../../../types/host";
+import type { LogEntry } from "../../../types/log";
 import type { SessionInfo } from "../../../types/terminal";
 
 // xterm.js draws to a canvas jsdom doesn't have, so it is faked as far as focus and keys go: like the real one, it
@@ -138,6 +139,7 @@ const DB = host("h2", "zzdb02", "198.51.100.22");
 
 /** Rust's sessions, as the session manager holds them: per engagement, oldest first. */
 let rust: SessionInfo[] = [];
+let logged: LogEntry[] = [];
 let seq = 0;
 
 const nav: { to: NavigateFunction } = { to: () => undefined };
@@ -243,15 +245,26 @@ beforeEach(() => {
   shots.screens.length = 0;
   useNotificationStore.getState().reset();
   Object.assign(URL, { createObjectURL: vi.fn(() => "blob:shot"), revokeObjectURL: vi.fn() });
-  m.logCreate.mockImplementation(async (engagementId, input) => ({
-    ...input,
-    id: `shot${m.logCreate.mock.calls.length}`,
-    engagementId,
-    kind: "screenshot",
-    at: Date.now(),
-    titleEdited: false,
-    content: { ...input.content, attachmentId: "a1" },
-  }) as never);
+// The log as the vault holds it: a screenshot's save adds to it, so its file name is taken from then on.
+  logged = [];
+  m.logList.mockImplementation(async () => [...logged]);
+  m.logCreate.mockImplementation(async (engagementId, input) => {
+    const entry = {
+      ...input,
+      id: `shot${logged.length + 1}`,
+      engagementId,
+      kind: "screenshot",
+      at: Date.now(),
+      titleEdited: false,
+      content: { ...input.content, attachmentId: "a1" },
+    } as unknown as LogEntry;
+    logged.push(entry);
+    return entry;
+  });
+  // The checklist sync a saved entry runs (GLOSSARY.md, entry change): nothing to tick.
+  m.checklistApplyEntryTicks.mockResolvedValue([]);
+  m.checklistApplyFacts.mockResolvedValue([]);
+  m.checklistApplyCover.mockResolvedValue([]);
   m.terminalWrite.mockResolvedValue(null);
   m.terminalClose.mockImplementation(async (sessionId) => {
     rust = rust.filter((s) => s.id !== sessionId);
@@ -561,6 +574,35 @@ describe("terminal panel (design spec §2.3)", () => {
     await user.keyboard("{Meta>}{Shift>}s{/Shift}{/Meta}");
     await act(async () => {});
     expect(m.logCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it("a held ⌘⇧S takes one shot; two quick presses take two, each with its own file name", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    await user.keyboard("{Meta>}{Shift>}{s>4/}{/Shift}{/Meta}");
+    await waitFor(() => expect(m.logCreate).toHaveBeenCalledTimes(1));
+    await user.keyboard("{Meta>}{Shift>}s{/Shift}{/Meta}{Meta>}{Shift>}s{/Shift}{/Meta}");
+    await waitFor(() => expect(m.logCreate).toHaveBeenCalledTimes(3));
+    expect(m.logCreate.mock.calls.map(([, input]) => (input.content as { fileName: string }).fileName)).toEqual([
+      "198.51.100.21_info_shot.png",
+      "198.51.100.21_info_shot_2.png",
+      "198.51.100.21_info_shot_3.png",
+    ]);
+  });
+
+  it("a screenshot that isn't saved says why, above the Bell", async () => {
+    const user = userEvent.setup();
+    m.logCreate.mockRejectedValue(new RavenError("io", "disk full"));
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    await user.click(within(panel()!).getByRole("button", { name: "Screenshot pane" }));
+    await waitFor(() => expect(document.querySelector(".notice-toast")).toHaveTextContent("Couldn't save the screenshot: disk full"));
+    expect(document.querySelector(".notice-toast__icon")).toHaveClass("notice-toast__icon--warn");
+    expect(within(document.querySelector<HTMLElement>(".notice-toast")!).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Dismiss"]);
   });
 
   it("⌘⇧S from the report editor's document never screenshots (RAV-147)", async () => {

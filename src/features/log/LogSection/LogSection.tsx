@@ -43,9 +43,11 @@ export function LogSection() {
   const location = useLocation();
   const navigate = useNavigate();
   const arrived = (location.state as EditArrival | null)?.editEntry;
-  const [edit, setEdit] = useState<{ id: string; key: string } | null>(null);
+  // `taken` once the row has opened its edit, so the row remounting later (a filter hiding and showing it, or it moving
+  // to another day) opens nothing again.
+  const [edit, setEdit] = useState<{ id: string; key: string; taken: boolean } | null>(null);
   if (arrived && edit?.key !== location.key) {
-    setEdit({ id: arrived, key: location.key });
+    setEdit({ id: arrived, key: location.key, taken: false });
     setKind("all");
     setRanOn("all");
   }
@@ -90,7 +92,13 @@ export function LogSection() {
         entries={shown}
         row={(e) =>
           e.id === edit?.id ? (
-            <LogEntryRow key={`${e.id}:${edit.key}`} entry={e} hosts={hosts} editOnArrival />
+            <LogEntryRow
+              key={`${e.id}:${edit.key}`}
+              entry={e}
+              hosts={hosts}
+              editOnArrival={!edit.taken}
+              onArrived={() => setEdit((x) => (x && x.key === edit.key ? { ...x, taken: true } : x))}
+            />
           ) : (
             <LogEntryRow key={e.id} entry={e} hosts={hosts} />
           )

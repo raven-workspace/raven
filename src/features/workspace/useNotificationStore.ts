@@ -10,10 +10,16 @@ export interface SavedShot {
   engagementId: string;
   entryId: string;
   hostIds: readonly string[];
+  /** What failed after the entry was saved (`EntryChangeError`'s words), or null when nothing did. */
+  problem: string | null;
 }
 
-/** What a notice is about: a command Capture filed, or a pane screenshot. Proof notices (§2.3) will join as their own. */
-export type NoticeBody = { kind: "capture"; event: FiledEvent } | { kind: "screenshot"; shot: SavedShot };
+/** What a notice is about: a command Capture filed, or a pane screenshot (saved or not). Proof notices (§2.3) will join as their own. */
+export type NoticeBody =
+  | { kind: "capture"; event: FiledEvent }
+  | { kind: "screenshot"; shot: SavedShot }
+  /** A pane screenshot that wasn't saved, and why. */
+  | { kind: "screenshot-failed"; message: string };
 
 /** A notice: what it is about, when it came, and whether it has been seen. */
 export type Notice = NoticeBody & { id: number; at: number; read: boolean };

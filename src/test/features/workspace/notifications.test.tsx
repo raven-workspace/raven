@@ -39,7 +39,7 @@ const capture = (commandId: number): NoticeBody => ({
 });
 
 /** A pane screenshot saved as entry `entryId` on `hostIds`. */
-const shot = (entryId: string, hostIds: string[] = ["h1"]): NoticeBody => ({ kind: "screenshot", shot: { engagementId: "e1", entryId, hostIds } });
+const shot = (entryId: string, hostIds: string[] = ["h1"]): NoticeBody => ({ kind: "screenshot", shot: { engagementId: "e1", entryId, hostIds, problem: null } });
 
 /** Where the app is, as the router has it, with the state it was sent there with. */
 let at: { path: string; state: unknown } = { path: "", state: null };
@@ -364,6 +364,20 @@ describe("a pane screenshot's notice (design spec §2.3)", () => {
     await user.click(within(row).getByRole("button", { name: "Edit" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(at).toEqual({ path: "/e/e1/s/log?host=h1", state: { editEntry: "shot1" } });
+  });
+
+  it("saved but with a step after it failed, it says so in --warn, and keeps Edit and Undo", () => {
+    mount();
+    act(() =>
+      useNotificationStore.getState().notify({
+        kind: "screenshot",
+        shot: { engagementId: "e1", entryId: "shot1", hostIds: ["h1"], problem: "Saved the entry, but the checklist didn't update." },
+      }),
+    );
+    const t = toast()!;
+    expect(t).toHaveTextContent("Saved the entry, but the checklist didn't update.");
+    expect(t.querySelector(".notice-toast__icon")).toHaveClass("notice-toast__icon--warn");
+    expect(within(t).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Edit", "Undo", "Dismiss"]);
   });
 
   it("once its entry is gone, Edit and Undo go", () => {

@@ -17,7 +17,6 @@ import { TabMarker } from "../../../ui/TabMarker";
 import { setCaptureOn, setClearTerminalOnLock } from "../../capture/terminalCapture";
 import { useEngagement } from "../../engagements/queries";
 import { useHosts } from "../../hosts/queries";
-import { useLog } from "../../log/queries";
 import { useTargetStore } from "../../workspace/useTargetStore";
 import { ResizeEdge } from "../ResizeEdge/ResizeEdge";
 import { SplitMenu } from "../SplitMenu/SplitMenu";
@@ -75,7 +74,8 @@ function usePanelKeys(
     } else if (matches(SHORTCUTS.screenshotPane, e) && panel.shown) {
       // Never from the report editor, where ⌘⇧S is strikethrough: `matches` holds it to its focus scope (RAV-147).
       e.preventDefault();
-      screenshot();
+      // One shot per press, as macOS's ⌘⇧3 and ⌘⇧4 take: a held key's repeats save nothing.
+      if (!e.repeat) screenshot();
     } else if (matches(SHORTCUTS.closeSplitPane, e) && panel.shown && panel.byEngagement[engagementId]?.split) {
       e.preventDefault();
       panel.closeSplit(engagementId);
@@ -157,8 +157,6 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
 
   const qc = useQueryClient();
   const hosts = useHosts(engagementId, shown).data;
-  // A screenshot's file name reads the log, as a pasted one's does.
-  const log = useLog(engagementId, shown).data;
   // The focused pane, as it looks now, saved on the Target host. Nothing while no session is drawn.
   const screenshot = () => {
     const { split: splitId, focused: which } = useTerminalPanelStore.getState().byEngagement[engagementId] ?? {};
@@ -166,7 +164,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
     if (!pane) return;
     const id = targetOf(engagementId);
     const target = id ? { id, host: hosts?.find((h) => h.id === id) ?? null } : null;
-    screenshotPane(qc, engagementId, pane, target, log ?? []).catch(reportError);
+    void screenshotPane(qc, engagementId, pane.screenshot(), target);
   };
 
   const returnFocus = useTerminalPanelStore((s) => s.returnFocus);

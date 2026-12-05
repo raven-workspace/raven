@@ -41,7 +41,7 @@ describe("a pane screenshot's Edit (design spec §2.3)", () => {
     const user = userEvent.setup();
     const { eng, web, shot } = await seed();
     renderApp(`/e/${eng.id}/h/${web.id}`);
-    act(() => useNotificationStore.getState().notify({ kind: "screenshot", shot: { engagementId: eng.id, entryId: shot.id, hostIds: [web.id] } }));
+    act(() => useNotificationStore.getState().notify({ kind: "screenshot", shot: { engagementId: eng.id, entryId: shot.id, hostIds: [web.id], problem: null } }));
     const toast = await waitFor(() => {
       const t = document.querySelector<HTMLElement>(".notice-toast");
       expect(t).toHaveTextContent("Screenshot saved to zzweb01");
@@ -68,11 +68,33 @@ describe("a pane screenshot's Edit (design spec §2.3)", () => {
     await waitFor(() => expect(within(again).getByRole("textbox", { name: "Title" })).toHaveFocus());
   });
 
+  it("opens the edit once: the row shown again after a filter hid it opens no edit", async () => {
+    const user = userEvent.setup();
+    const { eng, web, shot } = await seed();
+    renderApp(`/e/${eng.id}/h/${web.id}`);
+    act(() => useNotificationStore.getState().notify({ kind: "screenshot", shot: { engagementId: eng.id, entryId: shot.id, hostIds: [web.id], problem: null } }));
+    const edit = await waitFor(() => within(document.querySelector<HTMLElement>(".notice-toast")!).getByRole("button", { name: "Edit" }));
+    await user.click(edit);
+    const dialog = await screen.findByRole("dialog", { name: "Edit entry" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Kind: Other hides the screenshot; All brings its row back, remounted.
+    const log = screen.getByRole("region", { name: "Log" });
+    for (const kind of ["Other", "All"]) {
+      await user.click(within(log).getByRole("combobox", { name: "Kind" }));
+      await user.click(await screen.findByRole("option", { name: kind }));
+    }
+    expect(within(log).getByRole("button", { name: /Screenshot/ })).toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.queryByRole("dialog", { name: "Edit entry" })).toBeNull();
+  });
+
   it("Undo deletes the entry", async () => {
     const user = userEvent.setup();
     const { eng, web, shot } = await seed();
     renderApp(`/e/${eng.id}/h/${web.id}`);
-    act(() => useNotificationStore.getState().notify({ kind: "screenshot", shot: { engagementId: eng.id, entryId: shot.id, hostIds: [web.id] } }));
+    act(() => useNotificationStore.getState().notify({ kind: "screenshot", shot: { engagementId: eng.id, entryId: shot.id, hostIds: [web.id], problem: null } }));
     const undo = await waitFor(() => within(document.querySelector<HTMLElement>(".notice-toast")!).getByRole("button", { name: "Undo" }));
     await user.click(undo);
     await waitFor(async () => expect((await fake.logList(eng.id)).map((e) => e.id)).not.toContain(shot.id));

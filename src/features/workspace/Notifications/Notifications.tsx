@@ -1,4 +1,4 @@
-import { Bell, Camera, Check, X, type Icon } from "@phosphor-icons/react";
+import { Bell, Camera, Check, WarningCircle, X, type Icon } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
 import { useCallback, useRef, type ReactNode } from "react";
 import { cx } from "../../../lib/cx";
@@ -126,7 +126,7 @@ export function NotificationsLayer() {
 /** What a notice shows: its icon and that icon's tone, its text, and its actions. */
 interface NoticeView {
   icon: Icon;
-  tone: "accent" | "muted";
+  tone: "accent" | "muted" | "warn";
   text: string;
   /** Its Edit (a screenshot's, while its entry is there): opens the entry's edit in the log, in Caption. */
   edit: (() => void) | null;
@@ -136,11 +136,9 @@ interface NoticeView {
 
 /** A notice's view, from the hook for its kind: each kind is its own component, so each calls its own hooks. */
 function WithView({ notice, children }: { notice: Notice; children: (view: NoticeView) => ReactNode }) {
-  return notice.kind === "capture" ? (
-    <CaptureView notice={notice}>{children}</CaptureView>
-  ) : (
-    <ScreenshotView shot={notice.shot}>{children}</ScreenshotView>
-  );
+  if (notice.kind === "capture") return <CaptureView notice={notice}>{children}</CaptureView>;
+  if (notice.kind === "screenshot") return <ScreenshotView shot={notice.shot}>{children}</ScreenshotView>;
+  return children({ icon: WarningCircle, tone: "warn", text: notice.message, edit: null, undo: null });
 }
 
 function CaptureView({ notice, children }: { notice: Extract<Notice, { kind: "capture" }>; children: (view: NoticeView) => ReactNode }) {
@@ -154,13 +152,16 @@ function CaptureView({ notice, children }: { notice: Extract<Notice, { kind: "ca
   });
 }
 
-/** A pane screenshot (§2.3): Camera in --muted, then Edit and Undo while its entry is in the log. */
+/**
+ * A pane screenshot (§2.3): Camera in --muted, then Edit and Undo while its entry is in the log. Saved but with a step
+ * after it failed, it says so beside a WarningCircle in --warn, and keeps Edit and Undo.
+ */
 function ScreenshotView({ shot, children }: { shot: SavedShot; children: (view: NoticeView) => ReactNode }) {
   const screenshot = useScreenshotNotice(shot);
   return children({
-    icon: Camera,
-    tone: "muted",
-    text: screenshot.text,
+    icon: shot.problem ? WarningCircle : Camera,
+    tone: shot.problem ? "warn" : "muted",
+    text: shot.problem ?? screenshot.text,
     edit: screenshot.saved ? screenshot.edit : null,
     undo: screenshot.saved ? { busy: screenshot.undoing, run: screenshot.undo } : null,
   });

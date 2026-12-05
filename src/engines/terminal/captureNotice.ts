@@ -18,9 +18,18 @@ export function noticeText(
   const s = filed.summary;
   const lines = s ? [...s.wins, ...s.counts.map((c) => c.replace(UPDATED_ON, "$1 captured to $2")), ...s.ticks] : [];
   if (lines.length > 0) return lines.join(", ");
-  const names = filed.hostIds.map((id) => hostNames?.get(id)).filter((n): n is string => !!n);
-  const where = filed.hostIds.length === 0 ? "the engagement log" : names.length > 0 ? names.join(", ") : null;
+  const where = whereText(filed.hostIds, hostNames);
   return where ? `Captured to ${where}` : "Captured";
+}
+
+/**
+ * Where an entry went, as a notice names it: its hosts by the names `hostNames` holds, or the engagement's log when it
+ * went on none. Null until the hosts load, and for hosts since deleted: then the notice names no place.
+ */
+export function whereText(hostIds: readonly string[], hostNames: ReadonlyMap<string, string> | null): string | null {
+  if (hostIds.length === 0) return "the engagement log";
+  const names = hostIds.map((id) => hostNames?.get(id)).filter((n): n is string => !!n);
+  return names.length > 0 ? names.join(", ") : null;
 }
 
 /**
@@ -29,7 +38,6 @@ export function noticeText(
  * deleted, it names no place.
  */
 export function screenshotNoticeText(hostIds: readonly string[], hostNames: ReadonlyMap<string, string> | null): string {
-  const names = hostIds.map((id) => hostNames?.get(id)).filter((n): n is string => !!n);
-  const where = hostIds.length === 0 ? "the engagement log" : names.length > 0 ? names.join(", ") : null;
+  const where = whereText(hostIds, hostNames);
   return where ? `Screenshot saved to ${where}` : "Screenshot saved";
 }
