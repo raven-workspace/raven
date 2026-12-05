@@ -17,6 +17,23 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return target.closest('[role="combobox"], [role="listbox"]') !== null;
 }
 
+/**
+ * Controls, and the menus and popovers that hold them: focus inside one of these is not on the page. Every input
+ * counts, a checkbox or range too (Enter does nothing on those, so it mustn't fall through to the page).
+ */
+const CONTROLS =
+  'a[href], button, input, select, textarea, [role="textbox"], [role="radio"], [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="option"], [role="checkbox"], [role="switch"], [role="menu"], [data-radix-popper-content-wrapper], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * True when focus is on the page itself: nothing focused (the body), or an element that is no control and sits in no
+ * menu or popover. A page's own Return action (the Dashboard's Resume) fires only then, as a macOS default button does.
+ */
+export function isPageTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return true;
+  if (target === document.body || target === document.documentElement) return true;
+  return !isTypingTarget(target) && target.closest(CONTROLS) === null;
+}
+
 /** True while any modal dialog (Radix) is open. The report page's bubble menu is a ProseKit popover that keeps
  *  role="dialog" while closed too; it is no modal, so it never counts. */
 export function isDialogOpen(): boolean {

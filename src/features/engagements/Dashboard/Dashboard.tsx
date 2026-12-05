@@ -1,5 +1,7 @@
 import { useId, useState } from "react";
-import { isDialogOpen, isTypingTarget, useKeydown, useNow } from "../../../lib/keys";
+import { useNavigate } from "react-router";
+import { boardRoute } from "../../../engines/tabs";
+import { isDialogOpen, isFreeKey, isPageTarget, isTypingTarget, useKeydown, useNow } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import type { Engagement } from "../../../types/engagement";
 import { Button, DASHBOARD_COLUMN, EmptyState, Input, Kbd, labelClass, queryState, KeyText } from "../../../ui/index";
@@ -8,6 +10,7 @@ import { EngagementDialog } from "../EngagementDialog/EngagementDialog";
 import type { OpenEngagementDialog } from "../EngagementActions/EngagementActions";
 import { PastTable, matchesSearch } from "../PastTable/PastTable";
 import { useEngagements } from "../queries";
+import { Resume, resumeEngagement } from "../Resume/Resume";
 import "./Dashboard.scss";
 
 export function Dashboard() {
@@ -21,7 +24,16 @@ export function Dashboard() {
   const [q, setQ] = useState("");
   const now = useNow();
   const activeId = useId();
+  const resumeId = useId();
+  const navigate = useNavigate();
   const pastId = useId();
+
+  const all = list.data ?? [];
+  // The last active engagement takes the Resume box, and isn't repeated in Active (design §4.3).
+  const resume = resumeEngagement(all);
+  const active = all.filter((e) => e.status === "active" && e !== resume);
+  const past = all.filter((e) => e.status === "archived");
+  const shown = past.filter((e) => matchesSearch(e, q));
 
   useKeydown((e) => {
     if (!matches(SHORTCUTS.newEngagement, e)) return;
@@ -32,18 +44,21 @@ export function Dashboard() {
     }
   });
 
-  const all = list.data ?? [];
-  const active = all.filter((e) => e.status === "active");
-  const past = all.filter((e) => e.status === "archived");
-  const shown = past.filter((e) => matchesSearch(e, q));
+  // ↩ resumes when the page itself has focus: not in search, not on a button, link or any other control (design §4.8).
+  useKeydown((e) => {
+    if (!resume || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    if (!isFreeKey(e) || !isPageTarget(e.target)) return;
+    e.preventDefault();
+    void navigate(boardRoute(resume.id));
+  });
 
   return (
     <div data-testid="app-root" className="dashboard"
       style={{ maxWidth: DASHBOARD_COLUMN.max, paddingInline: DASHBOARD_COLUMN.inset }}>
       <header className="dashboard__head">
         <h1 className="dashboard__title">Engagements</h1>
-        {/* The default (ghost) button, as the Engagements artboard draws it (design §4.2). */}
-        <Button onClick={() => setCreating(true)}>
+        {/* One primary per view: ghost while Resume shows, primary when there is no Resume (design §4.2). */}
+        <Button variant={resume ? "ghost" : "primary"} onClick={() => setCreating(true)}>
           New engagement <Kbd variant="inline" aria-hidden><KeyText keys={SHORTCUTS.newEngagement} /></Kbd>
         </Button>
       </header>
@@ -63,12 +78,23 @@ export function Dashboard() {
       ) : (
         list.isSuccess && (
           <>
+            {resume && (
+              <section aria-labelledby={resumeId} className="dashboard__section">
+                <h2 id={resumeId} className={labelClass}>
+                  Resume
+                </h2>
+                <Resume engagement={resume} now={now} onEdit={onEdit} onDuplicate={onDuplicate} />
+              </section>
+            )}
+
             <section aria-labelledby={activeId} className="dashboard__section">
               <h2 id={activeId} className={labelClass}>
                 Active
               </h2>
               {active.length === 0 ? (
-                <p className="dashboard__note">Nothing active. Archived engagements are below.</p>
+                <p className="dashboard__note">
+                  {resume ? "Nothing else active." : "Nothing active. Archived engagements are below."}
+                </p>
               ) : (
                 <div className="dashboard__cards">
                   {active.map((e) => (

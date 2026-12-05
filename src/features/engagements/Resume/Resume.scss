@@ -1,0 +1,66 @@
+@use "@/styles/abstracts/index" as *;
+
+// The Resume box (design §4.3): left, the name and its meta; middle, the card's progress; right, Resume and actions.
+@layer features {
+  .resume {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px max-content;
+    align-items: center;
+    gap: var(--space-2xl);
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background-color: var(--surface);
+    padding: 20px var(--space-xl);
+  }
+
+  .resume__left {
+    min-width: 0;
+  }
+
+  .resume__name {
+    @include truncate;
+    @include type(title);
+    color: var(--fg);
+  }
+
+  // Kind, then the client or sub-label, the tab it was left on and its last activity, 16 apart. Each part gives way,
+  // with an ellipsis, when the row runs short.
+  .resume__meta {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, max-content);
+    justify-content: flex-start;
+    align-items: baseline;
+    gap: var(--space-lg);
+    margin-top: var(--space-xs);
+    @include type(meta);
+    color: var(--muted-2);
+
+    > * {
+      @include truncate;
+    }
+  }
+
+  .resume__tab {
+    color: var(--fg-2);
+  }
+
+  // The artboard changes only the family: the meta's size and line height stay.
+  .resume__ago {
+    @include mono;
+  }
+
+  // The card's progress in one column: the timebox line or dates and scope, then the stats.
+  .resume__progress {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-sm);
+  }
+
+  .resume__actions {
+    display: grid;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: var(--space-lg);
+  }
+}

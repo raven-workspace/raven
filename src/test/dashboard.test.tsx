@@ -5,9 +5,12 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { dateRange, relativeTime, timeLeft } from "../features/engagements/format";
+import { resumeEngagement } from "../features/engagements/Resume/Resume";
 import { useNotesStore } from "../features/notes/useNotesStore";
+import { useEditorTabsStore } from "../features/workspace/useEditorTabsStore";
 import { api } from "../lib/api";
 import type { Engagement } from "../types/engagement";
+import type { Host } from "../types/host";
 import { RavenError } from "../types/errors";
 
 vi.mock("../lib/api");
@@ -113,6 +116,8 @@ describe("format", () => {
 
 describe("dashboard", () => {
   it("cards and the past table show rooted and flags; the past table's Result too", async () => {
+    // No activity, so no Resume box: Lab A stays a card.
+    list[0]!.lastActivityAt = null;
     m.engagementsProgress.mockResolvedValue({
       e1: { hostsTotal: 3, hostsRooted: 1, flagsFound: 2, flagsTotal: 4 },
       e2: { hostsTotal: 2, hostsRooted: 2, flagsFound: 3, flagsTotal: 4 },
@@ -131,6 +136,8 @@ describe("dashboard", () => {
   });
 
   it("a client engagement leaves out rooted and flags on its card and in the past table (RAV-173)", async () => {
+    // No activity, so no Resume box: Lab A stays a card.
+    list[0]!.lastActivityAt = null;
     m.engagementsProgress.mockResolvedValue({
       e1: { hostsTotal: 3, hostsRooted: 1, flagsFound: 2, flagsTotal: 4 },
       e4: { hostsTotal: 6, hostsRooted: 5, flagsFound: 1, flagsTotal: 12 },
@@ -161,17 +168,21 @@ describe("dashboard", () => {
   });
 
   it("lists active as cards and archived in past table", async () => {
+    // Lab A has activity, so it takes the Resume box and isn't repeated in Active (design §4.3).
     mount();
-    const active = await screen.findByRole("region", { name: "Active" });
-    expect(within(active).getByText("Lab A")).toBeInTheDocument();
+    const resume = await screen.findByRole("region", { name: "Resume" });
+    expect(within(resume).getByRole("heading", { name: "Lab A" })).toBeInTheDocument();
+    expect(within(resume).getByText("exam sim")).toBeInTheDocument();
+    expect(within(resume).getByText("AD + 3 standalone")).toBeInTheDocument();
+    expect(within(resume).getByText(/^21h 4[45]m left$/)).toBeInTheDocument();
+    expect(within(resume).getByText(/12m ago/)).toBeInTheDocument();
+
+    const active = screen.getByRole("region", { name: "Active" });
+    expect(within(active).queryByText("Lab A")).not.toBeInTheDocument();
     expect(within(active).getByText("Acme Corp internal")).toBeInTheDocument();
-    expect(within(active).getByText("exam sim")).toBeInTheDocument();
-    expect(within(active).getByText("AD + 3 standalone")).toBeInTheDocument();
-    expect(within(active).getByText(/^21h 4[45]m left$/)).toBeInTheDocument();
     // No hosts yet: one plain line, not "Rooted 0/0 Flags 0/0".
-    expect(within(active).getAllByText("No hosts yet")).toHaveLength(2);
+    expect(within(active).getAllByText("No hosts yet")).toHaveLength(1);
     expect(within(active).queryByText("Rooted")).not.toBeInTheDocument();
-    expect(within(active).getByText(/12m ago/)).toBeInTheDocument();
     expect(within(active).queryByText("Acme")).not.toBeInTheDocument();
 
     const table = screen.getByRole("table");
@@ -187,7 +198,7 @@ describe("dashboard", () => {
   it("clicking a card opens the engagement", async () => {
     const user = userEvent.setup();
     mount();
-    await user.click(await screen.findByRole("link", { name: /Lab A/ }));
+    await user.click(await screen.findByRole("link", { name: /Acme Corp internal/ }));
     expect(await within(await screen.findByRole("main")).findByText("No hosts yet")).toBeInTheDocument();
   });
 
@@ -560,6 +571,135 @@ describe("engagement shell", () => {
     expect(id).toBe("e1");
     expect(input.timeboxMinutes).toBe(1425);
     expect(input.timeboxStart).toBe(list[0]!.timeboxStart);
+  });
+});
+
+describe("Resume (design §4.3, §4.8)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useEditorTabsStore.getState().reset();
+    m.findingsList.mockResolvedValue([]);
+    m.notesList.mockResolvedValue([]);
+    m.cleanupCounts.mockResolvedValue({});
+  });
+
+  const opened = async () => {
+    expect(await screen.findByRole("main")).toBeInTheDocument();
+    expect(screen.queryByTestId("app-root")).not.toBeInTheDocument();
+  };
+
+  it("picks the active engagement with the latest activity, and none when no active one has any", () => {
+    const now = Date.now();
+    const a = eng({ id: "a", name: "A", lastActivityAt: now - 5 * MIN });
+    const b = eng({ id: "b", name: "B", lastActivityAt: now - MIN });
+    const old = eng({ id: "c", name: "C", status: "archived", lastActivityAt: now });
+    const idle = eng({ id: "d", name: "D" });
+    expect(resumeEngagement([a, b, old, idle])?.id).toBe("b");
+    expect(resumeEngagement([idle, old])).toBeNull();
+    expect(resumeEngagement([])).toBeNull();
+  });
+
+  it("shows the last tab it was left on, read from its stored tabs; its board when there are none", async () => {
+    const forge: Host = {
+      id: "h1", engagementId: "e1", name: "forge.lab.local", ip: "10.10.10.5", os: null, boardColumn: "information-gathering",
+      boardManual: false, dualHomed: false, boardDerived: null, accessReviewedAt: null, adSet: null, adSetEffective: false,
+      access: "none", createdAt: 1, updatedAt: 1,
+    };
+    m.hostsList.mockResolvedValue([forge]);
+    localStorage.setItem("raven.tabs.e1", JSON.stringify({ v: 1, tabs: ["/e/e1", "/e/e1/notes/h1"], active: "/e/e1/notes/h1" }));
+    mount();
+    const resume = await screen.findByRole("region", { name: "Resume" });
+    expect(await within(resume).findByText("Notes: forge")).toBeInTheDocument();
+    expect(within(resume).getByText(/^Left off on/)).toBeInTheDocument();
+    // Peeking loads nothing: entering the engagement still restores its tabs from disk.
+    expect(useEditorTabsStore.getState().byEngagement.e1).toBeUndefined();
+  });
+
+  it("names the board when nothing is stored", async () => {
+    mount();
+    const resume = await screen.findByRole("region", { name: "Resume" });
+    expect(within(resume).getByText("Board")).toBeInTheDocument();
+  });
+
+  it("Resume opens the engagement; the box itself is no link", async () => {
+    const user = userEvent.setup();
+    mount();
+    const resume = await screen.findByRole("region", { name: "Resume" });
+    expect(within(resume).queryByRole("link")).not.toBeInTheDocument();
+    const button = within(resume).getByRole("button", { name: /^Resume/ });
+    expect(button).toHaveAttribute("data-variant", "primary");
+    await user.click(button);
+    await opened();
+  });
+
+  it("↩ on the page resumes", async () => {
+    const user = userEvent.setup();
+    mount();
+    await screen.findByRole("region", { name: "Resume" });
+    expect(document.activeElement).toBe(document.body);
+    await user.keyboard("{Enter}");
+    await opened();
+  });
+
+  it("↩ in search or on another control doesn't resume", async () => {
+    const user = userEvent.setup();
+    mount();
+    await screen.findByRole("region", { name: "Resume" });
+    const search = screen.getByRole("searchbox", { name: "Search past engagements" });
+    await user.click(search);
+    fireEvent.keyDown(search, { key: "Enter" });
+    const link = screen.getByRole("link", { name: /Acme Corp internal/ });
+    link.focus();
+    // A plain keydown: the link's own Enter would follow it, which isn't Resume.
+    fireEvent.keyDown(link, { key: "Enter" });
+    expect(screen.getByTestId("app-root")).toBeInTheDocument();
+  });
+
+  it("↩ with focus on an open actions menu's container doesn't resume", async () => {
+    const user = userEvent.setup();
+    mount();
+    const active = await screen.findByRole("region", { name: "Active" });
+    await user.click(within(active).getByRole("button", { name: "Actions for Acme Corp internal" }));
+    const menu = await screen.findByRole("menu", { name: "Actions for Acme Corp internal" });
+    // A click on the menu's padding puts focus on the container itself (Radix gives it tabindex=-1).
+    menu.focus();
+    expect(menu).toHaveFocus();
+    fireEvent.keyDown(menu, { key: "Enter" });
+    expect(screen.getByTestId("app-root")).toBeInTheDocument();
+    expect(screen.getByRole("menu", { name: "Actions for Acme Corp internal" })).toBeInTheDocument();
+  });
+
+  it("the actions button is always shown and opens the card's actions menu for that engagement", async () => {
+    const user = userEvent.setup();
+    mount();
+    const resume = await screen.findByRole("region", { name: "Resume" });
+    await user.click(within(resume).getByRole("button", { name: "Actions for Lab A" }));
+    const menu = await screen.findByRole("menu", { name: "Actions for Lab A" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open↵", "Edit…", "Duplicate as new…"]);
+  });
+
+  it("New engagement is ghost while Resume shows, primary without it", async () => {
+    const { unmount } = mount();
+    await screen.findByRole("region", { name: "Resume" });
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: /New engagement/ })).toHaveAttribute("data-variant", "ghost");
+    unmount();
+    list[0]!.lastActivityAt = null;
+    mount();
+    await screen.findByRole("region", { name: "Active" });
+    expect(screen.queryByRole("region", { name: "Resume" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: /New engagement/ })).toHaveAttribute("data-variant", "primary");
+  });
+
+  it("Active says Nothing else active. when only the Resume engagement is active, and today's note when none is", async () => {
+    list = list.filter((e) => e.id !== "e4");
+    const { unmount } = mount();
+    const active = await screen.findByRole("region", { name: "Active" });
+    expect(within(active).getByText("Nothing else active.")).toBeInTheDocument();
+    unmount();
+    list = list.filter((e) => e.status === "archived");
+    mount();
+    expect(await screen.findByText("Nothing active. Archived engagements are below.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Resume" })).not.toBeInTheDocument();
   });
 });
 

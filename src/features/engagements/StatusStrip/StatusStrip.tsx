@@ -9,7 +9,7 @@ import { useProgress } from "../../hosts/queries";
 import { useThreadCounts } from "../../notes/useThreadCounts";
 import { PauseIcon, PlayIcon } from "@phosphor-icons/react";
 import { IconButton } from "../../../ui/index";
-import { TIMEBOX_TEXT, TimeBar } from "../ActiveCard/ActiveCard";
+import { TIMEBOX_TEXT, TimeBar } from "../Progress/Progress";
 import {
   EMPTY_PROGRESS,
   dateRange,

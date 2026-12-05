@@ -1,56 +1,11 @@
 import { Link, useNavigate } from "react-router";
 import { cx } from "../../../lib/cx";
 import type { Engagement } from "../../../types/engagement";
-import { useCleanupCounts } from "../../cleanup/queries";
-import { useThreadCounts } from "../../notes/useThreadCounts";
 import { useProgress } from "../../hosts/queries";
-import {
-  EMPTY_PROGRESS,
-  KIND_LABEL,
-  dateRange,
-  formatDuration,
-  hasFlags,
-  hasTimebox,
-  relativeTime,
-  scopeSummary,
-  timeLeft,
-  timeboxElapsed,
-  timeboxNow,
-  timeboxState,
-  type TimeboxState,
-} from "../format";
+import { EMPTY_PROGRESS, KIND_LABEL, aboutParts, hasFlags, relativeTime } from "../format";
 import { EngagementActions, type OpenEngagementDialog } from "../EngagementActions/EngagementActions";
+import { ProgressStats, WhenLine, hasWhenLine } from "../Progress/Progress";
 import "./ActiveCard.scss";
-
-/** Text colour of a timebox's time left: accent while it runs, muted while paused, amber once the time is up. */
-export const TIMEBOX_TEXT: Record<TimeboxState, string> = {
-  "not-started": "timebox-text--not-started",
-  running: "timebox-text--running",
-  paused: "timebox-text--paused",
-  over: "timebox-text--over",
-};
-
-/** Hairline progress bar of a timebox, coloured like its time left (owner call: the accent shows it running). */
-export function TimeBar({ fraction, state }: { fraction: number; state: TimeboxState }) {
-  return (
-    <div className="time-bar" aria-hidden>
-      <div
-        className={`time-bar__fill time-bar__fill--${state}`}
-        style={{ width: `${Math.round(fraction * 100)}%` }}
-      />
-    </div>
-  );
-}
-
-/** One labelled number, like a status-strip cell: "Rooted 2/6". */
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <span className="active-card-stat">
-      <span className="active-card-stat__label">{label}</span>
-      <span className="active-card-stat__value">{value}</span>
-    </span>
-  );
-}
 
 /** Above this many hosts the pips stop reading at a glance; the counts carry it alone. */
 const MAX_PIPS = 24;
@@ -89,15 +44,10 @@ export function ActiveCard({
   onEdit: OpenEngagementDialog;
   onDuplicate: OpenEngagementDialog;
 }) {
-  const scope = scopeSummary(e.scopeCidrs);
   const lastActivity = e.lastActivityAt;
   const progress = useProgress().data?.[e.id] ?? EMPTY_PROGRESS;
-  const threads = useThreadCounts(e.id).total;
-  const cleanup = useCleanupCounts().data?.[e.id] ?? 0;
   const scored = hasFlags(e.kind);
-  const dated = e.startsAt !== null || e.endsAt !== null;
-  // Kind first, then who it's for and the sub-label: plain metadata, as on the engagement's own header.
-  const about = [e.kind === "client" ? e.client : null, e.subLabel].filter((v): v is string => !!v);
+  const about = aboutParts(e);
   const navigate = useNavigate();
 
   return (
@@ -139,33 +89,11 @@ export function ActiveCard({
         ))}
       </p>
 
-      {hasTimebox(e) ? (
-        <TimeboxLine engagement={e} now={now} />
-      ) : dated || scope ? (
-        <p className="active-card__when">
-          {dated && <span>{dateRange(e.startsAt, e.endsAt, now)}</span>}
-          {scope && <span className="active-card__over active-card__scope" title={e.scopeCidrs.join(", ")}>{scope}</span>}
-        </p>
-      ) : (
-        <span />
-      )}
+      {hasWhenLine(e) ? <WhenLine engagement={e} now={now} scopeClassName="active-card__over" /> : <span />}
 
       <div className="active-card__progress">
         {scored && <HostPips rooted={progress.hostsRooted} total={progress.hostsTotal} />}
-        <p className="active-card__stats">
-          {progress.hostsTotal === 0 ? (
-            <span className="active-card__no-hosts">No hosts yet</span>
-          ) : (
-            scored && (
-              <>
-                <Stat label="Rooted" value={`${progress.hostsRooted}/${progress.hostsTotal}`} />
-                <Stat label="Flags" value={`${progress.flagsFound}/${progress.flagsTotal}`} />
-              </>
-            )
-          )}
-          {threads > 0 && <Stat label="Threads" value={String(threads)} />}
-          {cleanup > 0 && <Stat label="Cleanup" value={String(cleanup)} />}
-        </p>
+        <ProgressStats engagement={e} />
       </div>
 
       <p className="active-card__last">
@@ -178,20 +106,6 @@ export function ActiveCard({
           </>
         )}
       </p>
-    </div>
-  );
-}
-
-function TimeboxLine({ engagement: e, now }: { engagement: Engagement & { timeboxMinutes: number }; now: number }) {
-  const clock = timeboxNow(e, now);
-  const state = timeboxState(e, now);
-  return (
-    <div className="active-card__timebox">
-      <p className="active-card__stats">
-        <Stat label="Timebox" value={formatDuration(e.timeboxMinutes)} />
-        <span className={cx("active-card__time-left", TIMEBOX_TEXT[state])}>{timeLeft(e.timeboxStart, e.timeboxMinutes, clock)}</span>
-      </p>
-      <TimeBar fraction={timeboxElapsed(e.timeboxStart, e.timeboxMinutes, clock)} state={state} />
     </div>
   );
 }

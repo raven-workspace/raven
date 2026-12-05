@@ -165,3 +165,8 @@ export function formatSize(bytes: number): string {
   }
   return u === 0 ? `${n} B` : `${n.toFixed(n < 10 ? 1 : 0)} ${units[u]}`;
 }
+
+/** After the kind, who it's for and the sub-label: plain metadata, as on the engagement's own header. */
+export function aboutParts(e: Engagement): string[] {
+  return [e.kind === "client" ? e.client : null, e.subLabel].filter((v): v is string => !!v);
+}

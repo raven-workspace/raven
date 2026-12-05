@@ -20,9 +20,10 @@ test("an active card's tooltip spans sit above its link's layer, and a click on 
   await page.clock.install({ time: AUDIT_NOW });
   await page.goto("/");
   await waitForShell(page);
-  const card = page.locator(".active-card").filter({ hasText: "Practice lab (long-running)" });
-  const scope = card.locator(".active-card__scope");
-  const subLabel = card.getByText("Practice lab (long-running)");
+  // Fabrikam's card: the lab, active last, is the Resume box's, so it has no card (design §4.3).
+  const card = page.locator(".active-card").filter({ hasText: "Fabrikam Inc" });
+  const scope = card.locator(".engagement-progress__scope");
+  const subLabel = card.getByText("Fabrikam Inc");
   // What the pointer hits at each span's centre: the span itself (so its title tooltip shows), not the name's link.
   for (const span of [scope, subLabel]) {
     const box = (await span.boundingBox())!;
@@ -32,7 +33,7 @@ test("an active card's tooltip spans sit above its link's layer, and a click on 
     );
     expect(hit, "the span under the pointer keeps its own tooltip").toBe(await span.getAttribute("title"));
   }
-  expect(await scope.getAttribute("title")).toBe("10.10.20.0/24, 10.10.21.0/24");
+  expect(await scope.getAttribute("title")).toBe("10.70.8.0/24");
   // Away from the spans, the card's empty space is the link: no tooltip at all, not the name's.
   const cardBox = (await card.boundingBox())!;
   const empty = await page.evaluate(
@@ -44,7 +45,7 @@ test("an active card's tooltip spans sit above its link's layer, and a click on 
   );
   expect(empty).toEqual({ link: true, title: null });
   await scope.click();
-  await expect(page).toHaveURL(/\/e\/e-lab/);
+  await expect(page).toHaveURL(/\/e\/e-client/);
 });
 
 for (const path of ["/arsenal", "/"]) {
