@@ -18,11 +18,11 @@ export function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Controls that act on a key themselves, and the menus and popovers that hold them: focus inside one of these is not on
- * the page. Text fields, comboboxes and listboxes are `isTypingTarget`'s.
+ * Controls, and the menus and popovers that hold them: focus inside one of these is not on the page. Every input
+ * counts, a checkbox or range too (Enter does nothing on those, so it mustn't fall through to the page).
  */
 const CONTROLS =
-  'a[href], button, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="option"], [role="checkbox"], [role="switch"], [role="menu"], [data-radix-popper-content-wrapper], [tabindex]:not([tabindex="-1"])';
+  'a[href], button, input, select, textarea, [role="textbox"], [role="radio"], [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="option"], [role="checkbox"], [role="switch"], [role="menu"], [data-radix-popper-content-wrapper], [tabindex]:not([tabindex="-1"])';
 
 /**
  * True when focus is on the page itself: nothing focused (the body), or an element that is no control and sits in no
