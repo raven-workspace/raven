@@ -54,22 +54,22 @@ a{color:#e8e8e8}a:hover{color:#ffffff}
     <div style="display: grid; grid-template-columns: 720px minmax(0, 1fr); gap: 32px; align-items: start;">
       <div style="position: relative; width: 720px; height: 470px;">
         <div class="box" style="left: 0; top: 0; width: 720px; height: 19px; border-style: dashed;">chrome bar 38: window controls, pickers, search, Build report</div>
-        <div class="box" style="left: 0; top: 19px; width: 28px; height: 431px; border-style: dashed; place-items: start center; padding-top: 8px;">rail</div>
-        <div class="box" style="left: 28px; top: 19px; width: 688px; height: 431px; border-radius: 8px; border-color: #c6ff00; place-items: start stretch;">
-          <div style="position: absolute; left: 0; width: 132px; top: 0; bottom: 18px; border-right: 1px solid #3a3a3a; display: grid; place-items: center;">Explorer 264</div>
+        <div class="box" style="left: 0; top: 19px; width: 28px; height: 413px; border-style: dashed; place-items: start center; padding-top: 8px;">rail</div>
+        <div class="box" style="left: 28px; top: 19px; width: 688px; height: 413px; border-radius: 8px; border-color: #c6ff00; place-items: start stretch;">
+          <div style="position: absolute; left: 0; width: 132px; top: 0; bottom: 0; border-right: 1px solid #3a3a3a; display: grid; place-items: center;">Explorer 264</div>
           <div style="position: absolute; left: 132px; right: 0; top: 0; height: 20px; border-bottom: 1px solid #3a3a3a; display: grid; place-items: center;">editor tabs 40</div>
           <div style="position: absolute; left: 132px; right: 0; top: 20px; bottom: 198px; display: grid; place-items: center;">editor (host page)</div>
-          <div style="position: absolute; left: 132px; right: 0; bottom: 18px; height: 180px; border-top: 1px solid #3a3a3a; display: grid; place-items: center;">terminal 360</div>
-          <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 18px; border-top: 1px solid #3a3a3a; display: grid; place-items: center;">status bar 36</div>
+          <div style="position: absolute; left: 132px; right: 0; bottom: 0; height: 180px; border-top: 1px solid #3a3a3a; display: grid; place-items: center;">terminal 360</div>
         </div>
+        <div class="box" style="left: 28px; top: 432px; width: 688px; height: 18px; border-style: dashed;">status bar 36</div>
         <span class="dim" style="left: 4px; top: 452px;">56</span>
         <span class="dim" style="left: 690px; top: 452px;">8</span>
       </div>
       <div style="display: grid; gap: 12px;">
         <pre class="pre">.window {
   display: grid;
-  grid-template-rows: 38px minmax(0, 1fr); <span class="c-dim">/* chrome, workspace */</span>
-  padding: 0 var(--space-sm) var(--space-sm) 0;
+  grid-template-rows: 38px minmax(0, 1fr) 36px; <span class="c-acc">/* + status, new */</span>
+  padding: 0 var(--space-sm) 0 0;
   height: 100vh;
 }
 .workspace {
@@ -79,7 +79,7 @@ a{color:#e8e8e8}a:hover{color:#ffffff}
 }
 .frame {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) 36px; <span class="c-dim">/* body, status */</span>
+  grid-template-rows: minmax(0, 1fr); <span class="c-dim">/* body only */</span>
   border: 1px solid var(--line);
   border-radius: var(--radius-frame); <span class="c-acc">/* 16px, new */</span>
   overflow: hidden;
@@ -95,7 +95,7 @@ a{color:#e8e8e8}a:hover{color:#ffffff}
   grid-template-rows: 40px minmax(0, 1fr) var(--terminal-h, 360px);
   min-width: 0; min-height: 0;
 }</pre>
-        <p class="meta">The chrome bar is the top gutter and the rail the left one, so the window pads only right and bottom (8px). The frame's curved top-left corner sits just under the window controls.</p>
+        <p class="meta">The chrome bar is the top gutter, the rail the left one and the status bar the bottom one, so the window pads only on the right (8px). The frame's curved top-left corner sits just under the window controls, and its rounded bottom edge sits on top of the status bar <span class="tag tag--new">new</span>: the status bar has no line of its own, and its content is centred in the 36px between the frame's bottom and the window's.</p>
       </div>
     </div>
     <div class="tbl">
@@ -183,9 +183,10 @@ a{color:#e8e8e8}a:hover{color:#ffffff}
   grid-template-columns: repeat(7, max-content) minmax(0, 1fr) max-content max-content; <span class="c-dim">/* cells 1–7, spacer, Timebox, Notifications */</span>
   align-items: center;
   gap: var(--space-xl);
+  margin-left: 56px; <span class="c-dim">/* under the frame */</span>
   padding: 0 var(--space-sm) 0 var(--space-lg);
-  border-top: 1px solid var(--line);
   white-space: nowrap; overflow: hidden;
+  <span class="c-acc">/* new: below the frame, no border-top */</span>
   <span class="c-dim">/* type: meta, colour: --muted */</span>
 }</pre>
     <div class="tbl">
@@ -195,7 +196,7 @@ a{color:#e8e8e8}a:hover{color:#ffffff}
             <div class="tr" style="grid-template-columns: 56px 200px minmax(0, 1fr);"><span class="num">3–7</span><span>Engagement cells</span><span class="meta">The existing status strip cells, unchanged: each is <span class="code">display: inline-grid; grid-auto-flow: column; gap: 8px</span>, a <span class="code">label</span> (12/16 600 uppercase, <span class="code">--muted</span>) then the value in mono <span class="code">meta</span> <span class="code">--fg</span>. Rooted 0/3, Flags 2/6, Metasploit (the existing <span class="code">MsfLock</span> button: brand icon, label, "unused" in <span class="code">--muted-2</span>, 28 tall, <span class="code">padding: 0 8px; margin: 0 -8px</span>), Threads 3, Cleanup 1.</span></div>
       <div class="tr" style="grid-template-columns: 56px 200px minmax(0, 1fr);"><span class="num">8</span><span>Spacer</span><span class="meta"><span class="code">minmax(0, 1fr)</span>, empty. No hint line.</span></div>
       <div class="tr" style="grid-template-columns: 56px 200px minmax(0, 1fr);"><span class="num">9</span><span>Timebox</span><span class="meta">Right end. Label "TIMEBOX", the pause IconButton (<span class="code">Pause</span>/<span class="code">Play</span>, "Pause timebox", <span class="code">margin: 0 -4px</span>, click only, never a key), the progress ring, then the time left in mono ("21h 14m left", from <span class="code">timeLeft()</span>), coloured by state (below). The bar and "of 24h" are gone; the button shows only while running or paused.</span></div>
-<div class="tr" style="grid-template-columns: 56px 200px minmax(0, 1fr);"><span class="num">10</span><span>Notifications <span class="tag tag--new">new</span></span><span class="meta">The last cell, after Timebox, 16 from it (<span class="code">margin: 0 -4px 0 -8px</span>): an IconButton with Phosphor <span class="code">Bell</span>, 16 in a 28 button, "Notifications". Nothing unread: <span class="code">Bell</span> regular in <span class="code">--muted</span>. Anything unread: <span class="code">weight="fill"</span> in <span class="code">--accent</span>, and the label reads "Notifications, 1 unread". <b style="color: #ffffff;">Toast</b>: a new notice (the terminal's capture, screenshot and proof notices, Spec 2, 2.3) shows above the Bell for 5s, then goes into Notifications unread; hover or focus holds it. Bottom-right of the frame, <span class="code">right: 8px</span>, <span class="code">bottom: 44px</span> (8 above the status bar), right edge level with the Bell's, at most 28rem: <span class="code">--surface</span>, 1px <span class="code">--line-2</span>, radius 8, <span class="code">--shadow-popover</span>, <span class="code">padding: 4px 4px 4px 12px</span>, grid <span class="code">16px minmax(0, 1fr) max-content max-content</span>, gap 8: the icon, the text in <span class="code">meta</span> <span class="code">--muted-2</span> (truncating), Undo (<span class="code">Button variant="ghost" size="sm"</span>), then X "Dismiss". Undo or Dismiss marks it read. A screenshot's toast adds Edit before Undo; a proof warning (IP missing) wraps to two lines, stays until Retake or Dismiss, and keeps its amber icon in the list. It sits over the window's bottom-right, never over the terminal's newest lines at the left, and never resizes a session. Drawn on Host View. <b style="color: #ffffff;">Open</b>: a click on the Bell opens a popover above it, right edges aligned, 400 wide: "NOTIFICATIONS" (<span class="code">section-label</span>) with a Close X, then the three most recent, newest first, 4 apart, no lines between them. Each: icon, the text in <span class="code">meta</span> <span class="code">--fg-2</span> (truncating) over when in <span class="code">meta</span> <span class="code">--faint</span> ("Just now", "8m ago"), and its actions: Undo while the entry can still be undone, Edit before it for a screenshot, Retake for a proof warning. Opening marks everything read: the Bell goes back to regular, and while open the button is pressed (<span class="code">--surface-hi</span>, <span class="code">--fg</span>). Esc, Close or a click outside closes it. Drawn on Notifications. Never drops at 1100 (1.7).</span></div>
+<div class="tr" style="grid-template-columns: 56px 200px minmax(0, 1fr);"><span class="num">10</span><span>Notifications <span class="tag tag--new">new</span></span><span class="meta">The last cell, after Timebox, 16 from it (<span class="code">margin: 0 -4px 0 -8px</span>): an IconButton with Phosphor <span class="code">Bell</span>, 16 in a 28 button, "Notifications". Nothing unread: <span class="code">Bell</span> regular in <span class="code">--muted</span>. Anything unread: <span class="code">weight="fill"</span> in <span class="code">--accent</span>, and the label reads "Notifications, 1 unread". <b style="color: #ffffff;">Toast</b>: a new notice (the terminal's capture, screenshot and proof notices, Spec 2, 2.3) shows above the Bell for 5s, then goes into Notifications unread; hover or focus holds it. Bottom-right of the frame, <span class="code">right: 8px</span>, <span class="code">bottom: 8px</span> (8 above the frame's bottom edge, so 8 above the status bar), right edge level with the Bell's, at most 28rem: <span class="code">--surface</span>, 1px <span class="code">--line-2</span>, radius 8, <span class="code">--shadow-popover</span>, <span class="code">padding: 4px 4px 4px 12px</span>, grid <span class="code">16px minmax(0, 1fr) max-content max-content</span>, gap 8: the icon, the text in <span class="code">meta</span> <span class="code">--muted-2</span> (truncating), Undo (<span class="code">Button variant="ghost" size="sm"</span>), then X "Dismiss". Undo or Dismiss marks it read. A screenshot's toast adds Edit before Undo; a proof warning (IP missing) wraps to two lines, stays until Retake or Dismiss, and keeps its amber icon in the list. It sits over the window's bottom-right, never over the terminal's newest lines at the left, and never resizes a session. Drawn on Host View. <b style="color: #ffffff;">Open</b>: a click on the Bell opens a popover above it, right edges aligned, 400 wide: "NOTIFICATIONS" (<span class="code">section-label</span>) with a Close X, then the three most recent, newest first, 4 apart, no lines between them. Each: icon, the text in <span class="code">meta</span> <span class="code">--fg-2</span> (truncating) over when in <span class="code">meta</span> <span class="code">--faint</span> ("Just now", "8m ago"), and its actions: Undo while the entry can still be undone, Edit before it for a screenshot, Retake for a proof warning. Opening marks everything read: the Bell goes back to regular, and while open the button is pressed (<span class="code">--surface-hi</span>, <span class="code">--fg</span>). Esc, Close or a click outside closes it. Drawn on Notifications. Never drops at 1100 (1.7).</span></div>
       <div class="tr" style="grid-template-columns: 56px 200px minmax(0, 1fr);"><span class="num">1–7</span><span>On the Report tab <span class="tag tag--new">new</span></span><span class="meta">While the Report tab is in front, cells 1–7 are the report's instead (Spec 5, 5.7): Report and the file name, Due in, Targets ready, and To do. The grid becomes <span class="code">repeat(4, max-content) minmax(0, 1fr) max-content max-content</span>; the spacer and Timebox stay. Any other tab brings the engagement cells back. Develop does the same: on the Report its strip stands in the engagement strip's place.</span></div>
     </div>
     <div class="two" style="grid-template-columns: 200px minmax(0, 1fr);">

@@ -358,7 +358,7 @@ a{color:#c4c4c4}a:hover{color:#ffffff}
 </style>
 </helmet>
 
-<div style="position: relative; width: 100%; height: 900px; box-sizing: border-box; padding: 0 8px 8px 0; display: grid; grid-template-rows: 38px minmax(0, 1fr); background: #000000; color: #e8e8e8; font-family: var(--font-ui); font-size: 14px; line-height: 20px;">
+<div style="position: relative; width: 100%; height: 900px; box-sizing: border-box; padding: 0 8px 0 0; display: grid; grid-template-rows: 38px minmax(0, 1fr) 36px; background: #000000; color: #e8e8e8; font-family: var(--font-ui); font-size: 14px; line-height: 20px;">
   <!-- Window chrome: system controls, then the old top bar's content (drag region) -->
   <header data-tauri-drag-region="" style="display: grid; grid-template-columns: 312px max-content minmax(0, 1fr) max-content; align-items: center; gap: 16px; padding-right: 0;">
     <div style="padding-left: 20px;"><div aria-hidden="true" title="macOS window controls, drawn by the system" style="display: grid; grid-template-columns: 12px 12px 12px; gap: 8px; align-items: center;"><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span></div></div>
@@ -433,7 +433,7 @@ a{color:#c4c4c4}a:hover{color:#ffffff}
   </nav>
 
   <!-- The curved frame -->
-  <div style="display: grid; grid-template-rows: minmax(0, 1fr) 36px; border: 1px solid #1f1f1f; border-radius: {{frameRadius}}px; overflow: hidden; background: #000000; min-width: 0;">
+  <div style="display: grid; grid-template-rows: minmax(0, 1fr); border: 1px solid #1f1f1f; border-radius: {{frameRadius}}px; overflow: hidden; background: #000000; min-width: 0;">
 
 
     <!-- Body -->
@@ -515,7 +515,11 @@ forge
     </div>
 
     <!-- Status bar -->
-    <footer style="display: grid; grid-template-columns: repeat(4, max-content) minmax(0, 1fr) max-content max-content; align-items: center; gap: 24px; padding: 0 8px 0 16px; border-top: 1px solid #1f1f1f; font-size: 13px; line-height: 18px; color: #a8a8a8; white-space: nowrap; overflow: hidden;">
+  </div>
+</div>
+
+  <!-- Status bar: the window's bottom row, under the frame. No border: the frame's rounded bottom edge is the line above it. -->
+  <footer style="display: grid; grid-template-columns: repeat(4, max-content) minmax(0, 1fr) max-content max-content; align-items: center; gap: 24px; padding: 0 8px 0 16px; margin-left: 56px; font-size: 13px; line-height: 18px; color: #a8a8a8; white-space: nowrap; overflow: hidden;">
       <!-- On the Report tab the bar's cells are the report's (develop's ReportStrip), until another tab is in front -->
       <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Report</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #ffffff;">OSCP-OS-48213-Exam-Report.pdf</span></span>
       <span style="display: inline-grid; grid-auto-flow: column; align-items: center; gap: 8px; white-space: nowrap;"><span class="section-label">Due in</span><span class="mono" style="font-size: 13px; line-height: 18px; color: #ffffff;">45h 14m</span></span>
@@ -526,8 +530,6 @@ forge
       <!-- Notifications (new): Bell, regular, nothing unread. -->
       <button class="icon-button" aria-label="Notifications" title="Notifications" style="margin: 0 -4px 0 -8px;"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" style="color: inherit;"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z"></path></svg></button>
     </footer>
-  </div>
-</div>
 
 <!-- Export PDF's result: develop's Dialog (lg) over the window -->
 <div class="xd-overlay"></div><div role="dialog" aria-modal="true" aria-labelledby="xd-title" aria-describedby="xd-desc" class="xd"><header class="xd-head"><div><h2 id="xd-title" class="xd-title">Exported</h2><p id="xd-desc" class="xd-desc">14 pages, in ~/Documents/OSCP</p></div><x-import component-from-global-scope="Raven.IconButton" icon="X" label="Close" shortcut="Esc"></x-import></header><div class="xd-body"><div class="xr"><dl class="xr-files"><dt>Upload this</dt><dd><span class="xr-file">OSCP-OS-48213-Exam-Report.7z</span><span class="xr-size">3.8 MB</span></dd><dt>Inside it</dt><dd><span class="xr-file">OSCP-OS-48213-Exam-Report.pdf</span><span class="xr-size">4.1 MB</span></dd><dt>MD5</dt><dd><code class="xr-md5">3f9c2e71a84d06b5c1e7f2a9d40b8e63</code><x-import component-from-global-scope="Raven.Button" size="sm" aria-label="Copy the MD5">Copy</x-import></dd></dl><p class="xr-hint">After uploading at upload.offsec.com, check that the MD5 it shows matches this one.</p><p class="xr-warn">8 checks are still open in To do. The report was exported anyway.</p></div></div><footer class="xd-foot"><x-import component-from-global-scope="Raven.Button" size="sm">Change folder</x-import><x-import component-from-global-scope="Raven.Button" size="sm" variant="primary">Reveal in Finder</x-import></footer></div>
