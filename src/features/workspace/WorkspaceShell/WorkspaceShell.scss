@@ -15,6 +15,13 @@
     padding: 0 var(--space-sm) var(--space-sm) 0;
   }
 
+  // Inside an engagement the status bar is the window's bottom row (design §1.1, §1.5), so it, not padding, is the
+  // frame's bottom gutter.
+  .workspace-shell--status {
+    grid-template-rows: 38px minmax(0, 1fr) 36px;
+    padding-bottom: 0;
+  }
+
   .workspace-shell__page {
     position: relative;
     min-height: 0;
@@ -34,7 +41,7 @@
 
   .workspace-shell__frame {
     display: grid;
-    grid-template-rows: minmax(0, 1fr) 36px;
+    grid-template-rows: minmax(0, 1fr);
     min-width: 0;
     min-height: 0;
     overflow: hidden;
@@ -108,12 +115,14 @@
     overflow: hidden;
   }
 
-  // The status bar (StatusBar) draws its own top border.
-  // Positioned: the Bell's toast and popover place (Notifications) sits just above it.
+  // The status bar (StatusBar), under the frame and past the rail, so it starts where the frame does. It has no border:
+  // the frame's rounded bottom edge is the line above it.
+  // Positioned: the Bell's toast and popover place (Notifications) sits just above it, in the frame.
   .workspace-shell__status {
     position: relative;
     display: grid;
     min-width: 0;
     min-height: 0;
+    margin-left: 56px;
   }
 }

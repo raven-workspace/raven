@@ -1,8 +1,12 @@
 @use "@/styles/abstracts" as *;
 
 // Notifications (design spec §1.5, cell 10): the Bell at the status bar's right end, the toast above it and the popover
-// that opens in the toast's place. Both sit 8px over the status bar at the frame's right, right edges aligned.
+// that opens in the toast's place. Both sit in the frame's bottom-right corner, 8px in from its right edge and 8px over
+// its bottom edge (so 8px over the status bar, which sits under the frame), right edges aligned. They hang off the
+// status bar's cell, which starts and ends where the frame does, so their offsets add the frame's 1px border.
 @layer features {
+  $frame-inset: calc(var(--space-sm) + 1px);
+
   // 16 from the Timebox (the bar's 24 gap, less 8), its glyph 4 past the bar's 8px right padding.
   // Its resting colours apply only while it is neither hovered nor open, so IconButton's hover (--surface-hi, --fg)
   // still brightens the glyph, as every other icon button's does.
@@ -24,12 +28,12 @@
     color: var(--fg);
   }
 
-  // The place the toast and the popover share, in the status bar's cell: a point 8px over the bar, 8px in from the
-  // frame's right. The popover opens above it, its right edge on it.
+  // The place the toast and the popover share, from the status bar's cell: a point 8px over the frame's bottom edge,
+  // 8px in from its right. The popover opens above it, its right edge on it.
   .notifications__place {
     position: absolute;
-    right: var(--space-sm);
-    bottom: calc(100% + var(--space-sm));
+    right: $frame-inset;
+    bottom: calc(100% + #{$frame-inset});
     width: 0;
     height: 0;
   }
@@ -46,8 +50,8 @@
   // Icon and text, then one track per action (Edit, Undo, Retake), then X.
   .notice-toast {
     position: absolute;
-    right: var(--space-sm);
-    bottom: calc(100% + var(--space-sm));
+    right: $frame-inset;
+    bottom: calc(100% + #{$frame-inset});
     display: grid;
     grid-template-columns: 16px minmax(0, 1fr);
     grid-auto-columns: max-content;

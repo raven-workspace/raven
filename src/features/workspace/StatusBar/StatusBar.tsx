@@ -26,10 +26,11 @@ const LAST_DROP = 6;
 const listenersText = (n: number) => `${n} ${n === 1 ? "listener" : "listeners"}`;
 
 /**
- * The status bar at the foot of the frame (design §1.5): LHOST, Listeners, the engagement's cells (Rooted, Flags,
- * Metasploit, Threads, Cleanup), then the timebox, then the Bell at the right end. An engagement with no timebox shows
- * its dates there. Rooted and Flags are lab and exam-sim scores, so a client engagement leaves them out (RAV-102). The
- * Bell's toast and popover sit above the bar, beside it in its cell, so the bar's own clipping never cuts them.
+ * The status bar, the window's bottom row under the frame (design §1.5): LHOST, Listeners, the engagement's cells
+ * (Rooted, Flags, Metasploit, Threads, Cleanup), then the timebox, then the Bell at the right end. An engagement with
+ * no timebox shows its dates there. Rooted and Flags are lab and exam-sim scores, so a client engagement leaves them
+ * out (RAV-102). The Bell's toast and popover sit above the bar, beside it in its cell, so the bar's own clipping never
+ * cuts them.
  */
 export function StatusBar({ engagementId }: { engagementId: string }) {
   const e = useEngagement(engagementId).data;

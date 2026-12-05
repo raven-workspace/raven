@@ -53,7 +53,7 @@ export function NotificationsBell() {
 }
 
 /**
- * What sits above the Bell, 8px over the status bar at the frame's right (§1.5, cell 10): the newest notice's toast,
+ * What sits above the Bell, 8px over the frame's bottom edge at its right (§1.5, cell 10): the newest notice's toast,
  * and the popover, which opens at the toast's place with their right edges aligned. Neither covers the terminal's
  * newest lines at the left, and neither resizes a session.
  */

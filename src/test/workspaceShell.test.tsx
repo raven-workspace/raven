@@ -94,6 +94,11 @@ describe("workspace shell", () => {
     }
     const frame = container.querySelector(".workspace-shell__frame")!;
     expect(frame).toContainElement(screen.getByTestId("where"));
+    // The status bar is the window's bottom row, under the frame (design §1.1, §1.5).
+    const status = container.querySelector('[data-slot="status-bar"]')!;
+    expect(frame).not.toContainElement(status as HTMLElement);
+    expect(status.parentElement).toHaveClass("workspace-shell");
+    expect(container.querySelector(".workspace-shell")).toHaveClass("workspace-shell--status");
     expect(await screen.findByRole("button", { name: "Engagement: OSCP exam sim 2" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Target" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Build report" })).toBeVisible();
@@ -105,6 +110,7 @@ describe("workspace shell", () => {
     expect(screen.getByRole("main", { name: "Engagements" })).toContainElement(screen.getByTestId("where"));
     expect([...container.querySelectorAll("[data-slot]")].map((el) => el.getAttribute("data-slot"))).toEqual(["rail"]);
     expect(container.querySelector(".workspace-shell")).toHaveClass("workspace-shell--framed");
+    expect(container.querySelector(".workspace-shell")).not.toHaveClass("workspace-shell--status");
     expect(screen.getByRole("button", { name: "Search hosts, notes and commands" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Engagement(:|$)/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Target/ })).toBeNull();
