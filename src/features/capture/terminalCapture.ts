@@ -120,8 +120,9 @@ export async function fileCaptured(
     const draft = terminalDraft(draftInput);
     const flag = draft.kind === "flag" && draft.content.kind === "flag" && !already ? draft.content : null;
     const taken = flag ? await settled(shot) : null;
-    // A shot that no longer shows the flag isn't its proof: the flag is filed without one, as with no pane.
-    const proofShot = taken && flag && taken.text.includes(flag.value) ? taken : null;
+    // A shot that no longer shows the flag isn't its proof: the flag is filed without one, as with no pane. The pane's
+    // rows keep a soft wrap as a row break, so a flag wider than the pane is looked for with the breaks taken out.
+    const proofShot = taken && flag && taken.text.replace(/\n/g, "").includes(flag.value) ? taken : null;
     const image: NewAttachment | null = proofShot ? await imageAttachment(proofShot.png).catch(reportNull) : null;
     const proofOf = (hostIds: readonly string[]): FiledProof | undefined => {
       if (!image || !proofShot || draft.content.kind !== "flag") return undefined;

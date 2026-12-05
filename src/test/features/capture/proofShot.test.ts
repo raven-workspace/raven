@@ -157,6 +157,15 @@ describe("Proof", () => {
     expect(shoot).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the shot of a flag wider than the pane, which wraps over two rows", async () => {
+    const { eng, session } = await seed();
+    drawPane(session.id, `root@forge:~# cat /root/proof.txt\n${PROOF.slice(0, 20)}\n${PROOF.slice(20)}\ninet 192.0.2.20/24`);
+    const event = await run(session.id, CAT_PROOF);
+    const [entry] = await fake.logList(eng.id);
+    expect(entry!.content.kind === "flag" && entry!.content.attachmentId).toBeTruthy();
+    expect(proofOf(event)).toMatchObject({ missing: null });
+  });
+
   it("files a flag without a shot when the shot no longer shows the flag", async () => {
     const { eng, session } = await seed();
     drawPane(session.id, "kali@kali$ clear");
