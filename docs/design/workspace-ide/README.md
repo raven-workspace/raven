@@ -110,6 +110,8 @@ Develop has built Specs 1–3 as they stood on 2026-11-30. These rows changed si
 
 **Added 2026-12-02 (evening):** the host facts. Spec 2 §2.2's Facts row gives every host one group order (Coverage, Services, Host Credentials, Who am I, Privesc vectors, Other accounts); the phase only opens and folds groups, and a group opened or folded by hand stays that way (RAV-272). New rows: Other accounts, Coverage, Host Credentials. New mockups: `Host-facts`, `Host-coverage`, `Host-credentials`. The other mockups had small updates.
 
+**Added 2026-12-05:** the status bar leaves the frame. It is the window's own bottom row (window rows `38px minmax(0, 1fr) 36px`, window padding right only), under the frame and indented 56px to start where the frame does, with no border of its own: the frame's rounded bottom edge is the line above it, and the frame's grid is the body alone. Spec 1 §1.1 and §1.5 say so; the toast, the Notifications popover, the Lock menu and the Shortcuts popover keep their places relative to the status bar. Every mockup with a status bar is redrawn.
+
 ## How to use it for UI work
 
 1. Open the issue's `.dc.html` artboard for structure (which components, in which grid, at which sizes) and its `rendered/` page for the look.

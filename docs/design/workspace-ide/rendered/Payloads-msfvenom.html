@@ -1756,7 +1756,7 @@ a{color:#c4c4c4}a:hover{color:#ffffff}
 </style>
 </helmet>
 
-<div style="width: 100%; height: 900px; box-sizing: border-box; padding: 0 8px 8px 0; display: grid; grid-template-rows: 38px minmax(0, 1fr); background: #000000; color: #e8e8e8; font-family: var(--font-ui); font-size: 14px; line-height: 20px;">
+<div style="width: 100%; height: 900px; box-sizing: border-box; padding: 0 8px 0 0; display: grid; grid-template-rows: 38px minmax(0, 1fr) 36px; background: #000000; color: #e8e8e8; font-family: var(--font-ui); font-size: 14px; line-height: 20px;">
   <!-- Window chrome: system controls, then the old top bar's content (drag region) -->
   <header data-tauri-drag-region="" style="display: grid; grid-template-columns: 312px max-content minmax(0, 1fr) max-content; align-items: center; gap: 16px; padding-right: 0;">
     <div style="padding-left: 20px;"><div aria-hidden="true" title="macOS window controls, drawn by the system" style="display: grid; grid-template-columns: 12px 12px 12px; gap: 8px; align-items: center;"><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span><span style="width: 12px; height: 12px; border-radius: 9999px; background: #3a3a3a;"></span></div></div>
@@ -1832,7 +1832,7 @@ a{color:#c4c4c4}a:hover{color:#ffffff}
   </nav>
 
   <!-- The curved frame -->
-  <div style="display: grid; grid-template-rows: minmax(0, 1fr) 36px; border: 1px solid #1f1f1f; border-radius: 16px; overflow: hidden; background: #000000; min-width: 0;">
+  <div style="display: grid; grid-template-rows: minmax(0, 1fr); border: 1px solid #1f1f1f; border-radius: 16px; overflow: hidden; background: #000000; min-width: 0;">
 
 
     <!-- Body -->
@@ -2007,7 +2007,11 @@ a{color:#c4c4c4}a:hover{color:#ffffff}
     </div>
 
     <!-- Status bar -->
-    <footer style="display: grid; grid-template-columns: repeat(7, max-content) minmax(0, 1fr) max-content max-content; align-items: center; gap: 24px; padding: 0 8px 0 16px; border-top: 1px solid #1f1f1f; font-size: 13px; line-height: 18px; color: #a8a8a8; white-space: nowrap; overflow: hidden;">
+  </div>
+</div>
+
+  <!-- Status bar: the window's bottom row, under the frame. No border: the frame's rounded bottom edge is the line above it. -->
+  <footer style="display: grid; grid-template-columns: repeat(7, max-content) minmax(0, 1fr) max-content max-content; align-items: center; gap: 24px; padding: 0 8px 0 16px; margin-left: 56px; font-size: 13px; line-height: 18px; color: #a8a8a8; white-space: nowrap; overflow: hidden;">
       <div style="display: grid; grid-template-columns: 16px max-content max-content 28px; gap: 8px; align-items: center;">
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#c6ff00" stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"><path d="M8 1.75 13.25 3.5v4c0 3.25-2.25 5.5-5.25 6.75C5 13 2.75 10.75 2.75 7.5v-4z"></path><path d="M5.75 8 7.25 9.5 10.25 6.5"></path></svg>
         <span class="section-label">LHOST</span>
@@ -2025,8 +2029,6 @@ a{color:#c4c4c4}a:hover{color:#ffffff}
       <!-- Notifications (new): Bell, regular, nothing unread. -->
       <button class="icon-button" aria-label="Notifications" title="Notifications" style="margin: 0 -4px 0 -8px;"><svg class="ic" width="16" height="16" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true" style="color: inherit;"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z"></path></svg></button>
     </footer>
-  </div>
-</div>
 </div>
 </div>
 
