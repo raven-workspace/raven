@@ -1,5 +1,5 @@
 import { CaretRightIcon, PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HOST_IP } from "../../../engines/attribution";
 import { shortHostName } from "../../../lib/hostName";
 import type { Host } from "../../../types/host";
@@ -42,11 +42,22 @@ interface LogEntryRowProps {
   onPick?: (entryId: string) => void;
   /** In pick mode, the entry's place in the steps (1-based), once it is one. */
   stepNumber?: number;
+  /**
+   * Arrived at from a screenshot notice's Edit (design spec §2.3): the row scrolls into view, open, with its edit open
+   * and focus in Caption.
+   */
+  editOnArrival?: boolean;
 }
 
-export function LogEntryRow({ entry, hosts, defaultOpen = false, currentHostId, onPick, stepNumber }: LogEntryRowProps) {
-  const [open, setOpen] = useState(defaultOpen);
-  const [editing, setEditing] = useState(false);
+export function LogEntryRow({ entry, hosts, defaultOpen = false, currentHostId, onPick, stepNumber, editOnArrival = false }: LogEntryRowProps) {
+  const [open, setOpen] = useState(defaultOpen || editOnArrival);
+  const [editing, setEditing] = useState(editOnArrival);
+  // Only the edit it arrived with starts in Caption; the Edit button's start in Title.
+  const [captionFirst, setCaptionFirst] = useState(editOnArrival);
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (editOnArrival) rowRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [editOnArrival]);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string>();
   const { remove } = useLogMutations(entry.engagementId);
@@ -117,7 +128,7 @@ export function LogEntryRow({ entry, hosts, defaultOpen = false, currentHostId, 
   ) : rowButton;
 
   return (
-    <li className="log-entry-row">
+    <li ref={rowRef} className="log-entry-row">
       {/* An open entry's Edit and Delete end its own row, beside the title, however long the entry below runs. */}
       {/* The highlight is the whole row's, so it runs under an open entry's Edit and Delete too. */}
       <div className="log-entry-row__line">
@@ -148,7 +159,17 @@ export function LogEntryRow({ entry, hosts, defaultOpen = false, currentHostId, 
           <LogEntryBody entry={entry} />
         </div>
       </Collapse>
-      {editing && <EditEntryDialog entry={entry} hosts={hosts} onClose={() => setEditing(false)} />}
+      {editing && (
+        <EditEntryDialog
+          entry={entry}
+          hosts={hosts}
+          focusCaption={captionFirst}
+          onClose={() => {
+            setEditing(false);
+            setCaptionFirst(false);
+          }}
+        />
+      )}
       <Dialog
         open={deleting}
         onOpenChange={(o) => {

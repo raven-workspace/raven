@@ -18,6 +18,7 @@ import {
 import { usePaletteStore } from "../../../features/palette/usePaletteStore";
 import { useEditorTabsStore } from "../../../features/workspace/useEditorTabsStore";
 import { useExplorerStore } from "../../../features/workspace/useExplorerStore";
+import { useNotificationStore } from "../../../features/workspace/useNotificationStore";
 import { useTargetStore } from "../../../features/workspace/useTargetStore";
 import { api } from "../../../lib/api";
 import { makeQueryClient } from "../../../lib/queryClient";
@@ -101,6 +102,14 @@ vi.mock("@xterm/addon-serialize", () => ({ SerializeAddon: class {} }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
 vi.mock("@xterm/addon-webgl", () => ({ WebglAddon: class { onContextLoss() {} dispose() {} } }));
 vi.mock("../../../lib/api");
+// jsdom draws no canvas: the pane's image is a stand-in, and which pane's screen it was taken of is recorded.
+const shots = vi.hoisted(() => ({ screens: [] as HTMLElement[] }));
+vi.mock("../../../features/terminal/paneImage", () => ({
+  paneImage: async (_term: unknown, screen: HTMLElement) => {
+    shots.screens.push(screen);
+    return new Blob(["png"], { type: "image/png" });
+  },
+}));
 // The workspace shell, as `npm run tauri:overhaul` runs it.
 vi.mock("../../../lib/shell", () => ({ WORKSPACE_SHELL: true, readWorkspaceShell: () => true }));
 const m = vi.mocked(api, true);
@@ -231,6 +240,18 @@ beforeEach(() => {
     return { ...info, attach: 1, markSecret: "0f3c", blank: false };
   });
   m.terminalResize.mockResolvedValue(null);
+  shots.screens.length = 0;
+  useNotificationStore.getState().reset();
+  Object.assign(URL, { createObjectURL: vi.fn(() => "blob:shot"), revokeObjectURL: vi.fn() });
+  m.logCreate.mockImplementation(async (engagementId, input) => ({
+    ...input,
+    id: `shot${m.logCreate.mock.calls.length}`,
+    engagementId,
+    kind: "screenshot",
+    at: Date.now(),
+    titleEdited: false,
+    content: { ...input.content, attachmentId: "a1" },
+  }) as never);
   m.terminalWrite.mockResolvedValue(null);
   m.terminalClose.mockImplementation(async (sessionId) => {
     rust = rust.filter((s) => s.id !== sessionId);
@@ -490,12 +511,70 @@ describe("terminal panel (design spec §2.3)", () => {
     expect(localStorage.getItem(PANEL_HEIGHT_KEY)).toBe("200");
   });
 
-  it("Screenshot waits for v2: it is there, disabled", async () => {
+  it("Screenshot saves the focused pane as a screenshot entry on the Target host, and toasts it", async () => {
     const user = userEvent.setup();
     await mount("/e/e1/h/h1");
     await user.keyboard(toggleKey);
     await terminals();
-    expect(within(panel()!).getByRole("button", { name: "Screenshot pane" })).toBeDisabled();
+    await user.click(within(panel()!).getByRole("button", { name: "Screenshot pane" }));
+    await waitFor(() => expect(m.logCreate).toHaveBeenCalledTimes(1));
+    const [engagementId, input] = m.logCreate.mock.calls[0]!;
+    expect(engagementId).toBe("e1");
+    expect(input).toMatchObject({
+      title: "Screenshot",
+      hostIds: ["h1"],
+      content: { kind: "screenshot", caption: "", fileName: "198.51.100.21_info_shot.png" },
+      attachment: { mime: "image/png" },
+    });
+    expect(shots.screens[0]!.closest("#terminal-main-pane")).not.toBeNull();
+    await waitFor(() => expect(document.querySelector(".notice-toast")).toHaveTextContent("Screenshot saved to zzweb01"));
+  });
+
+  it("Screenshot takes the split pane while it has focus", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    await user.click(within(panel()!).getByRole("button", { name: "Split pane" }));
+    await user.click(screen.getByRole("menuitem", { name: "New terminal" }));
+    const split = await screen.findByRole("region", { name: /^Split pane/ });
+    await waitFor(() => expect(split.querySelector("textarea")).toHaveFocus());
+    await user.keyboard("{Meta>}{Shift>}s{/Shift}{/Meta}");
+    await waitFor(() => expect(m.logCreate).toHaveBeenCalledTimes(1));
+    expect(split.contains(shots.screens[0]!)).toBe(true);
+  });
+
+  it("⌘⇧S screenshots from the pane and from the page; with the panel hidden it does nothing", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    await user.keyboard("{Meta>}{Shift>}s{/Shift}{/Meta}");
+    await waitFor(() => expect(m.logCreate).toHaveBeenCalledTimes(1));
+    // The shell never sees it.
+    expect(h.terms[0]!.typed).toEqual([]);
+    act(() => screen.getByRole("button", { name: "Search hosts, notes and commands" }).focus());
+    await user.keyboard("{Meta>}{Shift>}s{/Shift}{/Meta}");
+    await waitFor(() => expect(m.logCreate).toHaveBeenCalledTimes(2));
+    act(() => useTerminalPanelStore.getState().hide());
+    await user.keyboard("{Meta>}{Shift>}s{/Shift}{/Meta}");
+    await act(async () => {});
+    expect(m.logCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it("⌘⇧S from the report editor's document never screenshots (RAV-147)", async () => {
+    await mount("/e/e1/h/h1");
+    act(() => useTerminalPanelStore.getState().show());
+    await terminals();
+    const editor = document.createElement("div");
+    editor.dataset.reportEditor = "";
+    editor.tabIndex = 0;
+    document.body.append(editor);
+    fireEvent.keyDown(editor, { key: "S", code: "KeyS", metaKey: true, shiftKey: true });
+    await act(async () => {});
+    expect(m.logCreate).not.toHaveBeenCalled();
+    editor.remove();
   });
 
   it("a session that can't open says so in the panel", async () => {

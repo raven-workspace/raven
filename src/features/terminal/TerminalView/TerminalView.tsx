@@ -18,6 +18,7 @@ import { reportError } from "../../../lib/lockSignal";
 import { RavenError } from "../../../types/errors";
 import { useFlash } from "../../../ui";
 import { TERMINAL_OPTIONS } from "../terminalOptions";
+import { paneImage } from "../paneImage";
 import { trackCaptureMarks } from "./captureMarks";
 import { trackBracketedPaste } from "../bracketedPaste";
 import { compareEmulatorsOn, watchEmulators } from "../../../engines/terminal/emulatorCompare";
@@ -45,6 +46,8 @@ export interface TerminalHandle {
    * later paste before it goes replaces it; once the session is found gone, nothing is pasted.
    */
   paste: (text: string, options?: { waitForShell?: boolean }) => void;
+  /** The pane as it looks now, as a PNG (Screenshot pane, design spec §2.3). Rejects while no terminal is drawn. */
+  screenshot: () => Promise<Blob>;
 }
 
 export interface TerminalViewProps {
@@ -182,6 +185,11 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       paste: (text, options) => {
         queuedPaste.current = { text, waitForShell: options?.waitForShell ?? false };
         flushPaste.current();
+      },
+      screenshot: () => {
+        const screen = screenRef.current;
+        const term = termRef.current?.term;
+        return term && screen ? paneImage(term, screen) : Promise.reject(new Error("This pane has no terminal to screenshot"));
       },
     }),
     [],

@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { OrderButton } from "../OrderButton/OrderButton";
 import { byOrder, useLogOrder } from "../useLogOrder";
-import { useParams, useSearchParams } from "react-router";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { LogKind } from "../../../types/log";
 import { EmptyState, Select, queryState } from "../../../ui/index";
 import { useHosts } from "../../hosts/queries";
@@ -9,6 +9,7 @@ import { KIND_LABELS } from "../kindLabels";
 import { LogDays } from "../LogDays/LogDays";
 import { LogEntryRow } from "../LogEntryRow/LogEntryRow";
 import { useLog } from "../queries";
+import type { EditArrival } from "../editInLog";
 import "./LogSection.scss";
 
 const KINDS: LogKind[] = ["command", "screenshot", "http", "note", "flag"];
@@ -36,6 +37,21 @@ export function LogSection() {
   const [kind, setKind] = useState("all");
   const [ranOn, setRanOn] = useState("all");
   const [order, setOrder] = useLogOrder("newest");
+  // A screenshot notice's Edit: the entry shows whatever the Kind and Ran on filters were, and its row opens with its
+  // edit open (a new key each time, so a row already on screen opens too). The state is cleared so back and forward
+  // don't repeat it.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const arrived = (location.state as EditArrival | null)?.editEntry;
+  const [edit, setEdit] = useState<{ id: string; key: string } | null>(null);
+  if (arrived && edit?.key !== location.key) {
+    setEdit({ id: arrived, key: location.key });
+    setKind("all");
+    setRanOn("all");
+  }
+  useEffect(() => {
+    if (arrived) void navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+  }, [arrived, location.pathname, location.search, navigate]);
 
   const entries = log.data ?? [];
   const state = queryState([log], "the log");
@@ -70,7 +86,16 @@ export function LogSection() {
         </div>
         <OrderButton className="log-section__order" order={order} onChange={setOrder} />
       </div>
-      <LogDays entries={shown} row={(e) => <LogEntryRow key={e.id} entry={e} hosts={hosts} />} />
+      <LogDays
+        entries={shown}
+        row={(e) =>
+          e.id === edit?.id ? (
+            <LogEntryRow key={`${e.id}:${edit.key}`} entry={e} hosts={hosts} editOnArrival />
+          ) : (
+            <LogEntryRow key={e.id} entry={e} hosts={hosts} />
+          )
+        }
+      />
       {shown.length === 0 && log.isSuccess && <p className="log-section__none">No entries match these filters.</p>}
     </section>
   );

@@ -275,7 +275,7 @@ export const SHORTCUTS = {
   /** Closes the terminal panel's split pane (design §2.3, §3.1). ⇧ already: Ctrl+Alt+W on Linux. */
   closeSplitPane: shortcut("⌘⇧W"),
   /**
-   * Screenshots the focused terminal pane (design §3.1; v2). ⇧ already: Ctrl+Alt+S on Linux. Never from the report
+   * Screenshots the focused terminal pane (design §2.3, §3.1). ⇧ already: Ctrl+Alt+S on Linux. Never from the report
    * editor, where ⌘⇧S is strikethrough (RAV-147).
    */
   screenshotPane: shortcut("⌘⇧S", undefined, "outsideReportEditor"),

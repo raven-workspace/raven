@@ -17,10 +17,12 @@ import { TabMarker } from "../../../ui/TabMarker";
 import { setCaptureOn, setClearTerminalOnLock } from "../../capture/terminalCapture";
 import { useEngagement } from "../../engagements/queries";
 import { useHosts } from "../../hosts/queries";
+import { useLog } from "../../log/queries";
 import { useTargetStore } from "../../workspace/useTargetStore";
 import { ResizeEdge } from "../ResizeEdge/ResizeEdge";
 import { SplitMenu } from "../SplitMenu/SplitMenu";
 import { SplitPane } from "../SplitPane/SplitPane";
+import { screenshotPane } from "../screenshotPane";
 import { TerminalView, type TerminalHandle } from "../TerminalView/TerminalView";
 import { SPLIT_PANE_ID, TERMINAL_PANEL_ID, useEngagementSessions, useTerminalPanelStore } from "../useTerminalPanelStore";
 import "./TerminalPanel.scss";
@@ -41,11 +43,16 @@ const openTerminal = (engagementId: string) => useTerminalPanelStore.getState().
  * The panel's keys (design spec §3.1, §3.2), from anywhere in the engagement but a dialog. ^` from the page shows the
  * panel and focuses its pane; from the pane it hides the panel and gives focus back. ^⇧` opens a session pinned to the
  * Target, and ^⇧M maximizes the panel over the editor and restores it. ⌘⇧C turns Capture to engagement on and off,
- * shown or hidden, and ⌘⇧W closes the split pane while there is one. All five reach Raven from inside a pane too:
- * TerminalView lets ^`, ^⇧` and ^⇧M through though they have no ⌘ (design spec §3.2, RAV-134), and ⌘⇧C and ⌘⇧W as
- * Raven's chords.
+ * shown or hidden, ⌘⇧S screenshots the focused pane while the panel shows (from anywhere but the report editor), and
+ * ⌘⇧W closes the split pane while there is one. All six reach Raven from inside a pane too: TerminalView lets ^`, ^⇧`
+ * and ^⇧M through though they have no ⌘ (design spec §3.2, RAV-134), and ⌘⇧C, ⌘⇧S and ⌘⇧W as Raven's chords.
  */
-function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElement | null>, toggleCapture: () => void) {
+function usePanelKeys(
+  engagementId: string,
+  panelRef: React.RefObject<HTMLElement | null>,
+  toggleCapture: () => void,
+  screenshot: () => void,
+) {
   useKeydown((e) => {
     if (e.defaultPrevented || isDialogOpen()) return;
     const panel = useTerminalPanelStore.getState();
@@ -65,6 +72,10 @@ function usePanelKeys(engagementId: string, panelRef: React.RefObject<HTMLElemen
     } else if (matches(SHORTCUTS.captureToEngagement, e)) {
       e.preventDefault();
       toggleCapture();
+    } else if (matches(SHORTCUTS.screenshotPane, e) && panel.shown) {
+      // Never from the report editor, where ⌘⇧S is strikethrough: `matches` holds it to its focus scope (RAV-147).
+      e.preventDefault();
+      screenshot();
     } else if (matches(SHORTCUTS.closeSplitPane, e) && panel.shown && panel.byEngagement[engagementId]?.split) {
       e.preventDefault();
       panel.closeSplit(engagementId);
@@ -125,7 +136,7 @@ function useEngagementToggle(
  * hiding with focus inside gives focus back to what had it before the pane. Capture to engagement and Clear history on
  * lock show and change the engagement's own settings. Split pane shows another session beside the main pane (`SplitPane`); the pane that
  * last had focus is the store's `focused`, which ^` focuses and Screenshot and Send to terminal act on. Screenshot
- * waits for v2: it is in place, disabled.
+ * (the Camera, or ⌘⇧S) saves that pane as a screenshot log entry on the Target host (`screenshotPane`).
  */
 export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const shown = useTerminalPanelStore((s) => s.shown);
@@ -144,8 +155,22 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
   // What had focus before it moved into the panel, to give it back when the panel hides.
   const returnTo = useRef<HTMLElement | null>(null);
 
+  const qc = useQueryClient();
+  const hosts = useHosts(engagementId, shown).data;
+  // A screenshot's file name reads the log, as a pasted one's does.
+  const log = useLog(engagementId, shown).data;
+  // The focused pane, as it looks now, saved on the Target host. Nothing while no session is drawn.
+  const screenshot = () => {
+    const { split: splitId, focused: which } = useTerminalPanelStore.getState().byEngagement[engagementId] ?? {};
+    const pane = (which === "split" && splitId ? splitViewRef : viewRef).current;
+    if (!pane) return;
+    const id = targetOf(engagementId);
+    const target = id ? { id, host: hosts?.find((h) => h.id === id) ?? null } : null;
+    screenshotPane(qc, engagementId, pane, target, log ?? []).catch(reportError);
+  };
+
   const returnFocus = useTerminalPanelStore((s) => s.returnFocus);
-  usePanelKeys(engagementId, panelRef, toggleCapture);
+  usePanelKeys(engagementId, panelRef, toggleCapture, screenshot);
 
   // Hidden with focus inside (^`, Hide, the rail, the last tab closing): focus goes back to what had it before the
   // pane, or else the editor tab in view. After the commit that hid the panel, so a maximized panel's editor is back in
@@ -221,7 +246,6 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const current = sessions.find((s) => s.id === selected) ?? null;
   const splitSession = sessions.find((s) => s.id === split) ?? null;
   const target = useTargetStore((s) => s.byEngagement[engagementId] ?? null);
-  const hosts = useHosts(engagementId, shown).data;
   const targetName = hosts?.find((h) => h.id === target)?.name ?? null;
   const mismatch =
     current && targetName !== null && pinMismatch(current, target) ? { pinned: sessionLabel(current), target: targetName } : null;
@@ -305,7 +329,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
             <Toggle on={clearOnLock.on ?? false} onChange={clearOnLock.toggle} disabled={clearOnLock.on === null}>
               Clear history on lock
             </Toggle>
-            <IconButton icon={Camera} label="Screenshot pane" shortcut={SHORTCUTS.screenshotPane} disabled />
+            <IconButton icon={Camera} label="Screenshot pane" shortcut={SHORTCUTS.screenshotPane} disabled={!current} onClick={screenshot} />
             <SplitMenu
               sessions={sessions}
               selected={selected}

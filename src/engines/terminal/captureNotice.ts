@@ -22,3 +22,14 @@ export function noticeText(
   const where = filed.hostIds.length === 0 ? "the engagement log" : names.length > 0 ? names.join(", ") : null;
   return where ? `Captured to ${where}` : "Captured";
 }
+
+/**
+ * What a pane screenshot's notice says (design spec §2.3): "Screenshot saved to forge", naming its hosts by the short
+ * names `hostNames` holds, or the engagement's log when it went on none. Until the hosts load, and for a host since
+ * deleted, it names no place.
+ */
+export function screenshotNoticeText(hostIds: readonly string[], hostNames: ReadonlyMap<string, string> | null): string {
+  const names = hostIds.map((id) => hostNames?.get(id)).filter((n): n is string => !!n);
+  const where = hostIds.length === 0 ? "the engagement log" : names.length > 0 ? names.join(", ") : null;
+  return where ? `Screenshot saved to ${where}` : "Screenshot saved";
+}
