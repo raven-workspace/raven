@@ -22,7 +22,7 @@ pub fn ad_effective_sql(alias: &str) -> String {
 fn cols() -> String {
     format!(
         "id, engagement_id, name, ip, os, board_column, board_manual, access, created_at, updated_at, dual_homed, \
-         board_derived, access_reviewed_at, ad_set, {}",
+         board_derived, access_reviewed_at, ad_set, {}, segment",
         ad_effective_sql("hosts")
     )
 }
@@ -49,6 +49,8 @@ pub struct Host {
     pub ad_set: Option<bool>,
     /// Whether the host counts as part of the AD set: `ad_set` if set, else open services on 88 and 389.
     pub ad_set_effective: bool,
+    /// A network segment set on this host alone (`public`, `dmz` or `internal`); null follows its subnet.
+    pub segment: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -130,6 +132,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Host> {
         access_reviewed_at: r.get(12)?,
         ad_set: r.get::<_, Option<i64>>(13)?.map(|v| v != 0),
         ad_set_effective: r.get::<_, i64>(14)? != 0,
+        segment: r.get(15)?,
     })
 }
 
@@ -247,6 +250,16 @@ pub fn sync_board(conn: &Connection, id: &str, derived: &str) -> AppResult<Host>
         "UPDATE hosts SET board_column=?2, board_manual=0, board_derived=?2, updated_at=?3 WHERE id=?1",
         params![id, derived, now_ms()],
     )?;
+    get(conn, id)
+}
+
+/// Sets a host's own network segment (design spec §5.2), or clears it (`None`) so the host follows its subnet.
+pub fn set_segment(conn: &Connection, id: &str, segment: Option<&str>) -> AppResult<Host> {
+    let segment = crate::network::clean_segment(segment)?;
+    let n = conn.execute("UPDATE hosts SET segment=?2, updated_at=?3 WHERE id=?1", params![id, segment, now_ms()])?;
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
     get(conn, id)
 }
 

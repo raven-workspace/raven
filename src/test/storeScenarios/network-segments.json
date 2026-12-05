@@ -1,0 +1,26 @@
+{
+  "name": "A subnet keeps a segment and a name, cleared together; a host keeps a segment of its own; both go with the engagement",
+  "steps": [
+    { "do": "engagementCreate", "args": [{ "name": "Segment drill", "kind": "client", "client": "Example Co" }], "as": "eng" },
+    { "do": "hostCreate", "args": ["$eng", { "name": "edge01", "ip": "192.0.2.10" }], "as": "edge", "expect": { "segment": null } },
+    { "do": "subnetSet", "args": ["$eng", "198.51.100.0/24", { "segment": "internal", "name": " Servers " }], "expect": { "cidr": "198.51.100.0/24", "segment": "internal", "name": "Servers" } },
+    { "do": "subnetSet", "args": ["$eng", "203.0.113.0/24", { "segment": "dmz", "name": null }] },
+    { "do": "subnetSet", "args": ["$eng", "198.51.100.0/24", { "segment": null, "name": "Servers" }], "expect": { "segment": null, "name": "Servers" } },
+    {
+      "do": "subnetsList", "args": ["$eng"], "ordered": true,
+      "expect": [{ "cidr": "198.51.100.0/24", "segment": null, "name": "Servers" }, { "cidr": "203.0.113.0/24", "segment": "dmz", "name": null }]
+    },
+    { "do": "subnetSet", "args": ["$eng", "198.51.100.0/24", { "segment": "", "name": "  " }], "expect": null },
+    { "do": "subnetsList", "args": ["$eng"], "expect": [{ "cidr": "203.0.113.0/24", "segment": "dmz" }] },
+    { "do": "subnetSet", "args": ["$eng", "203.0.113.0/24", { "segment": "guest", "name": null }], "error": { "code": "validation", "field": "segment" } },
+    { "do": "subnetSet", "args": ["$eng", "203.0.113.7", { "segment": "dmz", "name": null }], "error": { "code": "validation", "field": "cidr" } },
+    { "do": "subnetSet", "args": ["no-such-engagement", "203.0.113.0/24", { "segment": "dmz", "name": null }], "error": { "code": "not_found" } },
+    { "do": "hostSetSegment", "args": ["$edge", "dmz"], "expect": { "id": "$edge", "segment": "dmz" } },
+    { "do": "hostsList", "args": ["$eng"], "expect": [{ "id": "$edge", "segment": "dmz" }] },
+    { "do": "hostSetSegment", "args": ["$edge", "edge"], "error": { "code": "validation", "field": "segment" } },
+    { "do": "hostSetSegment", "args": ["$edge", null], "expect": { "segment": null } },
+    { "do": "hostSetSegment", "args": ["no-such-host", "dmz"], "error": { "code": "not_found" } },
+    { "do": "engagementDelete", "args": ["$eng"] },
+    { "do": "subnetsList", "args": ["$eng"], "expect": [] }
+  ]
+}

@@ -49,7 +49,7 @@ import type {
 } from "../types/credentials";
 import type { PayloadBuild } from "../types/payloadBuild";
 import type { ExportInput, ExportResult, Report, ReportNode, ReportPatch, ReportSection, SectionInput } from "../types/report";
-import type { Hop, HopInput, InterfaceDismissal, Tunnel, TunnelInput } from "../types/network";
+import type { Hop, HopInput, InterfaceDismissal, Segment, Subnet, SubnetInput, Tunnel, TunnelInput } from "../types/network";
 import type { Host, HostInput, BoardColumn } from "../types/host";
 import type {
   CloseOutPlan,
@@ -167,6 +167,8 @@ export const api = {
   hostMove: (id: string, column: BoardColumn) => call<Host>("host_move", { id, column }),
   hostSyncBoard: (hostId: string, derived: BoardColumn) =>
     call<Host>("host_sync_board", { hostId, derived }),
+  /** Sets a host's own network segment; null clears it, so the host follows its subnet. */
+  hostSetSegment: (hostId: string, segment: Segment | null) => call<Host>("host_set_segment", { hostId, segment }),
   hostDelete: (id: string) => call<null>("host_delete", { id }),
 
   servicesList: (hostId: string) => call<Service[]>("services_list", { hostId }),
@@ -240,6 +242,10 @@ export const api = {
     call<InterfaceDismissal[]>("interface_dismissals_list", { engagementId }),
   interfaceDismiss: (engagementId: string, hostId: string, subnet: string) =>
     call<null>("interface_dismiss", { engagementId, hostId, subnet }),
+  subnetsList: (engagementId: string) => call<Subnet[]>("subnets_list", { engagementId }),
+  /** Sets a subnet's segment and name; with neither, its row goes and null comes back. */
+  subnetSet: (engagementId: string, cidr: string, input: SubnetInput) =>
+    call<Subnet | null>("subnet_set", { engagementId, cidr, input }),
   hopsList: (engagementId: string) => call<Hop[]>("hops_list", { engagementId }),
   hopCreate: (engagementId: string, input: HopInput) =>
     call<Hop>("hop_create", { engagementId, input }),

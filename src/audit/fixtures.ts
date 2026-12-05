@@ -12,7 +12,7 @@ import type { FailedAttempt, Finding, FindingFile } from "../types/findings";
 import type { Host } from "../types/host";
 import type { Attachment, Extraction, LogEntry } from "../types/log";
 import type { HostIdentity, PrivescVector } from "../types/hostFacts";
-import type { Hop, InterfaceDismissal, Tunnel } from "../types/network";
+import type { Hop, InterfaceDismissal, Subnet, Tunnel } from "../types/network";
 import type { Note, RuledOut } from "../types/notes";
 import type { Service } from "../types/service";
 import type { Settings } from "../types/settings";
@@ -58,6 +58,7 @@ export interface AuditFixtures {
   tunnels: Tunnel[];
   hops: Hop[];
   interfaceDismissals: InterfaceDismissal[];
+  subnets: Subnet[];
   credentials: Credential[];
   usernames: Username[];
   credAttempts: CredAttempt[];
@@ -609,7 +610,7 @@ const settings: Settings = {
 export const FIXTURES: AuditFixtures = {
   engagements, hosts, services: [...services, ...exam.services, ...xfer.services, ...garnet.services], log, attachments,
   checklist: [...checklist, ...exam.checklist, ...xfer.checklist],
-  notes: [...notes, ...exam.notes], ruledOut: [...ruledOut, ...exam.ruledOut], hostIdentity, vectors, tunnels, interfaceDismissals,
+  notes: [...notes, ...exam.notes], ruledOut: [...ruledOut, ...exam.ruledOut], hostIdentity, vectors, tunnels, interfaceDismissals, subnets: [],
   hops: [...hops, ...exam.hops], credentials: [...credentials, ...exam.credentials, ...xfer.credentials, ...garnet.credentials],
   usernames: [...usernames, ...exam.usernames, ...xfer.usernames, ...garnet.usernames], credAttempts: [...credAttempts, ...xfer.credAttempts],
   triedPairs: [...triedPairs, ...xfer.triedPairs], payloadBuilds, reports: exam.reports, reportSections: exam.reportSections, extractions,
@@ -621,7 +622,7 @@ export const FIXTURES: AuditFixtures = {
 /** A store with nothing in it but Settings: what store scenarios and fake-backed UI tests start from. */
 export const EMPTY_FIXTURES: AuditFixtures = {
   engagements: [], hosts: [], services: [], log: [], attachments: [], checklist: [], notes: [], ruledOut: [], hostIdentity: [],
-  vectors: [], tunnels: [], hops: [], interfaceDismissals: [], credentials: [], usernames: [], credAttempts: [], triedPairs: [],
+  vectors: [], tunnels: [], hops: [], interfaceDismissals: [], subnets: [], credentials: [], usernames: [], credAttempts: [], triedPairs: [],
   payloadBuilds: [], reports: [], reportSections: [], extractions: [], accessGrants: [], findings: [], findingFiles: [],
   failedAttempts: [], cleanup: [], backups: [], settings,
 };
