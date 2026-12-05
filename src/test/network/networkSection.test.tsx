@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,9 @@ import { makeQueryClient } from "../../lib/queryClient";
 import type { Engagement } from "../../types/engagement";
 import type { Host } from "../../types/host";
 import type { Hop, Subnet, Tunnel } from "../../types/network";
+import { useMapViewStore } from "../../features/network/useMapViewStore";
+import { SHORTCUTS } from "../../lib/shortcuts";
+import { usePageShortcutsStore } from "../../ui/pageShortcuts";
 
 vi.mock("../../lib/api");
 const m = vi.mocked(api, true);
@@ -54,6 +57,7 @@ function mount({ hosts = [WEB, DB, FILES], hops = [hop("p1", null, "h1", "creds"
 
 beforeEach(() => {
   localStorage.clear();
+  useMapViewStore.setState({ byEngagement: {} });
   vi.resetAllMocks();
   m.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
   m.settingsGet.mockResolvedValue({ autoLockMinutes: 30, backupRetention: 14, machines: ["Kali (VM)"], attackerIp: "192.0.2.9", listenerPort: "4444", kaliUser: "kali", windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: false, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [] });
@@ -394,8 +398,8 @@ describe("Network section: segment suggestions (design spec §5.2)", () => {
     await within(s).findByRole("region", { name: "Internal network" });
     const why = s.querySelector<HTMLElement>(".map-zone__why")!;
     expect(why).toHaveAttribute("tabindex", "0");
-    // Tab from the control just before it, the chip being no stop.
-    within(s).getByRole("button", { name: "Actions for 10.10.10.0/24" }).focus();
+    // Tab from the map itself, the chip being no stop.
+    within(s).getByRole("group", { name: "Network map" }).focus();
     for (let i = 0; i < 50 && document.activeElement !== why; i++) await user.tab();
     expect(why).toHaveFocus();
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Evidence: no host here answers from Kali/);
@@ -447,3 +451,226 @@ describe("Network section: segment suggestions (design spec §5.2)", () => {
 function DISMISSED_NONE(cidr: string, name: string): Subnet {
   return { engagementId: "e1", cidr, segment: null, name, updatedAt: 1 };
 }
+
+describe("Network section: pan and zoom (design spec §5.2)", () => {
+  const world = (s: HTMLElement) => s.querySelector<HTMLElement>(".network-map__world")!.style.transform;
+  const level = (s: HTMLElement) => within(within(s).getByRole("toolbar", { name: "Zoom" })).getByRole("button", { name: /^Zoom to 100%/ });
+
+  it("the zoom overlay: Zoom out, the level (100%), Zoom in, Zoom to fit", async () => {
+    const user = userEvent.setup();
+    mount();
+    const s = await section();
+    const zoom = await within(s).findByRole("toolbar", { name: "Zoom" });
+    expect(within(zoom).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Zoom out", "Zoom to 100% (now 100%)", "Zoom in", "Zoom to fit",
+    ]);
+    await user.click(within(zoom).getByRole("button", { name: "Zoom in" }));
+    expect(level(s)).toHaveTextContent("125%");
+    await user.click(within(zoom).getByRole("button", { name: "Zoom in" }));
+    expect(level(s)).toHaveTextContent("150%");
+    await user.click(level(s));
+    expect(level(s)).toHaveTextContent("100%");
+    await user.click(within(zoom).getByRole("button", { name: "Zoom out" }));
+    expect(level(s)).toHaveTextContent("80%");
+  });
+
+  it("the keys step the zoom, set 100%, and are listed in the Shortcuts popover's page group", async () => {
+    const user = userEvent.setup();
+    mount();
+    const s = await section();
+    await within(s).findByRole("toolbar", { name: "Zoom" });
+    await user.keyboard("{Meta>}={/Meta}");
+    expect(level(s)).toHaveTextContent("125%");
+    await user.keyboard("{Meta>}-{/Meta}{Meta>}-{/Meta}");
+    expect(level(s)).toHaveTextContent("80%");
+    await user.keyboard("{Meta>}0{/Meta}");
+    expect(level(s)).toHaveTextContent("100%");
+    // The page group of the Shortcuts popover.
+    expect(usePageShortcutsStore.getState().page).toMatchObject({
+      title: "Network",
+      hints: expect.arrayContaining([expect.objectContaining({ keys: SHORTCUTS.zoomIn }), expect.objectContaining({ keys: SHORTCUTS.zoomToFit })]),
+    });
+  });
+
+  it("⇧1 fits, never past 100%", async () => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 1200, bottom: 800, width: 1200, height: 800, toJSON: () => ({}) });
+    try {
+      const user = userEvent.setup();
+      mount();
+      const s = await section();
+      await within(s).findByRole("toolbar", { name: "Zoom" });
+      const fitted = level(s).textContent;
+      expect(parseInt(fitted!)).toBeLessThanOrEqual(100);
+      await user.click(within(s).getByRole("button", { name: "Zoom in" }));
+      expect(level(s).textContent).not.toBe(fitted);
+      fireEvent.keyDown(document.body, { key: "!", code: "Digit1", shiftKey: true });
+      expect(level(s)).toHaveTextContent(fitted!);
+      await user.click(within(s).getByRole("button", { name: "Zoom in" }));
+      await user.click(within(s).getByRole("button", { name: "Zoom to fit" }));
+      expect(level(s)).toHaveTextContent(fitted!);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it("⇧1 and ⌘0 never fire from a text field", async () => {
+    const user = userEvent.setup();
+    mount();
+    const s = await section();
+    await user.click(await within(s).findByRole("button", { name: "Zoom in" }));
+    await user.click(within(s).getByRole("button", { name: "Actions for 10.10.10.0/24" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const field = within(s).getByRole("textbox", { name: "Name for 10.10.10.0/24" });
+    fireEvent.keyDown(field, { key: "!", code: "Digit1", shiftKey: true });
+    await user.keyboard("{Meta>}0{/Meta}");
+    expect(level(s)).toHaveTextContent("125%");
+  });
+
+  it("the wheel pans, ⇧ + wheel sideways, and Ctrl + wheel (a pinch) zooms", async () => {
+    mount();
+    const s = await section();
+    await within(s).findByRole("group", { name: "Network map" });
+    fireEvent.wheel(s, { deltaX: 10, deltaY: 30 });
+    expect(world(s)).toBe("translate(-10px, -30px) scale(1)");
+    fireEvent.wheel(s, { deltaY: 20, shiftKey: true });
+    expect(world(s)).toBe("translate(-30px, -30px) scale(1)");
+    fireEvent.wheel(s, { deltaY: -20, ctrlKey: true });
+    expect(level(s)).toHaveTextContent("122%");
+  });
+
+  it("with the map focused, the arrow keys pan 48px", async () => {
+    const user = userEvent.setup();
+    mount();
+    const s = await section();
+    const map = await within(s).findByRole("group", { name: "Network map" });
+    map.focus();
+    await user.keyboard("{ArrowLeft}{ArrowUp}{ArrowUp}");
+    expect(world(s)).toBe("translate(48px, 96px) scale(1)");
+    await user.keyboard("{ArrowRight}");
+    expect(world(s)).toBe("translate(0px, 96px) scale(1)");
+  });
+
+  it("dragging empty map pans; a drag that starts on a node does not", async () => {
+    mount();
+    const s = await section();
+    const map = await within(s).findByRole("group", { name: "Network map" });
+    fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(map, { pointerId: 1, clientX: 140, clientY: 90 });
+    fireEvent.pointerUp(map, { pointerId: 1, clientX: 140, clientY: 90 });
+    expect(world(s)).toBe("translate(40px, -10px) scale(1)");
+    const web = within(map).getByRole("link", { name: "WEB01" });
+    fireEvent.pointerDown(web, { button: 0, pointerId: 2, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(map, { pointerId: 2, clientX: 200, clientY: 200 });
+    expect(world(s)).toBe("translate(40px, -10px) scale(1)");
+  });
+
+  it("pressing empty map focuses it, so the arrow keys pan straight away", async () => {
+    const user = userEvent.setup();
+    mount();
+    const s = await section();
+    const map = await within(s).findByRole("group", { name: "Network map" });
+    fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(map, { pointerId: 1, clientX: 10, clientY: 10 });
+    expect(map).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(world(s)).toBe("translate(48px, 0px) scale(1)");
+  });
+
+  it("Space over the map stays a focused button's: it activates, and no drag starts", async () => {
+    const user = userEvent.setup();
+    mount();
+    const s = await section();
+    const map = await within(s).findByRole("group", { name: "Network map" });
+    fireEvent.pointerEnter(map);
+    within(s).getByRole("button", { name: "Zoom in" }).focus();
+    await user.keyboard(" ");
+    expect(level(s)).toHaveTextContent("125%");
+    expect(map).not.toHaveAttribute("data-space");
+    // With focus on the map, Space is the pan key.
+    map.focus();
+    await user.keyboard("[Space>]");
+    expect(map).toHaveAttribute("data-space");
+    await user.keyboard("[/Space]");
+    expect(map).not.toHaveAttribute("data-space");
+  });
+
+  it("a pinch never zooms the map behind a dialog", async () => {
+    const user = userEvent.setup();
+    mount();
+    const s = await section();
+    await within(s).findByRole("group", { name: "Network map" });
+    const pinch = (scale: number) => {
+      const e = new Event("gesturechange", { cancelable: true });
+      Object.assign(e, { scale, clientX: 0, clientY: 0 });
+      act(() => {
+        s.dispatchEvent(e);
+      });
+      return e;
+    };
+    s.dispatchEvent(new Event("gesturestart", { cancelable: true }));
+    expect(pinch(1.5).defaultPrevented).toBe(true);
+    expect(level(s)).toHaveTextContent("150%");
+    await user.click(within(s).getByRole("button", { name: "Add hop" }));
+    await screen.findByRole("dialog", { name: "Add hop" });
+    s.dispatchEvent(new Event("gesturestart", { cancelable: true }));
+    expect(pinch(0.5).defaultPrevented).toBe(true);
+    // The modal hides the toolbar from the accessibility tree.
+    expect(s.querySelector(".network-map__level")).toHaveTextContent("150%");
+  });
+
+  it("a link in centres the host's node once it is measured, and keeps that view", async () => {
+    // A pane and a ResizeObserver that report sizes when the test says so.
+    const observers: { cb: ResizeObserverCallback; els: Set<Element> }[] = [];
+    const report = (el: Element, entries: ResizeObserverEntry[]) => observers.find((o) => o.els.has(el))!.cb(entries, {} as ResizeObserver);
+    const RO = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      els = new Set<Element>();
+      constructor(cb: ResizeObserverCallback) {
+        observers.push({ cb, els: this.els });
+      }
+      observe(el: Element) {
+        this.els.add(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800, toJSON: () => ({}) });
+    try {
+      mount({ entry: { pathname: "/e/e1/s/network", state: { hostId: "h2" } } });
+      const s = await section();
+      const db = nodeOf(await within(s).findByRole("link", { name: "DB01" }));
+      // The map is drawn, but DB01 isn't measured yet: nothing is centred or kept.
+      expect(useMapViewStore.getState().byEngagement.e1).toBeUndefined();
+      Object.defineProperty(db, "offsetHeight", { configurable: true, value: 100 });
+      act(() => report(db, [{ target: db, contentRect: { width: 256, height: 100 } } as unknown as ResizeObserverEntry]));
+      await vi.waitFor(() => expect(useMapViewStore.getState().byEngagement.e1).toBeDefined());
+      // The node's middle, not its top edge, sits at the pane's centre.
+      const v = useMapViewStore.getState().byEngagement.e1!;
+      const left = parseFloat(db.style.left);
+      const top = parseFloat(db.style.top);
+      expect(v.x + (left + 128) * v.scale).toBeCloseTo(500, 0);
+      expect(v.y + (top + 50) * v.scale).toBeCloseTo(400, 0);
+    } finally {
+      rect.mockRestore();
+      globalThis.ResizeObserver = RO;
+    }
+  });
+
+  it("the view is kept per engagement", async () => {
+    const user = userEvent.setup();
+    const first = mount();
+    const s = await section();
+    await user.click(await within(s).findByRole("button", { name: "Zoom in" }));
+    first.unmount();
+    mount();
+    expect(level(await section())).toHaveTextContent("125%");
+    expect(JSON.parse(localStorage.getItem("raven.network.view")!).state.byEngagement.e1.scale).toBe(1.25);
+  });
+
+  it("with no hosts there is nothing to zoom: no overlay", async () => {
+    mount({ hosts: [], hops: [], tunnels: [] });
+    const s = await section();
+    await within(s).findByText("Your first foothold records your first hop.");
+    expect(within(s).queryByRole("toolbar", { name: "Zoom" })).not.toBeInTheDocument();
+  });
+});

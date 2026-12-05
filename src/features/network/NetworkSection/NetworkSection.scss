@@ -1,8 +1,8 @@
 @use "@/styles/abstracts/index" as *;
 
 // The network map (design §5.2): the whole editor area, flush to the terminal and the frame. The world (zones, edges,
-// nodes) moves under three overlays that stay put: the top bar and the legend. `--grid-step`, `--grid-x` and
-// `--grid-y` (set inline) keep the dot grid in step with the world's scale and offset.
+// nodes) pans and zooms under three overlays that stay put: the top bar, the legend and the zoom. `--grid-step`,
+// `--grid-x` and `--grid-y` (set inline) keep the dot grid in step with the world's scale and offset.
 @layer features {
   .network-map {
     position: relative;
@@ -14,6 +14,47 @@
     background-image: radial-gradient(circle, var(--map-dot) 1px, transparent 1.25px);
     background-size: var(--grid-step, 24px) var(--grid-step, 24px);
     background-position: var(--grid-x, 0) var(--grid-y, 0);
+  }
+
+  // The map under the overlays: grab to pan; Space held makes everything on it a handle.
+  .network-map__viewport {
+    position: absolute;
+    inset: 0;
+    cursor: grab;
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    &[data-space] * {
+      cursor: grab;
+    }
+
+    &[data-panning],
+    &[data-panning] * {
+      cursor: grabbing;
+    }
+  }
+
+  // A zoom change from the buttons, the keys or fit eases over 150ms, the grid with it; a drag, a wheel or a pinch
+  // follows the hand. None with reduced motion.
+  .network-map[data-easing] {
+    transition-property: background-size, background-position;
+    transition-timing-function: var(--ease-standard);
+    transition-duration: var(--duration-turn);
+
+    .network-map__world {
+      transition-property: transform;
+      transition-timing-function: var(--ease-standard);
+      transition-duration: var(--duration-turn);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      &,
+      .network-map__world {
+        transition-property: none;
+      }
+    }
   }
 
   .network-map__world {
@@ -123,6 +164,53 @@
     grid-auto-flow: column;
     align-items: center;
     gap: var(--space-sm);
+  }
+
+  // Bottom right, 16 in: the legend's panel, padding 3, items 2 apart. Zoom out, the level, Zoom in, a divider, fit.
+  .network-map__zoom {
+    position: absolute;
+    right: var(--space-lg);
+    bottom: var(--space-lg);
+    display: grid;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background-color: var(--surface);
+  }
+
+  // The zoom level: the ghost Button (sm, 28 tall) drawn borderless on the panel, in code --fg-2, 48 wide; a click is
+  // 100%. This layer wins over the Button's, so hover restates its --surface-hi and --fg, without the border.
+  .network-map__level {
+    min-width: 48px;
+    padding-inline: var(--space-xs);
+    border-color: transparent;
+    background-color: transparent;
+    @include type(code);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-2);
+
+    @media (hover: hover) {
+      &:enabled:hover {
+        border-color: transparent;
+        background-color: var(--surface-hi);
+        color: var(--fg);
+      }
+    }
+  }
+
+  // 16 tall, 4 each side.
+  .network-map__zoom-rule {
+    width: 1px;
+    height: var(--space-lg);
+    margin: 0 var(--space-xs);
+    background-color: var(--line-2);
+  }
+
+  .network-map__fit {
+    color: var(--muted);
   }
 
   // Before the segments: a 1px divider, 16 tall.

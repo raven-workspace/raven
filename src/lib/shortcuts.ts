@@ -14,6 +14,9 @@
  * and applies only with focus in the report editor's document, the other with `focus: "outsideReportEditor"` and
  * never fires from there.
  * ⌘⇧S is the one such key: strikethrough in the editor, Screenshot pane everywhere else.
+ *
+ * A shortcut defined with `focus: "outsideTerminal"` never fires from a terminal pane and is never routed past the
+ * shell: the network map's zoom keys, whose Linux pane chords would take readline's Ctrl+_ and the shell's "!".
  */
 
 export type Os = "mac" | "linux";
@@ -21,8 +24,9 @@ export type Os = "mac" | "linux";
 /** Where focus is: anywhere in the app, or inside a terminal pane (whose keys RAV-88 routes). */
 export type KeyScope = "app" | "terminal";
 
-/** Where focus must be for a shortcut to apply: only in the report editor, or anywhere but it. Unset is anywhere. */
-export type FocusScope = "reportEditor" | "outsideReportEditor";
+/** Where focus must be for a shortcut to apply: only in the report editor, anywhere but it, or anywhere but a terminal
+ *  pane. Unset is anywhere. */
+export type FocusScope = "reportEditor" | "outsideReportEditor" | "outsideTerminal";
 
 /** One key with its modifiers. `meta` is ⌘ (macOS only); `ctrl` is Control on both. */
 export interface Chord {
@@ -145,7 +149,8 @@ export function keyLabel(keys: Keys, os: Os = current, scope: KeyScope = "app"):
 
 const isShortcutList = (keys: Keys): keys is readonly Shortcut[] => Array.isArray(keys);
 
-const ARIA_KEY_NAMES: Record<string, string> = { "↵": "Enter", "⇥": "Tab", "↑": "ArrowUp", "↓": "ArrowDown", "←": "ArrowLeft", "→": "ArrowRight", Esc: "Escape" };
+/** "−" is drawn as the minus sign (⌘−, as macOS menus draw it) and pressed as "-". */
+const ARIA_KEY_NAMES: Record<string, string> = { "−": "-", "↵": "Enter", "⇥": "Tab", "↑": "ArrowUp", "↓": "ArrowDown", "←": "ArrowLeft", "→": "ArrowRight", Esc: "Escape" };
 
 /** The `aria-keyshortcuts` value: "Meta+K" on macOS, "Control+K" on Linux. */
 export function ariaKeys(keys: Keys, os: Os = current): string {
@@ -178,6 +183,7 @@ const CODES: Record<string, string> = {
   "'": "Quote",
   "-": "Minus",
   "=": "Equal",
+  "−": "Minus",
 };
 
 function codeOf(key: string): string | undefined {
@@ -205,6 +211,7 @@ export function isReportEditorTarget(target: EventTarget | null | undefined): bo
 /** Whether `e` came from where this shortcut applies (its `focus`). */
 export function inFocusScope(sc: Shortcut, e: KeyEventLike): boolean {
   if (sc.focus === undefined) return true;
+  if (sc.focus === "outsideTerminal") return !isTerminalTarget(e.target);
   return isReportEditorTarget(e.target) === (sc.focus === "reportEditor");
 }
 
@@ -213,7 +220,8 @@ export const scopeOf = (e: KeyEventLike): KeyScope => (isTerminalTarget(e.target
 
 /**
  * Whether `e` is this chord. The modifiers must be exactly the chord's, with one allowance: a symbol or digit matched by
- * its character ignores Shift, since some layouts need Shift to type "/", "[" or "1". Matched by its physical key instead
+ * its character ignores Shift, since some layouts need Shift to type "/", "[" or "1", unless the chord has Shift itself
+ * (⇧1 is never a plain "1", the key for Board). Matched by its physical key instead
  * (where ⌥ or the layout changed the character), Shift must agree, so Shift on the "/" key is not "/".
  */
 export function chordMatches(c: Chord, e: KeyEventLike, exactShift = false): boolean {
@@ -221,7 +229,7 @@ export function chordMatches(c: Chord, e: KeyEventLike, exactShift = false): boo
   const eventKey = EVENT_KEYS[c.key] ?? c.key;
   const isLetter = /^[A-Z]$/.test(c.key);
   const byChar = isLetter ? e.key.toUpperCase() === c.key : e.key === eventKey;
-  if (byChar) return isLetter || eventKey.length > 1 || exactShift ? e.shiftKey === c.shift : true;
+  if (byChar) return isLetter || eventKey.length > 1 || exactShift || c.shift ? e.shiftKey === c.shift : true;
   const code = codeOf(c.key);
   return code !== undefined && e.code === code && e.shiftKey === c.shift;
 }
@@ -318,6 +326,12 @@ export const SHORTCUTS = {
   /* Manual */
   previousNote: shortcut("⌘["),
 
+  /* Network map (design §5.2). Never from a terminal pane, so a pane's keys stay the shell's. */
+  zoomIn: shortcut("⌘=", undefined, "outsideTerminal"),
+  zoomOut: shortcut("⌘−", undefined, "outsideTerminal"),
+  zoomReset: shortcut("⌘0", undefined, "outsideTerminal"),
+  zoomToFit: shortcut("⇧1", undefined, "outsideTerminal"),
+
   /* Report */
   find: shortcut("⌘F"),
   replaceAll: shortcut("⌘↵"),
@@ -369,6 +383,6 @@ export function paneKeyRoute(e: KeyEventLike, os: Os = current): PaneKeyRoute {
   const is = (sc: Shortcut) => matches(sc, e, "terminal", os);
   if (is(SHORTCUTS.copy)) return "copy";
   if (is(SHORTCUTS.paste)) return os === "mac" ? "native" : "paste";
-  if (ALL_SHORTCUTS.some(is)) return "raven";
+  if (ALL_SHORTCUTS.some((sc) => sc.focus !== "outsideTerminal" && is(sc))) return "raven";
   return os === "mac" && e.metaKey ? "raven" : "shell";
 }
