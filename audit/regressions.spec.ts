@@ -22,7 +22,7 @@ test("an active card's tooltip spans sit above its link's layer, and a click on 
   await waitForShell(page);
   // Fabrikam's card: the lab, active last, is the Resume box's, so it has no card (design §4.3).
   const card = page.locator(".active-card").filter({ hasText: "Fabrikam Inc" });
-  const scope = card.locator(".active-card__scope");
+  const scope = card.locator(".engagement-progress__scope");
   const subLabel = card.getByText("Fabrikam Inc");
   // What the pointer hits at each span's centre: the span itself (so its title tooltip shows), not the name's link.
   for (const span of [scope, subLabel]) {

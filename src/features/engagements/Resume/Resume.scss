@@ -45,8 +45,9 @@
     color: var(--fg-2);
   }
 
+  // The artboard changes only the family: the meta's size and line height stay.
   .resume__ago {
-    @include type(code);
+    @include mono;
   }
 
   // The card's progress in one column: the timebox line or dates and scope, then the stats.

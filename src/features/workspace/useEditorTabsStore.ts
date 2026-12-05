@@ -54,21 +54,27 @@ function load(engagementId: string): string | null {
 }
 
 /**
+ * Coming into an engagement: the tabs to load from disk (null when memory has them already, since the first visit
+ * after unlock), and the route that was active when it was left, if that tab is still open. `restore` and `peek` both
+ * read it, so the Resume box names the tab that opening the engagement shows.
+ */
+function entry(byEngagement: Record<string, readonly EditorTab[]>, engagementId: string) {
+  if (byEngagement[engagementId]) return { tabs: null, active: lastActive.get(engagementId) ?? null };
+  return parseStored(engagementId, load(engagementId));
+}
+
+/**
  * The editor tabs of each engagement (design §2.1). The route in view is always the active tab: the workspace shell
  * reports each route with `visit`, and the tab list only shows and closes what it holds.
  */
 export const useEditorTabsStore = create<EditorTabsState>()((set, get) => ({
   byEngagement: {},
   restore: (engagementId) => {
-    if (get().byEngagement[engagementId]) return lastActive.get(engagementId) ?? null;
-    const { tabs, active } = parseStored(engagementId, load(engagementId));
-    set((s) => ({ byEngagement: { ...s.byEngagement, [engagementId]: tabs } }));
+    const { tabs, active } = entry(get().byEngagement, engagementId);
+    if (tabs) set((s) => ({ byEngagement: { ...s.byEngagement, [engagementId]: tabs } }));
     return active;
   },
-  peek: (engagementId) =>
-    get().byEngagement[engagementId]
-      ? (lastActive.get(engagementId) ?? null)
-      : parseStored(engagementId, load(engagementId)).active,
+  peek: (engagementId) => entry(get().byEngagement, engagementId).active,
   visit: (engagementId, route) => {
     const before = get().byEngagement[engagementId] ?? [];
     const tabs = visit(engagementId, before, route);

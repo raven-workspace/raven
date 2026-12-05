@@ -655,6 +655,20 @@ describe("Resume (design §4.3, §4.8)", () => {
     expect(screen.getByTestId("app-root")).toBeInTheDocument();
   });
 
+  it("↩ with focus on an open actions menu's container doesn't resume", async () => {
+    const user = userEvent.setup();
+    mount();
+    const active = await screen.findByRole("region", { name: "Active" });
+    await user.click(within(active).getByRole("button", { name: "Actions for Acme Corp internal" }));
+    const menu = await screen.findByRole("menu", { name: "Actions for Acme Corp internal" });
+    // A click on the menu's padding puts focus on the container itself (Radix gives it tabindex=-1).
+    menu.focus();
+    expect(menu).toHaveFocus();
+    fireEvent.keyDown(menu, { key: "Enter" });
+    expect(screen.getByTestId("app-root")).toBeInTheDocument();
+    expect(screen.getByRole("menu", { name: "Actions for Acme Corp internal" })).toBeInTheDocument();
+  });
+
   it("the actions button is always shown and opens the card's actions menu for that engagement", async () => {
     const user = userEvent.setup();
     mount();

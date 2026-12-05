@@ -2,7 +2,7 @@ import { PauseIcon, PlayIcon } from "@phosphor-icons/react";
 import { cx } from "../../../lib/cx";
 import type { Engagement } from "../../../types/engagement";
 import { IconButton, labelClass } from "../../../ui/index";
-import { TIMEBOX_TEXT } from "../../engagements/ActiveCard/ActiveCard";
+import { TIMEBOX_TEXT } from "../../engagements/Progress/Progress";
 import { formatDuration, timeLeft, timeboxElapsed, timeboxNow, timeboxState, type TimeboxState } from "../../engagements/format";
 import { useTimeboxPause } from "../../engagements/queries";
 import "../../engagements/ActiveCard/ActiveCard.scss";

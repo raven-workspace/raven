@@ -5,9 +5,9 @@ import type { Engagement } from "../../../types/engagement";
 import { Button, Kbd, KeyText } from "../../../ui/index";
 import { useEditorTabsStore } from "../../workspace/useEditorTabsStore";
 import { useTabLabels } from "../../workspace/useTabLabels";
-import { aboutParts, ProgressStats, whenLine } from "../ActiveCard/ActiveCard";
 import { EngagementActions, type OpenEngagementDialog } from "../EngagementActions/EngagementActions";
-import { KIND_LABEL, relativeTime } from "../format";
+import { KIND_LABEL, aboutParts, relativeTime } from "../format";
+import { ProgressStats, WhenLine } from "../Progress/Progress";
 import "./Resume.scss";
 
 /** Resume's key: ↩, when the page itself has focus (design §4.8). */
@@ -80,7 +80,7 @@ export function Resume({
       </div>
 
       <div className="resume__progress">
-        {whenLine(e, now)}
+        <WhenLine engagement={e} now={now} />
         <ProgressStats engagement={e} />
       </div>
 

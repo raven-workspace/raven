@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { useNavigate } from "react-router";
 import { boardRoute } from "../../../engines/tabs";
-import { isDialogOpen, isTypingTarget, useKeydown, useNow } from "../../../lib/keys";
+import { isDialogOpen, isFreeKey, isPageTarget, isTypingTarget, useKeydown, useNow } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import type { Engagement } from "../../../types/engagement";
 import { Button, DASHBOARD_COLUMN, EmptyState, Input, Kbd, labelClass, queryState, KeyText } from "../../../ui/index";
@@ -12,17 +12,6 @@ import { PastTable, matchesSearch } from "../PastTable/PastTable";
 import { useEngagements } from "../queries";
 import { Resume, resumeEngagement } from "../Resume/Resume";
 import "./Dashboard.scss";
-
-/** Controls that take ↩ themselves: focus on one of these is not "on the page". */
-const CONTROLS =
-  'a[href], button, input, select, textarea, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="combobox"], [role="listbox"], [role="option"], [role="textbox"], [role="checkbox"], [role="switch"], [tabindex]:not([tabindex="-1"])';
-
-/** True when focus is on the page itself (nothing focused, or a non-control element), not on a control. */
-function isPageTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return true;
-  if (target === document.body || target === document.documentElement) return true;
-  return target.closest(CONTROLS) === null;
-}
 
 export function Dashboard() {
   const list = useEngagements();
@@ -57,8 +46,8 @@ export function Dashboard() {
 
   // ↩ resumes when the page itself has focus: not in search, not on a button, link or any other control (design §4.8).
   useKeydown((e) => {
-    if (!resume || e.key !== "Enter" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-    if (e.defaultPrevented || e.isComposing || isDialogOpen() || !isPageTarget(e.target)) return;
+    if (!resume || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    if (!isFreeKey(e) || !isPageTarget(e.target)) return;
     e.preventDefault();
     void navigate(boardRoute(resume.id));
   });
