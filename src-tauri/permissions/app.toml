@@ -45,6 +45,7 @@ permissions = [
   "allow-host-move",
   "allow-host-mark-access-reviewed",
   "allow-host-set-segment",
+  "allow-host-dismiss-segment",
   "allow-host-set-published-ip",
   "allow-host-delete",
   "allow-host-sync-board",

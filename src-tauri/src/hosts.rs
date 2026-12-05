@@ -22,7 +22,7 @@ pub fn ad_effective_sql(alias: &str) -> String {
 fn cols() -> String {
     format!(
         "id, engagement_id, name, ip, os, board_column, board_manual, access, created_at, updated_at, dual_homed, \
-         board_derived, access_reviewed_at, ad_set, {}, segment, published_ip",
+         board_derived, access_reviewed_at, ad_set, {}, segment, published_ip, segment_dismissed_at",
         ad_effective_sql("hosts")
     )
 }
@@ -53,6 +53,9 @@ pub struct Host {
     pub segment: Option<String>,
     /// The public IPv4 address the host is published on (NAT), shown after its IP on the network map; null = none known.
     pub published_ip: Option<String>,
+    /// When the DMZ suggested for this host was dismissed (Unix ms); null when it wasn't, or a segment was set by hand
+    /// since. Keeps the host out of every segment of its own until then.
+    pub segment_dismissed_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -136,6 +139,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Host> {
         ad_set_effective: r.get::<_, i64>(14)? != 0,
         segment: r.get(15)?,
         published_ip: r.get(16)?,
+        segment_dismissed_at: r.get(17)?,
     })
 }
 
@@ -256,10 +260,27 @@ pub fn sync_board(conn: &Connection, id: &str, derived: &str) -> AppResult<Host>
     get(conn, id)
 }
 
-/// Sets a host's own network segment (design spec §5.2), or clears it (`None`) so the host follows its subnet.
+/// Sets a host's own network segment (design spec §5.2), or clears it (`None`) so the host follows its subnet. Either
+/// is set by hand, so it ends a dismissed suggestion.
 pub fn set_segment(conn: &Connection, id: &str, segment: Option<&str>) -> AppResult<Host> {
     let segment = crate::network::clean_segment(segment)?;
-    let n = conn.execute("UPDATE hosts SET segment=?2, updated_at=?3 WHERE id=?1", params![id, segment, now_ms()])?;
+    let n = conn.execute(
+        "UPDATE hosts SET segment=?2, segment_dismissed_at=NULL, updated_at=?3 WHERE id=?1",
+        params![id, segment, now_ms()],
+    )?;
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    get(conn, id)
+}
+
+/// Dismisses the segment suggested for a host (design spec §5.2, Segment suggestions): it keeps no segment of its own
+/// and is suggested none until one is set by hand. Dismissing again keeps the first time.
+pub fn dismiss_segment(conn: &Connection, id: &str) -> AppResult<Host> {
+    let n = conn.execute(
+        "UPDATE hosts SET segment=NULL, segment_dismissed_at=COALESCE(segment_dismissed_at, ?2), updated_at=?2 WHERE id=?1",
+        params![id, now_ms()],
+    )?;
     if n == 0 {
         return Err(AppError::NotFound);
     }
@@ -446,6 +467,27 @@ mod tests {
         set_published_ip(c, &h.id, Some("203.0.113.10")).unwrap();
         assert_eq!(set_published_ip(c, &h.id, None).unwrap().published_ip, None);
         assert_eq!(set_published_ip(c, "missing", Some("203.0.113.10")), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn a_dismissed_segment_holds_until_one_is_set_by_hand() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = engagements::create(c, eng_input(&[])).unwrap();
+        let h = create(c, &e.id, hin("web-ext01", Some("172.20.10.10"))).unwrap();
+        assert_eq!(h.segment_dismissed_at, None);
+        let dismissed = dismiss_segment(c, &h.id).unwrap();
+        let at = dismissed.segment_dismissed_at.expect("dismissed");
+        assert_eq!(dismissed.segment, None);
+        assert_eq!(serde_json::to_value(&dismissed).unwrap()["segmentDismissedAt"], at);
+        assert_eq!(dismiss_segment(c, &h.id).unwrap().segment_dismissed_at, Some(at), "the first dismissal stands");
+        // an edit from the host dialog leaves it alone
+        assert_eq!(update(c, &h.id, hin("web-ext01", Some("172.20.10.11"))).unwrap().segment_dismissed_at, Some(at));
+        let set = set_segment(c, &h.id, Some("dmz")).unwrap();
+        assert_eq!((set.segment.as_deref(), set.segment_dismissed_at), (Some("dmz"), None));
+        dismiss_segment(c, &h.id).unwrap();
+        assert_eq!(set_segment(c, &h.id, None).unwrap().segment_dismissed_at, None, "clearing by hand is set by hand");
+        assert_eq!(dismiss_segment(c, "missing"), Err(AppError::NotFound));
     }
 
     #[test]

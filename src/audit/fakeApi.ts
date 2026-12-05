@@ -23,7 +23,7 @@ import { SEGMENTS, type Segment, type SubnetSegment } from "../types/network";
 import type { Service } from "../types/service";
 import { AUDIT_NOTE_SOURCES, AUDIT_NOW, FIXTURES, type AuditFixtures } from "./fixtures";
 import { fakeTerminal } from "./fakeTerminal";
-import { withExamSimNetwork, withSegmentsNetwork } from "./networkFixtures";
+import { withExamSimNetwork, withExamSimSuggestedNetwork, withSegmentsNetwork } from "./networkFixtures";
 import { currentOs } from "../lib/shortcuts";
 
 export type { Api };
@@ -51,6 +51,8 @@ export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   // The "Network by segment" artboard's Northwind (`?network=segments`), in place of the client engagement's network.
   const network = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("network") : null;
   if (network === "exam-sim") db = withExamSimNetwork(db);
+  // The same before anything is accepted (`?network=exam-sim-suggested`), its segments only suggested.
+  if (network === "exam-sim-suggested") db = withExamSimSuggestedNetwork(db);
   if (network === "segments") db = withSegmentsNetwork(db);
   captureKeys.clear();
   interpretedIds.clear();
@@ -183,7 +185,8 @@ type FakeHost = AuditFixtures["hosts"][number];
  * switch and every service change. The switch if set, else 88 and 389 both in state exactly `open`.
  */
 function hostOut(h: FakeHost): FakeHost {
-  return clone({ ...h, adSetEffective: adEffective(h), segment: h.segment ?? null, publishedIp: h.publishedIp ?? null });
+  return clone({ ...h, adSetEffective: adEffective(h), segment: h.segment ?? null, publishedIp: h.publishedIp ?? null,
+    segmentDismissedAt: h.segmentDismissedAt ?? null });
 }
 
 function adEffective(h: FakeHost): boolean {
@@ -1077,10 +1080,16 @@ const base = {
     if (h.boardDerived == null && h.boardManual) return hostOut(Object.assign(h, { boardDerived: derived, updatedAt: now() }));
     return hostOut(Object.assign(h, { boardColumn: derived, boardManual: false, boardDerived: derived, updatedAt: now() }));
   },
-  // hosts.rs `set_segment`.
+  // hosts.rs `set_segment`: set by hand, so it ends a dismissed suggestion.
   hostSetSegment: async (hostId: string, segment) => {
     const h = find(db.hosts, hostId);
-    return hostOut(Object.assign(h, { segment: cleanSegment(segment), updatedAt: now() }));
+    return hostOut(Object.assign(h, { segment: cleanSegment(segment), segmentDismissedAt: null, updatedAt: now() }));
+  },
+  // hosts.rs `dismiss_segment`: no segment of its own; the first dismissal's time stands.
+  hostDismissSegment: async (hostId: string) => {
+    const h = find(db.hosts, hostId);
+    const at = now();
+    return hostOut(Object.assign(h, { segment: null, segmentDismissedAt: h.segmentDismissedAt ?? at, updatedAt: at }));
   },
   // hosts.rs `set_published_ip`: one IPv4 address, bare or `/32`; blank clears it.
   hostSetPublishedIp: async (hostId: string, publishedIp) => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { KALI_W, LINE_Y, NODE_H, NODE_W, layoutMap, pathBack, zoneOf, type NodeSize } from "../../../engines/network/map";
 import { buildPath } from "../../../engines/network/path";
+import { suggestSegments } from "../../../engines/network/suggest";
 import type { Host } from "../../../types/host";
 import type { Hop, Segment, Subnet, Tunnel } from "../../../types/network";
 
@@ -310,5 +311,97 @@ describe("layoutMap with segments (design spec §5.2, the \"Network by segment\"
   it("names a subnet as set, with or without a segment", () => {
     const m = map([WEB], [], [], {}, [subnet("10.10.11.0/24", null, "Exam")]);
     expect(zone(m, "10.10.11.0/24")).toMatchObject({ name: "Exam", segment: null, nested: false });
+  });
+});
+
+describe("layoutMap with segment suggestions (design spec §5.2, Segment suggestions)", () => {
+  const WEXT = host("web-ext01", "172.20.10.10", { dualHomed: true });
+  const FILES = host("files01", "10.0.10.12");
+  const DC1 = host("dc01", "10.0.10.5");
+  const WS1 = host("ws-0142", "10.0.20.42");
+  const WS2 = host("ws-0157", "10.0.20.57");
+  const NW = [WEXT, FILES, DC1, WS1, WS2];
+  const NW_HOPS = [hop("n1", null, "web-ext01", 1), hop("n2", "web-ext01", "files01", 2), hop("n3", "files01", "dc01", 3)];
+  const NW_TUNNEL = tunnel("t9", "web-ext01", ["10.0.10.0/24", "10.0.20.0/24"]);
+  const withSuggestions = (hosts: Host[], hops: Hop[], tunnels: Tunnel[], subnets: Subnet[]) => {
+    const suggestions = suggestSegments({ hosts, hops, tunnels, subnets });
+    return layoutMap({ hosts, tunnels, path: buildPath(hosts, hops), subnets, suggestions, size: () => undefined, kaliHeight: KALI_H });
+  };
+  const SET = [subnet("172.20.10.0/24", "dmz"), subnet("10.0.10.0/24", "internal", "Servers")];
+
+  it("a suggested subnet sits where Accept would put it, and its segment counts it apart: 1 subnet · 1 suggested", () => {
+    const suggested = withSuggestions(NW, NW_HOPS, [NW_TUNNEL], [...SET, subnet("10.0.20.0/24", null, "Workstations")]);
+    const accepted = map(NW, NW_HOPS, [NW_TUNNEL], {}, [...SET, subnet("10.0.20.0/24", "internal", "Workstations")]);
+    const ws = zone(suggested, "10.0.20.0/24");
+    expect(ws).toMatchObject({ segment: "internal", nested: true, name: "Workstations", suggestions: [{ segment: "internal", reason: "only via web-ext01" }] });
+    expect(zone(accepted, "10.0.20.0/24").suggestions).toEqual([]);
+    expect(zone(suggested, "10.0.10.0/24").suggestions).toEqual([]);
+    // No jump on Accept.
+    expect([ws.x, ws.y, ws.w, ws.h]).toEqual((({ x, y, w, h }) => [x, y, w, h])(zone(accepted, "10.0.20.0/24")));
+    expect(suggested.segments).toEqual([expect.objectContaining({ segment: "internal", subnets: 1, suggested: 1 })]);
+    expect(accepted.segments).toEqual([expect.objectContaining({ segment: "internal", subnets: 2, suggested: 0 })]);
+  });
+
+  const geometry = (m: ReturnType<typeof map>) => m.zones.map(({ id, x, y, w, h }) => [id, x, y, w, h]);
+
+  it("a suggestion alone in its segment takes a line under the label: its box is 48 taller until Accept, nothing else moves", () => {
+    const hosts = [WEXT, host("ws-0142", "10.0.20.42")];
+    const hops = [hop("n1", null, "web-ext01", 1)];
+    const t = tunnel("t9", "web-ext01", ["10.0.20.0/24"]);
+    const dmz = [subnet("172.20.10.0/24", "dmz")];
+    const suggested = withSuggestions(hosts, hops, [t], dmz);
+    const accepted = map(hosts, hops, [t], {}, [...dmz, subnet("10.0.20.0/24", "internal")]);
+    const ws = zone(suggested, "10.0.20.0/24");
+    const after = zone(accepted, "10.0.20.0/24");
+    expect(ws).toMatchObject({ nested: false, segment: "internal", w: 48 + NODE_W });
+    expect(ws.suggestions).toHaveLength(1);
+    // Still centred on its tunnel's line, its hosts 48 lower inside it.
+    expect([ws.x, ws.w, ws.h, ws.y + ws.h / 2]).toEqual([after.x, after.w, after.h + 48, after.y + after.h / 2]);
+    expect(at(suggested, "ws-0142").x).toBe(at(accepted, "ws-0142").x);
+    expect(at(suggested, "ws-0142").y - ws.y).toBe(at(accepted, "ws-0142").y - after.y + 48);
+    const others = (m: ReturnType<typeof map>) => geometry(m).filter(([id]) => id !== "10.0.20.0/24");
+    expect(others(suggested)).toEqual(others(accepted));
+  });
+
+  it("a host suggested DMZ alone in its part starts 48 lower, under the suggestion's line", () => {
+    const m = withSuggestions(NW, NW_HOPS, [NW_TUNNEL], [subnet("10.0.10.0/24", "internal"), subnet("10.0.20.0/24", "internal")]);
+    const accepted = map([{ ...WEXT, segment: "dmz" }, ...NW.slice(1)], NW_HOPS, [NW_TUNNEL], {}, [subnet("10.0.10.0/24", "internal"), subnet("10.0.20.0/24", "internal")]);
+    expect(zone(m, "172.20.10.0/24|dmz").nested).toBe(false);
+    expect(at(m, "web-ext01").y).toBe(at(accepted, "web-ext01").y + 48);
+  });
+
+  it("nested in its segment's box, a suggestion shares the label's row: Accept moves and resizes nothing", () => {
+    const suggested = withSuggestions(NW, NW_HOPS, [NW_TUNNEL], [...SET, subnet("10.0.20.0/24", null, "Workstations")]);
+    const accepted = map(NW, NW_HOPS, [NW_TUNNEL], {}, [...SET, subnet("10.0.20.0/24", "internal", "Workstations")]);
+    expect(geometry(suggested)).toEqual(geometry(accepted));
+    expect(at(suggested, "ws-0142").y).toBe(at(accepted, "ws-0142").y);
+  });
+
+  it("a host suggested DMZ leaves its subnet for the DMZ part Accept puts it in, its subnet stacked above it", () => {
+    const m = withSuggestions(NW, NW_HOPS, [NW_TUNNEL], [subnet("10.0.10.0/24", "internal"), subnet("10.0.20.0/24", "internal")]);
+    const part = zone(m, "172.20.10.0/24|dmz");
+    expect(part).toMatchObject({ cidr: "172.20.10.0/24", part: true, segment: "dmz", hostIds: ["web-ext01"], suggestions: [{ hostId: "web-ext01" }] });
+    expect(at(m, "web-ext01").zoneId).toBe(part.id);
+    const accepted = map([{ ...WEXT, segment: "dmz" }, ...NW.slice(1)], NW_HOPS, [NW_TUNNEL], {}, [subnet("10.0.10.0/24", "internal"), subnet("10.0.20.0/24", "internal")]);
+    expect(geometry(m)).toEqual(geometry(accepted));
+  });
+
+  it("a suggested host joins hosts already set to its segment, so Accept merges nothing", () => {
+    const owa = host("owa01", "172.20.10.20", { segment: "dmz" });
+    const hosts = [WEXT, owa, ...NW.slice(1)];
+    const subnets = [subnet("10.0.10.0/24", "internal"), subnet("10.0.20.0/24", "internal")];
+    const m = withSuggestions(hosts, NW_HOPS, [NW_TUNNEL], subnets);
+    const part = zone(m, "172.20.10.0/24|dmz");
+    expect([...part.hostIds].sort()).toEqual(["owa01", "web-ext01"]);
+    expect(part.suggestions.map((x) => x.hostId)).toEqual(["web-ext01"]);
+    const accepted = map([{ ...WEXT, segment: "dmz" }, ...hosts.slice(1)], NW_HOPS, [NW_TUNNEL], {}, subnets);
+    expect(geometry(m)).toEqual(geometry(accepted));
+  });
+
+  it("a set segment always wins over a suggestion", () => {
+    const suggestions = suggestSegments({ hosts: NW, hops: NW_HOPS, tunnels: [NW_TUNNEL], subnets: [] });
+    const subnets = [subnet("10.0.20.0/24", "dmz")];
+    const m = layoutMap({ hosts: NW, tunnels: [NW_TUNNEL], path: buildPath(NW, NW_HOPS), subnets, suggestions, size: () => undefined, kaliHeight: KALI_H });
+    expect(zone(m, "10.0.20.0/24")).toMatchObject({ segment: "dmz", suggestions: [] });
   });
 });

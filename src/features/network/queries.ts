@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { registerReads, storeChanged } from "../../lib/storeChange";
-import type { Hop, HopInput, InterfaceDismissal, Subnet, SubnetInput, Tunnel, TunnelInput } from "../../types/network";
+import type { Hop, HopInput, InterfaceDismissal, Segment, Subnet, SubnetInput, Tunnel, TunnelInput } from "../../types/network";
 
 const NO_TUNNELS: Tunnel[] = [];
 const NO_HOPS: Hop[] = [];
@@ -73,6 +73,23 @@ export function useTunnelMutations(engagementId: string) {
 export function useSubnets(engagementId: string) {
   const query = useQuery({ queryKey: subnetsKey(engagementId), queryFn: () => api.subnetsList(engagementId) });
   return { subnets: query.data ?? NO_SUBNETS, query };
+}
+
+/**
+ * A host's own segment, set by hand (which ends a dismissed suggestion) or its suggestion dismissed (design spec §5.2,
+ * Segment suggestions).
+ */
+export function useHostSegment() {
+  const qc = useQueryClient();
+  const changed = (id: string) => storeChanged(qc, { entity: "host", id, change: "updated" });
+  return {
+    set: useMutation({
+      mutationFn: (v: { hostId: string; segment: Segment | null }) => api.hostSetSegment(v.hostId, v.segment),
+      // Returned, so the mutation settles only after the refetch and the host never flashes back into its suggestion.
+      onSuccess: (h) => changed(h.id),
+    }),
+    dismiss: useMutation({ mutationFn: (hostId: string) => api.hostDismissSegment(hostId), onSuccess: (h) => changed(h.id) }),
+  };
 }
 
 /** Sets a subnet's segment and name, both at once. Setting or clearing a segment just regroups the map. */

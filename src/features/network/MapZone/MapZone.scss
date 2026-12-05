@@ -111,6 +111,99 @@
     color: var(--fg);
   }
 
+  // A suggested segment (design spec §5.2, Segment suggestions): a `--line-2` border, its segment's top edge kept, and
+  // `--surface-hi` at 40% behind it. Nested in its segment's box it keeps a nested subnet's `--line` top edge and no
+  // fill, as the "Network by segment" artboard computes Workstations.
+  .map-zone[data-suggested] {
+    border-right-color: var(--line-2);
+    border-bottom-color: var(--line-2);
+    border-left-color: var(--line-2);
+    background-color: color-mix(in oklab, var(--surface-hi) 40%, transparent);
+  }
+
+  .map-zone--nested[data-suggested] {
+    background-color: transparent;
+  }
+
+  // Nested in its segment's box, its label row: what it is at the left, the suggestion at the right, on the 28px row
+  // Accept sets. The box keeps its accepted width (no jump on Accept), so in a narrow one the reason truncates first,
+  // then the CIDR; the chip, Accept and Dismiss always show.
+  .map-zone__label--suggested {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr);
+    align-items: center;
+  }
+
+  // Alone in its box: the label keeps its own row, and the suggestion takes the 28px line under it, the chip and the
+  // reason at the left, Accept and Dismiss at the right. The map starts the hosts 48 lower while it's suggested.
+  .map-zone__label--below {
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 14px;
+
+    .map-zone__suggest {
+      grid-template-columns: max-content minmax(0, 1fr) max-content max-content;
+      justify-self: stretch;
+    }
+
+    .map-zone__why {
+      justify-self: start;
+      max-width: 100%;
+    }
+  }
+
+  .map-zone__lead {
+    display: grid;
+    grid-auto-columns: minmax(0, max-content);
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: baseline;
+    gap: var(--space-sm);
+    min-width: 0;
+    overflow: hidden;
+
+    > span {
+      @include truncate;
+    }
+  }
+
+  // The chip, the reason (truncating first), Accept and Dismiss.
+  .map-zone__suggest {
+    display: grid;
+    grid-template-columns: max-content minmax(0, max-content) max-content max-content;
+    justify-self: end;
+    align-items: center;
+    gap: var(--space-sm);
+    min-width: 0;
+  }
+
+  // Focusable, so the keyboard opens its evidence tooltip (the app's focus ring, with a small radius). Its own
+  // containing block, so the hidden evidence inside it is clipped with the reason and never widens the box.
+  .map-zone__why {
+    position: relative;
+    @include truncate;
+    @include type(meta);
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+  }
+
+  // Between a segment's count and its suggested count: "1 subnet · 1 suggested".
+  .map-zone__dot {
+    margin-inline: var(--space-xs);
+  }
+
+  // The evidence, for a screen reader, which doesn't open the tooltip.
+  .map-zone__sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   // A tunnel's subnet with nothing found in it yet.
   .map-zone__empty {
     display: grid;

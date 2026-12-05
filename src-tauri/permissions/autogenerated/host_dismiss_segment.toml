@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-host-dismiss-segment"
+description = "Enables the host_dismiss_segment command without any pre-configured scope."
+commands.allow = ["host_dismiss_segment"]
+
+[[permission]]
+identifier = "deny-host-dismiss-segment"
+description = "Denies the host_dismiss_segment command without any pre-configured scope."
+commands.deny = ["host_dismiss_segment"]

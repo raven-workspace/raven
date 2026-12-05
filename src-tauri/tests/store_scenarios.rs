@@ -59,6 +59,7 @@ fn call(c: &Connection, cmd: &str, a: &[Value]) -> AppResult<Value> {
         "hostCreate" => out!(hosts::create(c, &s(0), arg(cmd, a, 1))),
         "hostUpdate" => out!(hosts::update(c, &s(0), arg(cmd, a, 1))),
         "hostSetSegment" => out!(hosts::set_segment(c, &s(0), o(1).as_deref())),
+        "hostDismissSegment" => out!(hosts::dismiss_segment(c, &s(0))),
         "hostSetPublishedIp" => out!(hosts::set_published_ip(c, &s(0), o(1).as_deref())),
         "hostMove" => out!(hosts::move_to(c, &s(0), &s(1))),
         "hostSyncBoard" => out!(hosts::sync_board(c, &s(0), &s(1))),

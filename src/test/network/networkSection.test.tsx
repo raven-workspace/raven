@@ -22,7 +22,9 @@ const host = (id: string, name: string, ip: string, over: Partial<Host> = {}): H
   id, engagementId: "e1", name, ip, os: "linux", boardColumn: "initial-foothold", boardManual: false, dualHomed: false,
   boardDerived: null, accessReviewedAt: null, adSet: null, adSetEffective: false, access: "none", createdAt: 1, updatedAt: 1, ...over,
 });
-const WEB = host("h1", "WEB01", "10.10.10.5", { dualHomed: true });
+// WEB01's DMZ and 172.16.5.0/24's Internal, as the path suggests them, are dismissed here; the suggestions have their
+// own tests below.
+const WEB = host("h1", "WEB01", "10.10.10.5", { dualHomed: true, segmentDismissedAt: 1 });
 const DB = host("h2", "DB01", "172.16.5.20");
 const FILES = host("h3", "FILES", "10.10.10.9", { dualHomed: true, boardColumn: "information-gathering" });
 const hop = (id: string, from: string | null, to: string, via: string, at: number): Hop => ({
@@ -33,7 +35,9 @@ const TUNNEL: Tunnel = {
   status: "up", notes: null, createdAt: 1, updatedAt: 1,
 };
 
-function mount({ hosts = [WEB, DB, FILES], hops = [hop("p1", null, "h1", "creds", 1), hop("p2", "h1", "h2", "exploit", 2)], tunnels = [TUNNEL], subnets = [] as Subnet[], entry = "/e/e1/s/network" as string | { pathname: string; state: unknown } } = {}) {
+const DISMISSED: Subnet = { engagementId: "e1", cidr: "172.16.5.0/24", segment: "none", name: null, updatedAt: 1 };
+
+function mount({ hosts = [WEB, DB, FILES], hops = [hop("p1", null, "h1", "creds", 1), hop("p2", "h1", "h2", "exploit", 2)], tunnels = [TUNNEL], subnets = [DISMISSED] as Subnet[], entry = "/e/e1/s/network" as string | { pathname: string; state: unknown } } = {}) {
   m.engagementGet.mockResolvedValue(E1);
   m.hostsList.mockResolvedValue(hosts);
   m.hopsList.mockResolvedValue(hops);
@@ -105,7 +109,7 @@ describe("Network section", () => {
   });
 
   it("a tunnel subnet with no hosts yet is still drawn", async () => {
-    mount({ tunnels: [{ ...TUNNEL, subnets: ["172.16.5.0/24", "172.16.9.0/24"] }] });
+    mount({ tunnels: [{ ...TUNNEL, subnets: ["172.16.5.0/24", "172.16.9.0/24"] }], subnets: [DISMISSED, { ...DISMISSED, cidr: "172.16.9.0/24" }] });
     const s = await section();
     const empty = await within(s).findByRole("region", { name: "172.16.9.0/24" });
     expect(empty).toHaveTextContent("No hosts yet");
@@ -346,3 +350,100 @@ describe("Network section: segments (design spec §5.2)", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("Published as 203.0.113.10");
   });
 });
+
+describe("Network section: segment suggestions (design spec §5.2)", () => {
+  const OPEN_WEB = { ...WEB, segmentDismissedAt: null };
+  const SERVERS: Subnet = { engagementId: "e1", cidr: "172.16.9.0/24", segment: "internal", name: "Servers", updatedAt: 1 };
+  const twoBehind = { ...TUNNEL, subnets: ["172.16.5.0/24", "172.16.9.0/24"] };
+
+  it("a subnet that answers only through a pivot sits in the Internal network, suggested, its count apart", async () => {
+    mount({ hosts: [OPEN_WEB, DB, FILES], tunnels: [twoBehind], subnets: [SERVERS] });
+    const s = await section();
+    const box = await within(s).findByRole("region", { name: "Internal network" });
+    const meta = box.querySelector<HTMLElement>(".map-zone__meta")!;
+    expect(meta).toHaveTextContent("1 subnet·, 1 suggested");
+    const read = meta.cloneNode(true) as HTMLElement;
+    read.querySelectorAll("[aria-hidden]").forEach((el) => el.remove());
+    expect(read.textContent).toBe("1 subnet, 1 suggested");
+    const zone = within(s).getByRole("region", { name: "172.16.5.0/24" });
+    expect(zone).toHaveAttribute("data-suggested");
+    expect(zone).toHaveTextContent("Suggested: Internal");
+    expect(zone).toHaveTextContent("only via WEB01");
+    // Accept or Dismiss first: the subnet's menu comes back once it is settled.
+    expect(within(zone).queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument();
+    expect(within(s).getByRole("region", { name: "Servers" })).not.toHaveAttribute("data-suggested");
+  });
+
+  it("the reason's tooltip lists the evidence, which a screen reader hears from the reason", async () => {
+    mount({ hosts: [WEB, DB, FILES], subnets: [] });
+    const s = await section();
+    await within(s).findByRole("region", { name: "Internal network" });
+    const why = s.querySelector<HTMLElement>(".map-zone__why")!;
+    expect(why.firstChild?.textContent).toBe("only via WEB01");
+    expect(within(why).getByText(/^\. Evidence:/)).toHaveClass("map-zone__sr-only");
+    await userEvent.hover(why);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Evidence: no host here answers from Kali; Ligolo tunnel through WEB01; hop into DB01 from WEB01",
+    );
+  });
+
+  it("the reason takes keyboard focus, which opens its evidence", async () => {
+    const user = userEvent.setup();
+    mount({ hosts: [WEB, DB, FILES], subnets: [] });
+    const s = await section();
+    await within(s).findByRole("region", { name: "Internal network" });
+    const why = s.querySelector<HTMLElement>(".map-zone__why")!;
+    expect(why).toHaveAttribute("tabindex", "0");
+    // Tab from the control just before it, the chip being no stop.
+    within(s).getByRole("button", { name: "Actions for 10.10.10.0/24" }).focus();
+    for (let i = 0; i < 50 && document.activeElement !== why; i++) await user.tab();
+    expect(why).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Evidence: no host here answers from Kali/);
+  });
+
+  it("Accept sets the suggested segment and keeps the subnet's name; Dismiss stores none", async () => {
+    const user = userEvent.setup();
+    m.subnetSet.mockResolvedValue(null);
+    mount({ hosts: [OPEN_WEB, DB, FILES], subnets: [DISMISSED_NONE("172.16.5.0/24", "Workstations")] });
+    const s = await section();
+    // Alone in its segment, it is the segment's box.
+    const zone = await within(s).findByRole("region", { name: "Internal network" });
+    expect(zone).toHaveTextContent(/^Internal networkWorkstations172\.16\.5\.0\/24Suggested: Internal/);
+    await user.click(within(zone).getByRole("button", { name: "Accept Internal for Workstations" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "172.16.5.0/24", { segment: "internal", name: "Workstations" });
+    await user.click(within(zone).getByRole("button", { name: "Dismiss suggestion" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "172.16.5.0/24", { segment: "none", name: "Workstations" });
+  });
+
+  it("a dismissed subnet stays out of every segment, its menu back", async () => {
+    mount({ hosts: [WEB, DB, FILES] });
+    const s = await section();
+    const zone = await within(s).findByRole("region", { name: "172.16.5.0/24" });
+    expect(zone).not.toHaveAttribute("data-suggested");
+    expect(zone).toHaveTextContent("via WEB01");
+    expect(within(zone).getByRole("button", { name: "Actions for 172.16.5.0/24" })).toBeInTheDocument();
+  });
+
+  it("the pivot is suggested DMZ on its own: Accept sets the host's segment, Dismiss keeps it out", async () => {
+    const user = userEvent.setup();
+    m.hostSetSegment.mockResolvedValue({ ...OPEN_WEB, segment: "dmz" });
+    m.hostDismissSegment.mockResolvedValue({ ...OPEN_WEB, segmentDismissedAt: 2 });
+    mount({ hosts: [OPEN_WEB, DB, FILES] });
+    const s = await section();
+    const dmz = await within(s).findByRole("region", { name: "DMZ" });
+    expect(dmz).toHaveTextContent("DMZ10.10.10.0/24");
+    expect(dmz).toHaveTextContent("Suggested: DMZ");
+    expect(dmz).toHaveTextContent("only way into 172.16.5.0/24");
+    const web = nodeOf(within(s).getByRole("link", { name: "WEB01" }));
+    expect(web.style.left).not.toBe("");
+    await user.click(within(dmz).getByRole("button", { name: "Accept DMZ for 10.10.10.0/24" }));
+    expect(m.hostSetSegment).toHaveBeenLastCalledWith("h1", "dmz");
+    await user.click(within(dmz).getByRole("button", { name: "Dismiss suggestion" }));
+    expect(m.hostDismissSegment).toHaveBeenLastCalledWith("h1");
+  });
+});
+
+/** A subnet with no segment and a name (the row a name alone keeps). */
+function DISMISSED_NONE(cidr: string, name: string): Subnet {
+  return { engagementId: "e1", cidr, segment: null, name, updatedAt: 1 };
+}
