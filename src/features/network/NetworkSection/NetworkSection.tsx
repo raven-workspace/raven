@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 import { NODE_W, layoutMap, pathBack, type MapEdge, type NodeSize } from "../../../engines/network/map";
 import { SEGMENT_SHORT } from "../../../engines/network/segments";
 import { buildPath } from "../../../engines/network/path";
+import { suggestSegments, type SegmentSuggestion } from "../../../engines/network/suggest";
 import { centreOn, fitView, type Size } from "../../../engines/network/view";
 import type { Host } from "../../../types/host";
 import { SEGMENTS, type Hop, type Segment, type Tunnel } from "../../../types/network";
@@ -13,7 +14,7 @@ import { useSettings } from "../../settings/queries";
 import { HopForm } from "../HopForm/HopForm";
 import { HostNode, KaliNode, type NodeContext } from "../MapNode/MapNode";
 import { MapZone, SegmentBox } from "../MapZone/MapZone";
-import { useHops, useSubnetSet, useSubnets, useTunnels } from "../queries";
+import { useHops, useHostSegment, useSubnetSet, useSubnets, useTunnels } from "../queries";
 import { TunnelForm } from "../TunnelForm/TunnelForm";
 import "./NetworkSection.scss";
 
@@ -70,6 +71,7 @@ export function NetworkSection() {
   const { hops, query: hopsQ } = useHops(id);
   const { subnets, query: subnetsQ } = useSubnets(id);
   const setSubnet = useSubnetSet(id);
+  const hostSegment = useHostSegment();
   const settings = useSettings();
   const [dialog, setDialog] = useState<Dialog>();
   const [paneRef, pane] = usePaneSize();
@@ -128,9 +130,11 @@ export function NetworkSection() {
 
   const hosts = hostsQ.data;
   const path = useMemo(() => (hosts ? buildPath(hosts, hops) : undefined), [hosts, hops]);
+  // DMZ and Internal as the path suggests them, drawn where Accept would put them (design spec §5.2).
+  const suggestions = useMemo(() => (hosts ? suggestSegments({ hosts, hops, tunnels, subnets }) : []), [hosts, hops, tunnels, subnets]);
   const map = useMemo(
-    () => (hosts && path ? layoutMap({ hosts, tunnels, path, subnets, size: (h) => sizes[h], kaliHeight: kaliH }) : undefined),
-    [hosts, tunnels, path, subnets, sizes, kaliH],
+    () => (hosts && path ? layoutMap({ hosts, tunnels, path, subnets, suggestions, size: (h) => sizes[h], kaliHeight: kaliH }) : undefined),
+    [hosts, tunnels, path, subnets, suggestions, sizes, kaliH],
   );
 
   const state = queryState([hostsQ, tunnelsQ, hopsQ, subnetsQ, settings], "the network");
@@ -147,6 +151,17 @@ export function NetworkSection() {
   // The segments on the map, in trust order, for the legend; Kali is "you" in the Public network.
   const onMap = new Set<Segment>([...map.segments.map((b) => b.segment), ...map.zones.flatMap((z) => (z.segment ? [z.segment] : []))]);
   const shown = SEGMENTS.filter((seg) => onMap.has(seg));
+
+  // Accept sets the suggested segment; Dismiss keeps the subnet (its segment `none`) or the host out of every segment
+  // until one is set by hand. A subnet keeps its name either way.
+  const accept = (s: SegmentSuggestion, name: string | null) => {
+    if (s.hostId) hostSegment.set.mutate({ hostId: s.hostId, segment: s.segment });
+    else setSubnet.mutate({ cidr: s.cidr, input: { segment: s.segment, name } });
+  };
+  const dismiss = (s: SegmentSuggestion, name: string | null) => {
+    if (s.hostId) hostSegment.dismiss.mutate(s.hostId);
+    else setSubnet.mutate({ cidr: s.cidr, input: { segment: "none", name } });
+  };
 
   const ctx: NodeContext = {
     engagementId: id,
@@ -190,6 +205,8 @@ export function NetworkSection() {
               zone={z}
               pivot={z.via ? byId.get(z.via.pivotId) : undefined}
               onSet={(cidr, input) => setSubnet.mutate({ cidr, input })}
+              onAccept={accept}
+              onDismiss={dismiss}
             />
           ))}
           <svg className="network-map__edges" width={map.width} height={map.height} aria-hidden>

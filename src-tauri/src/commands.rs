@@ -391,6 +391,11 @@ pub async fn host_set_segment(app: AppHandle, host_id: String, segment: Option<S
 }
 
 #[tauri::command]
+pub async fn host_dismiss_segment(app: AppHandle, host_id: String) -> AppResult<Host> {
+    with_vault(app, move |v| hosts::dismiss_segment(v.conn()?, &host_id)).await
+}
+
+#[tauri::command]
 pub async fn host_set_published_ip(app: AppHandle, host_id: String, published_ip: Option<String>) -> AppResult<Host> {
     with_vault(app, move |v| hosts::set_published_ip(v.conn()?, &host_id, published_ip.as_deref())).await
 }

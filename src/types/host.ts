@@ -44,6 +44,11 @@ export interface Host {
    * Null when none is known. The store always sends it; fixtures may leave it out, which reads as null.
    */
   publishedIp?: string | null;
+  /**
+   * When the segment suggested for this host was dismissed (design spec §5.2, Segment suggestions); null when it
+   * wasn't, or a segment was set by hand since. The store always sends it; fixtures may leave it out, which reads as null.
+   */
+  segmentDismissedAt?: number | null;
 }
 
 /** Mirrors the Rust `HostInput` (create and full update). */

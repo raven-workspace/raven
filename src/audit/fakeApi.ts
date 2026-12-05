@@ -183,7 +183,8 @@ type FakeHost = AuditFixtures["hosts"][number];
  * switch and every service change. The switch if set, else 88 and 389 both in state exactly `open`.
  */
 function hostOut(h: FakeHost): FakeHost {
-  return clone({ ...h, adSetEffective: adEffective(h), segment: h.segment ?? null, publishedIp: h.publishedIp ?? null });
+  return clone({ ...h, adSetEffective: adEffective(h), segment: h.segment ?? null, publishedIp: h.publishedIp ?? null,
+    segmentDismissedAt: h.segmentDismissedAt ?? null });
 }
 
 function adEffective(h: FakeHost): boolean {
@@ -1077,10 +1078,16 @@ const base = {
     if (h.boardDerived == null && h.boardManual) return hostOut(Object.assign(h, { boardDerived: derived, updatedAt: now() }));
     return hostOut(Object.assign(h, { boardColumn: derived, boardManual: false, boardDerived: derived, updatedAt: now() }));
   },
-  // hosts.rs `set_segment`.
+  // hosts.rs `set_segment`: set by hand, so it ends a dismissed suggestion.
   hostSetSegment: async (hostId: string, segment) => {
     const h = find(db.hosts, hostId);
-    return hostOut(Object.assign(h, { segment: cleanSegment(segment), updatedAt: now() }));
+    return hostOut(Object.assign(h, { segment: cleanSegment(segment), segmentDismissedAt: null, updatedAt: now() }));
+  },
+  // hosts.rs `dismiss_segment`: no segment of its own; the first dismissal's time stands.
+  hostDismissSegment: async (hostId: string) => {
+    const h = find(db.hosts, hostId);
+    const at = now();
+    return hostOut(Object.assign(h, { segment: null, segmentDismissedAt: h.segmentDismissedAt ?? at, updatedAt: at }));
   },
   // hosts.rs `set_published_ip`: one IPv4 address, bare or `/32`; blank clears it.
   hostSetPublishedIp: async (hostId: string, publishedIp) => {

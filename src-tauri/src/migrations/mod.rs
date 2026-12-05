@@ -49,6 +49,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (26, include_str!("../../migrations/0026_checklist_three_statuses.sql")),
     (27, include_str!("../../migrations/0027_network_segments.sql")),
     (28, include_str!("../../migrations/0028_host_published_ip.sql")),
+    (29, include_str!("../../migrations/0029_host_segment_dismissed.sql")),
 ];
 
 const FK_OFF_MARKER: &str = "-- raven:foreign-keys-off";
@@ -334,14 +335,14 @@ mod tests {
         .unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (1, 28));
+            assert_eq!((f, t), (1, 29));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
         assert_eq!(hook_calls, 1);
-        assert_eq!(out, MigrationOutcome { from: 1, to: 28 });
-        assert_eq!(version(&c), 28);
+        assert_eq!(out, MigrationOutcome { from: 1, to: 29 });
+        assert_eq!(version(&c), 29);
         for t in ["hosts", "services", "log_entries", "log_entry_hosts", "attachments"] {
             let n: i64 = c
                 .query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?1", [t], |r| r.get(0))
@@ -695,13 +696,13 @@ mod tests {
         c.execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", []).unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (8, 28));
+            assert_eq!((f, t), (8, 29));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
         assert_eq!(hook_calls, 1);
-        assert_eq!(out, MigrationOutcome { from: 8, to: 28 });
+        assert_eq!(out, MigrationOutcome { from: 8, to: 29 });
         let kept: i64 = c.query_row("SELECT count(*) FROM settings WHERE key='k'", [], |r| r.get(0)).unwrap();
         assert_eq!(kept, 1);
         c.execute("INSERT INTO field_manual (id, imported_at, snapshot) VALUES (1, 1, '{}')", []).unwrap();
@@ -818,12 +819,12 @@ mod tests {
         .unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (19, 28));
+            assert_eq!((f, t), (19, 29));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
-        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 19, to: 28 }));
+        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 19, to: 29 }));
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'e' AND name = 'Forge' AND folder IS NULL"), 1);
 
         c.execute("INSERT INTO terminal_commands (engagement_id, command, created_at) VALUES ('e', 'id', 1)", []).unwrap();
@@ -847,12 +848,12 @@ mod tests {
         .unwrap();
         let mut hook_calls = 0;
         let out = migrate(&mut c, &mut |f, t| {
-            assert_eq!((f, t), (20, 28));
+            assert_eq!((f, t), (20, 29));
             hook_calls += 1;
             Ok(())
         })
         .unwrap();
-        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 20, to: 28 }));
+        assert_eq!((hook_calls, out), (1, MigrationOutcome { from: 20, to: 29 }));
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'e' AND name = 'Forge' AND capture_on = 1"), 1);
         assert!(c.execute("UPDATE engagements SET capture_on = 2 WHERE id = 'e'", []).is_err(), "capture is on or off");
         assert!(c.execute("UPDATE engagements SET capture_on = NULL WHERE id = 'e'", []).is_ok(), "a nullable column (overhaul rule)");
@@ -868,7 +869,7 @@ mod tests {
         )
         .unwrap();
         let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
-        assert_eq!(out, MigrationOutcome { from: 21, to: 28 });
+        assert_eq!(out, MigrationOutcome { from: 21, to: 29 });
         assert_eq!(count(&c, "SELECT count(*) FROM log_entries WHERE id = 'l1' AND title = 't' AND capture_key IS NULL"), 1);
         let insert = |id: &str, key: Option<&str>| {
             c.execute(
@@ -892,7 +893,7 @@ mod tests {
         )
         .unwrap();
         let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
-        assert_eq!(out, MigrationOutcome { from: 22, to: 28 });
+        assert_eq!(out, MigrationOutcome { from: 22, to: 29 });
         assert_eq!(count(&c, "SELECT count(*) FROM log_entries WHERE id = 'l1' AND capture_key = 'run:1' AND interpreted_at IS NULL"), 1);
         assert!(c.execute("UPDATE log_entries SET interpreted_at = 5 WHERE id = 'l1'", []).is_ok());
         assert!(c.execute("UPDATE log_entries SET interpreted_at = NULL WHERE id = 'l1'", []).is_ok(), "a nullable column (overhaul rule)");
@@ -909,7 +910,7 @@ mod tests {
         )
         .unwrap();
         let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
-        assert_eq!(out, MigrationOutcome { from: 23, to: 28 });
+        assert_eq!(out, MigrationOutcome { from: 23, to: 29 });
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'c' AND name = 'Acme' AND clear_terminal_on_lock = 1"), 1);
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'x' AND clear_terminal_on_lock = 0"), 1);
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'l' AND clear_terminal_on_lock = 0"), 1);
@@ -926,7 +927,7 @@ mod tests {
         )
         .unwrap();
         let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
-        assert_eq!(out, MigrationOutcome { from: 24, to: 28 });
+        assert_eq!(out, MigrationOutcome { from: 24, to: 29 });
         assert_eq!(count(&c, "SELECT count(*) FROM engagements WHERE id = 'l' AND status = 'active' AND folder = '/tmp/forge'"), 1);
         c.execute_batch(
             "INSERT INTO engagement_files (id,engagement_id,path,kind,size,hash,link_target,stored_at) VALUES ('f','l','a.txt','file',1,'00',NULL,1);
@@ -961,7 +962,7 @@ mod tests {
         )
         .unwrap();
         let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
-        assert_eq!(out, MigrationOutcome { from: 25, to: 28 });
+        assert_eq!(out, MigrationOutcome { from: 25, to: 29 });
         assert_eq!(count(&c, "SELECT count(*) FROM checklist_items WHERE status = 'in_progress' OR auto_from = 'in_progress'"), 0);
         assert_eq!(count(&c, "SELECT count(*) FROM checklist_items WHERE goal_id = 'doing' AND status = 'todo' AND status_manual = 1 AND notes = 'slow over VPN'"), 1);
         assert_eq!(count(&c, "SELECT count(*) FROM checklist_items WHERE goal_id = 'ticked' AND status = 'done' AND auto = 1 AND auto_from IS NULL"), 1);
@@ -979,7 +980,7 @@ mod tests {
         )
         .unwrap();
         let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
-        assert_eq!(out, MigrationOutcome { from: 26, to: 28 });
+        assert_eq!(out, MigrationOutcome { from: 26, to: 29 });
         assert_eq!(count(&c, "SELECT count(*) FROM hosts WHERE id = 'h' AND name = 'web01' AND segment IS NULL"), 1);
         assert!(c.execute("UPDATE hosts SET segment = 'dmz' WHERE id = 'h'", []).is_ok());
         assert!(c.execute("UPDATE hosts SET segment = 'guest' WHERE id = 'h'", []).is_err(), "public, dmz or internal");
@@ -1008,12 +1009,30 @@ mod tests {
         )
         .unwrap();
         let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
-        assert_eq!(out, MigrationOutcome { from: 27, to: 28 });
+        assert_eq!(out, MigrationOutcome { from: 27, to: 29 });
         assert_eq!(
             count(&c, "SELECT count(*) FROM hosts WHERE id = 'h' AND name = 'web01' AND segment = 'dmz' AND published_ip IS NULL"),
             1
         );
         assert!(c.execute("UPDATE hosts SET published_ip = '203.0.113.10' WHERE id = 'h'", []).is_ok());
         assert!(c.execute("UPDATE hosts SET published_ip = NULL WHERE id = 'h'", []).is_ok(), "a nullable column (overhaul rule)");
+    }
+    #[test]
+    fn migration_0029_from_v28_adds_a_host_segment_dismissal() {
+        let (_d, _p, mut c) = file_db();
+        migrate_with(&mut c, &MIGRATIONS[..28], &mut |_, _| panic!("hook on fresh db")).unwrap();
+        c.execute_batch(
+            "INSERT INTO engagements (id,name,kind,scope_cidrs,status,created_at,updated_at) VALUES ('l','Forge','lab','[]','active',1,1);
+             INSERT INTO hosts (id,engagement_id,name,ip,published_ip,created_at,updated_at) VALUES ('h','l','web01','172.20.10.10','203.0.113.10',1,1);",
+        )
+        .unwrap();
+        let out = migrate(&mut c, &mut |_, _| Ok(())).unwrap();
+        assert_eq!(out, MigrationOutcome { from: 28, to: 29 });
+        assert_eq!(
+            count(&c, "SELECT count(*) FROM hosts WHERE id = 'h' AND published_ip = '203.0.113.10' AND segment_dismissed_at IS NULL"),
+            1
+        );
+        assert!(c.execute("UPDATE hosts SET segment_dismissed_at = 5 WHERE id = 'h'", []).is_ok());
+        assert!(c.execute("UPDATE hosts SET segment_dismissed_at = NULL WHERE id = 'h'", []).is_ok(), "a nullable column (overhaul rule)");
     }
 }

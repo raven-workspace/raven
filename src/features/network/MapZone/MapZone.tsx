@@ -1,17 +1,32 @@
-import { Check, DotsThree, PencilSimple } from "@phosphor-icons/react";
+import { Check, DotsThree, PencilSimple, X } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
 import { useRef, useState, type KeyboardEvent } from "react";
 import type { MapSegment, MapZone as Zone } from "../../../engines/network/map";
 import { SEGMENT_NAME, SEGMENT_SHORT, isPublic } from "../../../engines/network/segments";
+import type { SegmentSuggestion } from "../../../engines/network/suggest";
 import { shortHostLabel } from "../../../lib/hostName";
 import type { Host } from "../../../types/host";
 import { SEGMENTS, type Segment, type SubnetInput, type SubnetSegment } from "../../../types/network";
-import { IconButton } from "../../../ui/index";
+import { Button, Chip, IconButton, Tooltip } from "../../../ui/index";
 import { MENU, MENU_ITEM, walkMenuItems } from "../../../ui/menu";
 import "./MapZone.scss";
 
 /** What a subnet's label menu writes: its segment and name, both at once. */
 export type SetSubnet = (cidr: string, input: SubnetInput) => void;
+
+/** Accepting or dismissing a suggested segment, with the zone's name kept. */
+export type OnSuggestion = (suggestion: SegmentSuggestion, name: string | null) => void;
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/**
+ * A segment's count, in parts: "2 subnets", or with suggestions among them "1 subnet", "1 suggested" (drawn with a dot
+ * between them, design spec §5.2).
+ */
+export function segmentCount(box: Pick<MapSegment, "subnets" | "suggested">): string[] {
+  if (box.suggested === 0) return [plural(box.subnets, "subnet")];
+  return [...(box.subnets > 0 ? [plural(box.subnets, "subnet")] : []), `${box.suggested} suggested`];
+}
 
 /**
  * A segment's box holding more than one subnet (design spec §5.2): the segment's name, then "<n> subnets". Its 2px top
@@ -27,7 +42,15 @@ export function SegmentBox({ box }: { box: MapSegment }) {
     >
       <header className="map-zone__label">
         <span className="map-zone__segment">{SEGMENT_NAME[box.segment]}</span>
-        <span className="map-zone__meta">{box.subnets} subnets</span>
+        <span className="map-zone__meta">
+          {segmentCount(box).map((part, i) => (
+            <span key={part}>
+              {i > 0 && <span aria-hidden className="map-zone__dot">·</span>}
+              {i > 0 && <span className="map-zone__sr-only">, </span>}
+              {part}
+            </span>
+          ))}
+        </span>
       </header>
     </section>
   );
@@ -39,7 +62,13 @@ export function SegmentBox({ box }: { box: MapSegment }) {
  * its segment it is the segment's box (the segment's name, then its CIDR); with others it nests inside it (its name,
  * then its CIDR). A whole subnet's label has a menu (`DotsThree`) that sets its segment and renames it.
  */
-export function MapZone({ zone, pivot, onSet }: { zone: Zone; pivot: Host | undefined; onSet: SetSubnet }) {
+export function MapZone({ zone, pivot, onSet, onAccept, onDismiss }: {
+  zone: Zone;
+  pivot: Host | undefined;
+  onSet: SetSubnet;
+  onAccept: OnSuggestion;
+  onDismiss: OnSuggestion;
+}) {
   const [renaming, setRenaming] = useState(false);
   const n = zone.hostIds.length;
   const meta = pivot ? `via ${shortHostLabel(pivot)}` : `${n} ${n === 1 ? "host" : "hosts"}`;
@@ -51,14 +80,9 @@ export function MapZone({ zone, pivot, onSet }: { zone: Zone; pivot: Host | unde
     if (!cidr) return;
     onSet(cidr, { segment: zone.own, name: zone.name, ...input });
   };
-  return (
-    <section
-      aria-label={ariaLabel}
-      data-segment={zone.segment && !zone.nested ? zone.segment : undefined}
-      className={`map-zone${box ? " map-zone--segment" : ""}${zone.nested ? " map-zone--nested" : ""}`}
-      style={{ left: zone.x, top: zone.y, width: zone.w, height: zone.h }}
-    >
-      <header className="map-zone__label">
+  const suggestion = zone.suggestion;
+  const lead = (
+    <>
         {box && <span className="map-zone__segment">{SEGMENT_NAME[zone.segment!]}</span>}
         {renaming && cidr ? (
           <RenameInput
@@ -74,12 +98,66 @@ export function MapZone({ zone, pivot, onSet }: { zone: Zone; pivot: Host | unde
         )}
         <span className={cidr ? "map-zone__cidr" : "map-zone__meta"}>{cidr ?? "No IP"}</span>
         {!zone.segment && <span className="map-zone__meta">{meta}</span>}
-        {cidr && !zone.part && (
-          <SubnetMenu zone={zone} cidr={cidr} onSegment={(segment) => set({ segment: toStore(zone, cidr, segment) })} onRename={() => setRenaming(true)} />
-        )}
-      </header>
+    </>
+  );
+  return (
+    <section
+      aria-label={ariaLabel}
+      data-segment={zone.segment && !zone.nested ? zone.segment : undefined}
+      data-suggested={suggestion ? "" : undefined}
+      className={`map-zone${box ? " map-zone--segment" : ""}${zone.nested ? " map-zone--nested" : ""}`}
+      style={{ left: zone.x, top: zone.y, width: zone.w, height: zone.h }}
+    >
+      {suggestion ? (
+        // A suggested segment: Accept or Dismiss it first. The subnet's menu comes back once it is settled.
+        <header className="map-zone__label map-zone__label--suggested">
+          <span className="map-zone__lead">{lead}</span>
+          <Suggested
+            suggestion={suggestion}
+            target={zone.name ?? cidr ?? "No IP"}
+            onAccept={() => onAccept(suggestion, zone.name)}
+            onDismiss={() => onDismiss(suggestion, zone.name)}
+          />
+        </header>
+      ) : (
+        <header className="map-zone__label">
+          {lead}
+          {cidr && !zone.part && (
+            <SubnetMenu zone={zone} cidr={cidr} onSegment={(segment) => set({ segment: toStore(zone, cidr, segment) })} onRename={() => setRenaming(true)} />
+          )}
+        </header>
+      )}
       {n === 0 && <p className="map-zone__empty">No hosts yet</p>}
     </section>
+  );
+}
+
+/**
+ * A suggested segment's part of the label row (design spec §5.2, Segment suggestions): a small chip "Suggested:
+ * Internal", the reason (truncating; its tooltip lists the evidence), Accept, and Dismiss, which keeps the subnet (or
+ * the host) out of every segment until one is set by hand.
+ */
+function Suggested({ suggestion, target, onAccept, onDismiss }: {
+  suggestion: SegmentSuggestion;
+  target: string;
+  onAccept: () => void;
+  onDismiss: () => void;
+}) {
+  const evidence = `Evidence: ${suggestion.evidence.join("; ")}`;
+  const segment = SEGMENT_SHORT[suggestion.segment];
+  return (
+    <span className="map-zone__suggest">
+      <Chip size="sm">Suggested: {segment}</Chip>
+      <Tooltip content={evidence}>
+        <span className="map-zone__why">
+          {suggestion.reason}
+          {/* The tooltip only opens on hover: a screen reader hears the evidence from here. */}
+          <span className="map-zone__sr-only">. {evidence}</span>
+        </span>
+      </Tooltip>
+      <Button size="sm" aria-label={`Accept ${segment} for ${target}`} onClick={onAccept}>Accept</Button>
+      <IconButton icon={X} label="Dismiss suggestion" onClick={onDismiss} />
+    </span>
   );
 }
 

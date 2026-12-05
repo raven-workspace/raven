@@ -872,8 +872,8 @@ export const WORKSPACE_SCREENS: Screen[] = [
     ready: "role=group[name='Network map'] >> role=button[name=/^Ligolo tunnel/]", widths: [1100, 1440], setup: chromeReady,
   },
   // Segments (RAV-243): Northwind as the "Network by segment" artboard draws it (?network=segments): the Public network
-  // with Kali in it, the DMZ, and the Internal network nesting Servers and Workstations. The Explorer closed (⌘B), as
-  // the artboard draws it.
+  // with Kali in it, the DMZ, and the Internal network nesting Servers and Workstations, Workstations only suggested
+  // (RAV-245). The Explorer closed (⌘B), as the artboard draws it.
   {
     id: "workspace-network-segments", path: workspace(`/e/${AUDIT_IDS.clientEngagement}/s/network?network=segments`),
     ready: "role=group[name='Network map'] >> role=region[name='Internal network']", widths: [1100, 1440],

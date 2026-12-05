@@ -69,10 +69,10 @@ export function withExamSimNetwork<T extends NetworkDb>(db: T): T {
 /*
  * Northwind as the "Network by segment" artboard draws it (design spec §5.2), served in place of the client
  * engagement's network when the audit opens with `?network=segments`: two public hosts (Public by rule), the DMZ, and
- * the Internal network's two subnets, Servers and Workstations, behind a Ligolo tunnel through web-ext01. The artboard
- * draws Workstations as only suggested; suggestions are their own issue, so here it is set. The names and addresses
- * are the artboard's own synthetic ones: 203.0.113.x and 198.51.100.x are documentation ranges, 172.20.10.x and 10.0.x
- * private lab-style ones.
+ * the Internal network's two subnets, Servers and Workstations, behind a Ligolo tunnel through web-ext01. Workstations
+ * has a name but no segment, so the path suggests it Internal ("only via web-ext01"), as the artboard draws it. The
+ * names and addresses are the artboard's own synthetic ones: 203.0.113.x and 198.51.100.x are documentation ranges,
+ * 172.20.10.x and 10.0.x private lab-style ones.
  */
 const C = AUDIT_IDS.clientEngagement;
 const nhost = (id: string, name: string, ip: string, over: Partial<Host> = {}): Host => host(id, name, ip, { engagementId: C, os: "windows", ...over });
@@ -102,7 +102,7 @@ const nsubnet = (cidr: string, segment: Subnet["segment"], name: string | null):
 const northwindSubnets: Subnet[] = [
   nsubnet("172.20.10.0/24", "dmz", null),
   nsubnet("10.0.10.0/24", "internal", "Servers"),
-  nsubnet("10.0.20.0/24", "internal", "Workstations"),
+  nsubnet("10.0.20.0/24", null, "Workstations"),
 ];
 
 /** `db` with the client engagement's network swapped for Northwind, and the artboard's attacker IP. */

@@ -102,13 +102,79 @@
     width: 160px;
     height: 24px;
     margin-block: -2px;
-    padding-inline: 6px;
+    margin-inline: var(--space-xs);
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-sm);
     background-color: var(--bg);
     @include type(meta);
     font-weight: 500;
     color: var(--fg);
+  }
+
+  // A suggested segment (design spec §5.2, Segment suggestions): a `--line-2` border and `--surface-hi` at 40% behind
+  // it, its segment's top edge kept.
+  .map-zone[data-suggested] {
+    border-right-color: var(--line-2);
+    border-bottom-color: var(--line-2);
+    border-left-color: var(--line-2);
+    background-color: color-mix(in oklab, var(--surface-hi) 40%, transparent);
+  }
+
+  .map-zone--nested[data-suggested] {
+    border-top-color: var(--line-2);
+  }
+
+  // Its label row: what it is at the left, the suggestion at the right, both on the 28px row Accept sets.
+  .map-zone__label--suggested {
+    grid-auto-flow: row;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    padding-top: 10px;
+  }
+
+  .map-zone--nested .map-zone__label--suggested {
+    padding-top: 6px;
+  }
+
+  .map-zone__lead {
+    display: grid;
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: baseline;
+    gap: var(--space-sm);
+  }
+
+  // The chip, the reason (truncating first), Accept and Dismiss.
+  .map-zone__suggest {
+    display: grid;
+    grid-template-columns: max-content minmax(0, max-content) max-content max-content;
+    justify-self: end;
+    align-items: center;
+    gap: var(--space-sm);
+    min-width: 0;
+  }
+
+  .map-zone__why {
+    @include truncate;
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  // Between a segment's count and its suggested count: "1 subnet · 1 suggested".
+  .map-zone__dot {
+    margin-inline: var(--space-xs);
+  }
+
+  // The evidence, for a screen reader: the tooltip only opens on hover.
+  .map-zone__sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   // A tunnel's subnet with nothing found in it yet.
