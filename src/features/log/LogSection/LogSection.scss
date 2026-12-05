@@ -7,7 +7,8 @@
     gap: var(--space-md);
   }
 
-  // Host, Kind and Ran on, then the order button at the far end.
+  // Host, Kind and Ran on, then the order button at the far end. A host's log has no Host filter (design §2.7), so the
+  // button keeps to the last column whatever comes before it.
   .log-section__filters {
     display: grid;
     grid-template-columns: repeat(3, auto) minmax(0, 1fr);
@@ -35,6 +36,7 @@
   }
 
   .log-section__order {
+    grid-column: -2;
     justify-self: end;
   }
 
