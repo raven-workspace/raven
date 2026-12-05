@@ -18,6 +18,11 @@ export function activeRows(buffer: IBuffer, rows: number): string[] {
   return Array.from({ length: rows }, (_, i) => rowText(buffer, buffer.baseY + i));
 }
 
+/** The rows the view shows now, top first: the active screen, or the scrollback it is scrolled back to. */
+export function viewportRows(buffer: IBuffer, rows: number): string[] {
+  return Array.from({ length: rows }, (_, i) => rowText(buffer, buffer.viewportY + i));
+}
+
 /** Every row, scrollback first and then the active screen. */
 export function allRows(buffer: IBuffer): string[] {
   return Array.from({ length: buffer.length }, (_, y) => rowText(buffer, y));

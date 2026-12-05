@@ -24,7 +24,7 @@ use crate::engagements::{self, Engagement, EngagementInput, Progress};
 use crate::network::{self, Hop, HopInput, InterfaceDismissal, Subnet, SubnetInput, Tunnel, TunnelInput};
 use crate::notes::{self, Note, RuledOut, RuledOutInput};
 use crate::nvd::{self, NvdRecord};
-use crate::log::{self, Attachment, LogEntry, LogEntryInput};
+use crate::log::{self, Attachment, LogEntry, LogEntryInput, NewAttachment};
 use std::collections::HashMap;
 use crate::hosts::{self, Host, HostInput};
 use crate::field_manual::{self, FieldManualSnapshot, VaultFile};
@@ -518,6 +518,11 @@ pub async fn log_interpreted(app: AppHandle, id: String) -> AppResult<bool> {
 #[tauri::command]
 pub async fn log_delete(app: AppHandle, id: String) -> AppResult<()> {
     with_vault(app, move |v| log::delete(v.conn()?, &id)).await
+}
+
+#[tauri::command]
+pub async fn log_flag_set_image(app: AppHandle, id: String, attachment: NewAttachment) -> AppResult<LogEntry> {
+    with_vault(app, move |v| log::flag_set_image(v.conn()?, &id, &attachment)).await
 }
 
 #[tauri::command]

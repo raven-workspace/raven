@@ -15,9 +15,13 @@ const change = vi.hoisted(() => ({ entryChanged: vi.fn<(args: unknown) => Promis
 vi.mock("../../../features/log/entryChange", () => change);
 const lock = vi.hoisted(() => ({ reportError: vi.fn(), onLockedError: vi.fn() }));
 vi.mock("../../../lib/lockSignal", () => lock);
+// Retake's save: the flag entry's screenshot replaced.
+const store = vi.hoisted(() => ({ api: { logFlagSetImage: vi.fn() } }));
+vi.mock("../../../lib/api", () => store);
 
 import { useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
 import { useCaptureNoticeStore } from "../../../features/terminal/useCaptureNoticeStore";
+import { registerPane } from "../../../features/terminal/paneShots";
 import { NotificationsBell, NotificationsLayer, NotificationsRoot, noticeWhen } from "../../../features/workspace/Notifications/Notifications";
 import { bellLabel, NOTICES_KEPT, unreadCount, useNotificationStore, type NoticeBody } from "../../../features/workspace/useNotificationStore";
 import { makeQueryClient } from "../../../lib/queryClient";
@@ -37,6 +41,15 @@ const capture = (commandId: number): NoticeBody => ({
   kind: "capture",
   event: { commandId, sessionId: "s1", engagementId: "e1", outcome: "filed", entryId: `l${commandId}`, hostIds: [], summary: null, error: null },
 });
+
+/** Capture filed command `commandId`'s flag with its pane's screenshot; `missing` is the IP the shot doesn't show. */
+function recordProof(commandId: number, missing: string | null, flagKind: "local" | "proof" = "proof") {
+  const event: CaptureEvent = {
+    commandId, sessionId: "s1", engagementId: "e1", outcome: "filed", entryId: `l${commandId}`, hostIds: ["h1"], summary: null, error: null,
+    proof: { flagKind, ip: "10.10.11.42", missing },
+  };
+  act(() => useCaptureStore.getState().record(event));
+}
 
 /** A pane screenshot saved as entry `entryId` on `hostIds`. */
 const shot = (entryId: string, hostIds: string[] = ["h1"]): NoticeBody => ({ kind: "screenshot", shot: { engagementId: "e1", entryId, hostIds, problem: null } });
@@ -385,5 +398,146 @@ describe("a pane screenshot's notice (design spec §2.3)", () => {
     mount();
     act(() => useNotificationStore.getState().notify(shot("shot1")));
     expect(within(toast()!).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Dismiss"]);
+  });
+});
+
+describe("a proof's notice (design spec §2.3, Proof)", () => {
+  let unregister: (() => void) | null = null;
+  afterEach(() => {
+    unregister?.();
+    unregister = null;
+  });
+  /** The flag's session drawn in a pane that shows `text`. */
+  const drawPane = (text: string) => {
+    const shoot = vi.fn(async () => ({ png: new Blob(["retaken"], { type: "image/png" }), text }));
+    act(() => {
+      unregister = registerPane("s1", { read: async () => text, shoot });
+    });
+    return shoot;
+  };
+  const labels = (el: HTMLElement) => within(el).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
+
+  beforeEach(() => {
+    store.api.logFlagSetImage.mockResolvedValue({ id: "l5", content: { kind: "flag", flagKind: "proof", value: "x", attachmentId: "a1" } });
+  });
+
+  it("the IP shown: Check in --accent, what was captured, Undo, then Dismiss; one notice, not Capture's too", () => {
+    mount();
+    recordProof(5, null);
+    const t = toast()!;
+    expect(t).toHaveTextContent("proof.txt captured to zzweb01, with a screenshot");
+    expect(t.querySelector(".notice-toast__icon")).toHaveClass("notice-toast__icon--accent");
+    expect(t.querySelector(".notice-toast__text")).not.toHaveClass("notice-toast__text--warn");
+    expect(labels(t)).toEqual(["Undo", "Dismiss"]);
+    expect(useNotificationStore.getState().notices.map((n) => n.kind)).toEqual(["proof"]);
+  });
+
+  it("the IP shown goes after 5s like the others", () => {
+    vi.useFakeTimers();
+    mount();
+    recordProof(5, null);
+    act(() => vi.advanceTimersByTime(5000));
+    expect(toast()).toBeNull();
+    expect(bell()).toHaveAccessibleName("Notifications, 1 unread");
+  });
+
+  it("Undo removes the flag entry, as a capture's does", async () => {
+    const user = userEvent.setup();
+    mount();
+    recordProof(5, null);
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(undo.undoCaptured).toHaveBeenCalledWith(expect.anything(), "e1", "l5");
+    await waitFor(() => expect(toast()).toBeNull());
+  });
+
+  it("the IP missing: WarningCircle and the warning in --warn, `ip a` in mono, Retake, then Dismiss", () => {
+    drawPane("");
+    mount();
+    recordProof(5, "10.10.11.42", "local");
+    const t = toast()!;
+    expect(t).toHaveTextContent("The screenshot doesn’t show 10.10.11.42. Run ip a, then retake.");
+    expect(t.querySelector(".notice-toast__icon")).toHaveClass("notice-toast__icon--warn");
+    expect(t.querySelector(".notice-toast__text")).toHaveClass("notice-toast__text--warn");
+    expect(within(t).getByText("ip a")).toHaveClass("notifications__mono");
+    expect(labels(t)).toEqual(["Retake", "Dismiss"]);
+  });
+
+  it("the IP missing stays until Retake or Dismiss, instead of timing out; newer notices wait in Notifications", () => {
+    vi.useFakeTimers();
+    mount();
+    recordProof(5, "10.10.11.42");
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(toast()).toHaveTextContent("10.10.11.42");
+    record(6);
+    expect(toast()).toHaveTextContent("10.10.11.42");
+    expect(bell()).toHaveAccessibleName("Notifications, 2 unread");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(toast()).toBeNull();
+  });
+
+  it("Retake shoots the pane again, replaces the screenshot and re-checks: shown now, it becomes the IP-shown toast", async () => {
+    const user = userEvent.setup();
+    const shoot = drawPane("inet 10.10.11.42/24 brd 10.10.11.255");
+    mount();
+    recordProof(5, "10.10.11.42");
+    await user.click(screen.getByRole("button", { name: "Retake" }));
+    await waitFor(() => expect(toast()).toHaveTextContent("proof.txt captured to zzweb01, with a screenshot"));
+    expect(shoot).toHaveBeenCalledTimes(1);
+    expect(store.api.logFlagSetImage).toHaveBeenCalledWith("l5", { mime: "image/png", dataBase64: btoa("retaken") });
+    expect(labels(toast()!)).toEqual(["Undo", "Dismiss"]);
+  });
+
+  it("a Retake that still misses the IP keeps the warning and its Retake", async () => {
+    const user = userEvent.setup();
+    drawPane("still no address here");
+    mount();
+    recordProof(5, "10.10.11.42");
+    await user.click(screen.getByRole("button", { name: "Retake" }));
+    await waitFor(() => expect(store.api.logFlagSetImage).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Retake" })).toBeEnabled());
+    expect(toast()).toHaveTextContent("The screenshot doesn’t show 10.10.11.42");
+  });
+
+  it("a failed Retake keeps the warning, and reports the error", async () => {
+    const user = userEvent.setup();
+    store.api.logFlagSetImage.mockRejectedValueOnce(new RavenError("io", "disk full"));
+    drawPane("inet 10.10.11.42/24");
+    mount();
+    recordProof(5, "10.10.11.42");
+    await user.click(screen.getByRole("button", { name: "Retake" }));
+    await waitFor(() => expect(lock.reportError).toHaveBeenCalled());
+    expect(toast()).toHaveTextContent("10.10.11.42");
+  });
+
+  it("Retake is off while no pane draws the flag's session", () => {
+    mount();
+    recordProof(5, "10.10.11.42");
+    expect(screen.getByRole("button", { name: "Retake" })).toBeDisabled();
+    drawPane("");
+    expect(screen.getByRole("button", { name: "Retake" })).toBeEnabled();
+  });
+
+  it("its row in Notifications keeps the IP shown's Check and Undo, as drawn", async () => {
+    const user = userEvent.setup();
+    mount();
+    recordProof(5, null, "local");
+    await user.click(bell());
+    const row = within(screen.getByRole("dialog", { name: "Notifications" })).getByRole("listitem");
+    expect(row.querySelector(".notice-row__text")).toHaveTextContent("local.txt captured to zzweb01, with a screenshot");
+    expect(row.querySelector(".notice-row__icon")).toHaveClass("notice-row__icon--accent");
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Undo"]);
+  });
+
+  it("its row with the IP missing keeps the WarningCircle in --warn and Retake", async () => {
+    const user = userEvent.setup();
+    drawPane("inet 10.10.11.42/24");
+    mount();
+    recordProof(5, "10.10.11.42");
+    await user.click(bell());
+    const row = within(screen.getByRole("dialog", { name: "Notifications" })).getByRole("listitem");
+    expect(row.querySelector(".notice-row__icon")).toHaveClass("notice-row__icon--warn");
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Retake"]);
+    await user.click(within(row).getByRole("button", { name: "Retake" }));
+    await waitFor(() => expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Undo"]));
   });
 });

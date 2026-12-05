@@ -14,9 +14,12 @@ export interface SavedShot {
   problem: string | null;
 }
 
-/** What a notice is about: a command Capture filed, or a pane screenshot (saved or not). Proof notices (§2.3) will join as their own. */
+/** What a notice is about: a command Capture filed, a flag it filed with its pane's screenshot, or a pane screenshot (saved or not). */
 export type NoticeBody =
   | { kind: "capture"; event: FiledEvent }
+  /** A flag Capture filed with its pane's screenshot (Proof, §2.3): `missing` is the IP the shot doesn't show, null when
+   *  it shows it (or there is none to check). A Retake changes it. */
+  | { kind: "proof"; event: FiledEvent; missing: string | null }
   | { kind: "screenshot"; shot: SavedShot }
   /** A pane screenshot that wasn't saved, and why. */
   | { kind: "screenshot-failed"; message: string };
@@ -37,6 +40,8 @@ interface NotificationState {
   endToast: (id: number) => void;
   /** Undo or Dismiss on a notice: it is read, and its toast goes. */
   settle: (id: number) => void;
+  /** A proof's Retake is in: `missing` is what the new shot doesn't show. The notice keeps its place and its toast. */
+  retaken: (id: number, missing: string | null) => void;
   /** Opening marks everything read and takes the toast away; it sits where the popover opens. */
   setOpen: (open: boolean) => void;
   /** The vault locked: notices name engagement entries, so they go. */
@@ -46,7 +51,7 @@ interface NotificationState {
 let nextId = 1;
 
 /**
- * Notifications (design spec §1.5, cell 10; §2.3): the notices Raven raises (Capture's and the pane screenshots'), each shown once as a
+ * Notifications (design spec §1.5, cell 10; §2.3): the notices Raven raises (Capture's, its proofs' and the pane screenshots'), each shown once as a
  * toast above the status bar's Bell, then kept, the three most recent, in the Bell's popover. The Bell fills while any
  * is unread. Nothing here holds captured text: a notice names its entry and hosts, as the capture store does.
  */
@@ -57,7 +62,11 @@ export const useNotificationStore = create<NotificationState>((set) => ({
   notify: (body, at = Date.now()) =>
     set((s) => {
       const notice: Notice = { ...body, id: nextId++, at, read: s.open };
-      return { notices: [notice, ...s.notices].slice(0, NOTICES_KEPT), toast: s.open ? s.toast : notice.id };
+      const notices = [notice, ...s.notices].slice(0, NOTICES_KEPT);
+      // A proof warning stays until Retake or Dismiss (§2.3): a newer notice waits, unread, in Notifications.
+      const held = s.notices.find((n) => n.id === s.toast);
+      const keep = s.open || (held && staysUntilActedOn(held) && notices.includes(held));
+      return { notices, toast: keep ? s.toast : notice.id };
     }),
   endToast: (id) => set((s) => (s.toast === id ? { toast: null } : s)),
   settle: (id) =>
@@ -65,10 +74,15 @@ export const useNotificationStore = create<NotificationState>((set) => ({
       notices: s.notices.map((n) => (n.id === id && !n.read ? { ...n, read: true } : n)),
       toast: s.toast === id ? null : s.toast,
     })),
+  retaken: (id, missing) =>
+    set((s) => ({ notices: s.notices.map((n) => (n.id === id && n.kind === "proof" ? { ...n, missing } : n)) })),
   setOpen: (open) =>
     set((s) => (open ? { open, toast: null, notices: s.notices.map((n) => (n.read ? n : { ...n, read: true })) } : { open })),
   reset: () => set({ notices: [], toast: null, open: false }),
 }));
+
+/** Whether a notice's toast stays until it is acted on rather than timing out: a proof whose shot misses the IP (§2.3). */
+export const staysUntilActedOn = (n: NoticeBody): boolean => n.kind === "proof" && n.missing !== null;
 
 /** How many kept notices are unread. */
 export const unreadCount = (s: Pick<NotificationState, "notices">): number => s.notices.filter((n) => !n.read).length;
@@ -81,5 +95,7 @@ export const bellLabel = (unread: number): string => (unread > 0 ? `Notification
 useCaptureStore.subscribe((state, prev) => {
   const last = state.events.at(-1);
   if (!last || last.outcome !== "filed" || prev.events.includes(last)) return;
-  useNotificationStore.getState().notify({ kind: "capture", event: last });
+  const notify = useNotificationStore.getState().notify;
+  if (last.proof) notify({ kind: "proof", event: last, missing: last.proof.missing });
+  else notify({ kind: "capture", event: last });
 });

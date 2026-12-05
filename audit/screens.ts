@@ -668,6 +668,22 @@ async function captureNmap(page: Page) {
   await page.locator(".notice-toast").waitFor();
 }
 
+/**
+ * Opens the terminal panel and runs `lines` in the audit session, the last `cat proof.txt`, which Capture files as a
+ * flag with its pane's screenshot (design §2.3, Proof); its toast shows above the Bell.
+ */
+async function captureProof(page: Page, ...lines: string[]) {
+  await chromeReady(page);
+  await focusBody(page);
+  await page.keyboard.press("Control+Backquote");
+  await page.locator(".terminal-view .xterm").waitFor();
+  for (const line of [...lines, "cat proof.txt"]) {
+    await page.keyboard.type(line);
+    await page.keyboard.press("Enter");
+  }
+  await page.locator(".notice-toast", { hasText: /proof\.txt captured|doesn.t show/ }).waitFor();
+}
+
 /** Shows the terminal with ^`, then saves its pane with Screenshot pane, whose notice toasts above the Bell. */
 async function screenshotPane(page: Page) {
   await chromeReady(page);
@@ -959,6 +975,24 @@ export const WORKSPACE_SCREENS: Screen[] = [
     setup: async (page) => {
       await screenshotPane(page);
       await page.locator(".notice-toast").hover();
+    },
+  },
+  // Proof (design §2.3, RAV-222): `ip a` shows the web host's address, then `cat proof.txt` prints a flag, which Capture
+  // saves with its pane's screenshot; the shot shows the IP, so the toast is Check, the text, Undo and Dismiss, held
+  // under the pointer. Artboard: Spec 2, §2.3 (the Proof row).
+  {
+    id: "workspace-terminal-proof", path: workspace(H), ready: ".notice-toast", widths: [1100, 1440],
+    setup: async (page) => {
+      await captureProof(page, "ip a");
+      await page.locator(".notice-toast").hover();
+    },
+  },
+  // The same with no `ip a` first: the shot doesn't show 10.10.20.15, so the toast warns in --warn with Retake, wraps
+  // to two lines, and stays without a hover. Artboard: Spec 2, §2.3 (the Proof row).
+  {
+    id: "workspace-terminal-proof-missing", path: workspace(H), ready: ".notice-toast", widths: [1100, 1440],
+    setup: async (page) => {
+      await captureProof(page);
     },
   },
   // The Bell open (§1.5, cell 10; RAV-217): a pane screenshot, then the capture above, and a click on the Bell opens

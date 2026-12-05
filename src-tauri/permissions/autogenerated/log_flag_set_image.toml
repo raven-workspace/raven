@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-log-flag-set-image"
+description = "Enables the log_flag_set_image command without any pre-configured scope."
+commands.allow = ["log_flag_set_image"]
+
+[[permission]]
+identifier = "deny-log-flag-set-image"
+description = "Denies the log_flag_set_image command without any pre-configured scope."
+commands.deny = ["log_flag_set_image"]
