@@ -217,6 +217,26 @@ describe("Security: Clear terminal history on lock (design §6.2, RAV-260)", () 
     expect(stored).toBe(false);
   });
 
+  it("reads and writes the open engagement's own setting, never another's", async () => {
+    const byId: Record<string, boolean> = { e1: false, e2: true };
+    m.engagementGet.mockImplementation(async (id) => ({ ...ENGAGEMENT, id, name: id === "e2" ? "HTB Forge" : ENGAGEMENT.name, clearTerminalOnLock: byId[id]! }));
+    m.engagementSetClearTerminalOnLock.mockImplementation(async (id, on) => {
+      byId[id] = on;
+      return { ...ENGAGEMENT, id, clearTerminalOnLock: on };
+    });
+    mount({ engagementId: "e2" });
+    await userEvent.click(screen.getByRole("button", { name: "Gear" }));
+    const panel = await security();
+    const sw = await within(panel).findByRole("switch", { name: "Clear terminal history on lock" });
+    expect(sw).toHaveAttribute("aria-checked", "true");
+    expect(sw).toHaveAccessibleDescription(expect.stringMatching(/^For HTB Forge, the open engagement\./));
+    await userEvent.click(sw);
+    await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "false"));
+    expect(m.engagementSetClearTerminalOnLock.mock.calls).toEqual([["e2", false]]);
+    expect(byId).toEqual({ e1: false, e2: false });
+    expect(m.engagementGet).not.toHaveBeenCalledWith("e1");
+  });
+
   it("shows the engagement's stored setting", async () => {
     stored = true;
     mount({ engagementId: "e1" });

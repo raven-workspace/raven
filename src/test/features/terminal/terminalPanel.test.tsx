@@ -129,7 +129,6 @@ const E1: Engagement = {
 const E2: Engagement = { ...E1, id: "e2", name: "Lab Yy", captureOn: false };
 /** Each engagement's Capture setting, as the vault holds it. */
 let captureOn: Record<string, boolean> = {};
-let clearOnLock: Record<string, boolean> = {};
 const host = (id: string, name: string, ip: string): Host => ({
   id, engagementId: "e1", name, ip, os: null, boardColumn: "information-gathering", boardManual: false,
   dualHomed: false, boardDerived: null, accessReviewedAt: null, adSet: null, adSetEffective: false, access: "none", createdAt: 1, updatedAt: 1,
@@ -198,16 +197,11 @@ beforeEach(() => {
   });
   m.vaultStatus.mockResolvedValue({ exists: true, unlocked: true });
   captureOn = { e1: E1.captureOn, e2: E2.captureOn };
-  clearOnLock = { e1: true, e2: false };
-  const withCapture = (e: Engagement): Engagement => ({ ...e, captureOn: captureOn[e.id]!, clearTerminalOnLock: clearOnLock[e.id]! });
+  const withCapture = (e: Engagement): Engagement => ({ ...e, captureOn: captureOn[e.id]! });
   m.engagementGet.mockImplementation(async (id) => withCapture(id === "e2" ? E2 : E1));
   m.engagementsList.mockImplementation(async () => [withCapture(E1), withCapture(E2)]);
   m.engagementSetCapture.mockImplementation(async (id, on) => {
     captureOn[id] = on;
-    return withCapture(id === "e2" ? E2 : E1);
-  });
-  m.engagementSetClearTerminalOnLock.mockImplementation(async (id, on) => {
-    clearOnLock[id] = on;
     return withCapture(id === "e2" ? E2 : E1);
   });
   m.engagementsProgress.mockResolvedValue({});
