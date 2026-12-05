@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -562,6 +562,98 @@ describe("Network section: pan and zoom (design spec §5.2)", () => {
     fireEvent.pointerDown(web, { button: 0, pointerId: 2, clientX: 100, clientY: 100 });
     fireEvent.pointerMove(map, { pointerId: 2, clientX: 200, clientY: 200 });
     expect(world(s)).toBe("translate(40px, -10px) scale(1)");
+  });
+
+  it("pressing empty map focuses it, so the arrow keys pan straight away", async () => {
+    const user = userEvent.setup();
+    mount();
+    const s = await section();
+    const map = await within(s).findByRole("group", { name: "Network map" });
+    fireEvent.pointerDown(map, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(map, { pointerId: 1, clientX: 10, clientY: 10 });
+    expect(map).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(world(s)).toBe("translate(48px, 0px) scale(1)");
+  });
+
+  it("Space over the map stays a focused button's: it activates, and no drag starts", async () => {
+    const user = userEvent.setup();
+    mount();
+    const s = await section();
+    const map = await within(s).findByRole("group", { name: "Network map" });
+    fireEvent.pointerEnter(map);
+    within(s).getByRole("button", { name: "Zoom in" }).focus();
+    await user.keyboard(" ");
+    expect(level(s)).toHaveTextContent("125%");
+    expect(map).not.toHaveAttribute("data-space");
+    // With focus on the map, Space is the pan key.
+    map.focus();
+    await user.keyboard("[Space>]");
+    expect(map).toHaveAttribute("data-space");
+    await user.keyboard("[/Space]");
+    expect(map).not.toHaveAttribute("data-space");
+  });
+
+  it("a pinch never zooms the map behind a dialog", async () => {
+    const user = userEvent.setup();
+    mount();
+    const s = await section();
+    await within(s).findByRole("group", { name: "Network map" });
+    const pinch = (scale: number) => {
+      const e = new Event("gesturechange", { cancelable: true });
+      Object.assign(e, { scale, clientX: 0, clientY: 0 });
+      act(() => {
+        s.dispatchEvent(e);
+      });
+      return e;
+    };
+    s.dispatchEvent(new Event("gesturestart", { cancelable: true }));
+    expect(pinch(1.5).defaultPrevented).toBe(true);
+    expect(level(s)).toHaveTextContent("150%");
+    await user.click(within(s).getByRole("button", { name: "Add hop" }));
+    await screen.findByRole("dialog", { name: "Add hop" });
+    s.dispatchEvent(new Event("gesturestart", { cancelable: true }));
+    expect(pinch(0.5).defaultPrevented).toBe(true);
+    // The modal hides the toolbar from the accessibility tree.
+    expect(s.querySelector(".network-map__level")).toHaveTextContent("150%");
+  });
+
+  it("a link in centres the host's node once it is measured, and keeps that view", async () => {
+    // A pane and a ResizeObserver that report sizes when the test says so.
+    const observers: { cb: ResizeObserverCallback; els: Set<Element> }[] = [];
+    const report = (el: Element, entries: ResizeObserverEntry[]) => observers.find((o) => o.els.has(el))!.cb(entries, {} as ResizeObserver);
+    const RO = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      els = new Set<Element>();
+      constructor(cb: ResizeObserverCallback) {
+        observers.push({ cb, els: this.els });
+      }
+      observe(el: Element) {
+        this.els.add(el);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800, toJSON: () => ({}) });
+    try {
+      mount({ entry: { pathname: "/e/e1/s/network", state: { hostId: "h2" } } });
+      const s = await section();
+      const db = nodeOf(await within(s).findByRole("link", { name: "DB01" }));
+      // The map is drawn, but DB01 isn't measured yet: nothing is centred or kept.
+      expect(useMapViewStore.getState().byEngagement.e1).toBeUndefined();
+      Object.defineProperty(db, "offsetHeight", { configurable: true, value: 100 });
+      act(() => report(db, [{ target: db, contentRect: { width: 256, height: 100 } } as unknown as ResizeObserverEntry]));
+      await vi.waitFor(() => expect(useMapViewStore.getState().byEngagement.e1).toBeDefined());
+      // The node's middle, not its top edge, sits at the pane's centre.
+      const v = useMapViewStore.getState().byEngagement.e1!;
+      const left = parseFloat(db.style.left);
+      const top = parseFloat(db.style.top);
+      expect(v.x + (left + 128) * v.scale).toBeCloseTo(500, 0);
+      expect(v.y + (top + 50) * v.scale).toBeCloseTo(400, 0);
+    } finally {
+      rect.mockRestore();
+      globalThis.ResizeObserver = RO;
+    }
   });
 
   it("the view is kept per engagement", async () => {

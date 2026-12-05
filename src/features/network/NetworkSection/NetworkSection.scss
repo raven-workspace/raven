@@ -181,22 +181,20 @@
     background-color: var(--surface);
   }
 
-  // The zoom level, in code --fg-2, 48 wide; a click is 100%.
+  // The zoom level: the ghost Button (sm, 28 tall) drawn borderless on the panel, in code --fg-2, 48 wide; a click is
+  // 100%. This layer wins over the Button's, so hover restates its --surface-hi and --fg, without the border.
   .network-map__level {
     min-width: 48px;
-    height: 1.75rem;
-    padding: 0 var(--space-xs);
-    border: 0;
-    border-radius: var(--radius-sm);
+    padding-inline: var(--space-xs);
+    border-color: transparent;
     background-color: transparent;
     @include type(code);
     font-variant-numeric: tabular-nums;
     color: var(--fg-2);
-    cursor: default;
-    @include transition-colors;
 
     @media (hover: hover) {
-      &:hover {
+      &:enabled:hover {
+        border-color: transparent;
         background-color: var(--surface-hi);
         color: var(--fg);
       }

@@ -174,13 +174,16 @@ export function NetworkSection() {
     fitView: () => fitted,
   });
 
-  // A link in pans its host's node to the centre once, when the map and the pane are measured.
+  // A link in pans its host's node to the centre once, when the map, the pane and that node are measured: centring an
+  // unmeasured node would centre its top edge, and the view is kept.
   const centred = useRef<typeof focus>(undefined);
   useEffect(() => {
     if (!focus || focus === centred.current || !map || !pane) return;
-    centred.current = focus;
     const target = map.nodes.find((n) => n.host.id === focus.hostId);
-    if (target) controls.setView(centreOn(view, { x: target.x + NODE_W / 2, y: target.y + (sizes[target.host.id]?.height ?? 0) / 2 }, pane));
+    const height = sizes[focus.hostId]?.height;
+    if (target && height === undefined) return;
+    centred.current = focus;
+    if (target && height !== undefined) controls.setView(centreOn(view, { x: target.x + NODE_W / 2, y: target.y + height / 2 }, pane));
   }, [focus, map, pane, view, sizes, controls]);
 
   const state = queryState([hostsQ, tunnelsQ, hopsQ, subnetsQ, settings], "the network");
@@ -243,6 +246,7 @@ export function NetworkSection() {
           aria-roledescription="map"
           tabIndex={0}
           className="network-map__viewport"
+          data-map-viewport=""
           data-space={controls.spaceHeld || undefined}
           data-panning={controls.panning || undefined}
           {...controls.viewport}
@@ -307,9 +311,9 @@ export function NetworkSection() {
         <div role="toolbar" aria-label="Zoom" className="network-map__zoom">
           <IconButton icon={Minus} label="Zoom out" shortcut={SHORTCUTS.zoomOut} onClick={() => controls.zoomStep(-1)} />
           <Tooltip content={<><span>Zoom to 100%</span><span className="tooltip__key"><KeyText keys={SHORTCUTS.zoomReset} /></span></>}>
-            <button type="button" aria-label={`Zoom to 100% (now ${zoomLabel(view.scale)})`} className="network-map__level" onClick={() => controls.zoomTo(1)}>
+            <Button size="sm" aria-label={`Zoom to 100% (now ${zoomLabel(view.scale)})`} className="network-map__level" onClick={() => controls.zoomTo(1)}>
               {zoomLabel(view.scale)}
-            </button>
+            </Button>
           </Tooltip>
           <IconButton icon={Plus} label="Zoom in" shortcut={SHORTCUTS.zoomIn} onClick={() => controls.zoomStep(1)} />
           <span aria-hidden className="network-map__zoom-rule" />

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ARROW_PAN, panBy, stepScale, wheelView, zoomAt, type Point, type Size, type View } from "../../../engines/network/view";
 import { isDialogOpen, isTypingTarget, useKeydown } from "../../../lib/keys";
-import { isTerminalTarget, matches, SHORTCUTS } from "../../../lib/shortcuts";
+import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 
 /** A drag shorter than this is a click, and the click goes through. */
 const DRAG_PX = 3;
@@ -87,8 +87,9 @@ export function useMapControls({ pane, size, view, onView, fitView, on }: {
       last = 1;
     };
     const onGestureChange = (e: Event) => {
-      if (!live.current.on) return;
+      // The webview never zooms itself; the map doesn't zoom behind a dialog.
       e.preventDefault();
+      if (!live.current.on || isDialogOpen()) return;
       const g = e as GestureLike;
       const v = live.current.view;
       live.current.onView(zoomAt(v, v.scale * (g.scale / last), at(g)), false);
@@ -104,13 +105,14 @@ export function useMapControls({ pane, size, view, onView, fitView, on }: {
     };
   }, [pane]);
 
-  // Space held over the map turns any drag into a pan. Space anywhere else (a field, a button, a terminal) stays theirs.
+  // Space held over the map turns any drag into a pan, as in Figma: only while focus is on the map itself or nowhere
+  // (the body). Space on a focused field, button, link or terminal pane stays theirs.
   const over = useRef(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.code !== "Space" || e.metaKey || e.ctrlKey || e.altKey || !over.current || !live.current.on) return;
-      if (e.defaultPrevented || isTypingTarget(e.target) || isTerminalTarget(e.target) || isDialogOpen()) return;
+      if (e.defaultPrevented || !isMapOrNowhere(e.target) || isDialogOpen()) return;
       e.preventDefault();
       if (!e.repeat) setSpaceHeld(true);
     };
@@ -159,9 +161,12 @@ export function useMapControls({ pane, size, view, onView, fitView, on }: {
   const viewport: MapControls["viewport"] = {
     onPointerDown: (e) => {
       if (!live.current.on || e.button !== 0 || drag.current) return;
-      if (!spaceHeld && (e.target as Element).closest(NOT_EMPTY)) return;
-      // No text selection, no link drag, no focus moving to what was under the pointer.
+      const onControl = (e.target as Element).closest(NOT_EMPTY) !== null;
+      if (!spaceHeld && onControl) return;
+      // No text selection, no link drag, no focus moving to what was under the pointer. A press on the map itself gives it
+      // the keys, as clicking the canvas does in Figma: the arrows pan from there.
       e.preventDefault();
+      if (!onControl) e.currentTarget.focus({ preventScroll: true });
       e.currentTarget.setPointerCapture?.(e.pointerId);
       drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
       setPanning(true);
@@ -196,6 +201,12 @@ export function useMapControls({ pane, size, view, onView, fitView, on }: {
   };
 
   return { setView, zoomStep, zoomTo, fit, viewport, spaceHeld, panning };
+}
+
+/** Whether focus is on the map's viewport or on nothing (the body): where Space may become the pan key. */
+function isMapOrNowhere(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return true;
+  return target === document.body || target.hasAttribute("data-map-viewport");
 }
 
 /** After a drag, the click it ends with (on a node's link, say) does nothing. */
