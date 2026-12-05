@@ -753,6 +753,22 @@ export const WORKSPACE_SCREENS: Screen[] = [
     id: "workspace-host-postfoothold", path: workspace(`/e/${AUDIT_IDS.examEngagement}/h/${AUDIT_IDS.msfHost}`),
     ready: "role=region[name='Who am I']", widths: [1100, 1440], setup: chromeReady,
   },
+  // The same host with Coverage, then Host Credentials, opened by hand (artboards Host-coverage and Host-credentials):
+  // the groups keep their one order, and the matrix has no host row (design §2.2, RAV-272).
+  {
+    id: "workspace-host-coverage", path: workspace(`/e/${AUDIT_IDS.examEngagement}/h/${AUDIT_IDS.msfHost}`),
+    ready: "role=region[name='Coverage'] >> .coverage-facts", widths: [1100, 1440],
+    setup: async (page) => { await chromeReady(page); await openGroup("Coverage")(page); },
+  },
+  {
+    id: "workspace-host-credentials", path: workspace(`/e/${AUDIT_IDS.examEngagement}/h/${AUDIT_IDS.msfHost}`),
+    ready: "role=region[name='Host Credentials'] >> .host-creds", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await openGroup("Host Credentials")(page);
+      await page.getByRole("region", { name: "Host Credentials", exact: true }).scrollIntoViewIfNeeded();
+    },
+  },
   // A Windows host like the owner's: six fact groups, some empty, no privesc vectors and a long name. A hairline divides
   // every group from the next, and the header's details sit 16px apart (owner overrides, RAV-101).
   {
