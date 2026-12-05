@@ -43,7 +43,7 @@
     box-shadow: var(--shadow-popover);
   }
 
-  // Icon and text, then one track per action (Undo; Edit and Retake to come), then X.
+  // Icon and text, then one track per action (Edit, Undo; Retake to come), then X.
   .notice-toast {
     position: absolute;
     right: var(--space-sm);
@@ -71,6 +71,10 @@
 
   .notice-toast__icon--muted {
     color: var(--muted);
+  }
+
+  .notice-toast__icon--warn {
+    color: var(--warn);
   }
 
   .notifications {
@@ -119,6 +123,10 @@
 
   .notice-row__icon--muted {
     color: var(--muted);
+  }
+
+  .notice-row__icon--warn {
+    color: var(--warn);
   }
 
   .notice-row__body {

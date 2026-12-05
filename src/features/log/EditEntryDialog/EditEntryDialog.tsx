@@ -17,10 +17,12 @@ export interface EditEntryDialogProps {
   entry: LogEntry;
   hosts: Host[];
   onClose: () => void;
+  /** Start in Caption rather than Title: a screenshot's Edit from its notice (design spec §2.3). */
+  focusCaption?: boolean;
 }
 
 /** Mount while editing. Sends the full input from the entry plus edits; the content kind never changes. */
-export function EditEntryDialog({ entry, hosts, onClose }: EditEntryDialogProps) {
+export function EditEntryDialog({ entry, hosts, onClose, focusCaption = false }: EditEntryDialogProps) {
   const formId = useId();
   const { update } = useLogMutations(entry.engagementId);
   const [title, setTitle] = useState(entry.title);
@@ -112,7 +114,7 @@ export function EditEntryDialog({ entry, hosts, onClose }: EditEntryDialogProps)
     >
       <form id={formId} onSubmit={submit} noValidate className="edit-entry">
         <Field label="Title" error={titleError}>
-          <Input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
+          <Input autoFocus={!focusCaption} value={title} onChange={(e) => setTitle(e.target.value)} />
         </Field>
         <div className="edit-entry__hosts">
           <span className="edit-entry__label">Hosts</span>
@@ -133,7 +135,7 @@ export function EditEntryDialog({ entry, hosts, onClose }: EditEntryDialogProps)
         {shot && (
           <>
             <Field label="Caption">
-              <Input value={caption} onChange={(e) => onCaption(e.target.value)} />
+              <Input autoFocus={focusCaption} value={caption} onChange={(e) => onCaption(e.target.value)} />
             </Field>
             <Field label="File name">
               <Input

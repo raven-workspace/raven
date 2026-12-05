@@ -27,7 +27,7 @@ const page: ReportNode = { type: "doc", content: [{ type: "paragraph", content: 
 /** ⌘⇧S as macOS reports it. */
 const cmdShiftS = { key: "S", code: "KeyS", keyCode: 83, metaKey: true, ctrlKey: false, altKey: false, shiftKey: true };
 
-/** A Screenshot pane handler as the terminal panel will have one: a window listener matching the shortcut. */
+/** A Screenshot pane handler as the terminal panel has one: a window listener matching the shortcut. */
 function listenForScreenshot() {
   const fired = vi.fn();
   const on = (e: KeyboardEvent) => {

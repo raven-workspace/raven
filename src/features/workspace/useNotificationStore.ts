@@ -5,8 +5,21 @@ import type { FiledEvent } from "../terminal/useCaptureNoticeStore";
 /** How many notices Notifications keeps (design spec §1.5, cell 10): the three most recent. */
 export const NOTICES_KEPT = 3;
 
-/** What a notice is about. Screenshot and proof notices (§2.3) join Capture's here as their own kinds. */
-export type NoticeBody = { kind: "capture"; event: FiledEvent };
+/** A screenshot the terminal saved (Screenshot pane, design spec §2.3): its entry, and the hosts it went on. */
+export interface SavedShot {
+  engagementId: string;
+  entryId: string;
+  hostIds: readonly string[];
+  /** What failed after the entry was saved (`EntryChangeError`'s words), or null when nothing did. */
+  problem: string | null;
+}
+
+/** What a notice is about: a command Capture filed, or a pane screenshot (saved or not). Proof notices (§2.3) will join as their own. */
+export type NoticeBody =
+  | { kind: "capture"; event: FiledEvent }
+  | { kind: "screenshot"; shot: SavedShot }
+  /** A pane screenshot that wasn't saved, and why. */
+  | { kind: "screenshot-failed"; message: string };
 
 /** A notice: what it is about, when it came, and whether it has been seen. */
 export type Notice = NoticeBody & { id: number; at: number; read: boolean };
@@ -33,9 +46,9 @@ interface NotificationState {
 let nextId = 1;
 
 /**
- * Notifications (design spec §1.5, cell 10; §2.3): the notices Raven raises (Capture's today), each shown once as a
+ * Notifications (design spec §1.5, cell 10; §2.3): the notices Raven raises (Capture's and the pane screenshots'), each shown once as a
  * toast above the status bar's Bell, then kept, the three most recent, in the Bell's popover. The Bell fills while any
- * is unread. Nothing here holds captured text: a capture notice names its entry and hosts, as the capture store does.
+ * is unread. Nothing here holds captured text: a notice names its entry and hosts, as the capture store does.
  */
 export const useNotificationStore = create<NotificationState>((set) => ({
   notices: [],

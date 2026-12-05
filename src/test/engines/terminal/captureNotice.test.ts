@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noticeText } from "../../../engines/terminal/captureNotice";
+import { noticeText, screenshotNoticeText } from "../../../engines/terminal/captureNotice";
 
 describe("noticeText (design spec §2.3: what was captured, and where, once)", () => {
   const names = new Map([["h1", "zzweb01"], ["h2", "zzdb02"]]);
@@ -22,5 +22,17 @@ describe("noticeText (design spec §2.3: what was captured, and where, once)", (
   it("names no place while the hosts load, or for a host since deleted", () => {
     expect(noticeText(entry(["h1"]), null)).toBe("Captured");
     expect(noticeText(entry(["gone"]), names)).toBe("Captured");
+  });
+});
+
+describe("a pane screenshot's notice text (design spec §2.3)", () => {
+  const names = new Map([["h1", "zzweb01"]]);
+  it("names where it was saved", () => {
+    expect(screenshotNoticeText(["h1"], names)).toBe("Screenshot saved to zzweb01");
+    expect(screenshotNoticeText([], names)).toBe("Screenshot saved to the engagement log");
+  });
+  it("names no place until the hosts load, or for a host since deleted", () => {
+    expect(screenshotNoticeText(["h1"], null)).toBe("Screenshot saved");
+    expect(screenshotNoticeText(["gone"], names)).toBe("Screenshot saved");
   });
 });
