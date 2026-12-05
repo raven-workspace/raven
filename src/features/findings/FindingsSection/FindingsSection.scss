@@ -31,12 +31,15 @@
     gap: var(--space-lg);
   }
 
-  // The finding split in place of the list; FindingSplit's container queries read this container.
+  // The finding split in place of the list; FindingSplit's container queries read this container. 8 wider on the right
+  // and padded back, for the split's pull-out (see FindingSplit).
   .findings-section__split {
     container-type: inline-size;
     container-name: host;
     height: 100%;
     min-height: 0;
+    margin-right: calc(var(--space-sm) * -1);
+    padding-right: var(--space-sm);
   }
 
   .findings-section__count {

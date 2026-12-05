@@ -13,6 +13,12 @@
     gap: var(--space-lg);
   }
 
+  // With the finding split open: 8 wider on the right and padded back, for the split's pull-out (see FindingSplit).
+  .host-view--split {
+    margin-right: calc(var(--space-sm) * -1);
+    padding-right: var(--space-sm);
+  }
+
   .host-view__body {
     display: grid;
     min-height: 0;

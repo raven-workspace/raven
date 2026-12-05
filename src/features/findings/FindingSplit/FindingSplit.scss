@@ -4,6 +4,12 @@
 // width (760px of the `host` container) the context and the form sit side by side with a hairline between them; each
 // column is a 36px bar over its own scroll pane, so the bars line up and the two scroll on their own. Below that width
 // one column shows at a time (data-pane) and a button flips them.
+//
+// Each pane keeps .scroll-pane's 12 on the right (room for the overlay scrollbar) and pulls out 8, so its content still
+// ends 4 inside its column. For the pull-out to overflow nothing, every box from the pane up to the scrolling <main> is
+// 8 wider on the right and pads it back: the pane's root (SplitLeftPane, FindingEditor), the column and the split
+// itself here, and the `host` container that holds it (FindingPage, FindingsSection, HostView's --split). Nothing
+// inside them moves.
 @layer features {
   .finding-split {
     display: grid;
@@ -11,6 +17,8 @@
     gap: var(--space-md);
     height: 100%;
     min-height: 0;
+    margin-right: calc(var(--space-sm) * -1);
+    padding-right: var(--space-sm);
   }
 
   // Each column lays out its own bar and pane (SplitLeftPane, FindingEditor).
@@ -20,6 +28,8 @@
     grid-template-rows: minmax(0, 1fr);
     min-width: 0;
     min-height: 0;
+    margin-right: calc(var(--space-sm) * -1);
+    padding-right: var(--space-sm);
   }
 
   .finding-split[data-pane="context"] .finding-split__context,
