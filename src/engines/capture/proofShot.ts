@@ -34,7 +34,13 @@ export function proofNoticeText(flagKind: FlagKind, where: string | null): strin
   return `${flagKind}.txt captured${where ? ` to ${where}` : ''}, with a screenshot`;
 }
 
-/** The IP-missing warning (§2.3), as one line of text: "The screenshot doesn't show 10.10.11.42. Run ip a, then retake." */
+/** The IP-missing warning (§2.3) in its parts: the words before the command, the command (shown in mono), and after. */
+export function proofWarning(ip: string): { before: string; command: string; after: string } {
+  return { before: `The screenshot doesn\u2019t show ${ip}. Run `, command: 'ip a', after: ', then retake.' };
+}
+
+/** The IP-missing warning as one line of text: "The screenshot doesn't show 10.10.11.42. Run ip a, then retake." */
 export function proofWarningText(ip: string): string {
-  return `The screenshot doesn't show ${ip}. Run ip a, then retake.`;
+  const { before, command, after } = proofWarning(ip);
+  return `${before}${command}${after}`;
 }

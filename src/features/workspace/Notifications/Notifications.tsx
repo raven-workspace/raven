@@ -6,6 +6,7 @@ import { useNow } from "../../../lib/keys";
 import { Button, IconButton, labelClass, useHeldTimeout } from "../../../ui/index";
 import { relativeTime } from "../../engagements/format";
 import { useCaptureNotice } from "../../terminal/useCaptureNotice";
+import { proofWarning } from "../../../engines/capture/proofShot";
 import { useProofNotice } from "../../terminal/useProofNotice";
 import { useScreenshotNotice } from "../../terminal/useScreenshotNotice";
 import { bellLabel, staysUntilActedOn, unreadCount, useNotificationStore, type Notice, type SavedShot } from "../useNotificationStore";
@@ -167,13 +168,16 @@ function CaptureView({ notice, children }: { notice: Extract<Notice, { kind: "ca
 function ProofView({ notice, children }: { notice: Extract<Notice, { kind: "proof" }>; children: (view: NoticeView) => ReactNode }) {
   const proof = useProofNotice(notice);
   if (proof.missing) {
+    const warning = proofWarning(proof.missing);
     return children({
       icon: WarningCircle,
       tone: "warn",
       text: proof.text,
       shown: (
         <>
-          The screenshot doesn&rsquo;t show {proof.missing}. Run <span className="notice__mono">ip a</span>, then retake.
+          {warning.before}
+          <span className="notifications__mono">{warning.command}</span>
+          {warning.after}
         </>
       ),
       warn: true,
