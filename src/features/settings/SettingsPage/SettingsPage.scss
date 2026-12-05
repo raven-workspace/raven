@@ -24,16 +24,57 @@
     color: var(--muted);
   }
 
-  // Disk encryption: its label, then the state chip and, when off or unknown, the warning.
+  // Security's rows (§6.2): Auto-lock after, Disk encryption, Clear terminal history on lock, 16 apart.
+  .settings-page__rows {
+    display: grid;
+    gap: var(--space-lg);
+  }
+
+  // The input at 6rem with its unit 8 to the right.
+  .settings-page__unit {
+    display: grid;
+    grid-template-columns: minmax(0, 6rem) auto;
+    justify-content: start;
+    align-items: center;
+    gap: var(--space-sm);
+  }
+
+  .settings-page__unit-text {
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  // Disk encryption: the label and its chip on one line, then the note and, when off or unknown, the warning, 8 apart.
   .settings-page__disk {
     display: grid;
     gap: var(--space-sm);
-    margin-top: var(--space-lg);
+  }
+
+  .settings-page__disk-row {
+    display: grid;
+    grid-template-columns: max-content auto;
+    justify-content: start;
+    align-items: center;
+    gap: var(--space-md);
+  }
+
+  .settings-page__note--balance {
+    text-wrap: balance;
+  }
+
+  .settings-page__nowrap {
+    white-space: nowrap;
+  }
+
+  // Backups to keep, above the list.
+  .settings-page__keep {
+    margin-bottom: var(--space-md);
   }
 
   .settings-page__warning {
     @include type(meta);
     color: var(--warn);
+    text-wrap: pretty;
   }
 
   .settings-page__note--spaced {

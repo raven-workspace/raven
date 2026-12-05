@@ -180,7 +180,7 @@ export function WorkspaceShell() {
           <Outlet />
         </div>
       )}
-      <SettingsOverlay />
+      <SettingsOverlay engagementId={engagementId} />
     </div>
   );
 }

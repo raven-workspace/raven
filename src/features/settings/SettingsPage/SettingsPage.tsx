@@ -4,7 +4,11 @@ import { api } from "../../../lib/api";
 import type { BackupInfo } from "../../../types/backup";
 import type { Settings, SettingsPatch } from "../../../types/settings";
 import { isValidOsid } from "../../../engines/report/meta";
-import { Button, Chip, Dialog, EmptyState, Field, Input, Panel, SETTINGS_COLUMN, Textarea, fieldLabelClass, queryState } from "../../../ui/index";
+import { shortcutLabel, SHORTCUTS } from "../../../lib/shortcuts";
+import { Button, Chip, Dialog, EmptyState, Field, Input, Panel, SETTINGS_COLUMN, Switch, Textarea, fieldLabelClass, queryState, type InputProps } from "../../../ui/index";
+import { setClearTerminalOnLock } from "../../capture/terminalCapture";
+import { useEngagement } from "../../engagements/queries";
+import { useEngagementToggle } from "../../engagements/useEngagementToggle";
 import { AboutSection } from "../AboutSection/AboutSection";
 import { FieldManualSection } from "../FieldManualSection/FieldManualSection";
 import { DISK_ENCRYPTION, settingsKey, useDiskEncryption, useSettings } from "../queries";
@@ -24,11 +28,25 @@ export function formatBytes(n: number): string {
   return `${v.toFixed(1)} ${units[i]}`;
 }
 
+/** An input with, when `unit` is set, the unit 8 to its right in meta (§6.2's "minutes"). Field's id and
+ *  descriptions go to the input. */
+function UnitInput({ unit, ...rest }: InputProps & { unit?: string | undefined }) {
+  if (!unit) return <Input {...rest} />;
+  return (
+    <span className="settings-page__unit">
+      <Input {...rest} />
+      <span className="settings-page__unit-text">{unit}</span>
+    </span>
+  );
+}
+
 function NumberSetting({
   label,
   value,
   min,
   max,
+  hint,
+  unit,
   error,
   onSave,
 }: {
@@ -36,13 +54,17 @@ function NumberSetting({
   value: number;
   min: number;
   max: number;
+  hint?: string;
+  /** Shown after the input; the field then takes the unit row's width, not a fixed one. */
+  unit?: string;
   error?: string | undefined;
   onSave: (n: number) => void;
 }) {
   const [text, setText] = useState(String(value));
   return (
-    <Field label={label} error={error} className="settings-page__number">
-      <Input
+    <Field label={label} hint={hint} error={error} className={unit ? undefined : "settings-page__number"}>
+      <UnitInput
+        unit={unit}
         type="number"
         inputMode="numeric"
         min={min}
@@ -94,21 +116,48 @@ function TextSetting({
   );
 }
 
-/** FileVault on macOS, dm-crypt on Linux: the engagement folder is outside the vault, so only the disk protects it. */
+/**
+ * FileVault on macOS, dm-crypt on Linux: the engagement folder is outside the vault, so only the disk protects it
+ * (§6.2). The label with its state chip 12 to the right, then the note that says why the row is there, always, and when
+ * the disk is off or unknown, the warning.
+ */
 function DiskEncryptionSetting() {
   const state = useDiskEncryption();
   const shown = state ? DISK_ENCRYPTION[state] : null;
   const labelId = useId();
   return (
     <div role="group" aria-labelledby={labelId} className="settings-page__disk">
-      <span id={labelId} className={fieldLabelClass}>
-        Disk encryption
-      </span>
-      <div className="settings-page__aside">
+      <div className="settings-page__disk-row">
+        <span id={labelId} className={fieldLabelClass}>
+          Disk encryption
+        </span>
         <Chip variant={state === null ? "default" : state === "on" ? "accent" : "warn"}>{shown?.chip ?? "Checking…"}</Chip>
-        {shown?.warning && <p className="settings-page__warning">{shown.warning}</p>}
       </div>
+      <p className="settings-page__note settings-page__note--balance">
+        Engagement folders sit outside the vault, unencrypted. Only <span className="settings-page__nowrap">full-disk</span>{" "}
+        encryption protects the files your tools write there.
+      </p>
+      {shown?.warning && <p className="settings-page__warning">{shown.warning}</p>}
     </div>
+  );
+}
+
+/**
+ * Clear terminal history on lock (§6.2, RAV-83): the open engagement's own setting, and its only home. On, every lock
+ * also wipes that engagement's sessions' scrollback, as Lock and clear does for all of them. Shown once the engagement
+ * has loaded.
+ */
+function ClearOnLockSetting({ engagementId }: { engagementId: string }) {
+  const name = useEngagement(engagementId).data?.name;
+  const clearOnLock = useEngagementToggle(engagementId, "clearTerminalOnLock", setClearTerminalOnLock);
+  if (name === undefined || clearOnLock.on === null) return null;
+  return (
+    <Switch
+      on={clearOnLock.on}
+      onChange={clearOnLock.toggle}
+      label="Clear terminal history on lock"
+      note={`For ${name}, the open engagement. Lock and clear (${shortcutLabel(SHORTCUTS.lockAndClear)}) does it once, for every engagement.`}
+    />
   );
 }
 
@@ -247,10 +296,11 @@ function ReportDetails({
 }
 
 /**
- * Settings' panels, in the order the overlay's section nav lists them (design §6.1). `onRestored` runs whenever the
- * backend ends up locked (after a restore, or a failed one).
+ * Settings' panels, in the order the overlay's section nav lists them (design §6.1). `engagementId` is the open
+ * engagement's, for the settings that are its own; without one they're hidden. `onRestored` runs whenever the backend
+ * ends up locked (after a restore, or a failed one).
  */
-export function SettingsPanels({ onRestored }: { onRestored: () => void }) {
+export function SettingsPanels({ engagementId, onRestored }: { engagementId?: string | undefined; onRestored: () => void }) {
   const qc = useQueryClient();
   const settings = useSettings();
   const backups = useQuery({ queryKey: ["backups"], queryFn: api.backupsList });
@@ -349,28 +399,22 @@ export function SettingsPanels({ onRestored }: { onRestored: () => void }) {
         </Panel>
       )}
       {settings.data && (
-        <Panel id={sectionPanelId("security")} title="Security and backups">
-          <div className="settings-page__fields">
+        <Panel id={sectionPanelId("security")} title="Security">
+          <div className="settings-page__rows">
             <NumberSetting
               key={settings.data.autoLockMinutes}
-              label="Auto-lock (minutes)"
+              label="Auto-lock after"
+              hint="Raven locks when you have been away this long. 1 to 240."
+              unit="minutes"
               value={settings.data.autoLockMinutes}
               min={1}
               max={240}
               error={fieldError?.field === "autoLockMinutes" ? fieldError.msg : undefined}
               onSave={(n) => update.mutate({ autoLockMinutes: n })}
             />
-            <NumberSetting
-              key={settings.data.backupRetention}
-              label="Backups to keep"
-              value={settings.data.backupRetention}
-              min={1}
-              max={200}
-              error={fieldError?.field === "backupRetention" ? fieldError.msg : undefined}
-              onSave={(n) => update.mutate({ backupRetention: n })}
-            />
+            <DiskEncryptionSetting />
+            {engagementId && <ClearOnLockSetting engagementId={engagementId} />}
           </div>
-          <DiskEncryptionSetting />
         </Panel>
       )}
       <Panel
@@ -387,6 +431,19 @@ export function SettingsPanels({ onRestored }: { onRestored: () => void }) {
           </Button>
         }
       >
+        {settings.data && (
+          <div className="settings-page__keep">
+            <NumberSetting
+              key={settings.data.backupRetention}
+              label="Backups to keep"
+              value={settings.data.backupRetention}
+              min={1}
+              max={200}
+              error={fieldError?.field === "backupRetention" ? fieldError.msg : undefined}
+              onSave={(n) => update.mutate({ backupRetention: n })}
+            />
+          </div>
+        )}
         {queryState([backups], "backups")}
         {backups.data && backups.data.length === 0 && (
           <EmptyState title="No backups yet" body="Raven backs up daily when you unlock. Use Back up now any time." />

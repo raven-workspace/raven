@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsOverlay } from "../features/settings/SettingsOverlay/SettingsOverlay";
 import { sectionOfHash, useOpenSettings, useSettingsLink, useSettingsOverlay } from "../features/settings/settingsOverlay";
 import { api } from "../lib/api";
+import type { Engagement } from "../types/engagement";
 import type { Settings } from "../types/settings";
 
 vi.mock("../lib/api");
@@ -41,12 +42,12 @@ function Openers() {
   );
 }
 
-function mount({ overlay = true } = {}) {
+function mount({ overlay = true, engagementId }: { overlay?: boolean; engagementId?: string } = {}) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={["/e/e1"]}>
         <Routes>
-          <Route path="*" element={<><Where /><Openers />{overlay && <SettingsOverlay />}</>} />
+          <Route path="*" element={<><Where /><Openers />{overlay && <SettingsOverlay engagementId={engagementId} />}</>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -182,5 +183,75 @@ describe("Settings over the window (design §6.1)", () => {
     expect(sectionOfHash("#field-manual")).toBe("field-manual");
     expect(sectionOfHash("#settings-cve")).toBe("cve");
     expect(sectionOfHash("")).toBeNull();
+  });
+});
+
+describe("Security: Clear terminal history on lock (design §6.2, RAV-260)", () => {
+  const ENGAGEMENT = { id: "e1", name: "OSCP exam sim 2", clearTerminalOnLock: false } as Engagement;
+  let stored: boolean;
+  beforeEach(() => {
+    stored = false;
+    m.engagementGet.mockImplementation(async () => ({ ...ENGAGEMENT, clearTerminalOnLock: stored }));
+    m.engagementSetClearTerminalOnLock.mockImplementation(async (_id, on) => {
+      stored = on;
+      return { ...ENGAGEMENT, clearTerminalOnLock: on };
+    });
+  });
+  const security = async () => (await within(dialog()).findByRole("heading", { name: "Security" })).closest("section")!;
+
+  it("a switch for the open engagement, named in its note; a click on the label turns it on and off", async () => {
+    mount({ engagementId: "e1" });
+    await userEvent.click(screen.getByRole("button", { name: "Gear" }));
+    const panel = await security();
+    const sw = await within(panel).findByRole("switch", { name: "Clear terminal history on lock" });
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    expect(sw).toHaveAccessibleDescription(
+      "For OSCP exam sim 2, the open engagement. Lock and clear (⌥⌘L) does it once, for every engagement.",
+    );
+    await userEvent.click(within(panel).getByText("Clear terminal history on lock"));
+    await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "true"));
+    expect(m.engagementSetClearTerminalOnLock).toHaveBeenLastCalledWith("e1", true);
+    await userEvent.click(sw);
+    await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "false"));
+    expect(m.engagementSetClearTerminalOnLock).toHaveBeenLastCalledWith("e1", false);
+    expect(stored).toBe(false);
+  });
+
+  it("reads and writes the open engagement's own setting, never another's", async () => {
+    const byId: Record<string, boolean> = { e1: false, e2: true };
+    m.engagementGet.mockImplementation(async (id) => ({ ...ENGAGEMENT, id, name: id === "e2" ? "HTB Forge" : ENGAGEMENT.name, clearTerminalOnLock: byId[id]! }));
+    m.engagementSetClearTerminalOnLock.mockImplementation(async (id, on) => {
+      byId[id] = on;
+      return { ...ENGAGEMENT, id, clearTerminalOnLock: on };
+    });
+    mount({ engagementId: "e2" });
+    await userEvent.click(screen.getByRole("button", { name: "Gear" }));
+    const panel = await security();
+    const sw = await within(panel).findByRole("switch", { name: "Clear terminal history on lock" });
+    expect(sw).toHaveAttribute("aria-checked", "true");
+    expect(sw).toHaveAccessibleDescription(expect.stringMatching(/^For HTB Forge, the open engagement\./));
+    await userEvent.click(sw);
+    await waitFor(() => expect(sw).toHaveAttribute("aria-checked", "false"));
+    expect(m.engagementSetClearTerminalOnLock.mock.calls).toEqual([["e2", false]]);
+    expect(byId).toEqual({ e1: false, e2: false });
+    expect(m.engagementGet).not.toHaveBeenCalledWith("e1");
+  });
+
+  it("shows the engagement's stored setting", async () => {
+    stored = true;
+    mount({ engagementId: "e1" });
+    await userEvent.click(screen.getByRole("button", { name: "Gear" }));
+    const sw = await within(await security()).findByRole("switch", { name: "Clear terminal history on lock" });
+    expect(sw).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("outside an engagement the row is hidden", async () => {
+    mount();
+    await userEvent.click(screen.getByRole("button", { name: "Gear" }));
+    const panel = await security();
+    await within(panel).findByRole("group", { name: "Disk encryption" });
+    expect(within(panel).queryByRole("switch")).toBeNull();
+    expect(within(panel).queryByText("Clear terminal history on lock")).toBeNull();
+    expect(m.engagementGet).not.toHaveBeenCalled();
   });
 });

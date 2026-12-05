@@ -10,9 +10,10 @@ import "./SettingsOverlay.scss";
 /**
  * Settings over the window (design §6.1): the workspace underneath keeps its state, terminal sessions included. The Gear,
  * ⌘, and every link into Settings open it; Esc, ⌘, again, the X or a click on the backdrop close it, and focus goes
- * back to what opened it. The section nav lists one row per panel and follows the panel in view.
+ * back to what opened it. The section nav lists one row per panel and follows the panel in view. `engagementId` is the
+ * open engagement's, for the settings that are its own; none at home.
  */
-export function SettingsOverlay() {
+export function SettingsOverlay({ engagementId }: { engagementId?: string | undefined }) {
   const openAt = useSettingsOverlay((s) => s.openAt);
   const markLocked = useVaultMarkLocked();
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -46,7 +47,7 @@ export function SettingsOverlay() {
     >
       {openAt && (
         <div ref={bodyRef} className="settings-overlay">
-          <SettingsBody start={openAt} onRestored={() => markLocked?.()} />
+          <SettingsBody start={openAt} engagementId={engagementId} onRestored={() => markLocked?.()} />
         </div>
       )}
     </Dialog>
@@ -70,7 +71,15 @@ function scrollToTop(section: SettingsSection, scroller: HTMLElement | null, col
   return panelOffset(panel, scroller, column);
 }
 
-function SettingsBody({ start, onRestored }: { start: SettingsSection; onRestored: () => void }) {
+function SettingsBody({
+  start,
+  engagementId,
+  onRestored,
+}: {
+  start: SettingsSection;
+  engagementId: string | undefined;
+  onRestored: () => void;
+}) {
   const [current, setCurrent] = useState<SettingsSection>(start);
   const scrollRef = useRef<HTMLDivElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
@@ -153,7 +162,7 @@ function SettingsBody({ start, onRestored }: { start: SettingsSection; onRestore
         onKeyDown={release}
       >
         <div ref={columnRef} className="settings-overlay__column" style={{ maxWidth: SETTINGS_COLUMN.max }}>
-          <SettingsPanels onRestored={onRestored} />
+          <SettingsPanels engagementId={engagementId} onRestored={onRestored} />
         </div>
       </div>
     </>
