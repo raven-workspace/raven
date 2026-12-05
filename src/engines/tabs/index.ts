@@ -10,6 +10,8 @@ export type ReferencePage = "arsenal" | "manual" | "payloads";
 /** The page a route shows. Its kind and id are all a tab needs: the label is read from the vault. */
 export type TabPage =
   | { kind: "section"; section: string }
+  /** A host's log (design §2.7): its own tab, "Log: forge", beside the engagement's (the section "log"). */
+  | { kind: "log"; hostId: string }
   | { kind: "host"; hostId: string }
   | { kind: "notes"; hostId: string | null }
   | { kind: "finding"; findingId: string }
@@ -45,6 +47,9 @@ export const logEntryRoute = (engagementId: string) => `/e/${engagementId}/log-e
 export const newFindingRoute = (engagementId: string, hostId: string | null) =>
   hostId ? `/e/${engagementId}/new-finding/${encodeURIComponent(hostId)}` : `/e/${engagementId}/new-finding`;
 
+/** A host's log (design §2.7): one tab per host, so the engagement's log and any number of hosts' stay open together. */
+export const hostLogRoute = (engagementId: string, hostId: string) => `/e/${engagementId}/log/${encodeURIComponent(hostId)}`;
+
 /** The log entry tab's page key. */
 export const LOG_ENTRY_KEY = "log-entry";
 
@@ -62,6 +67,7 @@ export function pageOf(engagementId: string, route: string): TabPage | null {
   const [head, id, ...rest] = parts as string[];
   if (head === "s" && id && rest.length === 0) return { kind: "section", section: id };
   if (head === "h" && id && rest.length === 0) return { kind: "host", hostId: id };
+  if (head === "log" && id && rest.length === 0) return { kind: "log", hostId: id };
   if (head === "f" && id && rest.length === 0) return { kind: "finding", findingId: id };
   if (head === "notes" && rest.length === 0) return { kind: "notes", hostId: id ?? null };
   if (head === "new-finding" && rest.length === 0) return { kind: "new-finding", hostId: id ?? null };
@@ -88,6 +94,8 @@ export function pageKey(page: TabPage): string {
       return `s:${page.section}`;
     case "host":
       return `h:${page.hostId}`;
+    case "log":
+      return `log:${page.hostId}`;
     case "notes":
       return page.hostId ? `notes:${page.hostId}` : "notes";
     case "finding":

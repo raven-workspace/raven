@@ -745,6 +745,13 @@ export const WORKSPACE_SCREENS: Screen[] = [
   },
   // The work tab row with the Log tab's own control (Order) beside Stuck?, at the 1100 work column's width.
   { id: "workspace-host-log", path: workspace(H), ready: "role=tab[name='Log'][selected]", widths: [1100, 1440], setup: async (page) => { await chromeReady(page); await tab("Log")(page); } },
+  // The engagement's log and a host's own log tab (design §2.7, artboards Log and Log-host): Host, Kind, Ran on on the
+  // first; the host's tab has no Host filter, leaves the host's name off its rows and selects its Log row in the Explorer.
+  { id: "workspace-log", path: workspace(`${E}/s/log`), ready: "role=tab[name='Log'][selected]", widths: [1100, 1440], setup: chromeReady },
+  {
+    id: "workspace-log-host", path: workspace(`${E}/log/${AUDIT_IDS.webHost}`), ready: "role=tab[name^='Log: '][selected]", widths: [1100, 1440],
+    setup: chromeReady,
+  },
   {
     id: "workspace-host-full-checklist", path: workspace(H), ready: "role=button[name='Full checklist'][expanded]", widths: [1100, 1440],
     setup: async (page) => { await chromeReady(page); await page.getByRole("button", { name: "Full checklist" }).click(); },

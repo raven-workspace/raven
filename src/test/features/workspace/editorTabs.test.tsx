@@ -194,6 +194,22 @@ describe("editor tabs", () => {
     expect(await tabs()).toEqual(["[zzweb01]", "Zz upload fetch SSRF", "Notes: zzdb02"]);
   });
 
+  it("opens a host's log as its own tab, \"Log: \" and the host's short name, beside the engagement's (design §2.7)", async () => {
+    await mount("/e/e1/s/log");
+    await go("/e/e1/log/h1");
+    await go("/e/e1/log/h2");
+    await go("/e/e1/log/h1");
+    await waitFor(async () => expect(await tabs()).toEqual(["Log", "[Log: zzweb01]", "Log: zzdb02"]));
+  });
+
+  it("restores hosts' log tabs, dropping one whose host is gone", async () => {
+    localStorage.setItem(tabsStorageKey("e1"), JSON.stringify({ v: 1, tabs: ["/e/e1/s/log", "/e/e1/log/h9", "/e/e1/log/h2"], active: "/e/e1/log/h2" }));
+    await mount("/e/e1");
+    await waitFor(() => expect(nav.path).toBe("/e/e1/log/h2"));
+    await waitFor(async () => expect(await tabs()).toEqual(["Log", "[Log: zzdb02]"]));
+    expect(stored().tabs).toEqual(["/e/e1/s/log", "/e/e1/log/h2"]);
+  });
+
   it("restores stored tabs after a fresh start, dropping pages that are gone", async () => {
     localStorage.setItem(tabsStorageKey("e1"), JSON.stringify({ v: 1, tabs: ["/e/e1/h/h9", "/e/e1/notes/h2", "/e/e1/s/log"], active: "/e/e1/notes/h2" }));
     await mount("/e/e1");

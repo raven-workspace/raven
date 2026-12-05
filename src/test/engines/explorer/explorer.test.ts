@@ -96,7 +96,9 @@ describe("selection follows the active tab (design §1.4)", () => {
     expect(selectionKey("e1", "/e/e1/notes")).toBe("notes");
     expect(selectionKey("e1", "/e/e1/notes/h1")).toBe("notes:h1");
     expect(selectionKey("e1", "/e/e1/s/log")).toBe("log");
-    expect(selectionKey("e1", "/e/e1/s/log?host=h1")).toBe("log:h1");
+    // A host's log is its own tab (design §2.7); the engagement's log selects its own row whatever its Host filter.
+    expect(selectionKey("e1", "/e/e1/log/h1")).toBe("log:h1");
+    expect(selectionKey("e1", "/e/e1/s/log?host=h1")).toBe("log");
     expect(selectionKey("e1", "/e/e1/f/f2")).toBe("finding:f2");
   });
 
@@ -126,7 +128,7 @@ describe("each row opens the page that selects it (design §1.4)", () => {
       else expect(selectionKey("e1", route!)).toBe(node.selects);
     }
     expect([...kinds].sort()).toEqual(["engagement", "finding", "findings", "host", "log", "notes"]);
-    expect(pageRoute("e1", rows.find((r) => r.node.kind === "log" && r.node.hostId)!.node)).toBe("/e/e1/s/log?host=h1");
+    expect(pageRoute("e1", rows.find((r) => r.node.kind === "log" && r.node.hostId)!.node)).toBe("/e/e1/log/h1");
   });
 
   it("childrenOf: folders have rows, leaves none", () => {

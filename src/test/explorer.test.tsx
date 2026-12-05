@@ -39,6 +39,7 @@ function renderAt(path: string) {
             <Route path="e/:id" element={<Where />} />
             <Route path="e/:id/s/:section" element={<Where />} />
             <Route path="e/:id/h/:hostId" element={<Where />} />
+            <Route path="e/:id/log/:hostId" element={<Where />} />
             <Route path="e/:id/f/:findingId" element={<Where />} />
             <Route path="e/:id/notes/:hostId?" element={<Where />} />
             <Route path="e/:id/log-entry" element={<Where />} />
@@ -168,7 +169,8 @@ describe("Explorer tree (design §1.4)", () => {
     const web02 = await host("web02");
     await user.click(web02.querySelector(".explorer__caret")!);
     await user.click(rowOf(within(web02).getByRole("treeitem", { name: "Log" })));
-    expect(where().textContent).toBe("/e/e1/s/log?host=h2");
+    // A host's log is its own tab, "Log: web02" (design §2.7), beside the engagement's.
+    expect(where().textContent).toBe("/e/e1/log/h2");
     const forge = await host("forge");
     await user.click(forge.querySelector(".explorer__caret")!);
     await user.click(rowOf(within(forge).getByRole("treeitem", { name: "Notes" })));
@@ -206,6 +208,26 @@ describe("Explorer tree (design §1.4)", () => {
     expect(selected()).toEqual(["Log"]);
     await user.click(screen.getByRole("tab", { name: "forge" }));
     expect(selected()).toEqual([FORGE]);
+  });
+
+  it("a host's log tab selects that host's Log row, the engagement's Log its own (design §2.7)", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/s/log");
+    const web02 = await host("web02");
+    if (web02.getAttribute("aria-expanded") !== "true") await user.click(web02.querySelector(".explorer__caret")!);
+    const web02Log = within(web02).getByRole("treeitem", { name: "Log" });
+    const engagementLog = tree().getAllByRole("treeitem", { name: "Log" })[0]!;
+    await waitFor(() => expect(engagementLog).toHaveAttribute("aria-selected", "true"));
+    expect(web02Log).toHaveAttribute("aria-selected", "false");
+    await user.click(rowOf(web02Log));
+    expect(where().textContent).toBe("/e/e1/log/h2");
+    expect(web02Log).toHaveAttribute("aria-selected", "true");
+    expect(engagementLog).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("tab", { name: "Log: web02" })).toHaveAttribute("aria-selected", "true");
+    // Both stay open, side by side: the engagement's tab still selects its own row.
+    await user.click(screen.getByRole("tab", { name: "Log" }));
+    expect(engagementLog).toHaveAttribute("aria-selected", "true");
+    expect(web02Log).toHaveAttribute("aria-selected", "false");
   });
 
   it("a tab with no row selects nothing: the log entry tab, Credentials", async () => {

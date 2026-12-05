@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeTab, dropTabs, hostOfRoute, LOG_ENTRY_KEY, logEntryRoute, newFindingRoute, pageOf, parseStored, routeKey, storedForm, visit, type EditorTab } from "../../engines/tabs";
+import { closeTab, dropTabs, hostLogRoute, hostOfRoute, LOG_ENTRY_KEY, logEntryRoute, newFindingRoute, pageOf, parseStored, routeKey, storedForm, visit, type EditorTab } from "../../engines/tabs";
 
 const E = "e1";
 const open = (...routes: string[]) => routes.reduce<readonly EditorTab[]>((tabs, r) => visit(E, tabs, r), []);
@@ -17,6 +17,7 @@ describe("editor tab pages", () => {
     expect(pageOf(E, "/e/e1/payloads?generator=sql")).toEqual({ kind: "reference", page: "payloads" });
     expect(pageOf(E, "/e/e1/manual/tools%2Fnmap#scan")).toEqual({ kind: "reference", page: "manual" });
     expect(pageOf(E, "/e/e1/log-entry")).toEqual({ kind: "log-entry" });
+    expect(pageOf(E, "/e/e1/log/h1")).toEqual({ kind: "log", hostId: "h1" });
   });
 
   it("knows no route outside the engagement or its pages", () => {
@@ -28,6 +29,8 @@ describe("editor tab pages", () => {
     expect(pageOf(E, "/e/e1/h/h1/extra")).toBeNull();
     expect(pageOf(E, "/e/e1/arsenal/x")).toBeNull();
     expect(pageOf(E, "/e/e1/log-entry/x")).toBeNull();
+    expect(pageOf(E, "/e/e1/log")).toBeNull();
+    expect(pageOf(E, "/e/e1/log/h1/x")).toBeNull();
     expect(pageOf(E, "/e/e1/elsewhere")).toBeNull();
     expect(pageOf(E, "/e/e1/h/%E0%A4%A")).toBeNull();
   });
@@ -44,6 +47,17 @@ describe("editor tab pages", () => {
     const tabs = open("/e/e1/h/h1", "/e/e1/log-entry", "/e/e1/h/h2", "/e/e1/log-entry");
     expect(keys(tabs)).toEqual(["h:h1", LOG_ENTRY_KEY, "h:h2"]);
     expect(hostOfRoute(E, "/e/e1/log-entry")).toBeNull();
+  });
+
+  it("opens a host's log in its own tab, keyed per host, beside the engagement's (design §2.7)", () => {
+    expect(hostLogRoute(E, "h1")).toBe("/e/e1/log/h1");
+    expect(hostLogRoute(E, "a/b")).toBe("/e/e1/log/a%2Fb");
+    expect(pageOf(E, hostLogRoute(E, "a/b"))).toEqual({ kind: "log", hostId: "a/b" });
+    const tabs = open("/e/e1/s/log", hostLogRoute(E, "h1"), hostLogRoute(E, "h2"), hostLogRoute(E, "h1"), "/e/e1/s/log?host=h2");
+    // Never a duplicate (§2.1): each host's log once, the engagement's once, whatever its Host filter.
+    expect(keys(tabs)).toEqual(["s:log", "log:h1", "log:h2"]);
+    expect(routeKey(E, hostLogRoute(E, "h1"))).not.toBe(routeKey(E, "/e/e1/h/h1"));
+    expect(routeKey(E, hostLogRoute(E, "h1"))).not.toBe(routeKey(E, "/e/e1/notes/h1"));
   });
 
   it("opens a new finding's tab per host and one for the engagement (the Explorer's Add menu, design §5.1)", () => {
@@ -120,6 +134,14 @@ describe("restoring tabs", () => {
     expect(parseStored(E, storedForm(tabs, "h:h1"))).toEqual({ tabs, active: "/e/e1/h/h1" });
   });
 
+  it("restores hosts' log tabs as their own tabs, each keyed to its host", () => {
+    const tabs = open("/e/e1/s/log", hostLogRoute(E, "h1"), hostLogRoute(E, "h2"));
+    const raw = storedForm(tabs, "log:h2");
+    expect(JSON.parse(raw)).toEqual({ v: 1, tabs: ["/e/e1/s/log", "/e/e1/log/h1", "/e/e1/log/h2"], active: "/e/e1/log/h2" });
+    expect(parseStored(E, raw)).toEqual({ tabs, active: "/e/e1/log/h2" });
+    expect(keys(closeTab(tabs, "log:h1", "log:h2").tabs)).toEqual(["s:log", "log:h2"]);
+  });
+
   it("drops routes of other engagements, unknown routes and duplicates", () => {
     const raw = JSON.stringify({ v: 1, tabs: ["/e/e1/h/h1", "/e/e2/h/h1", "/nowhere", 4, "/e/e1/h/h1"], active: "/e/e2/h/h1" });
     expect(parseStored(E, raw)).toEqual({ tabs: open("/e/e1/h/h1"), active: null });
@@ -138,7 +160,7 @@ describe("the host a page is about (Target)", () => {
   });
 
   it("is none on a page with no host, so Target stays where it was", () => {
-    for (const route of ["/e/e1", "/e/e1/s/log?host=h1", "/e/e1/s/report", "/e/e1/f/f1", "/e/e1/notes", "/e/e1/arsenal", "/e/e2/h/h1", "/"]) {
+    for (const route of ["/e/e1", "/e/e1/s/log?host=h1", "/e/e1/log/h1", "/e/e1/s/report", "/e/e1/f/f1", "/e/e1/notes", "/e/e1/arsenal", "/e/e2/h/h1", "/"]) {
       expect(hostOfRoute(E, route), route).toBeNull();
     }
   });

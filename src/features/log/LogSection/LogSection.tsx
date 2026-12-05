@@ -18,13 +18,18 @@ const sel = "log-section__select";
 const filter = "log-section__filter";
 const filterLabel = "log-section__filter-label";
 
-export function LogSection() {
+/**
+ * The log (design §2.7): the engagement's, or with `hostId` one host's, in its own tab ("Log: forge"). A host's log has
+ * no Host filter, since the tab is the filter, and leaves that host's own name off its rows.
+ */
+export function LogSection({ hostId }: { hostId?: string } = {}) {
   const { id = "" } = useParams();
   const log = useLog(id);
   const hosts = useHosts(id).data ?? [];
-  // The host filter lives in the URL (`?host=<id>`), so the workspace Explorer's host rows open that host's log.
+  // The engagement log's Host filter lives in the URL (`?host=<id>`, or `none` for entries with no host), which is how a
+  // screenshot's Edit opens an entry with no host. A host's log has none: `own` below is its only host filter.
   const [params, setParams] = useSearchParams();
-  const host = params.get("host") ?? "all";
+  const host = hostId ? "all" : (params.get("host") ?? "all");
   const setHost = (v: string) =>
     setParams(
       (p) => {
@@ -58,14 +63,15 @@ export function LogSection() {
   const entries = log.data ?? [];
   const state = queryState([log], "the log");
   if (state) return state;
-  if (log.isSuccess && entries.length === 0) {
-    return <EmptyState title="Nothing logged yet. Press L to add a log entry." />;
+  const own = hostId ? entries.filter((e) => e.hostIds.includes(hostId)) : entries;
+  if (log.isSuccess && own.length === 0) {
+    return <EmptyState title={hostId ? "Nothing logged on this host yet. Press L to add a log entry." : "Nothing logged yet. Press L to add a log entry."} />;
   }
-  const ranOns = Array.from(new Set(entries.map((e) => e.ranOn).filter((r): r is string => !!r)));
+  const ranOns = Array.from(new Set(own.map((e) => e.ranOn).filter((r): r is string => !!r)));
   // A selection that no longer exists in the data falls back to All.
   const hostSel = host === "all" || host === "none" || hosts.some((h) => h.id === host) ? host : "all";
   const ranOnSel = ranOn === "all" || ranOns.includes(ranOn) ? ranOn : "all";
-  const shown = entries
+  const shown = own
     .filter((e) => hostSel === "all" || (hostSel === "none" ? e.hostIds.length === 0 : e.hostIds.includes(hostSel)))
     .filter((e) => kind === "all" || e.kind === kind)
     .filter((e) => ranOnSel === "all" || e.ranOn === ranOnSel)
@@ -74,10 +80,12 @@ export function LogSection() {
   return (
     <section aria-label="Log" className="log-section">
       <div className="log-section__filters">
-        <div className={filter}>
-          <span className={filterLabel}>Host</span>
-          <Select aria-label="Host" className={sel} value={hostSel} onValueChange={setHost} options={[{ value: "all", label: "All" }, ...hosts.map((h) => ({ value: h.id, label: h.name })), { value: "none", label: "No host" }]} />
-        </div>
+        {!hostId && (
+          <div className={filter}>
+            <span className={filterLabel}>Host</span>
+            <Select aria-label="Host" className={sel} value={hostSel} onValueChange={setHost} options={[{ value: "all", label: "All" }, ...hosts.map((h) => ({ value: h.id, label: h.name })), { value: "none", label: "No host" }]} />
+          </div>
+        )}
         <div className={filter}>
           <span className={filterLabel}>Kind</span>
           <Select aria-label="Kind" className={sel} value={kind} onValueChange={setKind} options={[{ value: "all", label: "All" }, ...KINDS.map((k) => ({ value: k, label: KIND_LABELS[k] }))]} />
@@ -96,11 +104,12 @@ export function LogSection() {
               key={`${e.id}:${edit.key}`}
               entry={e}
               hosts={hosts}
+              currentHostId={hostId}
               editOnArrival={!edit.taken}
               onArrived={() => setEdit((x) => (x && x.key === edit.key ? { ...x, taken: true } : x))}
             />
           ) : (
-            <LogEntryRow key={e.id} entry={e} hosts={hosts} />
+            <LogEntryRow key={e.id} entry={e} hosts={hosts} currentHostId={hostId} />
           )
         }
       />

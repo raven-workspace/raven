@@ -28,6 +28,9 @@ export function railViewOf(page: TabPage | null): RailView | null {
     case "new-finding":
     case "log-entry":
       return "explorer";
+    case "log":
+      // A host's log is a Log view too (design §2.7): the rail's bar is on Log for it as for the engagement's.
+      return "log";
     case "notes":
       return "notes";
     case "reference":

@@ -119,11 +119,29 @@ describe("log", () => {
     expect(rows()).toHaveLength(1);
   });
 
-  it("?host= opens the log filtered to that host (the workspace Explorer's host rows)", async () => {
-    mount("/e/e1/s/log?host=h1");
+  it("?host= keeps the engagement log's Host filter (a screenshot with no host opens on No host)", async () => {
+    mount("/e/e1/s/log?host=none");
+    await screen.findByText("older note");
+    expect(log().getByRole("combobox", { name: "Host" })).toHaveTextContent("No host");
+    expect(titles()).toEqual([expect.stringMatching(/secret thing/), expect.stringMatching(/older note/)]);
+  });
+
+  it("a host's log (design §2.7) shows that host's entries, has no Host filter and leaves its own name off the rows", async () => {
+    entries = [...entries, entry({ id: "d", title: "shared creds", at: T + 180_000, hostIds: ["h1", "h2"] })];
+    mount("/e/e1/log/h1");
     await screen.findByText("nmap scan");
-    expect(log().getByRole("combobox", { name: "Host" })).toHaveTextContent("dc01");
-    expect(titles()).toEqual([expect.stringMatching(/nmap scan/)]);
+    expect(log().queryByRole("combobox", { name: "Host" })).toBeNull();
+    expect(log().getByRole("combobox", { name: "Kind" })).toBeInTheDocument();
+    expect(titles()).toEqual([expect.stringMatching(/shared creds/), expect.stringMatching(/nmap scan/)]);
+    const [shared, nmap] = rows();
+    expect(within(shared!).queryByText("dc01")).toBeNull();
+    expect(within(shared!).getByText("web07")).toBeInTheDocument();
+    expect(within(nmap!).queryByText("dc01")).toBeNull();
+  });
+
+  it("a host's log with nothing on it says so", async () => {
+    mount("/e/e1/log/h2");
+    expect(await screen.findByText("Nothing logged on this host yet. Press L to add a log entry.")).toBeInTheDocument();
   });
 
   it("order button toggles between sort ascending and descending icons", async () => {

@@ -8,6 +8,7 @@ import type { Engagement } from "../../../types/engagement";
 import { Button, EmptyState, queryState } from "../../../ui/index";
 import { syncChecklist } from "../../checklist/sync";
 import { HostView } from "../../hosts/HostView/HostView";
+import { LogSection } from "../../log/LogSection/LogSection";
 import { LogEntrySheet } from "../../capture/LogEntrySheet/LogEntrySheet";
 import { NotesPanel } from "../../notes/NotesPanel/NotesPanel";
 import { useNotesStore } from "../../notes/useNotesStore";
@@ -136,4 +137,10 @@ export function SectionRoute() {
 export function HostRoute() {
   const { id = "", hostId = "" } = useParams();
   return <HostView engagementId={id} hostId={hostId} />;
+}
+
+/** `e/:id/log/:hostId`: a host's own log (design §2.7), its tab "Log: forge". */
+export function HostLogRoute() {
+  const { hostId = "" } = useParams();
+  return <LogSection key={hostId} hostId={hostId} />;
 }
