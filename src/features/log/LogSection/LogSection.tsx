@@ -27,9 +27,9 @@ export function LogSection({ hostId }: { hostId?: string } = {}) {
   const log = useLog(id);
   const hosts = useHosts(id).data ?? [];
   // The engagement log's Host filter lives in the URL (`?host=<id>`, or `none` for entries with no host), which is how a
-  // screenshot's Edit opens an entry with no host.
+  // screenshot's Edit opens an entry with no host. A host's log has none: `own` below is its only host filter.
   const [params, setParams] = useSearchParams();
-  const host = hostId ?? params.get("host") ?? "all";
+  const host = hostId ? "all" : (params.get("host") ?? "all");
   const setHost = (v: string) =>
     setParams(
       (p) => {
@@ -69,7 +69,7 @@ export function LogSection({ hostId }: { hostId?: string } = {}) {
   }
   const ranOns = Array.from(new Set(own.map((e) => e.ranOn).filter((r): r is string => !!r)));
   // A selection that no longer exists in the data falls back to All.
-  const hostSel = hostId ?? (host === "all" || host === "none" || hosts.some((h) => h.id === host) ? host : "all");
+  const hostSel = host === "all" || host === "none" || hosts.some((h) => h.id === host) ? host : "all";
   const ranOnSel = ranOn === "all" || ranOns.includes(ranOn) ? ranOn : "all";
   const shown = own
     .filter((e) => hostSel === "all" || (hostSel === "none" ? e.hostIds.length === 0 : e.hostIds.includes(hostSel)))
