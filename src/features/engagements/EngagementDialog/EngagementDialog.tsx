@@ -17,6 +17,8 @@ import { engagementDeleted, engagementSaved } from "../queries";
 import { EngagementFolderRow } from "../EngagementFolderRow/EngagementFolderRow";
 import { StoredFiles } from "../StoredFiles/StoredFiles";
 import { RavenError } from "../../../types/errors";
+import { seedScopeSegments } from "../../network/seedScopeSegments";
+import { reportError } from "../../../lib/lockSignal";
 import "./EngagementDialog.scss";
 import { useEditorTabsStore } from "../../workspace/useEditorTabsStore";
 
@@ -238,6 +240,8 @@ function EngagementForm({
     onSuccess: (saved) => {
       // The scope may add hosts: the staleness map knows.
       void engagementSaved(qc, saved, engagement ? "saved" : "created");
+      // Its labelled ranges ("10.0.10.0/24 # internal") set their subnets' segments, once.
+      void seedScopeSegments(qc, saved.id, d.scope).catch(reportError);
       onClose();
     },
     onError: (err) => {

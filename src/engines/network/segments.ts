@@ -1,5 +1,5 @@
-import type { Segment } from "../../types/network";
-import { parseCidr } from "../parse/scope";
+import type { Segment, Subnet } from "../../types/network";
+import { networkOf, parseCidr } from "../parse/scope";
 
 /*
  * Network segments (design spec §5.2): Public, DMZ and Internal, in trust order. A subnet outside the private and
@@ -44,4 +44,47 @@ export function isPublic(addressOrCidr: string): boolean {
   if (mapped) return isPublic(mapped[1]);
   // fc00::/7 (unique local) and fe80::/10 (link-local).
   return (head & 0xfe00) !== 0xfc00 && (head & 0xffc0) !== 0xfe80;
+}
+
+/** A scope label's word, as the owner chose it (2026-12-04): external and public are both Public. */
+const SCOPE_LABEL: Record<string, Segment> = { external: "public", public: "public", dmz: "dmz", internal: "internal" };
+
+/**
+ * The segments a scope sets up front (design spec §5.2, Segment suggestions, source 1): a label after a range, as a
+ * comment on its line (`203.0.113.0/28 # external`, `10.0.10.0/24 # internal`). Each labelled range names the map's
+ * subnet: a /24 or narrower range (or one address) the /24 that holds it, as the map draws it; a wider range itself,
+ * which then covers every subnet inside it. Lines with no label, an unknown one or no valid range set nothing.
+ */
+export function scopeSegments(text: string): { cidr: string; segment: Segment }[] {
+  const out = new Map<string, Segment>();
+  for (const line of text.split(/\r?\n/)) {
+    const hash = line.indexOf("#");
+    if (hash < 0) continue;
+    const segment = SCOPE_LABEL[line.slice(hash + 1).trim().split(/\s+/)[0]?.toLowerCase() ?? ""];
+    const range = line.slice(0, hash).trim();
+    const c = parseCidr(range);
+    if (!segment || !c) continue;
+    const prefix = range.includes("/") ? Number(range.split("/")[1]) : 32;
+    const base = `${c.base >>> 24}.${(c.base >>> 16) & 255}.${(c.base >>> 8) & 255}.${c.base & 255}`;
+    out.set(networkOf(base, Math.min(prefix, 24)), segment);
+  }
+  return [...out].map(([cidr, segment]) => ({ cidr, segment }));
+}
+
+/**
+ * A subnet's segment as set: its own row's, else the narrowest wider range's (a scope label on a /16 covers its /24s),
+ * else null. The automatic Public rule is the caller's.
+ */
+export function storedSegment(cidr: string, subnets: Subnet[]): Segment | null {
+  const own = subnets.find((s) => s.cidr === cidr)?.segment;
+  if (own) return own;
+  const c = parseCidr(cidr);
+  if (!c) return null;
+  let best: { segment: Segment; mask: number } | undefined;
+  for (const s of subnets) {
+    const w = s.segment ? parseCidr(s.cidr) : null;
+    if (!w || w.mask >= c.mask || ((c.base & w.mask) >>> 0) !== w.base) continue;
+    if (!best || w.mask > best.mask) best = { segment: s.segment!, mask: w.mask };
+  }
+  return best?.segment ?? null;
 }

@@ -301,6 +301,12 @@ describe("layoutMap with segments (design spec §5.2, the \"Network by segment\"
     expect(same.zones.map((z) => z.id)).toEqual(["203.0.113.0/24"]);
   });
 
+  it("a wider range's segment (a labelled scope range) covers the subnets inside it, unless one has its own", () => {
+    const m = map([host("a", "10.0.10.5"), host("b", "10.0.20.5")], [], [], {}, [subnet("10.0.0.0/16", "internal"), subnet("10.0.20.0/24", "dmz")]);
+    expect(zone(m, "10.0.10.0/24").segment).toBe("internal");
+    expect(zone(m, "10.0.20.0/24").segment).toBe("dmz");
+  });
+
   it("names a subnet as set, with or without a segment", () => {
     const m = map([WEB], [], [], {}, [subnet("10.10.11.0/24", null, "Exam")]);
     expect(zone(m, "10.10.11.0/24")).toMatchObject({ name: "Exam", segment: null, nested: false });

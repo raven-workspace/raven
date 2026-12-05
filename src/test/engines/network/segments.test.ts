@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isPublic } from "../../../engines/network/segments";
+import { isPublic, scopeSegments, storedSegment } from "../../../engines/network/segments";
+import type { Subnet } from "../../../types/network";
 
 describe("isPublic (design spec §5.2: Public is automatic outside the private and special ranges)", () => {
   it.each([
@@ -45,5 +46,40 @@ describe("isPublic (design spec §5.2: Public is automatic outside the private a
     expect(isPublic("")).toBe(false);
     expect(isPublic("not an address")).toBe(false);
     expect(isPublic("203.0.113.0/33")).toBe(false);
+  });
+});
+
+describe("scopeSegments (the scope's labels; owner, 2026-12-04)", () => {
+  it("reads a label after a range as a comment: external and public are Public, then dmz and internal", () => {
+    expect(scopeSegments("203.0.113.0/24 # external\n198.51.100.0/24 #public\n172.20.10.0/24 # DMZ\n10.0.10.0/24   #  internal servers")).toEqual([
+      { cidr: "203.0.113.0/24", segment: "public" },
+      { cidr: "198.51.100.0/24", segment: "public" },
+      { cidr: "172.20.10.0/24", segment: "dmz" },
+      { cidr: "10.0.10.0/24", segment: "internal" },
+    ]);
+  });
+
+  it("names the map's subnet: the /24 holding a narrower range or one address, a wider range itself", () => {
+    expect(scopeSegments("203.0.113.16/28 # external\n10.0.40.5 # internal\n10.1.0.0/16 # internal")).toEqual([
+      { cidr: "203.0.113.0/24", segment: "public" },
+      { cidr: "10.0.40.0/24", segment: "internal" },
+      { cidr: "10.1.0.0/16", segment: "internal" },
+    ]);
+  });
+
+  it("sets nothing for a range with no label, an unknown label or no valid range", () => {
+    expect(scopeSegments("10.0.0.0/24\n10.0.1.0/24 # guest wifi\nnot-a-range # internal\n# internal\n10.0.2.0/24 #")).toEqual([]);
+  });
+});
+
+describe("storedSegment", () => {
+  const row = (cidr: string, segment: Subnet["segment"], name: string | null = null): Subnet => ({ engagementId: "e", cidr, segment, name, updatedAt: 0 });
+
+  it("is the subnet's own, else the narrowest wider range's", () => {
+    const rows = [row("10.0.0.0/8", "internal"), row("10.1.0.0/16", "dmz"), row("10.1.2.0/24", null, "Servers"), row("10.1.3.0/24", "public")];
+    expect(storedSegment("10.1.3.0/24", rows)).toBe("public");
+    expect(storedSegment("10.1.2.0/24", rows)).toBe("dmz");
+    expect(storedSegment("10.2.0.0/24", rows)).toBe("internal");
+    expect(storedSegment("192.168.1.0/24", rows)).toBeNull();
   });
 });

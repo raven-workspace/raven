@@ -2,7 +2,7 @@ import type { Host } from "../../types/host";
 import { SEGMENTS, type Segment, type Subnet, type Tunnel } from "../../types/network";
 import { ipToInt, networkOf, parseCidr } from "../parse/scope";
 import type { NetworkPath, PathNode } from "./path";
-import { isPublic } from "./segments";
+import { isPublic, storedSegment } from "./segments";
 
 /*
  * The network map's layout (design §5.2): every host in its subnet zone, Kali left of the zones, hops and tunnels as
@@ -257,7 +257,7 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], size, kaliHeight
   // Segments: a subnet's as set, else Public for a public one; a host set to another segment leaves for that one's box.
   const stored = new Map(subnets.map((s) => [s.cidr, s]));
   const segmentOf = (cidr: string): Segment | null =>
-    stored.get(cidr)?.segment ?? (cidr !== NO_IP && isPublic(cidr) ? "public" : null);
+    cidr === NO_IP ? null : storedSegment(cidr, subnets) ?? (isPublic(cidr) ? "public" : null);
   const members: Member[] = [];
   const memberOfHost = new Map<string, Member>();
   for (const [cidr, ids] of zoneHosts) {
