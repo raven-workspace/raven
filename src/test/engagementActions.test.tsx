@@ -108,14 +108,16 @@ describe("engagement actions menu (design §4.4–4.6)", () => {
     const user = userEvent.setup();
     mount();
     const active = await screen.findByRole("region", { name: "Active" });
-    expect(within(active).getByRole("button", { name: "Actions for Exam sim 2" })).toHaveAttribute("aria-haspopup", "menu");
+    // Exam sim 2 has the latest activity: it is the Resume box's, whose actions button is always shown (design §4.3).
+    const resume = screen.getByRole("region", { name: "Resume" });
+    expect(within(resume).getByRole("button", { name: "Actions for Exam sim 2" })).toHaveAttribute("aria-haspopup", "menu");
     expect(within(active).getByRole("button", { name: "Actions for Northwind external" })).toBeInTheDocument();
     const row = screen.getByRole("row", { name: /Wreath/ });
     expect(within(row).getByRole("button", { name: "Actions for Wreath" })).toBeInTheDocument();
     // The sixth column's header is there for screen readers.
     expect(screen.getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
 
-    await user.click(within(active).getByRole("link", { name: "Exam sim 2" }));
+    await user.click(within(active).getByRole("link", { name: "Northwind external" }));
     expect(await screen.findByRole("main")).toBeInTheDocument();
   });
 

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { cx } from "../../../lib/cx";
 import type { Engagement } from "../../../types/engagement";
@@ -89,15 +90,10 @@ export function ActiveCard({
   onEdit: OpenEngagementDialog;
   onDuplicate: OpenEngagementDialog;
 }) {
-  const scope = scopeSummary(e.scopeCidrs);
   const lastActivity = e.lastActivityAt;
   const progress = useProgress().data?.[e.id] ?? EMPTY_PROGRESS;
-  const threads = useThreadCounts(e.id).total;
-  const cleanup = useCleanupCounts().data?.[e.id] ?? 0;
   const scored = hasFlags(e.kind);
-  const dated = e.startsAt !== null || e.endsAt !== null;
-  // Kind first, then who it's for and the sub-label: plain metadata, as on the engagement's own header.
-  const about = [e.kind === "client" ? e.client : null, e.subLabel].filter((v): v is string => !!v);
+  const about = aboutParts(e);
   const navigate = useNavigate();
 
   return (
@@ -139,33 +135,11 @@ export function ActiveCard({
         ))}
       </p>
 
-      {hasTimebox(e) ? (
-        <TimeboxLine engagement={e} now={now} />
-      ) : dated || scope ? (
-        <p className="active-card__when">
-          {dated && <span>{dateRange(e.startsAt, e.endsAt, now)}</span>}
-          {scope && <span className="active-card__over active-card__scope" title={e.scopeCidrs.join(", ")}>{scope}</span>}
-        </p>
-      ) : (
-        <span />
-      )}
+      {whenLine(e, now) ?? <span />}
 
       <div className="active-card__progress">
         {scored && <HostPips rooted={progress.hostsRooted} total={progress.hostsTotal} />}
-        <p className="active-card__stats">
-          {progress.hostsTotal === 0 ? (
-            <span className="active-card__no-hosts">No hosts yet</span>
-          ) : (
-            scored && (
-              <>
-                <Stat label="Rooted" value={`${progress.hostsRooted}/${progress.hostsTotal}`} />
-                <Stat label="Flags" value={`${progress.flagsFound}/${progress.flagsTotal}`} />
-              </>
-            )
-          )}
-          {threads > 0 && <Stat label="Threads" value={String(threads)} />}
-          {cleanup > 0 && <Stat label="Cleanup" value={String(cleanup)} />}
-        </p>
+        <ProgressStats engagement={e} />
       </div>
 
       <p className="active-card__last">
@@ -179,6 +153,55 @@ export function ActiveCard({
         )}
       </p>
     </div>
+  );
+}
+
+/** After the kind, who it's for and the sub-label: plain metadata, as on the engagement's own header. */
+export function aboutParts(e: Engagement): string[] {
+  return [e.kind === "client" ? e.client : null, e.subLabel].filter((v): v is string => !!v);
+}
+
+/**
+ * When and where, as a card's third row (and the Resume box's, design §4.3): a timed exam sim's timebox line and
+ * `TimeBar`, else its dates and scope. Null when it has none of them.
+ */
+export function whenLine(e: Engagement, now: number): ReactNode {
+  if (hasTimebox(e)) return <TimeboxLine engagement={e} now={now} />;
+  const scope = scopeSummary(e.scopeCidrs);
+  const dated = e.startsAt !== null || e.endsAt !== null;
+  if (!dated && !scope) return null;
+  return (
+    <p className="active-card__when">
+      {dated && <span>{dateRange(e.startsAt, e.endsAt, now)}</span>}
+      {scope && <span className="active-card__over active-card__scope" title={e.scopeCidrs.join(", ")}>{scope}</span>}
+    </p>
+  );
+}
+
+/**
+ * The progress numbers of a card (and the Resume box): Rooted and Flags for a lab or exam sim with hosts, "No hosts yet"
+ * without, then Threads and Cleanup when there are any. A client engagement has no Rooted or Flags (RAV-173).
+ */
+export function ProgressStats({ engagement: e }: { engagement: Engagement }) {
+  const progress = useProgress().data?.[e.id] ?? EMPTY_PROGRESS;
+  const threads = useThreadCounts(e.id).total;
+  const cleanup = useCleanupCounts().data?.[e.id] ?? 0;
+  const scored = hasFlags(e.kind);
+  return (
+    <p className="active-card__stats">
+      {progress.hostsTotal === 0 ? (
+        <span className="active-card__no-hosts">No hosts yet</span>
+      ) : (
+        scored && (
+          <>
+            <Stat label="Rooted" value={`${progress.hostsRooted}/${progress.hostsTotal}`} />
+            <Stat label="Flags" value={`${progress.flagsFound}/${progress.flagsTotal}`} />
+          </>
+        )
+      )}
+      {threads > 0 && <Stat label="Threads" value={String(threads)} />}
+      {cleanup > 0 && <Stat label="Cleanup" value={String(cleanup)} />}
+    </p>
   );
 }
 

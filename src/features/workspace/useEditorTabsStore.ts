@@ -9,6 +9,11 @@ interface EditorTabsState {
    * was active when it was left, if that tab is still open.
    */
   restore: (engagementId: string) => string | null;
+  /**
+   * What `restore` would return, without loading anything: the route opening the engagement will show, or null for
+   * its board. The Dashboard's Resume box names its tab with it (design §4.3).
+   */
+  peek: (engagementId: string) => string | null;
   /** The route came into view: its page's tab takes it, or opens at the end. */
   visit: (engagementId: string, route: string) => void;
   /** Closes the tab with `key`; when it was active (`route` is the route in view), returns the route to show next. */
@@ -60,6 +65,10 @@ export const useEditorTabsStore = create<EditorTabsState>()((set, get) => ({
     set((s) => ({ byEngagement: { ...s.byEngagement, [engagementId]: tabs } }));
     return active;
   },
+  peek: (engagementId) =>
+    get().byEngagement[engagementId]
+      ? (lastActive.get(engagementId) ?? null)
+      : parseStored(engagementId, load(engagementId)).active,
   visit: (engagementId, route) => {
     const before = get().byEngagement[engagementId] ?? [];
     const tabs = visit(engagementId, before, route);

@@ -1,17 +1,13 @@
 import { X } from "@phosphor-icons/react";
 import { useEffect, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useNavigate } from "react-router";
-import { boardRoute, pageOf, routeKey, type EditorTab, type TabPage } from "../../../engines/tabs";
-import { shortHostLabel } from "../../../lib/hostName";
+import { boardRoute, pageOf, routeKey, type EditorTab } from "../../../engines/tabs";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { IconButton } from "../../../ui/index";
 import { TabMarker } from "../../../ui/TabMarker";
-import { useEngagement } from "../../engagements/queries";
-import { SECTIONS } from "../../engagements/sections/sections";
-import { useFindings } from "../../findings/queries";
-import { useHosts } from "../../hosts/queries";
 import { useEditorTabsStore } from "../useEditorTabsStore";
+import { useTabLabels } from "../useTabLabels";
 import { useRoute } from "../useRoute";
 import "./EditorTabs.scss";
 
@@ -24,49 +20,6 @@ export const tabId = (key: string) => `editor-tab-${key.replace(/[^A-Za-z0-9_-]/
 /** The marker follows the whole tab (label and close button), not only the tab role inside it. */
 const FOLLOW = { selected: '.editor-tabs__tab[data-selected="true"]', items: ".editor-tabs__tab", attributes: ["data-selected"] };
 
-const REFERENCE_LABELS = { arsenal: "Arsenal", manual: "Manual", payloads: "Payloads" } as const;
-
-/**
- * Each tab's label, read from the vault (never from storage): the host's short name as the Explorer gives it, "Notes: "
- * and that name (or the engagement's), "Log: " and a host's name, the finding's title, the section's name. Until the vault answers, the kind of
- * page stands in.
- */
-function useLabels(engagementId: string) {
-  const engagement = useEngagement(engagementId).data;
-  const hosts = useHosts(engagementId);
-  const findings = useFindings(engagementId);
-  const hostName = (id: string) => {
-    const host = hosts.data?.find((h) => h.id === id);
-    return host && shortHostLabel(host);
-  };
-  const label = (page: TabPage | null): string => {
-    if (!page) return "Page";
-    switch (page.kind) {
-      case "section":
-        return SECTIONS.find((s) => s.id === page.section)?.label ?? "Board";
-      case "host":
-        return hostName(page.hostId) ?? "Host";
-      case "log": {
-        const name = hostName(page.hostId);
-        return name ? `Log: ${name}` : "Log";
-      }
-      case "notes": {
-        const name = page.hostId ? hostName(page.hostId) : engagement?.name;
-        return name ? `Notes: ${name}` : "Notes";
-      }
-      case "finding":
-        return findings.data?.find((f) => f.id === page.findingId)?.title ?? "Finding";
-      case "reference":
-        return REFERENCE_LABELS[page.page];
-      case "new-finding":
-        return "New finding";
-      case "log-entry":
-        return "New log entry";
-    }
-  };
-  return { label, hosts, findings };
-}
-
 /**
  * The editor tabs (design §2.1): one tab per open page, the selected one marked with the accent underline that glides
  * 180ms. Selecting a tab shows its page at the route it was last on; the close button or ⌘W closes it. The tab list is
@@ -77,7 +30,7 @@ export function EditorTabs({ engagementId }: { engagementId: string }) {
   const route = useRoute();
   const activeKey = routeKey(engagementId, route);
   const tabs = useEditorTabsStore((s) => s.byEngagement[engagementId]) ?? NO_TABS;
-  const { label, hosts, findings } = useLabels(engagementId);
+  const { label, hosts, findings } = useTabLabels(engagementId);
 
   // A host or finding deleted (or gone with a restore) closes its tab. Only from a settled list, so a page just
   // created isn't dropped before the list has it, and never the tab in view: its own page says it's gone.
