@@ -287,6 +287,41 @@ describe("keys inside a terminal pane (FR-18, design spec §3.2, RAV-88)", () =>
   });
 });
 
+describe("the network map's zoom keys (design spec §5.2)", () => {
+  const inPane = () => {
+    const root = document.createElement("div");
+    root.setAttribute("data-terminal", "");
+    const textarea = document.createElement("textarea");
+    root.append(textarea);
+    return textarea;
+  };
+
+  it("⌘−, ⌘= and ⌘0 are pressed as -, = and 0, Ctrl on Linux", () => {
+    expect(matches(SHORTCUTS.zoomOut, press("-", { metaKey: true }, "Minus"), "app", "mac")).toBe(true);
+    expect(matches(SHORTCUTS.zoomIn, press("=", { metaKey: true }, "Equal"), "app", "mac")).toBe(true);
+    expect(matches(SHORTCUTS.zoomReset, press("0", { ctrlKey: true }, "Digit0"), "app", "linux")).toBe(true);
+    expect(keyLabel(SHORTCUTS.zoomOut, "mac")).toBe("⌘−");
+    expect(ariaKeys(SHORTCUTS.zoomOut, "mac")).toBe("Meta+-");
+  });
+
+  it("⇧1 is Shift on the 1 key, never a plain 1 (Board's key)", () => {
+    expect(matches(SHORTCUTS.zoomToFit, press("!", { shiftKey: true }, "Digit1"), "app", "mac")).toBe(true);
+    expect(matches(SHORTCUTS.zoomToFit, press("1", {}, "Digit1"), "app", "mac")).toBe(false);
+  });
+
+  it("none of them fires from a terminal pane, and none takes a key from the shell", () => {
+    const target = inPane();
+    for (const os of ["mac", "linux"] as const) {
+      expect(matches(SHORTCUTS.zoomToFit, { ...press("!", { shiftKey: true }, "Digit1"), target }, undefined, os)).toBe(false);
+      expect(paneKeyRoute({ ...press("!", { shiftKey: true }, "Digit1"), target }, os), os).toBe("shell");
+    }
+    expect(matches(SHORTCUTS.zoomIn, { ...press("=", { metaKey: true }, "Equal"), target }, undefined, "mac")).toBe(false);
+    // On Linux ⌘− in a pane would be Ctrl+Shift+-, readline's undo (Ctrl+_): it stays the shell's.
+    expect(paneKeyRoute({ ...press("_", { ctrlKey: true, shiftKey: true }, "Minus"), target }, "linux")).toBe("shell");
+    expect(paneKeyRoute({ ...press("+", { ctrlKey: true, shiftKey: true }, "Equal"), target }, "linux")).toBe("shell");
+  });
+});
+
 describe("showing the keys", () => {
   it("several shortcuts are one hint, a cap each", () => {
     const keys = [SHORTCUTS.bold, SHORTCUTS.italic, SHORTCUTS.underline];
