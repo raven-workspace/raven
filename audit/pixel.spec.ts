@@ -22,6 +22,9 @@ for (const screen of SCREENS) {
       // and a blank frame is "stable" too: settle before comparing.
       await page.waitForTimeout(300);
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+      // The vault screens' cipher backdrop draws random hex to a canvas on every load, which `animations` can't freeze:
+      // it's hidden before the shot, so a diff there is the form's own. (toHaveScreenshot's `style` didn't hide it.)
+      await page.addStyleTag({ content: ".cipher-backdrop { visibility: hidden; }" });
       await expect(page).toHaveScreenshot(`${screen.id}@${width}.png`, { animations: "disabled", caret: "hide" });
     });
   }

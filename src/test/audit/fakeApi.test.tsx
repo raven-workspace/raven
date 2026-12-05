@@ -153,6 +153,27 @@ describe("audit fake api", () => {
     expect(new Set(creds.map((c) => `${c.domain}\\${c.username}${c.type === "hash" ? " (hash)" : ""}`)).size).toBe(12);
   });
 
+  it("starts the vault where ?vault= asks, then follows create, lock and unlock (RAV-292)", async () => {
+    const at = (search: string) => {
+      window.history.replaceState(null, "", `/${search}`);
+      resetAuditState();
+    };
+    try {
+      at("?vault=new");
+      expect(await api.vaultStatus()).toEqual({ exists: false, unlocked: false });
+      await api.vaultCreate();
+      expect(await api.vaultStatus()).toEqual({ exists: true, unlocked: true });
+      await api.vaultLock();
+      expect(await api.vaultStatus()).toEqual({ exists: true, unlocked: false });
+      await api.vaultUnlock();
+      expect(await api.vaultStatus()).toEqual({ exists: true, unlocked: true });
+      at("?vault=locked");
+      expect(await api.vaultStatus()).toEqual({ exists: true, unlocked: false });
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("covers the archived engagement, rejects the inert commands", async () => {
     expect((await api.engagementGet("e-old")).status).toBe("archived");
     expect(await api.vaultStatus()).toEqual({ exists: true, unlocked: true });

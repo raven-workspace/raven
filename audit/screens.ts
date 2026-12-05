@@ -627,6 +627,19 @@ export const SCREENS: Screen[] = [
       await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
     },
   },
+  // The vault screens (the fake reads `?vault=locked` or `?vault=new`), each with a password typed so the masked
+  // value shows (RAV-292): its dots readable and level with the caret.
+  {
+    id: "vault-unlock", path: "/?vault=locked", ready: "role=button[name='Unlock']",
+    setup: async (page) => { await page.getByLabel("Password").fill("correct horse battery"); },
+  },
+  {
+    id: "vault-setup", path: "/?vault=new", ready: "role=button[name='Create password']",
+    setup: async (page) => {
+      await page.getByLabel("Password", { exact: true }).fill("correct horse battery");
+      await page.getByLabel("Confirm password").fill("correct horse");
+    },
+  },
 ];
 
 /** A request and its response, as the Log entry tab artboard has pasted. */
