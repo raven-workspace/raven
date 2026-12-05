@@ -327,4 +327,19 @@ describe("Network section: segments (design spec §5.2)", () => {
     expect(within(dmz).queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument();
     expect(within(s).getByRole("region", { name: "10.10.10.0/24" })).toHaveTextContent("1 host");
   });
+
+  it("a host's published address follows its IP, faint, and its tooltip says Published as", async () => {
+    mount({ hosts: [{ ...WEB, publishedIp: "203.0.113.10" }, FILES], hops: [], tunnels: [] });
+    const s = await section();
+    const web = nodeOf(await within(s).findByRole("link", { name: "WEB01" }));
+    // The dot between them is drawn, not read: its spacing is the stylesheet's.
+    expect(web.querySelector(".map-node__ip")).toHaveTextContent(/^10\.10\.10\.5·203\.0\.113\.10$/);
+    const published = within(web).getByText("203.0.113.10");
+    expect(published).toHaveClass("map-node__published");
+    // One without a published address shows its IP alone.
+    const files = nodeOf(within(s).getByRole("link", { name: "FILES" }));
+    expect(files.querySelector(".map-node__ip")).toHaveTextContent(/^10\.10\.10\.9$/);
+    await userEvent.hover(published);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Published as 203.0.113.10");
+  });
 });

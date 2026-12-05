@@ -169,6 +169,9 @@ export const api = {
     call<Host>("host_sync_board", { hostId, derived }),
   /** Sets a host's own network segment; null clears it, so the host follows its subnet. */
   hostSetSegment: (hostId: string, segment: Segment | null) => call<Host>("host_set_segment", { hostId, segment }),
+  /** Sets the public address a host is published on; null or blank clears it. */
+  hostSetPublishedIp: (hostId: string, publishedIp: string | null) =>
+    call<Host>("host_set_published_ip", { hostId, publishedIp }),
   hostDelete: (id: string) => call<null>("host_delete", { id }),
 
   servicesList: (hostId: string) => call<Service[]>("services_list", { hostId }),

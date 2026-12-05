@@ -88,6 +88,15 @@
     font-variant-numeric: tabular-nums;
   }
 
+  // "· 203.0.113.10" after the IP: the public address the host is published on.
+  .map-node__published {
+    color: var(--faint);
+  }
+
+  .map-node__published-dot {
+    margin-inline: var(--space-xs);
+  }
+
   .map-node__ip--kali {
     padding-left: var(--space-2xl);
   }

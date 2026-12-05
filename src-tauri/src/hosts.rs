@@ -22,7 +22,7 @@ pub fn ad_effective_sql(alias: &str) -> String {
 fn cols() -> String {
     format!(
         "id, engagement_id, name, ip, os, board_column, board_manual, access, created_at, updated_at, dual_homed, \
-         board_derived, access_reviewed_at, ad_set, {}, segment",
+         board_derived, access_reviewed_at, ad_set, {}, segment, published_ip",
         ad_effective_sql("hosts")
     )
 }
@@ -51,6 +51,8 @@ pub struct Host {
     pub ad_set_effective: bool,
     /// A network segment set on this host alone (`public`, `dmz` or `internal`); null follows its subnet.
     pub segment: Option<String>,
+    /// The public IPv4 address the host is published on (NAT), shown after its IP on the network map; null = none known.
+    pub published_ip: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -133,6 +135,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Host> {
         ad_set: r.get::<_, Option<i64>>(13)?.map(|v| v != 0),
         ad_set_effective: r.get::<_, i64>(14)? != 0,
         segment: r.get(15)?,
+        published_ip: r.get(16)?,
     })
 }
 
@@ -257,6 +260,22 @@ pub fn sync_board(conn: &Connection, id: &str, derived: &str) -> AppResult<Host>
 pub fn set_segment(conn: &Connection, id: &str, segment: Option<&str>) -> AppResult<Host> {
     let segment = crate::network::clean_segment(segment)?;
     let n = conn.execute("UPDATE hosts SET segment=?2, updated_at=?3 WHERE id=?1", params![id, segment, now_ms()])?;
+    if n == 0 {
+        return Err(AppError::NotFound);
+    }
+    get(conn, id)
+}
+
+/// Sets the public address a host is published on (design spec §5.2), or clears it (`None`, or blank).
+pub fn set_published_ip(conn: &Connection, id: &str, published_ip: Option<&str>) -> AppResult<Host> {
+    let published_ip = match published_ip.map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(raw) => Some(single_ip(raw).ok_or_else(|| AppError::validation("publishedIp", "must be a single IPv4 address"))?),
+    };
+    let n = conn.execute(
+        "UPDATE hosts SET published_ip=?2, updated_at=?3 WHERE id=?1",
+        params![id, published_ip, now_ms()],
+    )?;
     if n == 0 {
         return Err(AppError::NotFound);
     }
@@ -406,6 +425,27 @@ mod tests {
         delete(c, &h.id).unwrap();
         assert_eq!(get(c, &h.id), Err(AppError::NotFound));
         assert_eq!(delete(c, &h.id), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn published_ip_is_one_ipv4_address_or_none() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = engagements::create(c, eng_input(&[])).unwrap();
+        let h = create(c, &e.id, hin("web-ext01", Some("172.20.10.10"))).unwrap();
+        assert_eq!(h.published_ip, None);
+        assert_eq!(set_published_ip(c, &h.id, Some(" 203.0.113.10/32 ")).unwrap().published_ip.as_deref(), Some("203.0.113.10"));
+        for bad in ["203.0.113.0/24", "203.0.113", "300.1.1.1", "owa.example"] {
+            assert_eq!(field(set_published_ip(c, &h.id, Some(bad))).0, "publishedIp", "{bad}");
+        }
+        // an edit from the host dialog leaves it alone
+        let edited = update(c, &h.id, hin("web-ext01", Some("172.20.10.11"))).unwrap();
+        assert_eq!(edited.published_ip.as_deref(), Some("203.0.113.10"));
+        assert_eq!(serde_json::to_value(&edited).unwrap()["publishedIp"], "203.0.113.10");
+        assert_eq!(set_published_ip(c, &h.id, Some("  ")).unwrap().published_ip, None);
+        set_published_ip(c, &h.id, Some("203.0.113.10")).unwrap();
+        assert_eq!(set_published_ip(c, &h.id, None).unwrap().published_ip, None);
+        assert_eq!(set_published_ip(c, "missing", Some("203.0.113.10")), Err(AppError::NotFound));
     }
 
     #[test]
