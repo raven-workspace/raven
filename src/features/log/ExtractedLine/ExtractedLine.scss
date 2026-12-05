@@ -1,14 +1,13 @@
 @use "@/styles/abstracts/index" as *;
 
 @layer features {
-  // What an entry's save filed: one collapsed line with Undo, or every line when opened.
+  // What an entry's save filed: one collapsed line with a small Undo at the right (design §2.7, Open entry), or every
+  // line when opened. Undo keeps to the top while the list is open.
   .extracted-line {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
     gap: var(--space-sm);
-    padding-top: var(--space-sm);
-    border-top: 1px solid var(--line);
     @include type(meta);
   }
 
@@ -23,9 +22,10 @@
     min-width: 0;
   }
 
-  // The line that opens and closes the list.
+  // The line that opens and closes the list, centred on Undo's 28px.
   .extracted-line__toggle {
     min-width: 0;
+    min-height: 1.75rem;
     border-radius: var(--radius-sm);
     color: var(--muted);
     text-align: left;

@@ -1,10 +1,32 @@
 @use "@/styles/abstracts/index" as *;
 
 @layer features {
-  // The engagement log: the filters, then the rows by day.
+  // The engagement log: the filters, then the rows by day (design §2.7, Page). The filters stay put; the entries are
+  // the one scroll pane where the page runs flush to the terminal (EngagementShell's flush main).
   .log-section {
     display: grid;
+    grid-template-rows: max-content minmax(0, 1fr);
     gap: var(--space-md);
+    min-height: 0;
+    // Room for the Entries pane's pull-out (below): the page grows by the pane's 4 (left) and 12 (right) and pads them
+    // back, so the filters stay put and the pane reaches its edges without overflowing.
+    margin: 0 calc(var(--space-md) * -1) 0 calc(var(--space-xs) * -1);
+    padding: 0 var(--space-md) 0 var(--space-xs);
+  }
+
+  // The days, 4 apart. With .scroll-pane, pulled out over the page padding by the pane's own 4 (top, left) and 12
+  // (right), so the rows sit where the artboard draws them while focus rings and the overlay scrollbar keep their room.
+  .log-section__list {
+    display: grid;
+    align-content: start;
+    gap: var(--space-xs);
+    margin: calc(var(--space-xs) * -1) calc(var(--space-md) * -1) 0 calc(var(--space-xs) * -1);
+  }
+
+  // 24 at the foot, so the oldest entry scrolls fully into view above the terminal (EngagementShell's flush main, so
+  // two classes); under a padded main (the sidebar shell) the main's own 24 is the foot and the main scrolls.
+  .engagement-shell__main--flush .log-section__list {
+    padding-bottom: var(--space-xl);
   }
 
   // Host, Kind and Ran on, then the order button at the far end. A host's log has no Host filter (design §2.7), so the

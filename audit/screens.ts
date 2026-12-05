@@ -768,6 +768,15 @@ export const WORKSPACE_SCREENS: Screen[] = [
     id: "workspace-log-host", path: workspace(`${E}/log/${AUDIT_IDS.webHost}`), ready: "role=tab[name^='Log: '][selected]", widths: [1100, 1440],
     setup: chromeReady,
   },
+  // The open entry, as Log-host draws it: a command with its output and its Extracted line, Edit and Delete ending its
+  // row (dc01's log holds the fixtures' one extraction).
+  {
+    id: "workspace-log-host-open", path: workspace(`${E}/log/${AUDIT_IDS.dcHost}`), ready: "role=region[name='Entries'] >> role=button[name='Undo']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.getByRole("region", { name: "Entries" }).getByRole("button", { name: /SMB share listing on dc01/ }).click();
+    },
+  },
   {
     id: "workspace-host-full-checklist", path: workspace(H), ready: "role=button[name='Full checklist'][expanded]", widths: [1100, 1440],
     setup: async (page) => { await chromeReady(page); await page.getByRole("button", { name: "Full checklist" }).click(); },

@@ -6,6 +6,11 @@
     border-bottom: 1px solid var(--line);
   }
 
+  // An open entry: the whole entry, row and body, takes the highlight (design §2.7, Open entry).
+  .log-entry-row--open {
+    background-color: var(--surface);
+  }
+
   // The highlight is the whole row's, so it runs under an open entry's Edit and Delete too.
   .log-entry-row__line {
     display: grid;
@@ -154,17 +159,21 @@
     color: var(--accent);
   }
 
-  // An open entry's Edit and Delete, at the end of its own row.
+  // An open entry's Edit and Delete, at the end of its own row: 4 apart, 8 after the row, 12 from the edge.
   .log-entry-row__actions {
+    gap: var(--space-xs);
+    padding-right: var(--space-md);
     padding-left: var(--space-sm);
   }
 
-  // The body, under the title's column.
+  // The body, under the title's column: set off from its row by a line and 12 above (16 below), and 16 in from the
+  // right so Copy and Undo clear the edge.
   .log-entry-row__body {
     display: grid;
     grid-template-columns: 2.75rem minmax(0, 1fr);
     gap: var(--space-md);
-    padding: 0 var(--space-xs) var(--space-md);
+    padding: var(--space-md) var(--space-lg) var(--space-lg) var(--space-xs);
+    border-top: 1px solid var(--line);
   }
 
   .log-entry-row__body-content {
