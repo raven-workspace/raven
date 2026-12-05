@@ -8,20 +8,24 @@
     grid-template-rows: max-content minmax(0, 1fr);
     gap: var(--space-md);
     min-height: 0;
+    // Room for the Entries pane's pull-out (below): the page grows by the pane's 4 (left) and 12 (right) and pads them
+    // back, so the filters stay put and the pane reaches its edges without overflowing.
+    margin: 0 calc(var(--space-md) * -1) 0 calc(var(--space-xs) * -1);
+    padding: 0 var(--space-md) 0 var(--space-xs);
   }
 
-  // The days, 4 apart.
+  // The days, 4 apart. With .scroll-pane, pulled out over the page padding by the pane's own 4 (top, left) and 12
+  // (right), so the rows sit where the artboard draws them while focus rings and the overlay scrollbar keep their room.
   .log-section__list {
     display: grid;
     align-content: start;
     gap: var(--space-xs);
-    min-height: 0;
+    margin: calc(var(--space-xs) * -1) calc(var(--space-md) * -1) 0 calc(var(--space-xs) * -1);
   }
 
   // 24 at the foot, so the oldest entry scrolls fully into view above the terminal (EngagementShell's flush main, so
   // two classes); under a padded main (the sidebar shell) the main's own 24 is the foot and the main scrolls.
   .engagement-shell__main--flush .log-section__list {
-    overflow-y: auto;
     padding-bottom: var(--space-xl);
   }
 

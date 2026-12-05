@@ -10,6 +10,7 @@ import { LogDays } from "../LogDays/LogDays";
 import { LogEntryRow } from "../LogEntryRow/LogEntryRow";
 import { useLog } from "../queries";
 import type { EditArrival } from "../editInLog";
+import { SCROLL_PANE } from "../../../ui/controlStyles";
 import "./LogSection.scss";
 
 const KINDS: LogKind[] = ["command", "screenshot", "http", "note", "flag"];
@@ -96,7 +97,7 @@ export function LogSection({ hostId }: { hostId?: string } = {}) {
         </div>
         <OrderButton className="log-section__order" order={order} onChange={setOrder} />
       </div>
-      <div role="region" aria-label="Entries" className="log-section__list">
+      <div role="region" aria-label="Entries" className={`log-section__list ${SCROLL_PANE}`}>
         <LogDays
           entries={shown}
           row={(e) =>
