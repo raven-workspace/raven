@@ -52,8 +52,10 @@ describe("report details settings", () => {
     const user = userEvent.setup();
     m.settingsUpdate.mockResolvedValue({ ...settings, reportOsid: "12345" });
     mount();
-    await user.type(await screen.findByLabelText("OSID"), "12345");
-    expect(screen.getByText("OSIDs look like OS-12345")).toBeInTheDocument();
+    const osid = await screen.findByLabelText("OSID");
+    await user.type(osid, "12345");
+    // Under the OSID field, as its error.
+    expect(osid).toHaveAccessibleDescription("OSIDs look like OS-12345");
     await user.tab();
     expect(m.settingsUpdate).toHaveBeenCalledWith({ reportOsid: "12345" });
   });

@@ -48,6 +48,7 @@ function NumberSetting({
   hint,
   unit,
   error,
+  className,
   onSave,
 }: {
   label: string;
@@ -58,11 +59,13 @@ function NumberSetting({
   /** Shown after the input; the field then takes the unit row's width, not a fixed one. */
   unit?: string;
   error?: string | undefined;
+  /** Replaces the fixed width a unitless field takes, for a field whose row sets its width. */
+  className?: string;
   onSave: (n: number) => void;
 }) {
   const [text, setText] = useState(String(value));
   return (
-    <Field label={label} hint={hint} error={error} className={unit ? undefined : "settings-page__number"}>
+    <Field label={label} hint={hint} error={error} className={className ?? (unit ? undefined : "settings-page__number")}>
       <UnitInput
         unit={unit}
         type="number"
@@ -161,7 +164,7 @@ function ClearOnLockSetting({ engagementId }: { engagementId: string }) {
   );
 }
 
-/** The NVD API key: write-only. The stored key is never shown; only whether one is set. */
+/** The NVD API key: write-only. The stored key is never shown; the panel's head chip says whether one is set. */
 function NvdKeySetting({
   set,
   error,
@@ -179,7 +182,7 @@ function NvdKeySetting({
     if (v !== "") onSave(v, () => setText(""));
   };
   return (
-    <div className="settings-page__stack">
+    <div className="settings-page__key">
       <div className="settings-page__key-row">
         <Field label="NVD API key" error={error}>
           <Input
@@ -205,13 +208,10 @@ function NvdKeySetting({
           Clear key
         </Button>
       </div>
-      <div className="settings-page__aside settings-page__aside--top">
-        <Chip variant={set ? "accent" : "default"}>{set ? "Set" : "Not set"}</Chip>
-        <p className="settings-page__note">
-          Looks up CVEs you add to findings. Only the CVE ID and this key are sent, to NIST NVD. Without a key, use the
-          CVSS builder.
-        </p>
-      </div>
+      <p className="settings-page__note">
+        Looks up CVEs you add to findings. Only the CVE ID and this key are sent, to NIST NVD. Without a key, use the CVSS
+        builder.
+      </p>
     </div>
   );
 }
@@ -234,8 +234,9 @@ function ReportDetails({
   const err = (field: string) => (fieldError?.field === field ? fieldError.msg : undefined);
   const osidTrimmed = osid.trim();
   return (
-    <div className="settings-page__stack settings-page__stack--loose">
-      <div className="settings-page__fields settings-page__fields--report">
+    <div className="settings-page__body">
+      <p className="settings-page__note">Raven copies these into each new report. Changing them here doesn't change reports you've already started.</p>
+      <div className="settings-page__fields settings-page__fields--3">
         <Field label="Your name" error={err("reportName")}>
           <Input
             value={name}
@@ -251,7 +252,10 @@ function ReportDetails({
             onBlur={() => email.trim() !== settings.reportEmail && onSave({ reportEmail: email.trim() })}
           />
         </Field>
-        <Field label="OSID" error={err("reportOsid")}>
+        <Field
+          label="OSID"
+          error={err("reportOsid") ?? (osidTrimmed !== "" && !isValidOsid(osidTrimmed) ? "OSIDs look like OS-12345" : undefined)}
+        >
           <Input
             mono
             placeholder="OS-12345"
@@ -261,9 +265,6 @@ function ReportDetails({
           />
         </Field>
       </div>
-      {osidTrimmed !== "" && !isValidOsid(osidTrimmed) && (
-        <p className="settings-page__error">OSIDs look like OS-12345</p>
-      )}
       <Field
         label="Default introduction, objective and requirements"
         hint="Report section 1. A line reading Introduction, Objective or Requirements starts that part."
@@ -284,8 +285,7 @@ function ReportDetails({
           onBlur={() => methodology.trim() !== settings.reportMethodology && onSave({ reportMethodology: methodology.trim() })}
         />
       </Field>
-      <p className="settings-page__note">Raven copies these into each new report. Changing them here doesn't change reports you've already started.</p>
-      <div className="settings-page__aside">
+      <div className="settings-page__aside settings-page__aside--rule">
         <Button size="sm" disabled={(settings.reportGuidesHidden ?? []).length === 0} onClick={() => onSave({ reportGuidesHidden: [] })}>
           Show guide notes again
         </Button>
@@ -349,52 +349,52 @@ export function SettingsPanels({ engagementId, onRestored }: { engagementId?: st
       {queryState([settings], "settings")}
       {settings.data && (
         <Panel id={sectionPanelId("attacker")} title="Attacker">
-          <div className="settings-page__fields">
-            <TextSetting
-              key={`ip-${settings.data.attackerIp}`}
-              label="Your IP (tun0)"
-              value={settings.data.attackerIp}
-              placeholder="10.10.14.9"
-              className="settings-page__number"
-              error={fieldError?.field === "attackerIp" ? fieldError.msg : undefined}
-              onSave={(v) => update.mutate({ attackerIp: v })}
-            />
-            <TextSetting
-              key={`port-${settings.data.listenerPort}`}
-              label="Listener port"
-              value={settings.data.listenerPort}
-              placeholder="4444"
-              className="settings-page__port"
-              error={fieldError?.field === "listenerPort" ? fieldError.msg : undefined}
-              onSave={(v) => update.mutate({ listenerPort: v })}
-            />
-          </div>
-          <p className="settings-page__note settings-page__note--spaced">Filled into checklist commands as LHOST and LPORT</p>
-          <div className="settings-page__fields settings-page__fields--tools">
-            <TextSetting
-              key={`ku-${settings.data.kaliUser}`}
-              label="Kali user"
-              value={settings.data.kaliUser}
-              placeholder="kali"
-              error={fieldError?.field === "kaliUser" ? fieldError.msg : undefined}
-              onSave={(v) => update.mutate({ kaliUser: v })}
-            />
-            <TextSetting
-              key={`wt-${settings.data.windowsToolsDir}`}
-              label="Windows tools folder (on Kali)"
-              value={settings.data.windowsToolsDir}
-              placeholder="~/tools/windows"
-              error={fieldError?.field === "windowsToolsDir" ? fieldError.msg : undefined}
-              onSave={(v) => update.mutate({ windowsToolsDir: v })}
-            />
-            <TextSetting
-              key={`lt-${settings.data.linuxToolsDir}`}
-              label="Linux tools folder (on Kali)"
-              value={settings.data.linuxToolsDir}
-              placeholder="~/tools/linux"
-              error={fieldError?.field === "linuxToolsDir" ? fieldError.msg : undefined}
-              onSave={(v) => update.mutate({ linuxToolsDir: v })}
-            />
+          <div className="settings-page__body">
+            <div className="settings-page__fields settings-page__fields--ip-port">
+              <TextSetting
+                key={`ip-${settings.data.attackerIp}`}
+                label="Your IP (tun0)"
+                value={settings.data.attackerIp}
+                placeholder="10.10.14.9"
+                error={fieldError?.field === "attackerIp" ? fieldError.msg : undefined}
+                onSave={(v) => update.mutate({ attackerIp: v })}
+              />
+              <TextSetting
+                key={`port-${settings.data.listenerPort}`}
+                label="Listener port"
+                value={settings.data.listenerPort}
+                placeholder="4444"
+                error={fieldError?.field === "listenerPort" ? fieldError.msg : undefined}
+                onSave={(v) => update.mutate({ listenerPort: v })}
+              />
+              <p className="settings-page__note settings-page__note--balance">Filled into checklist commands as LHOST and LPORT</p>
+            </div>
+            <div className="settings-page__fields settings-page__fields--3">
+              <TextSetting
+                key={`ku-${settings.data.kaliUser}`}
+                label="Kali user"
+                value={settings.data.kaliUser}
+                placeholder="kali"
+                error={fieldError?.field === "kaliUser" ? fieldError.msg : undefined}
+                onSave={(v) => update.mutate({ kaliUser: v })}
+              />
+              <TextSetting
+                key={`wt-${settings.data.windowsToolsDir}`}
+                label="Windows tools folder (on Kali)"
+                value={settings.data.windowsToolsDir}
+                placeholder="~/tools/windows"
+                error={fieldError?.field === "windowsToolsDir" ? fieldError.msg : undefined}
+                onSave={(v) => update.mutate({ windowsToolsDir: v })}
+              />
+              <TextSetting
+                key={`lt-${settings.data.linuxToolsDir}`}
+                label="Linux tools folder (on Kali)"
+                value={settings.data.linuxToolsDir}
+                placeholder="~/tools/linux"
+                error={fieldError?.field === "linuxToolsDir" ? fieldError.msg : undefined}
+                onSave={(v) => update.mutate({ linuxToolsDir: v })}
+              />
+            </div>
           </div>
         </Panel>
       )}
@@ -431,43 +431,52 @@ export function SettingsPanels({ engagementId, onRestored }: { engagementId?: st
           </Button>
         }
       >
-        {settings.data && (
-          <div className="settings-page__keep">
-            <NumberSetting
-              key={settings.data.backupRetention}
-              label="Backups to keep"
-              value={settings.data.backupRetention}
-              min={1}
-              max={200}
-              error={fieldError?.field === "backupRetention" ? fieldError.msg : undefined}
-              onSave={(n) => update.mutate({ backupRetention: n })}
-            />
-          </div>
-        )}
-        {queryState([backups], "backups")}
-        {backups.data && backups.data.length === 0 && (
-          <EmptyState title="No backups yet" body="Raven backs up daily when you unlock. Use Back up now any time." />
-        )}
-        <ul className="settings-page__backups">
-          {backups.data?.map((b) => (
-            <li
-              key={b.file}
-              className="settings-page__backup"
-            >
-              <span className="settings-page__when">{new Date(b.createdAt).toLocaleString()}</span>
-              <span className="settings-page__reason">
-                <Chip>{b.reason}</Chip>
-              </span>
-              <span className="settings-page__size">{formatBytes(b.sizeBytes)}</span>
-              <Button size="sm" onClick={() => setRestoreTarget(b)}>
-                Restore
-              </Button>
-            </li>
-          ))}
-        </ul>
+        <div className="settings-page__body">
+          {settings.data && (
+            <div className="settings-page__keep">
+              <NumberSetting
+                key={settings.data.backupRetention}
+                label="Backups to keep"
+                value={settings.data.backupRetention}
+                min={1}
+                max={200}
+                className="settings-page__keep-field"
+                error={fieldError?.field === "backupRetention" ? fieldError.msg : undefined}
+                onSave={(n) => update.mutate({ backupRetention: n })}
+              />
+              <p className="settings-page__note">
+                Raven backs up daily when you unlock, and before a migration or a restore. Past this many, the oldest go.
+              </p>
+            </div>
+          )}
+          {queryState([backups], "backups")}
+          {backups.data && backups.data.length === 0 && (
+            <EmptyState title="No backups yet" body="Raven backs up daily when you unlock. Use Back up now any time." />
+          )}
+          {backups.data && backups.data.length > 0 && (
+            <ul className="settings-page__backups">
+              {backups.data.map((b) => (
+                <li key={b.file} className="settings-page__backup">
+                  <span className="settings-page__when">{new Date(b.createdAt).toLocaleString()}</span>
+                  <span className="settings-page__reason">
+                    <Chip>{b.reason}</Chip>
+                  </span>
+                  <span className="settings-page__size">{formatBytes(b.sizeBytes)}</span>
+                  <Button size="sm" onClick={() => setRestoreTarget(b)}>
+                    Restore
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </Panel>
       {settings.data && (
-        <Panel id={sectionPanelId("cve")} title="CVE lookup">
+        <Panel
+          id={sectionPanelId("cve")}
+          title="CVE lookup"
+          titleAside={<Chip variant={settings.data.nvdKeySet ? "accent" : "default"}>{settings.data.nvdKeySet ? "Key set" : "No key"}</Chip>}
+        >
           <NvdKeySetting
             set={settings.data.nvdKeySet}
             pending={update.isPending}
