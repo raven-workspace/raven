@@ -52,7 +52,8 @@ function useTabRouting(engagementId: string | undefined) {
 
 /**
  * The window grid around an engagement (design §1.1): the rail beside the frame, and in the frame the Explorer, the
- * editor area (editor tabs over the page) and the terminal panel under it, over the status bar. Hidden, the panel's
+ * editor area (editor tabs over the page) and the terminal panel under it. The status bar is the window's bottom row,
+ * under the frame (§1.5). Hidden, the panel's
  * row takes no height; maximized, the panel fills the editor area and the editor tabs and page stay mounted under it,
  * out of view.
  *
@@ -118,11 +119,11 @@ function EngagementFrame({ engagementId }: { engagementId: string }) {
               </div>
             </div>
           </div>
-          <div data-slot="status-bar" className="workspace-shell__status">
-            <StatusBar engagementId={engagementId} />
-          </div>
         </div>
         <HostDialog open={addingHost} onOpenChange={(open) => useExplorerStore.getState().setAddingHost(open)} engagementId={engagementId} />
+      </div>
+      <div data-slot="status-bar" className="workspace-shell__status">
+        <StatusBar engagementId={engagementId} />
       </div>
     </TerminalEngagementContext>
   );
@@ -169,7 +170,7 @@ export function WorkspaceShell() {
   }, [engagementId, hostId]);
 
   return (
-    <div className={cx("workspace-shell", (engagementId || home) && "workspace-shell--framed")}>
+    <div className={cx("workspace-shell", (engagementId || home) && "workspace-shell--framed", engagementId && "workspace-shell--status")}>
       <ChromeBar />
       {engagementId ? (
         <EngagementFrame engagementId={engagementId} />

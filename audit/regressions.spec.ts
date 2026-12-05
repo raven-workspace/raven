@@ -1674,7 +1674,8 @@ test("workspace rail: slots, buttons, app group at the foot, and the current-vie
 
 // The log entry tab's body (owner override of §2.5, RAV-117): the paste area is as tall as the page has room for, but
 // never more than the right column and 32px, and never less than the right column. With the 360px terminal open the
-// HTTP entry matches the Capture tab mockup to the pixel at 1440 × 900 (paste 173–471, Observations 383–441). With
+// HTTP entry matches the Capture tab mockup at 1440 × 900 (paste from 173, Observations 383–441); the paste ends at 473,
+// the right column and 32px, where the 2026-12-05 mockup, with the status bar under the frame, runs it on to 479. With
 // the terminal closed the paste stops 32px past the fields instead of stretching to the whole editor. When the fields
 // are taller than the page, the paste ends with them and only the page scrolls, keeping its 24px bottom padding
 // (RAV-116). The linked host's tag and the Hosts input share a line, as drawn. In Chromium and in WebKit (the app's WKWebView).
@@ -1722,7 +1723,7 @@ test("workspace log entry tab: the paste area fills the room there is, up to the
       };
       const http = await check("HTTP", tab.getByLabel("Paste"));
       if (terminal) {
-        expect([http.y, http.y + http.height]).toEqual([173, 471]);
+        expect([http.y, http.y + http.height]).toEqual([173, 473]);
         const obs = await box(tab.locator(".log-entry-tab__fields textarea"));
         expect([obs.y, obs.y + obs.height]).toEqual([383, 441]);
       }
@@ -1830,9 +1831,10 @@ test("workspace terminal: the capture toast never resizes the session", async ({
   expect(await size(), "dismissed").toEqual(before);
 });
 
-// The toast and the open popover share one place (§1.5, cell 10): 8px over the status bar, right edge 8px in from the
-// frame's, the popover 400 wide. Clicking the toast's Dismiss leaves focus in the terminal, which keeps its keys.
-test("workspace status bar: the Bell's toast and popover sit 8px over the bar, 8px in from the frame's right", async ({ page }) => {
+// The toast and the open popover share one place (§1.5, cell 10): in the frame, 8px over its bottom edge (so 8px over
+// the status bar, which sits under it) and 8px in from its right, the popover 400 wide. Clicking the toast's Dismiss
+// leaves focus in the terminal, which keeps its keys.
+test("workspace status bar: the Bell's toast and popover sit 8px over the frame's bottom, 8px in from its right", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/e/e-lab/h/h-web?workspace");
   await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
@@ -1843,10 +1845,16 @@ test("workspace status bar: the Bell's toast and popover sit 8px over the bar, 8
   await page.keyboard.press("Enter");
   const toast = page.locator(".notice-toast");
   await toast.hover();
+  // Inside the frame's border, as the mockup's right: 8px; bottom: 8px are.
+  const frame = await page.locator(".workspace-shell__frame").evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { right: r.left + e.clientLeft + e.clientWidth, bottom: r.top + e.clientTop + e.clientHeight };
+  });
   const bar = (await page.locator(".status-bar").boundingBox())!;
+  expect(Math.round(bar.y - frame.bottom), "the status bar starts under the frame's border").toBe(1);
   const place = async (box: { x: number; y: number; width: number; height: number }) => ({
-    right: Math.round(bar.x + bar.width - (box.x + box.width)),
-    over: Math.round(bar.y - (box.y + box.height)),
+    right: Math.round(frame.right - (box.x + box.width)),
+    over: Math.round(frame.bottom - (box.y + box.height)),
   });
   expect(await place((await toast.boundingBox())!), "toast").toEqual({ right: 8, over: 8 });
   await expect(page.getByRole("button", { name: "Notifications, 1 unread" })).toBeVisible();
