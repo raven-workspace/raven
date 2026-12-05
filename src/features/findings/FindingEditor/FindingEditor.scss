@@ -3,11 +3,14 @@
 // The finding form, the split's right column (design §5.1): a fixed 36px bar (the title as an input, then Discard
 // changes, Save and Close), then the fields in their own scroll pane.
 @layer features {
+  // 8 wider on the right and padded back, so the body can pull out into it (FindingSplit's columns do the same).
   .finding-editor {
     display: grid;
     grid-template-rows: 36px minmax(0, 1fr);
     min-width: 0;
     min-height: 0;
+    margin-right: calc(var(--space-sm) * -1);
+    padding-right: var(--space-sm);
   }
 
   .finding-editor__bar {
@@ -43,13 +46,14 @@
     }
   }
 
-  // With .scroll-pane: 16 under the bar, 4 at the right (the pane's 4 at the left keeps focus rings).
+  // With .scroll-pane: 16 under the bar; pulled out 8 on the right, so its 12 there (room for the overlay scrollbar)
+  // still ends the fields 4 inside the column. The pane's 4 at the left keeps focus rings.
   .finding-editor__body {
     display: grid;
     align-content: start;
     gap: var(--space-xl);
+    margin-right: calc(var(--space-sm) * -1);
     padding-top: var(--space-lg);
-    padding-right: var(--space-xs);
     padding-bottom: 0;
   }
 

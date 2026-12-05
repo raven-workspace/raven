@@ -136,6 +136,16 @@ test("scroll panes never clip focus or hide controls under the scrollbar", async
   await page.keyboard.press("f");
   await page.getByRole("region", { name: "Finding" }).waitFor();
   expect(await page.evaluate(PANE_CHECK), "finding split").toEqual([]);
+  // RAV-300: the panes keep their 12 by pulling out 8, so the rows and fields still end 4 inside their columns.
+  const ends = await page.evaluate(() =>
+    ([[".finding-split__context", ".split-left-pane__panel"], [".finding-split__editor", ".finding-editor__body"]] as const).map(([sel, pane]) => {
+      // The column's own track: its box less the 8 it pads back.
+      const col = document.querySelector(sel)!;
+      const track = col.getBoundingClientRect().right - parseFloat(getComputedStyle(col).paddingRight);
+      return Math.round(track - document.querySelector(pane)!.firstElementChild!.getBoundingClientRect().right);
+    }),
+  );
+  expect(ends, "finding split: content ends 4 inside each column").toEqual([4, 4]);
 
   // The step picker's list is a scroll pane too.
   await page.getByRole("button", { name: "Add step" }).click();

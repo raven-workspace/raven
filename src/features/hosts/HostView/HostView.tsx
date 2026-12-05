@@ -221,7 +221,7 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
   const facts = <FactsColumn engagementId={engagementId} host={host} variant={stacked ? "stacked" : "column"} workspace={workspace} onOpenEntry={openInLog} />;
 
   return (
-    <div ref={rootRef} data-host-layout={width === undefined ? undefined : stacked ? "stacked" : "columns"} className={cx("host-view", workspace && "host-view--workspace")}>
+    <div ref={rootRef} data-host-layout={width === undefined ? undefined : stacked ? "stacked" : "columns"} className={cx("host-view", workspace && "host-view--workspace", split && "host-view--split")}>
       {/* No hint row: it cost a full line of log and facts. The keys are in the title bar's shortcut list (?). */}
       <HostHeader host={host} inline={workspace} />
       {split ? (

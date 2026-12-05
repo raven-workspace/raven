@@ -2,11 +2,14 @@
 
 // The finding split's left pane: a host switcher (with several affected hosts), the Log / Facts / Notes tabs, the panel.
 @layer features {
-  // Rows: the switcher (with several affected hosts), the 36px bar, the panel. The bar lines up with the editor's.
+  // Rows: the switcher (with several affected hosts), the 36px bar, the panel. The bar lines up with the editor's. 8
+  // wider on the right and padded back, so the panel can pull out into it (FindingSplit's columns do the same).
   .split-left-pane {
     display: grid;
     grid-template-rows: 36px minmax(0, 1fr);
     min-height: 0;
+    margin-right: calc(var(--space-sm) * -1);
+    padding-right: var(--space-sm);
   }
 
   // On NoteEditor (another feature's block, so two classes): at least 16rem tall.
@@ -88,13 +91,14 @@
     }
   }
 
-  // The tab panel (with .scroll-pane): 4 at the right. LogEntryRow's container queries read the ctx container.
+  // The tab panel (with .scroll-pane): pulled out 8 on the right, so its 12 there (room for the overlay scrollbar)
+  // still ends the rows 4 inside the column. LogEntryRow's container queries read the ctx container.
   .split-left-pane__panel {
     container-type: inline-size;
     container-name: ctx;
     display: grid;
     grid-template-rows: minmax(min-content, 1fr);
-    padding-right: var(--space-xs);
+    margin-right: calc(var(--space-sm) * -1);
     padding-bottom: 0;
   }
 
