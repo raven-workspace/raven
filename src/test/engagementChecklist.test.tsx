@@ -66,6 +66,7 @@ function mount(opts: { services?: Service[]; hops?: Hop[]; log?: LogEntry[]; tun
   m.checklistApplyEntryTicks.mockResolvedValue(opts.items ?? []);
   m.servicesListEngagement.mockResolvedValue(opts.services ?? []);
   m.hopsList.mockResolvedValue(opts.hops ?? []);
+  m.subnetsList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue(opts.tunnels ?? []);
   m.logList.mockResolvedValue(opts.log ?? []);
   return render(

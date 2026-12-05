@@ -148,14 +148,20 @@ export function HostNode({ host, node, ctx, style, focused, onHover, ref }: {
   );
 }
 
-/** The root: Kali, with the attacker IP from Settings under it when it is set. */
-export function KaliNode({ attackerIp, style, ref }: { attackerIp: string; style?: CSSProperties; ref?: Ref<HTMLDivElement> }) {
+/** The root: Kali, with the attacker IP from Settings under it when it is set; "you" beside it in the Public network. */
+export function KaliNode({ attackerIp, you = false, style, ref }: {
+  attackerIp: string;
+  you?: boolean;
+  style?: CSSProperties;
+  ref?: Ref<HTMLDivElement>;
+}) {
   return (
     <div ref={ref} className="map-node map-node--kali" style={style}>
       <div className="map-node__head map-node__head--kali">
         {/* Large: the dragon is unreadable at the 16px muted default. */}
         <BrandIcon brand="kali" large />
         <span className="map-node__kali">Kali</span>
+        {you && <span className="map-node__you">you</span>}
       </div>
       {attackerIp && <span className="map-node__ip map-node__ip--kali">{attackerIp}</span>}
     </div>

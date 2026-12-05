@@ -1,0 +1,198 @@
+import { Check, DotsThree, PencilSimple } from "@phosphor-icons/react";
+import * as Popover from "@radix-ui/react-popover";
+import { useRef, useState, type KeyboardEvent } from "react";
+import type { MapSegment, MapZone as Zone } from "../../../engines/network/map";
+import { SEGMENT_NAME, SEGMENT_SHORT, isPublic } from "../../../engines/network/segments";
+import { shortHostLabel } from "../../../lib/hostName";
+import type { Host } from "../../../types/host";
+import { SEGMENTS, type Segment, type SubnetInput } from "../../../types/network";
+import { IconButton } from "../../../ui/index";
+import { MENU, MENU_ITEM, walkMenuItems } from "../../../ui/menu";
+import "./MapZone.scss";
+
+/** What a subnet's label menu writes: its segment and name, both at once. */
+export type SetSubnet = (cidr: string, input: SubnetInput) => void;
+
+/**
+ * A segment's box holding more than one subnet (design spec §5.2): the segment's name, then "<n> subnets". Its 2px top
+ * edge brightens with trust. The subnets nest inside it, each a `MapZone`.
+ */
+export function SegmentBox({ box }: { box: MapSegment }) {
+  return (
+    <section
+      aria-label={SEGMENT_NAME[box.segment]}
+      data-segment={box.segment}
+      className="map-zone map-zone--segment"
+      style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
+    >
+      <header className="map-zone__label">
+        <span className="map-zone__segment">{SEGMENT_NAME[box.segment]}</span>
+        <span className="map-zone__meta">{box.subnets} subnets</span>
+      </header>
+    </section>
+  );
+}
+
+/**
+ * A subnet's box. With no segment: its CIDR, then the host count, or "via <pivot>" for a tunnel's subnet; a tunnel
+ * subnet with no hosts yet still shows, so the next network is on the map before anything in it is found. Alone in
+ * its segment it is the segment's box (the segment's name, then its CIDR); with others it nests inside it (its name,
+ * then its CIDR). A whole subnet's label has a menu (`DotsThree`) that sets its segment and renames it.
+ */
+export function MapZone({ zone, pivot, onSet }: { zone: Zone; pivot: Host | undefined; onSet: SetSubnet }) {
+  const [renaming, setRenaming] = useState(false);
+  const n = zone.hostIds.length;
+  const meta = pivot ? `via ${shortHostLabel(pivot)}` : `${n} ${n === 1 ? "host" : "hosts"}`;
+  const box = zone.segment && !zone.nested;
+  const label = zone.name ?? zone.cidr ?? "No IP";
+  const ariaLabel = box ? SEGMENT_NAME[zone.segment!] : label;
+  const cidr = zone.cidr;
+  const set = (input: Partial<SubnetInput>) => {
+    if (!cidr) return;
+    onSet(cidr, { segment: storedSegment(zone), name: zone.name, ...input });
+  };
+  return (
+    <section
+      aria-label={ariaLabel}
+      data-segment={zone.segment && !zone.nested ? zone.segment : undefined}
+      className={`map-zone${box ? " map-zone--segment" : ""}${zone.nested ? " map-zone--nested" : ""}`}
+      style={{ left: zone.x, top: zone.y, width: zone.w, height: zone.h }}
+    >
+      <header className="map-zone__label">
+        {box && <span className="map-zone__segment">{SEGMENT_NAME[zone.segment!]}</span>}
+        {renaming && cidr ? (
+          <RenameInput
+            name={zone.name ?? ""}
+            cidr={cidr}
+            onDone={(name) => {
+              setRenaming(false);
+              if (name !== null && name !== (zone.name ?? "")) set({ name: name.trim() || null });
+            }}
+          />
+        ) : (
+          zone.name && <span className="map-zone__name">{zone.name}</span>
+        )}
+        <span className={cidr ? "map-zone__cidr" : "map-zone__meta"}>{cidr ?? "No IP"}</span>
+        {!zone.segment && <span className="map-zone__meta">{meta}</span>}
+        {cidr && !zone.part && (
+          <SubnetMenu zone={zone} cidr={cidr} onSegment={(segment) => set({ segment })} onRename={() => setRenaming(true)} />
+        )}
+      </header>
+      {n === 0 && <p className="map-zone__empty">No hosts yet</p>}
+    </section>
+  );
+}
+
+/** What the store holds for a zone's segment: none for a public subnet left Public, which is Public by rule. */
+function storedSegment(zone: Zone): Segment | null {
+  return zone.segment === "public" && zone.cidr && isPublic(zone.cidr) ? null : zone.segment;
+}
+
+/**
+ * Rename in place, as VS Code's Explorer does: the name selected, ↵ or leaving the field keeps it, Esc puts it back.
+ * Blank clears the name.
+ */
+function RenameInput({ name, cidr, onDone }: { name: string; cidr: string; onDone: (name: string | null) => void }) {
+  const done = useRef(false);
+  const finish = (value: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(value);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    e.stopPropagation();
+    if (e.key === "Enter") finish(e.currentTarget.value);
+    else if (e.key === "Escape") finish(null);
+  };
+  return (
+    <input
+      aria-label={`Name for ${cidr}`}
+      defaultValue={name}
+      maxLength={40}
+      placeholder="Name"
+      autoFocus
+      onFocus={(e) => e.currentTarget.select()}
+      onKeyDown={onKeyDown}
+      onBlur={(e) => finish(e.currentTarget.value)}
+      className="map-zone__rename"
+    />
+  );
+}
+
+/**
+ * A subnet's label menu: its segment (Public, DMZ, Internal, or none for a private subnet; a public one is Public
+ * unless set otherwise), then Rename…. Until an artboard draws it open, it looks like the engagement actions menu.
+ * ↑↓ walk it, ↵ picks, Esc only closes it.
+ */
+function SubnetMenu({ zone, cidr, onSegment, onRename }: {
+  zone: Zone;
+  cidr: string;
+  onSegment: (segment: Segment | null) => void;
+  onRename: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const picked = useRef(false);
+  const pick = (action: () => void) => {
+    picked.current = true;
+    setOpen(false);
+    action();
+  };
+  const isPub = isPublic(cidr);
+  const options: { segment: Segment | null; label: string }[] = [
+    ...SEGMENTS.map((s) => ({ segment: s, label: SEGMENT_SHORT[s] })),
+    ...(isPub ? [] : [{ segment: null, label: "No segment" }]),
+  ];
+  const name = `Actions for ${zone.name ?? cidr}`;
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <IconButton icon={DotsThree} label={name} aria-haspopup="menu" className="map-zone__menu" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          role="menu"
+          aria-label={name}
+          onKeyDown={(ev) => {
+            walkMenuItems(ev);
+            // A typed character is the menu's while it has focus: the app's one-key shortcuts don't fire under it.
+            if (ev.key.length === 1) ev.stopPropagation();
+          }}
+          onOpenAutoFocus={(ev) => {
+            ev.preventDefault();
+            (ev.currentTarget as HTMLElement).querySelector<HTMLButtonElement>("[role^=menuitem]")?.focus();
+          }}
+          onCloseAutoFocus={(ev) => {
+            if (picked.current) ev.preventDefault();
+            picked.current = false;
+          }}
+          className={`${MENU} map-zone-menu`}
+        >
+          {options.map((o) => {
+            const on = zone.segment === o.segment;
+            return (
+              <button
+                key={o.label}
+                type="button"
+                role="menuitemradio"
+                aria-checked={on}
+                className={`${MENU_ITEM} map-zone-menu__item`}
+                onClick={() => pick(() => !on && onSegment(isPub && o.segment === "public" ? null : o.segment))}
+              >
+                {on ? <Check size={16} aria-hidden className="map-zone-menu__icon" /> : <span />}
+                <span>{o.label}</span>
+              </button>
+            );
+          })}
+          <div role="separator" className="map-zone-menu__rule" />
+          <button type="button" role="menuitem" className={`${MENU_ITEM} map-zone-menu__item`} onClick={() => pick(onRename)}>
+            <PencilSimple size={16} aria-hidden className="map-zone-menu__icon" />
+            <span>Rename…</span>
+          </button>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}

@@ -1,7 +1,8 @@
 import type { Host } from "../../types/host";
-import type { Tunnel } from "../../types/network";
+import { SEGMENTS, type Segment, type Subnet, type Tunnel } from "../../types/network";
 import { ipToInt, networkOf, parseCidr } from "../parse/scope";
 import type { NetworkPath, PathNode } from "./path";
+import { isPublic } from "./segments";
 
 /*
  * The network map's layout (design §5.2): every host in its subnet zone, Kali left of the zones, hops and tunnels as
@@ -22,6 +23,8 @@ const ZONE_PAD = 24;
 const ZONE_TOP = 48;
 /** Between zones left to right. */
 const ZONE_GAP_X = 64;
+/** Between subnets nested in a segment's box. */
+const NEST_GAP = 24;
 /** Between zones stacked in one column. */
 const ZONE_GAP_Y = 32;
 /** Kali sits this far left of the first zone. */
@@ -54,6 +57,25 @@ export interface MapZone {
   via: { tunnelId: string; pivotId: string } | null;
   /** Every tunnel into the zone, the one it is placed by (`via`) first; each draws its own edge. */
   tunnels: { tunnelId: string; pivotId: string }[];
+  /** Its segment: the box it is (alone in it) or sits in (`nested`); null with none. */
+  segment: Segment | null;
+  /** Drawn inside its segment's box, with the segment's other subnets. */
+  nested: boolean;
+  /** Holds only hosts set to this segment on their own, which left their subnet's box (`cidr` is still theirs). */
+  part: boolean;
+  /** The subnet's name ("Servers"), as set by hand. */
+  name: string | null;
+}
+
+/** A segment's box holding more than one subnet (one subnet is drawn as the box itself, a `MapZone`). */
+export interface MapSegment {
+  segment: Segment;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** How many subnets it nests. */
+  subnets: number;
 }
 
 export interface MapNode {
@@ -81,6 +103,7 @@ export interface MapEdge {
 export interface NetworkMap {
   kali: { x: number; y: number };
   zones: MapZone[];
+  segments: MapSegment[];
   nodes: MapNode[];
   edges: MapEdge[];
   width: number;
@@ -91,18 +114,22 @@ export interface MapInput {
   hosts: Host[];
   tunnels: Tunnel[];
   path: NetworkPath;
+  /** What the user set on subnets (segment, name); a public subnet with none is Public. */
+  subnets?: Subnet[];
   /** A host node's measured size; NODE_H and no chips until measured. */
   size: (hostId: string) => NodeSize | undefined;
   kaliHeight: number;
 }
 
 const NO_IP = "none";
+/** Kali's id in a grid and as a parent. */
+const KALI = "kali";
 
-interface Subnet { cidr: string; base: number; mask: number; prefix: number; tunnel: Tunnel }
+interface TunnelSubnet { cidr: string; base: number; mask: number; prefix: number; tunnel: Tunnel }
 
 /** A tunnel's subnets that parse, as normalised CIDRs, in the tunnels' creation order. */
-function tunnelSubnets(tunnels: Tunnel[]): Subnet[] {
-  const out: Subnet[] = [];
+function tunnelSubnets(tunnels: Tunnel[]): TunnelSubnet[] {
+  const out: TunnelSubnet[] = [];
   const ordered = [...tunnels].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   for (const t of ordered) {
     for (const raw of t.subnets) {
@@ -122,10 +149,10 @@ const intToIp = (n: number) => `${n >>> 24}.${(n >>> 16) & 255}.${(n >>> 8) & 25
  * The zone a host sits in: the tunnel subnet that holds its IP (the narrowest, then the oldest tunnel's), else its
  * IP's /24; `none` with no IP.
  */
-export function zoneOf(ip: string | null, subnets: Subnet[]): string {
+export function zoneOf(ip: string | null, subnets: TunnelSubnet[]): string {
   const n = ip ? ipToInt(ip) : null;
   if (n === null) return NO_IP;
-  let best: Subnet | undefined;
+  let best: TunnelSubnet | undefined;
   for (const s of subnets) if (((n & s.mask) >>> 0) === s.base && (!best || s.prefix > best.prefix)) best = s;
   return best ? best.cidr : networkOf(ip!, 24);
 }
@@ -152,11 +179,39 @@ function elbow(x1: number, y1: number, sx: number, x2: number, y2: number): stri
   );
 }
 
-/** Builds the map: zones, then each zone's grid, then zones into columns, then Kali and the edges. */
-export function layoutMap({ hosts, tunnels, path, size, kaliHeight }: MapInput): NetworkMap {
+/** A subnet of the map, or the part of one whose hosts were set to a segment of their own. */
+interface Member {
+  /** The zone's id: its CIDR (or `none`); a part is `<cidr>|<segment>`. */
+  id: string;
+  cidr: string;
+  hostIds: string[];
+  segment: Segment | null;
+  /** Holds only hosts that left their subnet for this segment. */
+  part: boolean;
+}
+
+/** A top-level box: one segment's subnets, or one subnet with no segment. */
+interface Box {
+  segment: Segment | null;
+  members: Member[];
+  /** Kali sits in it: the Public network. */
+  kali: boolean;
+  /** Its place left to right before columns merge; a tunnel's zone with no segment has none (it follows its pivot). */
+  order: number | undefined;
+  w: number;
+  h: number;
+  /** Each member's offset in the box, and Kali's. */
+  at: Map<string, { x: number; y: number }>;
+}
+
+/**
+ * Builds the map: subnets (and the parts of them set to a segment on their own), each subnet's grid, subnets into
+ * segment boxes, boxes into columns, then Kali and the edges.
+ */
+export function layoutMap({ hosts, tunnels, path, subnets = [], size, kaliHeight }: MapInput): NetworkMap {
   const byId = new Map(hosts.map((h) => [h.id, h]));
-  const subnets = tunnelSubnets(tunnels.filter((t) => byId.has(t.viaHostId)));
-  const heightOf = (id: string) => size(id)?.height || NODE_H;
+  const tsubs = tunnelSubnets(tunnels.filter((t) => byId.has(t.viaHostId)));
+  const heightOf = (id: string) => (id === KALI ? kaliHeight : size(id)?.height || NODE_H);
 
   // Every path node, in hop order (depth first), with its parent.
   const order: { node: PathNode; parentId: string }[] = [];
@@ -164,7 +219,7 @@ export function layoutMap({ hosts, tunnels, path, size, kaliHeight }: MapInput):
     order.push({ node: n, parentId });
     for (const c of n.children) walk(c, n.host.id);
   };
-  for (const r of path.roots) walk(r, "kali");
+  for (const r of path.roots) walk(r, KALI);
   const pathOf = new Map(order.map((o) => [o.node.host.id, o]));
   const reachedAt = (id: string) => {
     const n = pathOf.get(id)?.node;
@@ -172,18 +227,18 @@ export function layoutMap({ hosts, tunnels, path, size, kaliHeight }: MapInput):
     return n.hop?.at ?? Math.min(Infinity, ...n.children.map((c) => c.hop?.at ?? Infinity));
   };
 
-  // Zones: every tunnel subnet (even with no hosts yet), then each host's.
+  // Subnets: every tunnel subnet (even with no hosts yet), then each host's.
   const zoneHosts = new Map<string, string[]>();
   const tunnelsInto = new Map<string, Tunnel[]>();
-  for (const s of subnets) {
+  for (const s of tsubs) {
     if (!zoneHosts.has(s.cidr)) zoneHosts.set(s.cidr, []);
     const into = tunnelsInto.get(s.cidr) ?? [];
     if (!into.includes(s.tunnel)) tunnelsInto.set(s.cidr, [...into, s.tunnel]);
   }
-  const zoneOfHost = new Map<string, string>();
+  const subnetOfHost = new Map<string, string>();
   for (const h of hosts) {
-    const z = zoneOf(h.ip, subnets);
-    zoneOfHost.set(h.id, z);
+    const z = zoneOf(h.ip, tsubs);
+    subnetOfHost.set(h.id, z);
     if (!zoneHosts.has(z)) zoneHosts.set(z, []);
     zoneHosts.get(z)!.push(h.id);
   }
@@ -191,7 +246,7 @@ export function layoutMap({ hosts, tunnels, path, size, kaliHeight }: MapInput):
   // tunnel places the zone and names it; every one draws its edge.
   const tunnelOf = new Map<string, Tunnel>();
   for (const [z, ts] of tunnelsInto) {
-    const into = ts.filter((t) => zoneOfHost.get(t.viaHostId) !== z);
+    const into = ts.filter((t) => subnetOfHost.get(t.viaHostId) !== z);
     if (into.length === 0) tunnelsInto.delete(z);
     else {
       tunnelsInto.set(z, into);
@@ -199,16 +254,62 @@ export function layoutMap({ hosts, tunnels, path, size, kaliHeight }: MapInput):
     }
   }
 
-  // Each zone's grid: reached hosts by hop depth inside the zone (a host's first child shares its row), then hosts
-  // with no hop yet in the next free cells, reading order.
-  interface Local { w: number; h: number; at: Map<string, { x: number; y: number }> }
-  const local = new Map<string, Local>();
-  for (const [z, ids] of zoneHosts) {
-    const inZone = new Set(ids);
+  // Segments: a subnet's as set, else Public for a public one; a host set to another segment leaves for that one's box.
+  const stored = new Map(subnets.map((s) => [s.cidr, s]));
+  const segmentOf = (cidr: string): Segment | null =>
+    stored.get(cidr)?.segment ?? (cidr !== NO_IP && isPublic(cidr) ? "public" : null);
+  const members: Member[] = [];
+  const memberOfHost = new Map<string, Member>();
+  for (const [cidr, ids] of zoneHosts) {
+    const own = segmentOf(cidr);
+    const home: Member = { id: cidr, cidr, hostIds: [], segment: own, part: false };
+    const parts = new Map<Segment, Member>();
+    for (const id of ids) {
+      const seg = byId.get(id)!.segment ?? own;
+      let m = home;
+      if (seg !== own && seg) {
+        m = parts.get(seg) ?? { id: `${cidr}|${seg}`, cidr, hostIds: [], segment: seg, part: true };
+        parts.set(seg, m);
+      }
+      m.hostIds.push(id);
+      memberOfHost.set(id, m);
+    }
+    // Every host left: the subnet's own box goes, unless a tunnel leads to it.
+    if (home.hostIds.length > 0 || parts.size === 0 || tunnelOf.has(cidr)) members.push(home);
+    members.push(...parts.values());
+  }
+  const firstReach = (m: Member) => Math.min(Infinity, ...m.hostIds.map(reachedAt));
+  const byReach = (a: Member, b: Member) =>
+    firstReach(a) - firstReach(b) || byAddress(a.cidr, b.cidr) || Number(a.part) - Number(b.part);
+
+  // Boxes: one per segment in trust order, its subnets in the order first reached; then each subnet with no segment,
+  // in the order first reached, a tunnel's after its pivot.
+  const boxes: Box[] = [];
+  for (const seg of SEGMENTS) {
+    const ms = members.filter((m) => m.segment === seg).sort(byReach);
+    if (ms.length > 0) boxes.push({ segment: seg, members: ms, kali: seg === "public", order: boxes.length, w: 0, h: 0, at: new Map() });
+  }
+  const loose = members.filter((m) => m.segment === null).sort(byReach);
+  for (const m of loose.filter((x) => !tunnelOf.has(x.id))) {
+    boxes.push({ segment: null, members: [m], kali: false, order: boxes.length, w: 0, h: 0, at: new Map() });
+  }
+  for (const m of loose.filter((x) => tunnelOf.has(x.id)).sort((a, b) => byAddress(a.cidr, b.cidr))) {
+    boxes.push({ segment: null, members: [m], kali: false, order: undefined, w: 0, h: 0, at: new Map() });
+  }
+  const kaliBox = boxes.find((b) => b.kali);
+  const boxOf = new Map<string, Box>();
+  for (const b of boxes) for (const m of b.members) boxOf.set(m.id, b);
+
+  // Each member's grid: reached hosts by hop depth inside it (a host's first child shares its row), then hosts with
+  // no hop yet in the next free cells, reading order, across at least `minCols` columns. Kali, when it sits in the
+  // member, takes the first cell and its first hops the next column.
+  interface Local { w: number; h: number; cols: number; at: Map<string, { x: number; y: number }> }
+  const gridOf = (m: Member, withKali: boolean, minCols: number): Local => {
+    const inZone = new Set(m.hostIds);
     const cell = new Map<string, { r: number; c: number }>();
     const taken = new Set<string>();
     let rows = 0;
-    let cols = 1;
+    let cols = minCols;
     const put = (id: string, r: number, c: number) => {
       cell.set(id, { r, c });
       taken.add(`${r},${c}`);
@@ -222,16 +323,17 @@ export function layoutMap({ hosts, tunnels, path, size, kaliHeight }: MapInput):
       return Math.max(r + 1, next);
     };
     let row = 0;
+    if (withKali) put(KALI, 0, 0);
     for (const { node, parentId } of order) {
-      if (!inZone.has(node.host.id) || (parentId !== "kali" && inZone.has(parentId))) continue;
-      row = place(node, row, 0);
+      if (!inZone.has(node.host.id) || (parentId !== KALI && inZone.has(parentId))) continue;
+      row = place(node, row, withKali && parentId === KALI ? 1 : 0);
     }
     const ipKey = (id: string) => ipToInt(byId.get(id)!.ip ?? "") ?? Infinity;
-    const loose = ids
+    const unreached = m.hostIds
       .filter((id) => !pathOf.has(id))
       .sort((a, b) => ipKey(a) - ipKey(b) || byId.get(a)!.name.localeCompare(byId.get(b)!.name));
     let free = 0;
-    for (const id of loose) {
+    for (const id of unreached) {
       while (taken.has(`${Math.floor(free / cols)},${free % cols}`)) free++;
       put(id, Math.floor(free / cols), free % cols);
       free++;
@@ -247,138 +349,219 @@ export function layoutMap({ hosts, tunnels, path, size, kaliHeight }: MapInput):
     const at = new Map<string, { x: number; y: number }>();
     for (const [id, { r, c }] of cell) at.set(id, { x: ZONE_PAD + c * (NODE_W + COL_GAP), y: rowY[r] });
     const h = rows === 0 ? ZONE_TOP + NODE_H + ZONE_PAD : y - ROW_GAP + ZONE_PAD;
-    local.set(z, { w: 2 * ZONE_PAD + cols * NODE_W + (cols - 1) * COL_GAP, h, at });
+    return { w: 2 * ZONE_PAD + cols * NODE_W + (cols - 1) * COL_GAP, h, cols, at };
+  };
+
+  // Each box: one subnet is the box itself; more nest inside it, 24 in, 48 below its top, 24 apart, all as wide as
+  // the widest. Kali in a box of nested subnets sits above them.
+  const local = new Map<string, Local>();
+  for (const b of boxes) {
+    if (b.members.length === 1) {
+      const g = gridOf(b.members[0], b.kali, 1);
+      local.set(b.members[0].id, g);
+      b.at.set(b.members[0].id, { x: 0, y: 0 });
+      if (b.kali) b.at.set(KALI, g.at.get(KALI)!);
+      b.w = g.w;
+      b.h = g.h;
+      continue;
+    }
+    const cols = Math.max(...b.members.map((m) => gridOf(m, false, 1).cols));
+    let y = ZONE_TOP;
+    if (b.kali) {
+      b.at.set(KALI, { x: ZONE_PAD, y });
+      y += kaliHeight + ROW_GAP;
+    }
+    let w = 0;
+    for (const m of b.members) {
+      const g = gridOf(m, false, cols);
+      local.set(m.id, g);
+      b.at.set(m.id, { x: ZONE_PAD, y });
+      y += g.h + NEST_GAP;
+      w = Math.max(w, g.w);
+    }
+    for (const m of b.members) local.get(m.id)!.w = w;
+    b.w = w + 2 * ZONE_PAD;
+    b.h = y - NEST_GAP + ZONE_PAD;
   }
 
-  // Columns: zones that are no tunnel's take one each, left to right in the order first reached; a tunnel's zones go
-  // in the column after the zone holding its pivot.
-  const firstReach = (z: string) => Math.min(Infinity, ...zoneHosts.get(z)!.map(reachedAt));
-  const plain = [...zoneHosts.keys()].filter((z) => !tunnelOf.has(z)).sort((a, b) => firstReach(a) - firstReach(b) || byAddress(a, b));
-  const column = new Map<string, number>();
-  plain.forEach((z, i) => column.set(z, i));
-  const colOf = (z: string, seen: Set<string>): number => {
-    const known = column.get(z);
+  // Columns: boxes that share a subnet (a host that left for a segment, and the subnet it left) share one, stacked.
+  // The rest take one each, left to right; a tunnel's zone with no segment goes in the column after its pivot's.
+  const groupOf = new Map<Box, Box[]>(boxes.map((b) => [b, [b]]));
+  const homeBox = new Map<string, Box>();
+  for (const b of boxes) {
+    for (const m of b.members) {
+      const other = homeBox.get(m.cidr);
+      homeBox.set(m.cidr, other ?? b);
+      if (!other || groupOf.get(other) === groupOf.get(b)) continue;
+      const merged = [...groupOf.get(other)!, ...groupOf.get(b)!];
+      for (const x of merged) groupOf.set(x, merged);
+    }
+  }
+  const groups = [...new Set(groupOf.values())].map((g) =>
+    // A box holding a subnet whole goes above the boxes that hold only its hosts that left. Sorted in place: `groupOf`
+    // hands out the same array.
+    g.sort((a, b) => Number(a.members.every((m) => m.part)) - Number(b.members.every((m) => m.part)) || (a.order ?? Infinity) - (b.order ?? Infinity)),
+  );
+  const firstOrder = (g: Box[]) => Math.min(...g.map((b) => b.order ?? Infinity));
+  const plain = groups.filter((g) => firstOrder(g) !== Infinity).sort((a, b) => firstOrder(a) - firstOrder(b));
+  const column = new Map<Box[], number>();
+  plain.forEach((g, i) => column.set(g, i));
+  const groupOfMember = (id: string) => groupOf.get(boxOf.get(id)!)!;
+  const colOf = (g: Box[], seen: Set<Box[]>): number => {
+    const known = column.get(g);
     if (known !== undefined) return known;
-    const pivotZone = zoneOfHost.get(tunnelOf.get(z)!.viaHostId)!;
-    const c = seen.has(pivotZone) ? plain.length : colOf(pivotZone, new Set([...seen, z])) + 1;
-    column.set(z, c);
+    const pivotGroup = groupOfMember(memberOfHost.get(tunnelOf.get(g[0].members[0].id)!.viaHostId)!.id);
+    const c = seen.has(pivotGroup) ? plain.length : colOf(pivotGroup, new Set([...seen, g])) + 1;
+    column.set(g, c);
     return c;
   };
-  const tunnelZones = [...tunnelOf.keys()].sort(byAddress);
-  for (const z of tunnelZones) colOf(z, new Set([z]));
-  const columns = Math.max(0, ...[...column.values()].map((c) => c + 1));
+  const tunnelGroups = groups.filter((g) => firstOrder(g) === Infinity);
+  for (const g of tunnelGroups) colOf(g, new Set([g]));
+  const columns = Math.max(0, ...column.values()) + (column.size > 0 ? 1 : 0);
   const colX: number[] = [];
   let x = 0;
   for (let c = 0; c < columns; c++) {
     colX.push(x);
-    const widest = Math.max(0, ...[...column].filter(([, cc]) => cc === c).map(([z]) => local.get(z)!.w));
+    const widest = Math.max(0, ...[...column].filter(([, cc]) => cc === c).flatMap(([g]) => g.map((b) => b.w)));
     x += widest + ZONE_GAP_X;
   }
 
-  // Rows within a column: zones that are no tunnel's at the top; a tunnel's zones stack 32 apart, centred on the
-  // tunnel's line out of its pivot, pushed down past whatever is above them.
-  const pos = new Map<string, { x: number; y: number }>();
-  const chipLine = (t: Tunnel) => {
-    const pz = zoneOfHost.get(t.viaHostId)!;
-    const p = pos.get(pz);
-    const at = local.get(pz)!.at.get(t.viaHostId)!;
-    const s = size(t.viaHostId);
-    return (p?.y ?? 0) + at.y + (s?.chipY[t.id] ?? heightOf(t.viaHostId) - 22);
+  // Rows within a column: boxes at the top; a tunnel's zones stack 32 apart, centred on the tunnel's line out of its
+  // pivot, pushed down past whatever is above them. A segment box reached only through a tunnel is centred on it too,
+  // but never rises above the top of the map.
+  const boxPos = new Map<Box, { x: number; y: number }>();
+  const nodeLocal = (id: string) => {
+    const m = memberOfHost.get(id)!;
+    const b = boxOf.get(m.id)!;
+    const p = boxPos.get(b);
+    const off = b.at.get(m.id)!;
+    const a = local.get(m.id)!.at.get(id)!;
+    return { x: (p?.x ?? 0) + off.x + a.x, y: (p?.y ?? 0) + off.y + a.y };
   };
+  const chipLine = (t: Tunnel) => nodeLocal(t.viaHostId).y + (size(t.viaHostId)?.chipY[t.id] ?? heightOf(t.viaHostId) - 22);
+  const blockH = (bs: Box[]) => bs.reduce((s, b) => s + b.h, 0) + (bs.length - 1) * ZONE_GAP_Y;
   for (let c = 0; c < columns; c++) {
-    const here = [...column].filter(([, cc]) => cc === c).map(([z]) => z);
-    const blocks: { zones: string[]; top: number }[] = [];
-    for (const z of plain) if (column.get(z) === c) blocks.push({ zones: [z], top: 0 });
-    const byTunnel = new Map<Tunnel, string[]>();
-    for (const z of tunnelZones) {
-      if (!here.includes(z)) continue;
-      const t = tunnelOf.get(z)!;
-      byTunnel.set(t, [...(byTunnel.get(t) ?? []), z]);
+    const here = [...column].filter(([, cc]) => cc === c).map(([g]) => g);
+    const blocks: { boxes: Box[]; top: number }[] = [];
+    const byTunnel = new Map<Tunnel, Box[]>();
+    for (const g of here) {
+      const lead = g[0];
+      const t = lead.members.every((m) => tunnelOf.has(m.id) && !m.part) ? tunnelOf.get(lead.members[0].id) : undefined;
+      if (g.length === 1 && lead.segment === null && t) byTunnel.set(t, [...(byTunnel.get(t) ?? []), lead]);
+      else if (g.length === 1 && lead.segment !== null && t) blocks.push({ boxes: g, top: Math.max(0, chipLine(t) - lead.h / 2) });
+      else blocks.push({ boxes: g, top: 0 });
     }
-    for (const [t, zs] of byTunnel) {
-      const height = zs.reduce((s, z) => s + local.get(z)!.h, 0) + (zs.length - 1) * ZONE_GAP_Y;
-      blocks.push({ zones: zs, top: chipLine(t) - height / 2 });
-    }
+    for (const [t, bs] of byTunnel) blocks.push({ boxes: bs, top: chipLine(t) - blockH(bs) / 2 });
     blocks.sort((a, b) => a.top - b.top);
     let floor = -Infinity;
     for (const b of blocks) {
       let y = Math.max(b.top, floor);
-      for (const z of b.zones) {
-        pos.set(z, { x: colX[c], y });
-        y += local.get(z)!.h + ZONE_GAP_Y;
+      for (const box of b.boxes) {
+        boxPos.set(box, { x: colX[c], y });
+        y += box.h + ZONE_GAP_Y;
       }
       floor = y;
     }
   }
+  // Segment boxes that stand alone at the top of their column line up: each as tall as the tallest.
+  const row = boxes.filter((b) => b.segment !== null && groupOf.get(b)!.length === 1 && boxPos.get(b)!.y === 0 &&
+    [...column].filter(([, cc]) => cc === column.get(groupOf.get(b)!)).length === 1);
+  if (row.length > 1) {
+    const tallest = Math.max(...row.map((b) => b.h));
+    for (const b of row) {
+      b.h = tallest;
+      if (b.members.length === 1) local.get(b.members[0].id)!.h = tallest;
+    }
+  }
 
-  // Nodes at their zone's place.
+  // Nodes at their subnet's place.
   const nodes: MapNode[] = [];
   const nodeAt = new Map<string, MapNode>();
-  for (const [z, ids] of zoneHosts) {
-    const p = pos.get(z)!;
-    for (const id of ids) {
-      const a = local.get(z)!.at.get(id)!;
+  for (const m of members) {
+    for (const id of m.hostIds) {
       const o = pathOf.get(id);
-      const n: MapNode = { host: byId.get(id)!, x: p.x + a.x, y: p.y + a.y, zoneId: z, node: o?.node ?? null, parentId: o?.parentId ?? null };
+      const n: MapNode = { host: byId.get(id)!, ...nodeLocal(id), zoneId: m.id, node: o?.node ?? null, parentId: o?.parentId ?? null };
       nodes.push(n);
       nodeAt.set(id, n);
     }
   }
 
-  // Kali, 40 left of the first zone, its line centred on its first hops' lines; with no hops, on the first zone.
-  const firstZone = plain[0] ?? tunnelZones[0];
-  const rootYs = path.roots.map((r) => nodeAt.get(r.host.id)!.y + LINE_Y);
-  const kaliY = rootYs.length > 0
-    ? (Math.min(...rootYs) + Math.max(...rootYs)) / 2 - LINE_Y
-    : firstZone ? pos.get(firstZone)!.y + local.get(firstZone)!.h / 2 - kaliHeight / 2 : 0;
-  const kali = { x: firstZone ? -KALI_GAP - KALI_W : 0, y: kaliY };
+  // Kali: in the Public network when there is one. Otherwise 40 left of the first box, its line centred on its first
+  // hops' lines; with no hops, on the first box.
+  let kali: { x: number; y: number };
+  if (kaliBox) {
+    const p = boxPos.get(kaliBox)!;
+    const a = kaliBox.at.get(KALI)!;
+    kali = { x: p.x + a.x, y: p.y + a.y };
+  } else {
+    const first = plain[0]?.[0] ?? tunnelGroups[0]?.[0];
+    const rootYs = path.roots.map((r) => nodeAt.get(r.host.id)!.y + LINE_Y);
+    const kaliY = rootYs.length > 0
+      ? (Math.min(...rootYs) + Math.max(...rootYs)) / 2 - LINE_Y
+      : first ? boxPos.get(first)!.y + first.h / 2 - kaliHeight / 2 : 0;
+    kali = { x: first ? -KALI_GAP - KALI_W : 0, y: kaliY };
+  }
 
   // Shift everything so the world starts at 0,0.
-  const boxes = [
-    ...[...pos].map(([z, p]) => ({ ...p, w: local.get(z)!.w, h: local.get(z)!.h })),
+  const rects = [
+    ...boxes.map((b) => ({ ...boxPos.get(b)!, w: b.w, h: b.h })),
     { x: kali.x, y: kali.y, w: KALI_W, h: kaliHeight },
   ];
-  const minX = Math.min(...boxes.map((b) => b.x));
-  const minY = Math.min(...boxes.map((b) => b.y));
-  const width = Math.max(...boxes.map((b) => b.x + b.w)) - minX;
-  const height = Math.max(...boxes.map((b) => b.y + b.h)) - minY;
-  for (const p of [...pos.values(), ...nodes, kali]) {
+  const minX = Math.min(...rects.map((b) => b.x));
+  const minY = Math.min(...rects.map((b) => b.y));
+  const width = Math.max(...rects.map((b) => b.x + b.w)) - minX;
+  const height = Math.max(...rects.map((b) => b.y + b.h)) - minY;
+  for (const p of [...boxPos.values(), ...nodes, kali]) {
     p.x -= minX;
     p.y -= minY;
   }
 
+  // Zones, as drawn: each subnet (or part) at its place in its box; boxes of more than one subnet as segments.
+  const zoneAt = (m: Member) => {
+    const b = boxOf.get(m.id)!;
+    const p = boxPos.get(b)!;
+    const off = b.at.get(m.id)!;
+    return { x: p.x + off.x, y: p.y + off.y, w: local.get(m.id)!.w, h: local.get(m.id)!.h };
+  };
+
   // Edges: a hop out of the parent's right edge into the child's left edge; a tunnel out of its pivot's chip into
-  // each of its zones' left edge at the middle.
+  // each of its zones' left edge at the middle, its spine in the gap left of the zone's box.
   const edges: MapEdge[] = [];
   for (const n of nodes) {
     if (!n.parentId || !n.node) continue;
-    const from = n.parentId === "kali" ? { x: kali.x + KALI_W, y: kali.y } : nodeAt.get(n.parentId)!;
-    const fx = from.x + (n.parentId === "kali" ? 0 : NODE_W);
+    const from = n.parentId === KALI ? { x: kali.x + KALI_W, y: kali.y } : nodeAt.get(n.parentId)!;
+    const fx = from.x + (n.parentId === KALI ? 0 : NODE_W);
     const d = elbow(fx, from.y + LINE_Y, fx + SPINE, n.x, n.y + LINE_Y);
     edges.push({ id: `hop:${n.host.id}`, kind: n.node.recorded ? "hop" : "unrecorded", d });
   }
-  for (const z of tunnelZones) {
-    const zp = pos.get(z)!;
-    const zl = local.get(z)!;
-    for (const t of tunnelsInto.get(z)!) {
+  const tunnelZones = members.filter((m) => tunnelOf.has(m.id)).sort((a, b) => byAddress(a.cidr, b.cidr));
+  for (const m of tunnelZones) {
+    const z = zoneAt(m);
+    const spine = boxPos.get(boxOf.get(m.id)!)!.x - ZONE_GAP_X / 2;
+    for (const t of tunnelsInto.get(m.id)!) {
       const pivot = nodeAt.get(t.viaHostId)!;
-      const d = elbow(pivot.x + NODE_W, chipLine(t), zp.x - ZONE_GAP_X / 2, zp.x, zp.y + zl.h / 2);
-      edges.push({ id: `tunnel:${t.id}:${z}`, kind: "tunnel", d, status: t.status });
+      const d = elbow(pivot.x + NODE_W, chipLine(t), spine, z.x, z.y + z.h / 2);
+      edges.push({ id: `tunnel:${t.id}:${m.id}`, kind: "tunnel", d, status: t.status });
     }
   }
 
-  const zones: MapZone[] = [...zoneHosts.keys()]
-    .sort((a, b) => column.get(a)! - column.get(b)! || pos.get(a)!.y - pos.get(b)!.y)
-    .map((z) => {
-      const t = tunnelOf.get(z);
+  const colOfZone = (id: string) => column.get(groupOf.get(boxOf.get(id)!)!)!;
+  const zones: MapZone[] = members
+    .map((m) => {
+      const t = tunnelOf.get(m.id);
       return {
-        id: z, cidr: z === NO_IP ? null : z, ...pos.get(z)!, w: local.get(z)!.w, h: local.get(z)!.h,
-        hostIds: zoneHosts.get(z)!,
+        id: m.id, cidr: m.cidr === NO_IP ? null : m.cidr, ...zoneAt(m), hostIds: m.hostIds,
         via: t ? { tunnelId: t.id, pivotId: t.viaHostId } : null,
-        tunnels: (tunnelsInto.get(z) ?? []).map((x) => ({ tunnelId: x.id, pivotId: x.viaHostId })),
+        tunnels: (tunnelsInto.get(m.id) ?? []).map((x) => ({ tunnelId: x.id, pivotId: x.viaHostId })),
+        segment: m.segment, nested: boxOf.get(m.id)!.members.length > 1, part: m.part,
+        name: m.part ? null : stored.get(m.cidr)?.name ?? null,
       };
-    });
-  return { kali, zones, nodes, edges, width, height };
+    })
+    .sort((a, b) => colOfZone(a.id) - colOfZone(b.id) || a.y - b.y);
+  const segments: MapSegment[] = boxes
+    .filter((b) => b.segment !== null && b.members.length > 1)
+    .map((b) => ({ segment: b.segment!, ...boxPos.get(b)!, w: b.w, h: b.h, subnets: b.members.length }));
+  return { kali, zones, segments, nodes, edges, width, height };
 }
 
 /**

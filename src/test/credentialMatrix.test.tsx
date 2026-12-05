@@ -51,6 +51,7 @@ function mount(seed: { creds: Credential[]; attempts?: CredAttempt[]; users?: Us
   m.checklistList.mockResolvedValue(seed.checklist ?? []);
   m.servicesListEngagement.mockResolvedValue(SERVICES);
   m.hopsList.mockResolvedValue([]);
+  m.subnetsList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue([]);
   m.logList.mockResolvedValue([]);
   m.notesList.mockResolvedValue([]);

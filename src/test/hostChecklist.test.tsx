@@ -210,6 +210,7 @@ describe("host checklist tab", () => {
       { id: "t1", engagementId: "e1", kind: "ligolo", viaHostId: "h2", subnets: ["10.10.10.0/24"], callbackIp: "10.20.0.1", status: "up", notes: null, createdAt: 1, updatedAt: 1 },
     ]);
     m.hopsList.mockResolvedValue([]);
+    m.subnetsList.mockResolvedValue([]);
     mount();
     await openChecklist(user);
     const link = (await screen.findAllByRole("link", { name: /via tunnel on web07/ }))[0]!;
