@@ -4,18 +4,16 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
-  useState,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { activeSession, PANEL_HEIGHT, PANEL_HEIGHT_STEP, pinMismatch, sessionLabel } from "../../../engines/terminal/panel";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
-import { reportError } from "../../../lib/lockSignal";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { Button, Collapse, IconButton, Toggle } from "../../../ui/index";
 import { TabMarker } from "../../../ui/TabMarker";
-import { setCaptureOn, setClearTerminalOnLock } from "../../capture/terminalCapture";
-import { useEngagement } from "../../engagements/queries";
+import { setCaptureOn } from "../../capture/terminalCapture";
+import { useEngagementToggle } from "../../engagements/useEngagementToggle";
 import { useHosts } from "../../hosts/queries";
 import { useTargetStore } from "../../workspace/useTargetStore";
 import { ResizeEdge } from "../ResizeEdge/ResizeEdge";
@@ -84,57 +82,14 @@ function usePanelKeys(
 }
 
 /**
- * One of the engagement's own on/off settings shown in the header: Capture to engagement (design spec §2.3, RAV-130),
- * turned over by a click or ⌘⇧C, and Clear history on lock (RAV-83), by a click. Each press turns over what the toggle
- * shows, which is what was last asked for until the vault has it, and the calls go one at a time in that order, so
- * quick presses each count. A failed call shows the stored setting again. `on` is null until the engagement loads.
- */
-function useEngagementToggle(
-  engagementId: string,
-  setting: "captureOn" | "clearTerminalOnLock",
-  save: (qc: ReturnType<typeof useQueryClient>, engagementId: string, on: boolean) => Promise<void>,
-) {
-  const qc = useQueryClient();
-  const stored = useEngagement(engagementId).data?.[setting] ?? null;
-  // What the last press asked for, while its call is out: state to draw it, a ref so a second press before the
-  // redraw turns over the first press's value.
-  const [asked, setAsked] = useState<{ engagementId: string; on: boolean } | null>(null);
-  const askedRef = useRef(asked);
-  const calls = useRef({ chain: Promise.resolve(), out: 0 });
-  const ask = (next: { engagementId: string; on: boolean } | null) => {
-    askedRef.current = next;
-    setAsked(next);
-  };
-  const toggle = () => {
-    const was = askedRef.current?.engagementId === engagementId ? askedRef.current.on : stored;
-    if (was === null) return;
-    const on = !was;
-    ask({ engagementId, on });
-    const c = calls.current;
-    c.out++;
-    c.chain = c.chain
-      .then(() => save(qc, engagementId, on))
-      .catch((e: unknown) => {
-        reportError(e);
-        ask(null);
-      })
-      .finally(() => {
-        // The last call is in, and the engagement refetched with it: the stored setting is what to show.
-        if (--c.out === 0) ask(null);
-      });
-  };
-  return { on: asked?.engagementId === engagementId ? asked.on : stored, toggle };
-}
-
-/**
  * The terminal panel (design spec §2.3): the docked area under the editor that shows the engagement's sessions, one
  * terminal tab each, the selected one the active pane's. It shows only the engagement in view's sessions, and nothing
  * here ends one but a tab's close button: hiding the panel, switching tabs, pages or engagements leaves every shell
  * running in Rust, and the pane reattaches when it comes back.
  *
  * Shown with no session yet, it opens one pinned to the Target, as a terminal panel does. Showing focuses the pane;
- * hiding with focus inside gives focus back to what had it before the pane. Capture to engagement and Clear history on
- * lock show and change the engagement's own settings. Split pane shows another session beside the main pane (`SplitPane`); the pane that
+ * hiding with focus inside gives focus back to what had it before the pane. Capture to engagement shows and changes the
+ * engagement's own setting; Clear terminal history on lock lives in Settings › Security (§6.2). Split pane shows another session beside the main pane (`SplitPane`); the pane that
  * last had focus is the store's `focused`, which ^` focuses and Screenshot and Send to terminal act on. Screenshot
  * (the Camera, or ⌘⇧S) saves that pane as a screenshot log entry on the Target host (`screenshotPane`).
  */
@@ -147,7 +102,6 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const { sessions, selected, split, focused, loaded, error } = useEngagementSessions(engagementId);
   const capture = useEngagementToggle(engagementId, "captureOn", setCaptureOn);
   const toggleCapture = capture.toggle;
-  const clearOnLock = useEngagementToggle(engagementId, "clearTerminalOnLock", setClearTerminalOnLock);
   const panelRef = useRef<HTMLElement>(null);
   const viewRef = useRef<TerminalHandle>(null);
   const splitViewRef = useRef<TerminalHandle>(null);
@@ -322,10 +276,6 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
               keys={SHORTCUTS.captureToEngagement}
             >
               Capture to engagement
-            </Toggle>
-            {/* On, every lock also wipes this engagement's sessions' scrollback, as Lock and clear does (RAV-83). */}
-            <Toggle on={clearOnLock.on ?? false} onChange={clearOnLock.toggle} disabled={clearOnLock.on === null}>
-              Clear history on lock
             </Toggle>
             <IconButton icon={Camera} label="Screenshot pane" shortcut={SHORTCUTS.screenshotPane} disabled={!current} onClick={screenshot} />
             <SplitMenu

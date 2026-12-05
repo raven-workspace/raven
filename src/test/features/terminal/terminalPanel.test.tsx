@@ -1207,27 +1207,14 @@ describe("key routing while a pane has focus (FR-18, design spec §3.2, RAV-88)"
   });
 });
 
-describe("Clear history on lock (RAV-83)", () => {
-  const toggle = () => within(panel()!).getByRole("button", { name: "Clear history on lock" });
-  const pressed = (on: boolean) => waitFor(() => expect(toggle()).toHaveAttribute("aria-pressed", String(on)));
-
-  it("shows each engagement's own setting, and a click turns it off and on for that engagement alone", async () => {
+describe("Clear history on lock (RAV-83, RAV-260)", () => {
+  it("is no longer in the header: Settings › Security is its only home", async () => {
     const user = userEvent.setup();
     await mount("/e/e1/h/h1");
     await user.keyboard(toggleKey);
     await terminals();
-    await pressed(true);
-    await go("/e/e2");
-    await pressed(false);
-    await go("/e/e1/h/h1");
-    await pressed(true);
-    await user.click(toggle());
-    await pressed(false);
-    expect(m.engagementSetClearTerminalOnLock).toHaveBeenLastCalledWith("e1", false);
-    await user.click(toggle());
-    await pressed(true);
-    expect(clearOnLock).toEqual({ e1: true, e2: false });
-    expect(m.engagementSetCapture).not.toHaveBeenCalled();
+    expect(within(panel()!).queryByRole("button", { name: /Clear history on lock/ })).toBeNull();
+    expect(within(panel()!).queryByRole("switch")).toBeNull();
   });
 });
 

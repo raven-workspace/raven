@@ -60,16 +60,28 @@ describe("settings", () => {
 
   describe("disk encryption (RAV-118)", () => {
     const row = async () => {
-      const security = (await screen.findByRole("heading", { name: "Security and backups" })).closest("section")!;
+      const security = (await screen.findByRole("heading", { name: "Security" })).closest("section")!;
       return within(security).getByRole("group", { name: "Disk encryption" });
     };
     const OFF = "Full-disk encryption is off. Files your tools write to engagement folders aren't protected if this disk is lost or copied.";
     const UNKNOWN = "Raven couldn't check whether this disk is encrypted.";
 
-    it("on shows the state and no warning", async () => {
+    const NOTE = "Engagement folders sit outside the vault, unencrypted. Only full-disk encryption protects the files your tools write there.";
+
+    it("says Checking… while the check runs, and the note is there from the start", async () => {
+      m.diskEncryption.mockReturnValue(new Promise(() => {}));
+      mount();
+      const group = await row();
+      expect(within(group).getByText("Checking…")).toHaveAttribute("data-variant", "default");
+      expect(within(group).getByText((_, el) => el?.tagName === "P" && el.textContent === NOTE)).toHaveClass("settings-page__note");
+    });
+
+    it("on shows the state, the note and no warning", async () => {
       mount();
       const group = await row();
       expect(await within(group).findByText("On")).toHaveAttribute("data-variant", "accent");
+      expect(within(group).getByText((_, el) => el?.tagName === "P" && el.textContent === NOTE)).toBeInTheDocument();
+      expect(within(group).getByText("full-disk")).toHaveClass("settings-page__nowrap");
       expect(within(group).queryByText(OFF)).not.toBeInTheDocument();
       expect(within(group).queryByText(UNKNOWN)).not.toBeInTheDocument();
     });
@@ -80,6 +92,9 @@ describe("settings", () => {
       const group = await row();
       expect(await within(group).findByText("Off")).toHaveAttribute("data-variant", "warn");
       expect(within(group).getByText(OFF)).toHaveClass("settings-page__warning");
+      // The warning follows the note.
+      const ps = within(group).getAllByText((_, el) => el?.tagName === "P");
+      expect(ps.map((p) => p.textContent)).toEqual([NOTE, OFF]);
     });
 
     it("unknown has its own wording", async () => {
@@ -106,11 +121,24 @@ describe("settings", () => {
     expect(screen.getByText("daily")).toBeInTheDocument();
   });
 
+  it("Security holds Auto-lock after with its unit and hint; Backups to keep is in Backups (design §6.2)", async () => {
+    mount();
+    const security = (await screen.findByRole("heading", { name: "Security" })).closest("section")!;
+    const input = await within(security).findByLabelText("Auto-lock after");
+    expect(input).toHaveAccessibleDescription("Raven locks when you have been away this long. 1 to 240.");
+    expect(input.nextElementSibling).toHaveTextContent("minutes");
+    expect(within(security).queryByLabelText("Backups to keep")).toBeNull();
+    // Outside an engagement, there's no engagement's setting to show.
+    expect(within(security).queryByRole("switch")).toBeNull();
+    const backups = screen.getByRole("heading", { name: "Backups" }).closest("section")!;
+    expect(within(backups).getByLabelText("Backups to keep")).toHaveValue(14);
+  });
+
   it("saves auto-lock minutes on blur", async () => {
     const user = userEvent.setup();
     m.settingsUpdate.mockResolvedValue({ autoLockMinutes: 10, backupRetention: 14, machines: ["Kali (VM)", "Docker build", "Mac"], attackerIp: "", listenerPort: "", kaliUser: "kali", windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: false, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [] });
     mount();
-    const input = await screen.findByLabelText("Auto-lock (minutes)");
+    const input = await screen.findByLabelText("Auto-lock after");
     await user.clear(input);
     await user.type(input, "10");
     await user.tab();
@@ -121,7 +149,7 @@ describe("settings", () => {
     const user = userEvent.setup();
     m.settingsUpdate.mockRejectedValue(new RavenError("validation", "Must be 1 to 240", "autoLockMinutes"));
     mount();
-    const input = await screen.findByLabelText("Auto-lock (minutes)");
+    const input = await screen.findByLabelText("Auto-lock after");
     expect(input).toHaveAttribute("max", "240");
     await user.clear(input);
     await user.type(input, "5");
