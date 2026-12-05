@@ -161,11 +161,11 @@ describe("audit fake api", () => {
     try {
       at("?vault=new");
       expect(await api.vaultStatus()).toEqual({ exists: false, unlocked: false });
-      await api.vaultCreate("correct horse battery");
+      await api.vaultCreate();
       expect(await api.vaultStatus()).toEqual({ exists: true, unlocked: true });
       await api.vaultLock();
       expect(await api.vaultStatus()).toEqual({ exists: true, unlocked: false });
-      await api.vaultUnlock("correct horse battery");
+      await api.vaultUnlock();
       expect(await api.vaultStatus()).toEqual({ exists: true, unlocked: true });
       at("?vault=locked");
       expect(await api.vaultStatus()).toEqual({ exists: true, unlocked: false });
