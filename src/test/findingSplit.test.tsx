@@ -116,6 +116,16 @@ async function openSplit(user: User) {
 }
 const stepTitles = (form: HTMLElement) =>
   within(form).queryAllByTestId("step-title").map((e) => e.textContent);
+/** The tags in the form's Affected hosts combobox, by name. */
+const affectedTags = (form: HTMLElement) =>
+  [...within(form).getByRole("combobox", { name: "Affected hosts" }).querySelectorAll(".hosts-combobox__tag")].map((t) => t.textContent);
+/** Opens the Affected hosts list and picks `name`, then closes the list. */
+async function addAffected(user: User, form: HTMLElement, name: string) {
+  await user.click(within(form).getByRole("textbox", { name: "Find a host" }));
+  const list = screen.getByRole("listbox", { name: "Affected hosts" });
+  await user.click(within(list).getByText(name, { selector: ".hosts-combobox__option-name" }));
+  await user.keyboard("{Escape}");
+}
 const contextTabs = () => screen.getByRole("tablist", { name: "Finding context" });
 
 async function addRef(user: User, form: HTMLElement, ref: string) {
@@ -144,8 +154,7 @@ describe("finding split editor", () => {
     expect(within(contextTabs()).getByRole("tab", { name: "Log" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     // The host is filled in.
-    expect(within(form).getByRole("button", { name: "dc01" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(form).getByRole("button", { name: "web01" })).toHaveAttribute("aria-pressed", "false");
+    expect(affectedTags(form)).toEqual(["dc01"]);
     // The host's log stays live on the left; another host's entry is not there.
     expect(await screen.findByRole("button", { name: "Add nmap sweep as a step" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add web probe as a step" })).not.toBeInTheDocument();
@@ -227,12 +236,12 @@ describe("finding split editor", () => {
     await user.click(iis);
     expect(iis).toBeChecked();
     // A second host brings its services, under its name.
-    await user.click(within(form).getByRole("button", { name: "web01" }));
+    await addAffected(user, form, "web01");
     expect(within(picker).getByRole("checkbox", { name: "22/tcp ssh" })).toBeInTheDocument();
-    // Unselecting a host drops its services from the finding.
-    await user.click(within(form).getByRole("button", { name: "dc01" }));
+    // Removing a host drops its services from the finding.
+    await user.click(within(form).getByRole("button", { name: "Remove dc01" }));
     expect(within(picker).queryByRole("checkbox", { name: "80/tcp IIS 10.0" })).not.toBeInTheDocument();
-    await user.click(within(form).getByRole("button", { name: "dc01" }));
+    await addAffected(user, form, "dc01");
     expect(within(picker).getByRole("checkbox", { name: "80/tcp IIS 10.0" })).not.toBeChecked();
   });
 
@@ -241,7 +250,7 @@ describe("finding split editor", () => {
     mount();
     const form = await openSplit(user);
     expect(screen.queryByRole("group", { name: "Host" })).not.toBeInTheDocument();
-    await user.click(within(form).getByRole("button", { name: "web01" }));
+    await addAffected(user, form, "web01");
     const switcher = screen.getByRole("group", { name: "Host" });
     await user.click(within(switcher).getByRole("button", { name: "web01" }));
     await user.click(await screen.findByRole("button", { name: "Add web probe as a step" }));
@@ -557,14 +566,13 @@ describe("finding split: layout and keys (review round 1)", () => {
     expect(within(row).queryByText("returned nothing")).not.toBeInTheDocument();
   });
 
-  it("host chips use the short name, with the full name in the title", async () => {
+  it("affected host tags use the short name, with the full name in the title", async () => {
     const user = userEvent.setup();
     m.hostsList.mockResolvedValue([{ ...H1, name: "dc01.corp.acme.local" }, H2]);
     mount();
     const form = await openSplit(user);
-    const chip = within(form).getByRole("button", { name: "dc01" });
-    expect(chip).toHaveAttribute("title", "dc01.corp.acme.local");
-    expect(chip).toHaveAttribute("aria-pressed", "true");
+    expect(affectedTags(form)).toEqual(["dc01"]);
+    expect(within(form).getByText("dc01", { selector: ".hosts-combobox__tag-name" })).toHaveAttribute("title", "dc01.corp.acme.local");
   });
 
   it("N is left alone while the Arsenal drawer is open", async () => {

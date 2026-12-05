@@ -192,4 +192,14 @@ describe("HostsCombobox (design §2.5, Hosts field)", () => {
     await user.tab();
     expect(combo()).toHaveAttribute("aria-expanded", "false");
   });
+
+  it("names the tag's X with the verb it is given, and shows a shortened host's full name on the tag", async () => {
+    const user = userEvent.setup();
+    const spy = vi.fn();
+    render(<HostsCombobox label="Affected hosts" removeVerb="Remove" hosts={[{ ...HOSTS[0]!, title: "forge.example.test" }]} linked={["h1"]} onLinked={spy} />);
+    expect(screen.getByText("forge")).toHaveAttribute("title", "forge.example.test");
+    expect(screen.queryByRole("button", { name: "Unlink forge" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove forge" }));
+    expect(spy).toHaveBeenCalledWith([]);
+  });
 });

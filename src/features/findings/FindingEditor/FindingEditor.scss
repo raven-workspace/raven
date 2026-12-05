@@ -59,9 +59,11 @@
     padding-bottom: var(--space-xl);
   }
 
-  .finding-editor__pair {
+  // Severity, Status and Affected hosts: labels above, the 32px controls level, the hosts field growing as it wraps.
+  .finding-editor__first-row {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 9rem 9rem minmax(0, 1fr);
+    align-items: start;
     gap: var(--space-md);
   }
 
