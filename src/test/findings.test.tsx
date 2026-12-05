@@ -155,8 +155,8 @@ describe("findings section", () => {
     mount([finding({ id: "f1", title: "Open share", hostIds: ["h1"], serviceIds: ["s1"], refs: ["CVE-2017-0144", "https://example.test/adv"], stepEntryIds: ["l1", "l2"] })], [logEntry("l1"), logEntry("l2")]);
     await user.click(await screen.findByRole("button", { name: "Edit Open share" }));
     const dlg = await screen.findByRole("form", { name: "Edit finding" });
-    expect(within(dlg).getByRole("button", { name: "dc01" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(dlg).getByRole("button", { name: "web01" })).toHaveAttribute("aria-pressed", "false");
+    const hosts = within(dlg).getByRole("combobox", { name: "Affected hosts" });
+    expect([...hosts.querySelectorAll(".hosts-combobox__tag")].map((t) => t.textContent)).toEqual(["dc01"]);
     expect(within(dlg).getByRole("checkbox", { name: "445/tcp microsoft-ds" })).toBeChecked();
     // Only the affected hosts' services are offered.
     expect(within(dlg).queryByRole("checkbox", { name: "80/tcp http" })).not.toBeInTheDocument();
@@ -168,7 +168,9 @@ describe("findings section", () => {
     expect(within(dlg).getByText("CVE-2017-0144")).toBeInTheDocument();
     expect(within(dlg).queryByRole("button", { name: "Copy CVE-2017-0144" })).not.toBeInTheDocument();
 
-    await user.click(within(dlg).getByRole("button", { name: "web01" }));
+    // The find input: typing filters, ↩ adds the highlighted host, Esc closes the list and leaves the form open.
+    await user.type(within(dlg).getByRole("textbox", { name: "Find a host" }), "web{Enter}{Escape}");
+    expect([...hosts.querySelectorAll(".hosts-combobox__tag")].map((t) => t.textContent)).toEqual(["dc01", "web01"]);
     await user.click(within(dlg).getByRole("checkbox", { name: "80/tcp http" }));
     await user.click(within(dlg).getByRole("checkbox", { name: "445/tcp microsoft-ds" }));
     await user.type(within(dlg).getByLabelText("Add reference"), "EDB-42315{Enter}");

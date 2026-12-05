@@ -13,6 +13,8 @@ export interface ComboboxHost {
   id: string;
   name: string;
   ip?: string | null;
+  /** The tag's tooltip, when `name` is shortened (the full name). Defaults to `name`. */
+  title?: string;
 }
 
 export interface HostsComboboxProps {
@@ -23,6 +25,8 @@ export interface HostsComboboxProps {
   onLinked: (ids: string[]) => void;
   /** The field's visible label, which also names the combobox. */
   label?: string;
+  /** The verb on a tag's X: "Unlink" where hosts are linked (the Log entry tab), "Remove" in the finding form. */
+  removeVerb?: "Unlink" | "Remove";
   className?: string;
 }
 
@@ -40,7 +44,7 @@ function matches(host: ComboboxHost, query: string) {
  * closes the list and does nothing else. Focus stays in the input throughout; the list follows it with
  * `aria-activedescendant`.
  */
-export function HostsCombobox({ hosts, linked, onLinked, label = "Hosts", className }: HostsComboboxProps) {
+export function HostsCombobox({ hosts, linked, onLinked, label = "Hosts", removeVerb = "Unlink", className }: HostsComboboxProps) {
   const labelId = useId();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -122,14 +126,14 @@ export function HostsCombobox({ hosts, linked, onLinked, label = "Hosts", classN
           {tags.map((h) => (
             <span key={h.id} className="hosts-combobox__tag">
               {/* The title sits on the name only, so the unlink button shows just its own tooltip. */}
-              <span className="hosts-combobox__tag-name" title={h.name}>
+              <span className="hosts-combobox__tag-name" title={h.title ?? h.name}>
                 {h.name}
               </span>
-              <Tooltip content={`Unlink ${h.name}`}>
+              <Tooltip content={`${removeVerb} ${h.name}`}>
                 <button
                   type="button"
                   tabIndex={-1}
-                  aria-label={`Unlink ${h.name}`}
+                  aria-label={`${removeVerb} ${h.name}`}
                   className="hosts-combobox__unlink"
                   data-audit-allow="small-target"
                   data-audit-reason="Design spec §2.5, Hosts field: a 16px remove button inside a 24px tag; ⌫ in the input unlinks from the keyboard"

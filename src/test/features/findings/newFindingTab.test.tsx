@@ -19,6 +19,10 @@ import type { Host } from "../../../types/host";
 import type { Finding } from "../../../types/findings";
 import { filed } from "../capture/filed";
 
+/** The tags in the form's Affected hosts combobox, by name. */
+const affectedTags = (form: HTMLElement) =>
+  [...within(form).getByRole("combobox", { name: "Affected hosts" }).querySelectorAll(".hosts-combobox__tag")].map((t) => t.textContent);
+
 vi.mock("../../../lib/api");
 // The workspace shell, as `npm run tauri:overhaul` runs it.
 vi.mock("../../../lib/shell", () => ({ WORKSPACE_SHELL: true, readWorkspaceShell: () => true }));
@@ -124,8 +128,7 @@ describe("a new finding's tab, from the Explorer's Add menu (design §1.4, §5.1
     await addFinding(user);
     expect(nav.path).toBe("/e/e1/new-finding/h1");
     await waitFor(async () => expect(await tabs()).toEqual(["zzweb01", "[New finding]"]));
-    expect(within(await form()).getByRole("button", { name: "zzweb01" })).toHaveAttribute("aria-pressed", "true");
-    expect(within(await form()).getByRole("button", { name: "zzdb02" })).toHaveAttribute("aria-pressed", "false");
+    expect(affectedTags(await form())).toEqual(["zzweb01"]);
   });
 
   it("from the Board, the engagement's: no host affected", async () => {
@@ -135,7 +138,7 @@ describe("a new finding's tab, from the Explorer's Add menu (design §1.4, §5.1
     await addFinding(user);
     expect(nav.path).toBe("/e/e1/new-finding");
     await waitFor(async () => expect(await tabs()).toEqual(["Board", "[New finding]"]));
-    for (const name of ["zzweb01", "zzdb02"]) expect(within(await form()).getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
+    expect(affectedTags(await form())).toEqual([]);
   });
 
   it("saving files the finding and closes the tab", async () => {

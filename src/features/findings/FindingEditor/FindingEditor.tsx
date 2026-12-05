@@ -4,7 +4,7 @@ import { isCveId, nvdFill, scoreCvss, scoreToSeverity, type NvdFillResult } from
 import { api } from "../../../lib/api";
 import { copyPlain } from "../../../lib/clipboard";
 import { CopySecretButton } from "../../credentials/MaskedSecret/MaskedSecret";
-import { shortHostName, hostLabel } from "../../../lib/hostName";
+import { hostLabel, shortHostLabel } from "../../../lib/hostName";
 import { isDialogOpen } from "../../../lib/keys";
 import { keyLabel, matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { reportError } from "../../../lib/lockSignal";
@@ -12,7 +12,7 @@ import { RavenError } from "../../../types/errors";
 import type { Host } from "../../../types/host";
 import type { Service } from "../../../types/service";
 import type { Finding, FindingInput, FindingStatus, NvdRecord, Severity } from "../../../types/findings";
-import { ActionCell, Button, Chip, ChipSet, Dialog, Disclosure, Field, IconButton, Input, Select, Textarea, Toggle, fieldLabelClass } from "../../../ui/index";
+import { ActionCell, Button, Chip, Dialog, Disclosure, Field, HostsCombobox, IconButton, Input, Select, Textarea, fieldLabelClass } from "../../../ui/index";
 import { useLog } from "../../log/queries";
 import { CvssBuilder } from "../CvssBuilder/CvssBuilder";
 import { FindingFiles, type FileFormDraft } from "../FindingFiles/FindingFiles";
@@ -328,14 +328,13 @@ export function FindingEditor({ eid, hosts, servicesByHost, servicesError, edit,
     }
   }
 
-  const toggleHost = (id: string) =>
+  // Each host by its short name (design README, Host names), found by name or IP.
+  const comboHosts = hosts.map((h) => ({ id: h.id, name: shortHostLabel(h), ip: h.ip, title: hostLabel(h) }));
+  const setHosts = (ids: string[]) =>
     update((p) => {
-      if (p.hostIds.includes(id)) {
-        // The host's services go with it.
-        const gone = new Set((servicesByHost.get(id) ?? []).map((s) => s.id));
-        return { ...p, hostIds: p.hostIds.filter((x) => x !== id), serviceIds: p.serviceIds.filter((s) => !gone.has(s)) };
-      }
-      return { ...p, hostIds: [...p.hostIds, id] };
+      // A removed host's services go with it.
+      const gone = new Set(p.hostIds.filter((id) => !ids.includes(id)).flatMap((id) => (servicesByHost.get(id) ?? []).map((s) => s.id)));
+      return { ...p, hostIds: ids, serviceIds: p.serviceIds.filter((s) => !gone.has(s)) };
     });
 
   return (
@@ -364,7 +363,8 @@ export function FindingEditor({ eid, hosts, servicesByHost, servicesError, edit,
       <div className={`finding-editor__body ${SCROLL_PANE}`}>
         {titleError && <p id={titleErrorId} role="alert" className="finding-editor__error">{titleError}</p>}
         {notice && <p role="status" className="finding-editor__hint">{notice}</p>}
-        <div className="finding-editor__pair">
+        {/* Severity, Status and Affected hosts side by side (design §5.1, first row); the hosts' tags wrap and the row grows. */}
+        <div className="finding-editor__first-row">
           <Field label="Severity">
             <Select
               options={SEVERITY_OPTIONS}
@@ -379,18 +379,13 @@ export function FindingEditor({ eid, hosts, servicesByHost, servicesError, edit,
               onValueChange={(v) => set("status", v as FindingStatus)}
             />
           </Field>
-        </div>
-
-        <div role="group" aria-label="Affected hosts" className="finding-editor__group">
-          <span className={fieldLabelClass}>Affected hosts</span>
-          <ChipSet>
-            {hosts.map((h) => (
-              <Toggle key={h.id} on={d.hostIds.includes(h.id)} title={hostLabel(h)} onChange={() => toggleHost(h.id)}>
-                {shortHostName(hostLabel(h))}
-              </Toggle>
-            ))}
-            {hosts.length === 0 && <span className="finding-editor__hint">No hosts yet</span>}
-          </ChipSet>
+          <HostsCombobox
+            label="Affected hosts"
+            removeVerb="Remove"
+            hosts={comboHosts}
+            linked={d.hostIds}
+            onLinked={setHosts}
+          />
         </div>
 
         <ServicePicker hosts={affected} servicesByHost={servicesByHost} error={servicesError} value={d.serviceIds} onChange={(ids) => set("serviceIds", ids)} />
