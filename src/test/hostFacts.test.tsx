@@ -202,7 +202,7 @@ describe("facts by phase", () => {
     expect(vectors.getByRole("button", { name: "SeImpersonatePrivilege abuse: try" })).toBeInTheDocument();
     expect(await summaryOf("Services")).toMatch(/^Services.+/);
     const order = [...screen.getByRole("region", { name: "Facts" }).children].map((r) => r.getAttribute("aria-label"));
-    expect(order.slice(0, 3)).toEqual(["Who am I", "Privesc vectors", "Other accounts"]);
+    expect(order).toEqual(["Coverage", "Services", "Host Credentials", "Who am I", "Privesc vectors", "Other accounts"]);
   });
 
   it("phase follows access, not the board column", async () => {

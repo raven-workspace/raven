@@ -13,14 +13,18 @@ import { useFactFolds, type FactGroupId } from "../useFactFolds";
 import { VectorsFacts } from "../VectorsFacts/VectorsFacts";
 import "./FactsColumn.scss";
 
-const BEFORE: FactGroupId[] = ["coverage", "services", "credentials"];
-const AFTER: FactGroupId[] = ["identity", "vectors", "accounts"];
+/** One order for every host, whatever its phase (design §2.2): groups keep their place, as VS Code's sidebar views do. */
+const FACT_ORDER: readonly FactGroupId[] = ["coverage", "services", "credentials", "identity", "vectors", "accounts"];
+const BEFORE: readonly FactGroupId[] = ["coverage", "services", "credentials"];
+const AFTER: readonly FactGroupId[] = ["identity", "vectors", "accounts"];
 
 /**
- * What's known about the host, ordered by phase: the host's access decides it, never its board column. The current
- * phase's groups come first and open; the others fold to one summary line each. Stacked (narrow windows), every
- * group starts folded. `S` toggles Services from anywhere on the page. `workspace` spaces the groups as the workspace
- * shell's host page does (design §2.2).
+ * What's known about the host, in one order (`FACT_ORDER`). The phase, from the host's access and never its board
+ * column, only decides which groups start open: before a foothold Coverage, Services and Host Credentials, after it
+ * Who am I, Privesc vectors and Other accounts; the others fold to one summary line each. A group opened or folded by
+ * hand stays that way for the host whatever the phase (`useFactFolds`). Stacked (narrow windows), every group starts
+ * folded. `S` toggles Services from anywhere on the page. `workspace` spaces the groups as the workspace shell's host
+ * page does (design §2.2).
  */
 export function FactsColumn({ engagementId, host, variant, workspace = false, onOpenEntry }: {
   engagementId: string;
@@ -51,13 +55,11 @@ export function FactsColumn({ engagementId, host, variant, workspace = false, on
     vectors: <VectorsFacts key="vectors" host={host} {...props("vectors")} />,
     accounts: <OtherAccountsFacts key="accounts" engagementId={engagementId} host={host} {...props("accounts")} />,
   };
-  // After a foothold the earlier groups follow in the order they mattered: Services, Coverage, Credentials.
-  const order: FactGroupId[] = phase === "before" ? [...BEFORE, ...AFTER] : [...AFTER, "services", "coverage", "credentials"];
 
   return (
     <div aria-label="Facts" role="region" className={cx("facts-column", workspace && "facts-column--workspace")}>
       <InterfaceNudge engagementId={engagementId} host={host} onOpenEntry={onOpenEntry} />
-      {order.map((g) => groups[g])}
+      {FACT_ORDER.map((g) => groups[g])}
     </div>
   );
 }

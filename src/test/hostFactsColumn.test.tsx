@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { renderHook, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FactsColumn } from "../features/hosts/facts/FactsColumn/FactsColumn";
@@ -37,14 +38,25 @@ beforeEach(() => {
   m.hostsList.mockResolvedValue([H1]);
 });
 
-const mountColumn = (variant: "column" | "stacked") =>
-  render(
-    <QueryClientProvider client={makeQueryClient()}>
-      <MemoryRouter>
-        <FactsColumn engagementId="e1" host={H1} variant={variant} />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+const column = (host: Host, variant: "column" | "stacked", qc: QueryClient) => (
+  <QueryClientProvider client={qc}>
+    <MemoryRouter>
+      <FactsColumn engagementId="e1" host={host} variant={variant} />
+    </MemoryRouter>
+  </QueryClientProvider>
+);
+const mountColumn = (variant: "column" | "stacked", host: Host = H1) => {
+  const qc = makeQueryClient();
+  const view = render(column(host, variant, qc));
+  return { ...view, setHost: (next: Host) => view.rerender(column(next, variant, qc)) };
+};
+
+const ORDER = ["Coverage", "Services", "Host Credentials", "Who am I", "Privesc vectors", "Other accounts"];
+const BEFORE = ["Coverage", "Services", "Host Credentials"];
+const AFTER = ["Who am I", "Privesc vectors", "Other accounts"];
+const order = () => [...screen.getByRole("region", { name: "Facts" }).querySelectorAll(":scope > section")].map((g) => g.getAttribute("aria-label"));
+const toggle = (name: string) => screen.getByRole("region", { name }).querySelector<HTMLButtonElement>("button.fact-group__toggle")!;
+const openGroups = () => ORDER.filter((name) => toggle(name).getAttribute("aria-expanded") === "true");
 
 describe("FactsColumn variants", () => {
   it("column opens the current phase's groups; the others stay folded", async () => {
@@ -58,6 +70,62 @@ describe("FactsColumn variants", () => {
     mountColumn("stacked");
     await screen.findByRole("button", { name: /Services/ });
     expect(screen.queryAllByRole("button", { expanded: true })).toHaveLength(0);
+  });
+});
+
+describe("FactsColumn order and phase (design §2.2, RAV-272)", () => {
+  it("before a foothold: one order, with Coverage, Services and Host Credentials open", async () => {
+    mountColumn("column");
+    await screen.findByRole("button", { name: /Services/ });
+    expect(order()).toEqual(ORDER);
+    expect(openGroups()).toEqual(BEFORE);
+  });
+
+  it.each(["user", "root"] as const)("after a foothold (%s): the same order, with Who am I, Privesc vectors and Other accounts open", async (access) => {
+    mountColumn("column", { ...H1, access });
+    await screen.findByRole("button", { name: /Services/ });
+    expect(order()).toEqual(ORDER);
+    expect(openGroups()).toEqual(AFTER);
+  });
+
+  it("getting a foothold changes which groups are open and moves none of them", async () => {
+    const view = mountColumn("column");
+    await screen.findByRole("button", { name: /Services/ });
+    const before = ORDER.map((name) => screen.getByRole("region", { name }));
+    view.setHost({ ...H1, access: "user" });
+    expect(order()).toEqual(ORDER);
+    // The same nodes, not new ones in the same places: nothing was unmounted or moved.
+    expect(ORDER.map((name) => screen.getByRole("region", { name }))).toEqual(before);
+    expect(openGroups()).toEqual(AFTER);
+    view.setHost({ ...H1, access: "none" });
+    expect(openGroups()).toEqual(BEFORE);
+  });
+
+  it("a group opened or folded by hand keeps that state across the phase change; the phase sets only the others", async () => {
+    const user = userEvent.setup();
+    const view = mountColumn("column");
+    await screen.findByRole("button", { name: /Services/ });
+    await user.click(toggle("Coverage"));
+    await user.click(toggle("Who am I"));
+    expect(openGroups()).toEqual(["Services", "Host Credentials", "Who am I"]);
+    view.setHost({ ...H1, access: "user" });
+    // Coverage stays folded and Who am I open, by hand; Services and Host Credentials fold, the other two open.
+    expect(openGroups()).toEqual(["Who am I", "Privesc vectors", "Other accounts"]);
+    expect(toggle("Coverage")).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle("Who am I"));
+    view.setHost({ ...H1, access: "none" });
+    // Back before a foothold: Coverage still folded and Who am I now folded, both by hand.
+    expect(openGroups()).toEqual(["Services", "Host Credentials"]);
+    expect(order()).toEqual(ORDER);
+  });
+
+  it("stacked: every group folded in both phases, in the same order", async () => {
+    const view = mountColumn("stacked");
+    await screen.findByRole("button", { name: /Services/ });
+    expect(openGroups()).toEqual([]);
+    view.setHost({ ...H1, access: "root" });
+    expect(openGroups()).toEqual([]);
+    expect(order()).toEqual(ORDER);
   });
 });
 
