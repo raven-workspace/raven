@@ -99,7 +99,7 @@ function moveRowFocus(e: React.KeyboardEvent<HTMLElement>) {
   next?.focus();
 }
 
-export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = [], selectedId, onSelect, fill = false, note }: {
+export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = [], selectedId, onSelect, fill = false, note, hostHeader = true }: {
   eid: string;
   hosts: Host[];
   creds: Credential[];
@@ -113,6 +113,11 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
   fill?: boolean;
   /** With fill: shown right of the legend, on the same row. */
   note?: React.ReactNode;
+  /**
+   * The host row over the services. Off on a host page (design §2.2), where the page already names its one host: the
+   * services head the columns on one row with the corner.
+   */
+  hostHeader?: boolean;
 }) {
   // The scroller in state as well as a ref: an empty grid has none, and the observers below must attach when it appears.
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -199,7 +204,7 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
   const openHost = open && hosts.find((h) => h.id === open.hostId);
 
   return (
-    <section aria-label="Test matrix" className={cx("test-grid", docked && "test-grid--docked")}>
+    <section aria-label="Test matrix" className={cx("test-grid", docked && "test-grid--docked", !hostHeader && "test-grid--host")}>
       {docked ? (
         <div className="test-grid__bar">
           <Legend present={present} />
@@ -215,19 +220,26 @@ export function TestGrid({ eid, hosts, creds, attempts, servicesByHost, tried = 
         <div ref={attachScroller} onScroll={measure} className="test-grid__scroller">
         <table aria-label="Test grid" className="test-grid__table">
           <thead className="test-grid__head">
-            <tr>
-              <th rowSpan={2} scope="col" className={`test-grid__corner ${labelClass}`}>Credential</th>
-              {groups.map(({ host, services }) => (
-                <th key={host.id} colSpan={services.length} scope="colgroup" className="test-grid__host">
-                  <span className="test-grid__host-name" title={host.ip && host.ip !== hostLabel(host) ? `${hostLabel(host)} ${host.ip}` : hostLabel(host)}>{hostLabel(host)}</span>
-                  {host.ip && host.ip !== hostLabel(host) && <span className="test-grid__host-ip" data-audit-allow="tiny-text" data-audit-reason="Design spec §2.9: the host IP in mono 11/16, owner decision (DESIGN.md)">{host.ip}</span>}
-                </th>
-              ))}
-            </tr>
-            <tr>
+            {hostHeader && (
+              <tr>
+                <th rowSpan={2} scope="col" className={`test-grid__corner ${labelClass}`}>Credential</th>
+                {groups.map(({ host, services }) => (
+                  <th key={host.id} colSpan={services.length} scope="colgroup" className="test-grid__host">
+                    <span className="test-grid__host-name" title={host.ip && host.ip !== hostLabel(host) ? `${hostLabel(host)} ${host.ip}` : hostLabel(host)}>{hostLabel(host)}</span>
+                    {host.ip && host.ip !== hostLabel(host) && <span className="test-grid__host-ip" data-audit-allow="tiny-text" data-audit-reason="Design spec §2.9: the host IP in mono 11/16, owner decision (DESIGN.md)">{host.ip}</span>}
+                  </th>
+                ))}
+              </tr>
+            )}
+            <tr className={cx(!hostHeader && "test-grid__head-row")}>
+              {!hostHeader && <th scope="col" className={`test-grid__corner ${labelClass}`}>Credential</th>}
               {groups.flatMap(({ host, services }) =>
                 services.map((s, i) => (
-                  <th key={`${host.id}-${s}`} scope="col" className={cx("test-grid__service", i === 0 && "test-grid__service--first")}>
+                  <th
+                    key={`${host.id}-${s}`}
+                    scope="col"
+                    className={cx("test-grid__service", i === 0 && "test-grid__service--first", !hostHeader && "test-grid__service--head")}
+                  >
                     {s.toUpperCase()}
                   </th>
                 )),
