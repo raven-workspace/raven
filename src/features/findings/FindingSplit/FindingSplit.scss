@@ -7,8 +7,9 @@
 //
 // Each pane keeps .scroll-pane's 12 on the right (room for the overlay scrollbar) and pulls out 8, so its content still
 // ends 4 inside its column. For the pull-out to overflow nothing, every box from the pane up to the scrolling <main> is
-// 8 wider on the right and pads it back: the column and the pane's root here, the split itself, and the `host`
-// container that holds it (FindingPage, FindingsSection, HostView's --split). Nothing inside them moves.
+// 8 wider on the right and pads it back: the pane's root (SplitLeftPane, FindingEditor), the column and the split
+// itself here, and the `host` container that holds it (FindingPage, FindingsSection, HostView's --split). Nothing
+// inside them moves.
 @layer features {
   .finding-split {
     display: grid;
