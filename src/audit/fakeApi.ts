@@ -34,12 +34,18 @@ const captureKeys = new Map<string, string>();
 const interpretedIds = new Set<string>();
 let seq = 0;
 
+let vault = { exists: true, unlocked: true };
+
 /**
  * Restores the fixtures, or starts from `seed` (`EMPTY_FIXTURES` for an empty store). Called once at module load;
  * tests call it to undo their mutations.
  */
 export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   db = structuredClone(seed);
+  // Unlocked unless the page asks for a vault screen: `?vault=locked` starts on Unlock, `?vault=new` on Setup. From
+  // there the fake follows what it's asked, as the vault does: create and unlock open it, lock closes it.
+  const asked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("vault");
+  vault = { exists: asked !== "new", unlocked: asked !== "locked" && asked !== "new" };
   // The Network artboard's exam sim (`?network=exam-sim`), in place of the exam engagement's own network.
   if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("network") === "exam-sim") db = withExamSimNetwork(db);
   captureKeys.clear();
@@ -830,15 +836,23 @@ async function fileExtraction(engagementId: string, logEntryId: string, p: Extra
 }
 
 const base = {
-  // Unlocked unless the page asks for a vault screen: `?vault=locked` shows Unlock, `?vault=new` shows Setup.
-  vaultStatus: async () => {
-    const asked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("vault");
-    return { exists: asked !== "new", unlocked: asked !== "locked" && asked !== "new" };
+  vaultStatus: async () => ({ ...vault }),
+  vaultCreate: async () => {
+    vault = { exists: true, unlocked: true };
+    return null;
   },
-  vaultCreate: async () => null,
-  vaultUnlock: async () => ({ migratedFrom: 0, migratedTo: 0, dailyBackup: null, dailyBackupError: null }),
-  vaultLock: async () => null,
-  vaultLockAndClear: async () => null,
+  vaultUnlock: async () => {
+    vault.unlocked = true;
+    return { migratedFrom: 0, migratedTo: 0, dailyBackup: null, dailyBackupError: null };
+  },
+  vaultLock: async () => {
+    vault.unlocked = false;
+    return null;
+  },
+  vaultLockAndClear: async () => {
+    vault.unlocked = false;
+    return null;
+  },
 
   settingsGet: async () => clone(db.settings),
   // No tun0 unless the page asks for one (`?tun0=10.10.14.7`), so the status bar's LHOST shows as set by default.
