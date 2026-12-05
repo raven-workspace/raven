@@ -66,6 +66,15 @@ export function withExamSimNetwork<T extends NetworkDb>(db: T): T {
   return swap(db, E, { hosts, hops, tunnels, subnets });
 }
 
+/**
+ * The same exam sim before anything is accepted (`?network=exam-sim-suggested`): the path suggests the AD set's external
+ * host DMZ on its own and the internal subnet Internal, each alone in its segment, so each label row has one host
+ * column to fit in (RAV-245).
+ */
+export function withExamSimSuggestedNetwork<T extends NetworkDb>(db: T): T {
+  return swap(db, E, { hosts: hosts.map((h) => ({ ...h, segment: null })), hops, tunnels, subnets: [] });
+}
+
 /*
  * Northwind as the "Network by segment" artboard draws it (design spec §5.2), served in place of the client
  * engagement's network when the audit opens with `?network=segments`: two public hosts (Public by rule), the DMZ, and

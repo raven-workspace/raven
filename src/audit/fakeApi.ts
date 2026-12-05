@@ -23,7 +23,7 @@ import { SEGMENTS, type Segment, type SubnetSegment } from "../types/network";
 import type { Service } from "../types/service";
 import { AUDIT_NOTE_SOURCES, AUDIT_NOW, FIXTURES, type AuditFixtures } from "./fixtures";
 import { fakeTerminal } from "./fakeTerminal";
-import { withExamSimNetwork, withSegmentsNetwork } from "./networkFixtures";
+import { withExamSimNetwork, withExamSimSuggestedNetwork, withSegmentsNetwork } from "./networkFixtures";
 import { currentOs } from "../lib/shortcuts";
 
 export type { Api };
@@ -51,6 +51,8 @@ export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   // The "Network by segment" artboard's Northwind (`?network=segments`), in place of the client engagement's network.
   const network = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("network") : null;
   if (network === "exam-sim") db = withExamSimNetwork(db);
+  // The same before anything is accepted (`?network=exam-sim-suggested`), its segments only suggested.
+  if (network === "exam-sim-suggested") db = withExamSimSuggestedNetwork(db);
   if (network === "segments") db = withSegmentsNetwork(db);
   captureKeys.clear();
   interpretedIds.clear();

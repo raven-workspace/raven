@@ -871,6 +871,12 @@ export const WORKSPACE_SCREENS: Screen[] = [
     id: "workspace-network-exam", path: workspace(`/e/${AUDIT_IDS.examEngagement}/s/network?network=exam-sim`),
     ready: "role=group[name='Network map'] >> role=button[name=/^Ligolo tunnel/]", widths: [1100, 1440], setup: chromeReady,
   },
+  // Segment suggestions (RAV-245): the exam sim before anything is accepted, the DMZ host and the internal subnet each
+  // only suggested and alone in its segment, so each label row fits one host column (the reason and CIDR truncate).
+  {
+    id: "workspace-network-exam-suggested", path: workspace(`/e/${AUDIT_IDS.examEngagement}/s/network?network=exam-sim-suggested`),
+    ready: "role=group[name='Network map'] >> role=button[name=/^Accept DMZ/]", widths: [1100, 1440], setup: chromeReady,
+  },
   // Segments (RAV-243): Northwind as the "Network by segment" artboard draws it (?network=segments): the Public network
   // with Kali in it, the DMZ, and the Internal network nesting Servers and Workstations, Workstations only suggested
   // (RAV-245). The Explorer closed (⌘B), as the artboard draws it.

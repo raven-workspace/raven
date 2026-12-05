@@ -1,7 +1,7 @@
 import type { Host } from "../../types/host";
 import type { Hop, Subnet, Tunnel, TunnelKind } from "../../types/network";
-import { ipToInt } from "../parse/scope";
-import { NO_IP, tunnelSubnets, zoneOf } from "./map";
+import { shortHostLabel } from "../../lib/hostName";
+import { NO_IP, byAddress, tunnelSubnets, zoneOf } from "./map";
 import { isPublic, storedSegment } from "./segments";
 
 /*
@@ -38,12 +38,6 @@ export interface SuggestInput {
 
 const TUNNEL_KIND: Record<TunnelKind, string> = { ligolo: "Ligolo", chisel: "Chisel", ssh: "SSH", socks: "SOCKS", other: "A" };
 
-/** A host by its short name ("web-ext01", not "web-ext01.northwind.local"), else its IP. */
-function nameOf(h: Host): string {
-  if (!h.name || /^\d{1,3}(\.\d{1,3}){3}$/.test(h.name)) return h.name || h.ip || h.id;
-  return h.name.split(".")[0] || h.name;
-}
-
 /** "a", "a and b", or "a, b and c". */
 function list(xs: string[]): string {
   return xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
@@ -54,15 +48,10 @@ export function suggestSegments({ hosts, hops, tunnels, subnets }: SuggestInput)
   const byId = new Map(hosts.map((h) => [h.id, h]));
   const tsubs = tunnelSubnets(tunnels.filter((t) => byId.has(t.viaHostId)));
   const subnetOf = new Map(hosts.map((h) => [h.id, zoneOf(h.ip, tsubs)]));
-  const cidrs = [...new Set([...tsubs.map((s) => s.cidr), ...subnetOf.values()])].filter((c) => c !== NO_IP);
-  cidrs.sort((a, b) => {
-    const [ia, pa] = a.split("/");
-    const [ib, pb] = b.split("/");
-    return ipToInt(ia)! - ipToInt(ib)! || Number(pa) - Number(pb);
-  });
+  const cidrs = [...new Set([...tsubs.map((s) => s.cidr), ...subnetOf.values()])].filter((c) => c !== NO_IP).sort(byAddress);
   const valid = hops.filter((h) => byId.has(h.toHostId) && (h.fromHostId === null || byId.has(h.fromHostId)));
   const fromKali = new Set(valid.filter((h) => h.fromHostId === null).map((h) => h.toHostId));
-  const name = (id: string) => nameOf(byId.get(id)!);
+  const name = (id: string) => shortHostLabel(byId.get(id)!);
 
   const out: SegmentSuggestion[] = [];
   /** Each pivot that is some subnet's only way in, with those subnets. */
@@ -93,14 +82,18 @@ export function suggestSegments({ hosts, hops, tunnels, subnets }: SuggestInput)
   for (const [pivotId, behind] of onlyWayInto) {
     const pivot = byId.get(pivotId)!;
     if (!fromKali.has(pivotId) || pivot.segment || pivot.segmentDismissedAt) continue;
-    const dual = behind.filter((c) => pivot.dualHomed || tsubs.some((s) => s.cidr === c && s.tunnel.viaHostId === pivotId));
-    if (dual.length === 0) continue;
+    // Dual-homed into the subnet: the host is marked so, or a tunnel through it leads there.
+    const tunnelled = (c: string) => tsubs.some((s) => s.cidr === c && s.tunnel.viaHostId === pivotId);
+    const into = behind.filter((c) => pivot.dualHomed || tunnelled(c));
+    if (into.length === 0) continue;
     const own = subnetOf.get(pivotId)!;
     if (own === NO_IP || storedSegment(own, subnets) === "dmz") continue;
+    // Say only what is known: "dual-homed" when the host is marked so, else the tunnel that shows it.
+    const how = pivot.dualHomed ? [`dual-homed into ${list(into)}`] : [`a tunnel through it into ${list(into)}`];
     out.push({
       cidr: own, hostId: pivotId, segment: "dmz", source: "path",
-      reason: dual.length === 1 ? `only way into ${dual[0]}` : `only way into ${dual.length} subnets`,
-      evidence: ["answers from Kali", `dual-homed into ${list(dual)}`, `the only way into ${list(dual)}`],
+      reason: into.length === 1 ? `only way into ${into[0]}` : `only way into ${into.length} subnets`,
+      evidence: ["answers from Kali", ...how, `the only way into ${list(into)}`],
     });
   }
   return out;

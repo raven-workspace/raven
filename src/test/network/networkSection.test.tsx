@@ -387,6 +387,20 @@ describe("Network section: segment suggestions (design spec §5.2)", () => {
     );
   });
 
+  it("the reason takes keyboard focus, which opens its evidence", async () => {
+    const user = userEvent.setup();
+    mount({ hosts: [WEB, DB, FILES], subnets: [] });
+    const s = await section();
+    await within(s).findByRole("region", { name: "Internal network" });
+    const why = s.querySelector<HTMLElement>(".map-zone__why")!;
+    expect(why).toHaveAttribute("tabindex", "0");
+    // Tab from the control just before it, the chip being no stop.
+    within(s).getByRole("button", { name: "Actions for 10.10.10.0/24" }).focus();
+    for (let i = 0; i < 50 && document.activeElement !== why; i++) await user.tab();
+    expect(why).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Evidence: no host here answers from Kali/);
+  });
+
   it("Accept sets the suggested segment and keeps the subnet's name; Dismiss stores none", async () => {
     const user = userEvent.setup();
     m.subnetSet.mockResolvedValue(null);

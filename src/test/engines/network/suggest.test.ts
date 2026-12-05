@@ -118,6 +118,20 @@ describe("suggestSegments: the path (design spec §5.2, Segment suggestions)", (
     ]);
   });
 
+  it("the DMZ's evidence says dual-homed only when the host is marked so, else names the tunnel", () => {
+    const tunnelled = { hosts: [FILES], hops: NW_HOPS.slice(0, 2), tunnels: [tunnel("t1", "web-ext01", ["10.0.10.0/24"])] };
+    const evidence = (web: Host) => suggest({ ...tunnelled, hosts: [web, FILES] }).find((x) => x.hostId)!.evidence;
+    expect(evidence({ ...WEB, dualHomed: false })).toEqual([
+      "answers from Kali", "a tunnel through it into 10.0.10.0/24", "the only way into 10.0.10.0/24",
+    ]);
+    expect(evidence(WEB)).toEqual(["answers from Kali", "dual-homed into 10.0.10.0/24", "the only way into 10.0.10.0/24"]);
+  });
+
+  it("names a host by its short name", () => {
+    const fqdn = { ...WEB, name: "web-ext01.northwind.local" };
+    expect(suggest({ hosts: [fqdn, FILES], hops: NW_HOPS.slice(0, 2) })[0].reason).toBe("only via web-ext01");
+  });
+
   it("a tunnel's subnet with nothing found in it yet is suggested Internal", () => {
     expect(brief({ hosts: [WEB], hops: NW_HOPS.slice(0, 1), tunnels: [tunnel("t1", "web-ext01", ["10.0.30.0/24"], { kind: "chisel" })] })).toEqual([
       ["10.0.30.0/24", "internal"],

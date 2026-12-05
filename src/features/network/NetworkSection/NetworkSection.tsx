@@ -153,14 +153,18 @@ export function NetworkSection() {
   const shown = SEGMENTS.filter((seg) => onMap.has(seg));
 
   // Accept sets the suggested segment; Dismiss keeps the subnet (its segment `none`) or the host out of every segment
-  // until one is set by hand. A subnet keeps its name either way.
-  const accept = (s: SegmentSuggestion, name: string | null) => {
-    if (s.hostId) hostSegment.set.mutate({ hostId: s.hostId, segment: s.segment });
-    else setSubnet.mutate({ cidr: s.cidr, input: { segment: s.segment, name } });
+  // until one is set by hand. A subnet keeps its name either way. A part can hold several suggested hosts: each one.
+  const accept = (list: SegmentSuggestion[], name: string | null) => {
+    for (const s of list) {
+      if (s.hostId) hostSegment.set.mutate({ hostId: s.hostId, segment: s.segment });
+      else setSubnet.mutate({ cidr: s.cidr, input: { segment: s.segment, name } });
+    }
   };
-  const dismiss = (s: SegmentSuggestion, name: string | null) => {
-    if (s.hostId) hostSegment.dismiss.mutate(s.hostId);
-    else setSubnet.mutate({ cidr: s.cidr, input: { segment: "none", name } });
+  const dismiss = (list: SegmentSuggestion[], name: string | null) => {
+    for (const s of list) {
+      if (s.hostId) hostSegment.dismiss.mutate(s.hostId);
+      else setSubnet.mutate({ cidr: s.cidr, input: { segment: "none", name } });
+    }
   };
 
   const ctx: NodeContext = {

@@ -14,8 +14,8 @@ import "./MapZone.scss";
 /** What a subnet's label menu writes: its segment and name, both at once. */
 export type SetSubnet = (cidr: string, input: SubnetInput) => void;
 
-/** Accepting or dismissing a suggested segment, with the zone's name kept. */
-export type OnSuggestion = (suggestion: SegmentSuggestion, name: string | null) => void;
+/** Accepting or dismissing what a zone suggests (one subnet, or a part's hosts), with the zone's name kept. */
+export type OnSuggestion = (suggestions: SegmentSuggestion[], name: string | null) => void;
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -80,7 +80,8 @@ export function MapZone({ zone, pivot, onSet, onAccept, onDismiss }: {
     if (!cidr) return;
     onSet(cidr, { segment: zone.own, name: zone.name, ...input });
   };
-  const suggestion = zone.suggestion;
+  const suggestions = zone.suggestions;
+  const suggested = suggestions.length > 0;
   const lead = (
     <>
         {box && <span className="map-zone__segment">{SEGMENT_NAME[zone.segment!]}</span>}
@@ -104,19 +105,19 @@ export function MapZone({ zone, pivot, onSet, onAccept, onDismiss }: {
     <section
       aria-label={ariaLabel}
       data-segment={zone.segment && !zone.nested ? zone.segment : undefined}
-      data-suggested={suggestion ? "" : undefined}
+      data-suggested={suggested ? "" : undefined}
       className={`map-zone${box ? " map-zone--segment" : ""}${zone.nested ? " map-zone--nested" : ""}`}
       style={{ left: zone.x, top: zone.y, width: zone.w, height: zone.h }}
     >
-      {suggestion ? (
+      {suggested ? (
         // A suggested segment: Accept or Dismiss it first. The subnet's menu comes back once it is settled.
         <header className="map-zone__label map-zone__label--suggested">
           <span className="map-zone__lead">{lead}</span>
           <Suggested
-            suggestion={suggestion}
+            suggestions={suggestions}
             target={zone.name ?? cidr ?? "No IP"}
-            onAccept={() => onAccept(suggestion, zone.name)}
-            onDismiss={() => onDismiss(suggestion, zone.name)}
+            onAccept={() => onAccept(suggestions, zone.name)}
+            onDismiss={() => onDismiss(suggestions, zone.name)}
           />
         </header>
       ) : (
@@ -137,21 +138,23 @@ export function MapZone({ zone, pivot, onSet, onAccept, onDismiss }: {
  * Internal", the reason (truncating; its tooltip lists the evidence), Accept, and Dismiss, which keeps the subnet (or
  * the host) out of every segment until one is set by hand.
  */
-function Suggested({ suggestion, target, onAccept, onDismiss }: {
-  suggestion: SegmentSuggestion;
+function Suggested({ suggestions, target, onAccept, onDismiss }: {
+  suggestions: SegmentSuggestion[];
   target: string;
   onAccept: () => void;
   onDismiss: () => void;
 }) {
-  const evidence = `Evidence: ${suggestion.evidence.join("; ")}`;
+  // A part can hold more than one suggested host: the first one's reason, and everything's evidence.
+  const [suggestion] = suggestions;
+  const evidence = `Evidence: ${[...new Set(suggestions.flatMap((x) => x.evidence))].join("; ")}`;
   const segment = SEGMENT_SHORT[suggestion.segment];
   return (
     <span className="map-zone__suggest">
       <Chip size="sm">Suggested: {segment}</Chip>
+      {/* Focusable, so the keyboard opens the evidence too; a screen reader hears it from the hidden text. */}
       <Tooltip content={evidence}>
-        <span className="map-zone__why">
+        <span className="map-zone__why" tabIndex={0}>
           {suggestion.reason}
-          {/* The tooltip only opens on hover: a screen reader hears the evidence from here. */}
           <span className="map-zone__sr-only">. {evidence}</span>
         </span>
       </Tooltip>

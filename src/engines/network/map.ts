@@ -71,10 +71,10 @@ export interface MapZone {
   /** The segment a wider range gives the subnet (a scope label on a /16), which its own row overrides. */
   inherited: Segment | null;
   /**
-   * Set when `segment` is only suggested (design spec §5.2, Segment suggestions): the subnet, or for a part its one
-   * host, sits where Accept would put it.
+   * What is only suggested here (design spec §5.2, Segment suggestions), drawn where Accept would put it: the subnet's
+   * own segment, or for a part each of its hosts suggested to it. Empty when nothing is.
    */
-  suggestion: SegmentSuggestion | null;
+  suggestions: SegmentSuggestion[];
 }
 
 /** A segment's box holding more than one subnet (one subnet is drawn as the box itself, a `MapZone`). */
@@ -173,7 +173,7 @@ export function zoneOf(ip: string | null, subnets: TunnelSubnet[]): string {
 }
 
 /** Orders CIDRs by address, then prefix; `none` last. */
-function byAddress(a: string, b: string): number {
+export function byAddress(a: string, b: string): number {
   if (a === NO_IP || b === NO_IP) return a === b ? 0 : a === NO_IP ? 1 : -1;
   const [ia, pa] = a.split("/");
   const [ib, pb] = b.split("/");
@@ -203,8 +203,8 @@ interface Member {
   segment: Segment | null;
   /** Holds only hosts that left their subnet for this segment. */
   part: boolean;
-  /** Its segment is only suggested: for a part, its one host's. */
-  suggestion: SegmentSuggestion | null;
+  /** What is only suggested here: the subnet's segment, or a part's hosts suggested to it. */
+  suggestions: SegmentSuggestion[];
 }
 
 /** A top-level box: one segment's subnets, or one subnet with no segment. */
@@ -272,7 +272,8 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], suggestions = []
   }
 
   // Segments: a subnet's as set, else Public for a public one, else as suggested; a host set (or suggested) to another
-  // segment leaves for that one's box. A suggested host gets a part of its own, so its Accept and Dismiss are its own.
+  // segment leaves for that one's box. A suggested host sits in the part Accept would put it in, with any hosts already
+  // set to that segment, so Accept moves nothing.
   const stored = new Map(subnets.map((s) => [s.cidr, s]));
   const subnetSuggestion = new Map(suggestions.filter((x) => !x.hostId).map((x) => [x.cidr, x]));
   const hostSuggestion = new Map(suggestions.filter((x) => x.hostId).map((x) => [x.hostId!, x]));
@@ -284,7 +285,7 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], suggestions = []
     const set = setSegmentOf(cidr);
     const suggested = set === null ? subnetSuggestion.get(cidr) ?? null : null;
     const own = set ?? suggested?.segment ?? null;
-    const home: Member = { id: cidr, cidr, hostIds: [], segment: own, part: false, suggestion: suggested };
+    const home: Member = { id: cidr, cidr, hostIds: [], segment: own, part: false, suggestions: suggested ? [suggested] : [] };
     const parts = new Map<string, Member>();
     for (const id of ids) {
       const h = byId.get(id)!;
@@ -292,9 +293,10 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], suggestions = []
       const seg = h.segment ?? hostSuggested?.segment ?? own;
       let m = home;
       if (seg !== own && seg) {
-        const key = hostSuggested ? `${cidr}|${seg}|${id}` : `${cidr}|${seg}`;
-        m = parts.get(key) ?? { id: key, cidr, hostIds: [], segment: seg, part: true, suggestion: hostSuggested ?? null };
+        const key = `${cidr}|${seg}`;
+        m = parts.get(key) ?? { id: key, cidr, hostIds: [], segment: seg, part: true, suggestions: [] };
         parts.set(key, m);
+        if (hostSuggested) m.suggestions.push(hostSuggested);
       }
       m.hostIds.push(id);
       memberOfHost.set(id, m);
@@ -377,15 +379,12 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], suggestions = []
     return { w: 2 * ZONE_PAD + cols * NODE_W + (cols - 1) * COL_GAP, h, cols, at };
   };
 
-  // A suggested subnet is at least two columns wide, so its label row holds the chip, the reason, Accept and Dismiss.
-  const minCols = (m: Member) => (m.suggestion ? 2 : 1);
-
   // Each box: one subnet is the box itself; more nest inside it, 24 in, 48 below its top, 24 apart, all as wide as
   // the widest. Kali in a box of nested subnets sits above them.
   const local = new Map<string, Local>();
   for (const b of boxes) {
     if (b.members.length === 1) {
-      const g = gridOf(b.members[0], b.kali, minCols(b.members[0]));
+      const g = gridOf(b.members[0], b.kali, 1);
       local.set(b.members[0].id, g);
       b.at.set(b.members[0].id, { x: 0, y: 0 });
       if (b.kali) b.at.set(KALI, g.at.get(KALI)!);
@@ -393,7 +392,7 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], suggestions = []
       b.h = g.h;
       continue;
     }
-    const cols = Math.max(...b.members.map((m) => gridOf(m, false, minCols(m)).cols));
+    const cols = Math.max(...b.members.map((m) => gridOf(m, false, 1).cols));
     let y = ZONE_TOP;
     if (b.kali) {
       b.at.set(KALI, { x: ZONE_PAD, y });
@@ -585,14 +584,14 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], suggestions = []
         name: m.part ? null : stored.get(m.cidr)?.name ?? null,
         own: m.part ? null : stored.get(m.cidr)?.segment ?? null,
         inherited: m.cidr === NO_IP ? null : inheritedSegment(m.cidr, subnets),
-        suggestion: m.suggestion,
+        suggestions: m.suggestions,
       };
     })
     .sort((a, b) => colOfZone(a.id) - colOfZone(b.id) || a.y - b.y);
   const segments: MapSegment[] = boxes
     .filter((b) => b.segment !== null && b.members.length > 1)
     .map((b) => {
-      const suggested = b.members.filter((m) => m.suggestion).length;
+      const suggested = b.members.filter((m) => m.suggestions.length > 0).length;
       return { segment: b.segment!, ...boxPos.get(b)!, w: b.w, h: b.h, subnets: b.members.length - suggested, suggested };
     });
   return { kali, zones, segments, nodes, edges, width, height };
