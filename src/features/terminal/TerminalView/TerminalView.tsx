@@ -237,10 +237,16 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     // Proof (design spec §2.3): Capture shoots the pane a flag printed in, and reads what it shows for the host's IP.
     // Once what has arrived is parsed, the rows in view are what the picture shows. A pane disposed meanwhile parses
     // nothing more, so the wait is capped.
-    const unregister = registerPane(sessionId, async () => {
+    const read = async () => {
       await Promise.race([new Promise<void>((resolve) => term.write("", resolve)), new Promise((resolve) => setTimeout(resolve, RENDER_WAIT_MS))]);
-      const text = viewportRows(term.buffer.active, term.rows).join("\n");
-      return { png: await paneImage(term, screen), text };
+      return viewportRows(term.buffer.active, term.rows).join("\n");
+    };
+    const unregister = registerPane(sessionId, {
+      read,
+      shoot: async () => {
+        const text = await read();
+        return { png: await paneImage(term, screen), text };
+      },
     });
     const marks = trackCaptureMarks(term, sessionId);
     // Send to terminal reads the shell's bracketed paste mode from here, as this pane last parsed it (RAV-157).

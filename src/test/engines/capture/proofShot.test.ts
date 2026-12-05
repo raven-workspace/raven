@@ -46,6 +46,6 @@ describe("the proof notice's words", () => {
   });
 
   it("warns with the IP and how to fix it", () => {
-    expect(proofWarningText("10.10.11.42")).toBe("The screenshot doesn't show 10.10.11.42. Run ip a, then retake.");
+    expect(proofWarningText("10.10.11.42")).toBe("The screenshot doesn\u2019t show 10.10.11.42. Run ip a, then retake.");
   });
 });

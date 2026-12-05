@@ -15,10 +15,10 @@ import { reportError } from "../../lib/lockSignal";
 import { storeChanged } from "../../lib/storeChange";
 import { RavenError, type ErrorCode } from "../../types/errors";
 import type { ExtractionSummary, FlagKind, NewAttachment } from "../../types/log";
-import type { CapturedCommand } from "../../types/terminal";
+import type { CapturedCommand, FinishedEvent } from "../../types/terminal";
 import { entryChanged, EntryChangeError } from "../log/entryChange";
 import { undoExtraction } from "../log/extractions";
-import { shootSession, type PaneShot } from "../terminal/paneShots";
+import { readSession, shootSession, type PaneShot } from "../terminal/paneShots";
 import { useTargetStore } from "../workspace/useTargetStore";
 import { imageAttachment } from "./imagePaste";
 import { finishCapture, saveCapture, type CaptureEdits } from "./saveCapture";
@@ -76,14 +76,14 @@ const FINAL_FAILURES: readonly ErrorCode[] = ["not_found", "validation", "confli
  * a reload, a lock or another failure a retry can mend cut them off before they finished, so what its output proves
  * is filed once (RAV-142, RAV-155).
  *
- * `shot` is the command's pane as it looked when the command finished (`shotOfFlag`). A flag the command printed is
+ * `shot` is the command's pane as it looked when the command finished (`shootFinished`). A flag the command printed is
  * saved with it as its screenshot, and its proof says whether the shot shows the host's IP (design spec §2.3). Without
  * one (no pane drew the session, or the picture failed) the flag is saved as before, with no screenshot.
  */
 export async function fileCaptured(
   qc: QueryClient,
   command: CapturedCommand,
-  shot: Promise<PaneShot> | null = null,
+  shot: Promise<PaneShot | null> | null = null,
 ): Promise<CaptureOutcome> {
   try {
     const already = await api.logByCaptureKey(command.key);
@@ -118,7 +118,10 @@ export async function fileCaptured(
       caughtShell: command.caughtShell,
     };
     const draft = terminalDraft(draftInput);
-    const proofShot = draft.kind === "flag" && draft.content.kind === "flag" && !already ? await settled(shot) : null;
+    const flag = draft.kind === "flag" && draft.content.kind === "flag" && !already ? draft.content : null;
+    const taken = flag ? await settled(shot) : null;
+    // A shot that no longer shows the flag isn't its proof: the flag is filed without one, as with no pane.
+    const proofShot = taken && flag && taken.text.includes(flag.value) ? taken : null;
     const image: NewAttachment | null = proofShot ? await imageAttachment(proofShot.png).catch(reportNull) : null;
     const proofOf = (hostIds: readonly string[]): FiledProof | undefined => {
       if (!image || !proofShot || draft.content.kind !== "flag") return undefined;
@@ -173,7 +176,7 @@ export async function fileCaptured(
 }
 
 /** A shot once taken, or null when there was none or it failed (reported). */
-async function settled(shot: Promise<PaneShot> | null): Promise<PaneShot | null> {
+async function settled(shot: Promise<PaneShot | null> | null): Promise<PaneShot | null> {
   return shot ? shot.catch(reportNull) : null;
 }
 
@@ -182,17 +185,31 @@ function reportNull(e: unknown): null {
   return null;
 }
 
+/** The pane shots of finished commands that printed a flag, by Rust's number, taken as each finished. */
+const flagShots = new Map<number, Promise<PaneShot | null>>();
+
 /**
- * The pane of a finished command that printed a flag, shot now, while it still shows it (Proof, design spec §2.3);
- * null for any other command, or when no pane draws its session. Never rejects unhandled: `fileCaptured` takes the
- * failure.
+ * A command finished (Rust's event): when it printed a flag, Capture is on for its engagement and the skip list passes
+ * it, its pane is shot now, while it still shows the flag (Proof, design spec §2.3), for the drain to file with it.
+ * Outside the drain's chain, so a drain still filing an earlier command never delays the shot. Any other command, a
+ * session no pane draws, or a locked vault takes no shot.
  */
-export function shotOfFlag(command: CapturedCommand): Promise<PaneShot> | null {
-  const block = terminalBlock(command);
-  if (!findFlagInPaste(block.output ? `${block.command}\n${block.output}` : block.command)) return null;
-  const shot = shootSession(command.sessionId);
-  shot?.catch(() => {});
-  return shot;
+export function shootFinished(event: FinishedEvent): void {
+  if (!readSession(event.sessionId)) return;
+  const shot = (async (): Promise<PaneShot | null> => {
+    const [pending, engagement] = await Promise.all([api.terminalFinishedPending(), api.engagementGet(event.engagementId)]);
+    const command = pending.find((c) => c.id === event.commandId);
+    if (!command || !engagement.captureOn || captureSkip(command)) return null;
+    const block = terminalBlock(command);
+    if (!findFlagInPaste(block.output ? `${block.command}\n${block.output}` : block.command)) return null;
+    return (await shootSession(event.sessionId)) ?? null;
+  })().catch(reportNull);
+  flagShots.set(event.commandId, shot);
+}
+
+/** The vault locked: a shot is engagement data, so the ones not yet filed go. Their flags are filed without one. */
+export function forgetFlagShots(): void {
+  flagShots.clear();
 }
 
 /** Drains are one at a time, so two wakes never file a command twice or out of order. */
@@ -215,10 +232,8 @@ export function drainCaptured(qc: QueryClient): Promise<void> {
       reportError(e);
       return;
     }
-    // Every flag's pane is shot before any is filed: filing takes a moment, and the pane moves on.
-    const shots = new Map(commands.map((c) => [c.id, shotOfFlag(c)]));
     for (const command of commands) {
-      const outcome = await fileCaptured(qc, command, shots.get(command.id) ?? null);
+      const outcome = await fileCaptured(qc, command, flagShots.get(command.id) ?? null);
       // Kept, in order, for the next drain.
       if (outcome.outcome === "failed" && !FINAL_FAILURES.includes(outcome.code)) return;
       try {
@@ -228,6 +243,7 @@ export function drainCaptured(qc: QueryClient): Promise<void> {
         reportError(e);
         return;
       }
+      flagShots.delete(command.id);
       useCaptureStore.getState().record({
         commandId: command.id,
         sessionId: command.sessionId,

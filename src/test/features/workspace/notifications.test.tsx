@@ -411,7 +411,7 @@ describe("a proof's notice (design spec §2.3, Proof)", () => {
   const drawPane = (text: string) => {
     const shoot = vi.fn(async () => ({ png: new Blob(["retaken"], { type: "image/png" }), text }));
     act(() => {
-      unregister = registerPane("s1", shoot);
+      unregister = registerPane("s1", { read: async () => text, shoot });
     });
     return shoot;
   };
@@ -458,7 +458,7 @@ describe("a proof's notice (design spec §2.3, Proof)", () => {
     expect(t).toHaveTextContent("The screenshot doesn’t show 10.10.11.42. Run ip a, then retake.");
     expect(t.querySelector(".notice-toast__icon")).toHaveClass("notice-toast__icon--warn");
     expect(t.querySelector(".notice-toast__text")).toHaveClass("notice-toast__text--warn");
-    expect(within(t).getByText("ip a")).toHaveClass("notice__mono");
+    expect(within(t).getByText("ip a")).toHaveClass("notifications__mono");
     expect(labels(t)).toEqual(["Retake", "Dismiss"]);
   });
 

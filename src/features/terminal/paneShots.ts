@@ -7,11 +7,15 @@ export interface PaneShot {
   text: string;
 }
 
-type Shoot = () => Promise<PaneShot>;
+/** A drawn pane: what it shows as text (cheap), and its picture with that text (renders a PNG). */
+export interface DrawnPane {
+  read: () => Promise<string>;
+  shoot: () => Promise<PaneShot>;
+}
 
 interface PaneShotsState {
-  /** Each session drawn in a pane now, by id, with how to shoot it. A pane never mirrors another's session. */
-  drawn: Record<string, Shoot>;
+  /** Each session drawn in a pane now, by id. A pane never mirrors another's session. */
+  drawn: Record<string, DrawnPane>;
 }
 
 /**
@@ -22,11 +26,11 @@ interface PaneShotsState {
 export const usePaneShots = create<PaneShotsState>(() => ({ drawn: {} }));
 
 /** A pane drawing `sessionId` now; returns its unregister, which leaves alone a pane that took the session since. */
-export function registerPane(sessionId: string, shoot: Shoot): () => void {
-  usePaneShots.setState((s) => ({ drawn: { ...s.drawn, [sessionId]: shoot } }));
+export function registerPane(sessionId: string, pane: DrawnPane): () => void {
+  usePaneShots.setState((s) => ({ drawn: { ...s.drawn, [sessionId]: pane } }));
   return () =>
     usePaneShots.setState((s) => {
-      if (s.drawn[sessionId] !== shoot) return s;
+      if (s.drawn[sessionId] !== pane) return s;
       const drawn = { ...s.drawn };
       delete drawn[sessionId];
       return { drawn };
@@ -35,8 +39,12 @@ export function registerPane(sessionId: string, shoot: Shoot): () => void {
 
 /** The session's pane as it looks now, or null when no pane draws it. Rejects when the picture can't be made. */
 export function shootSession(sessionId: string): Promise<PaneShot> | null {
-  const shoot = usePaneShots.getState().drawn[sessionId];
-  return shoot ? shoot() : null;
+  return usePaneShots.getState().drawn[sessionId]?.shoot() ?? null;
+}
+
+/** What the session's pane shows now, as text, or null when no pane draws it. */
+export function readSession(sessionId: string): Promise<string> | null {
+  return usePaneShots.getState().drawn[sessionId]?.read() ?? null;
 }
 
 /** Whether a pane draws the session now. */

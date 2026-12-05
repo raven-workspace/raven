@@ -4,7 +4,14 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeTerminal, type FakeFinished } from "../../../audit/fakeTerminal";
-import { drainCaptured, setCaptureOn, undoCaptured, type FiledProof } from "../../../features/capture/terminalCapture";
+import {
+  drainCaptured,
+  forgetFlagShots,
+  setCaptureOn,
+  shootFinished,
+  undoCaptured,
+  type FiledProof,
+} from "../../../features/capture/terminalCapture";
 import { useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
 import { registerPane } from "../../../features/terminal/paneShots";
 import { retakeProof } from "../../../features/terminal/useProofNotice";
@@ -21,9 +28,13 @@ const CAT_PROOF = onForge("cat /root/proof.txt");
 
 let qc: QueryClient;
 let unregister: (() => void) | null = null;
+let unlisten: () => void = () => {};
 
 beforeEach(() => {
   resetFake();
+  forgetFlagShots();
+  // As useTerminalCapture: each finished command is offered for its shot as it finishes.
+  unlisten = fakeTerminal.onFinished(shootFinished);
   qc = new QueryClient();
   useCaptureStore.getState().reset();
   useNotificationStore.getState().reset();
@@ -31,6 +42,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  unlisten();
   unregister?.();
   unregister = null;
 });
@@ -44,11 +56,12 @@ async function seed() {
   return { eng, forge, session };
 }
 
-/** A pane drawing `sessionId` that shows `text`, its picture the bytes of `picture`. Counts its shots. */
+/** A pane drawing `sessionId` that shows `text` (`shows` changes it), its picture the bytes of `picture`. Counts its shots. */
 function drawPane(sessionId: string, text: string, picture = "shot-1") {
-  const shoot = vi.fn(async () => ({ png: new Blob([picture], { type: "image/png" }), text }));
-  unregister = registerPane(sessionId, shoot);
-  return shoot;
+  const pane = { text, picture };
+  const shoot = vi.fn(async () => ({ png: new Blob([pane.picture], { type: "image/png" }), text: pane.text }));
+  unregister = registerPane(sessionId, { read: async () => pane.text, shoot });
+  return Object.assign(shoot, { shows: (next: string, picture: string) => Object.assign(pane, { text: next, picture }) });
 }
 
 async function run(sessionId: string, command: FakeFinished): Promise<CaptureEvent> {
@@ -115,7 +128,7 @@ describe("Proof", () => {
 
   it("files a flag as before when the pane's picture fails", async () => {
     const { eng, session } = await seed();
-    unregister = registerPane(session.id, () => Promise.reject(new Error("no canvas")));
+    unregister = registerPane(session.id, { read: async () => PROOF, shoot: () => Promise.reject(new Error("no canvas")) });
     const event = await run(session.id, CAT_PROOF);
     expect((await fake.logList(eng.id)).map((e) => e.kind)).toEqual(["flag"]);
     expect(proofOf(event)).toBeUndefined();
@@ -129,12 +142,57 @@ describe("Proof", () => {
     expect(proofOf(event)).toBeUndefined();
   });
 
-  it("changes nothing with Session Capture off: no entry, no notice", async () => {
+  it("takes the shot when the command finished, not when a later drain gets to it", async () => {
     const { eng, session } = await seed();
-    drawPane(session.id, `${PROOF}\n192.0.2.20`);
+    const shoot = drawPane(session.id, `${PROOF}\ninet 192.0.2.20/24`, "at-finish");
+    const id = fakeTerminal.finish(session.id, CAT_PROOF);
+    await vi.waitFor(() => expect(shoot).toHaveBeenCalledTimes(1));
+    // The pane moves on before the drain files the flag.
+    shoot.shows("cleared", "later");
+    await drainCaptured(qc);
+    const event = useCaptureStore.getState().events.find((e) => e.commandId === id)!;
+    const [entry] = await fake.logList(eng.id);
+    expect(await attachmentText(entry!.content.kind === "flag" ? entry!.content.attachmentId! : "")).toBe("at-finish");
+    expect(proofOf(event)).toMatchObject({ missing: null });
+    expect(shoot).toHaveBeenCalledTimes(1);
+  });
+
+  it("files a flag without a shot when the shot no longer shows the flag", async () => {
+    const { eng, session } = await seed();
+    drawPane(session.id, "kali@kali$ clear");
+    const event = await run(session.id, CAT_PROOF);
+    const [entry] = await fake.logList(eng.id);
+    expect(entry!.content.kind === "flag" && entry!.content.attachmentId).toBeFalsy();
+    expect(proofOf(event)).toBeUndefined();
+  });
+
+  it("takes no shot for a flag that finished before Capture was listening (a reload), and files it as before", async () => {
+    const { eng, session } = await seed();
+    const shoot = drawPane(session.id, PROOF);
+    unlisten();
+    await run(session.id, CAT_PROOF);
+    expect(shoot).not.toHaveBeenCalled();
+    expect((await fake.logList(eng.id)).map((e) => e.kind)).toEqual(["flag"]);
+  });
+
+  it("a lock forgets the shots not yet filed", async () => {
+    const { eng, session } = await seed();
+    const shoot = drawPane(session.id, PROOF);
+    fakeTerminal.finish(session.id, CAT_PROOF);
+    await vi.waitFor(() => expect(shoot).toHaveBeenCalledTimes(1));
+    forgetFlagShots();
+    await drainCaptured(qc);
+    const [entry] = await fake.logList(eng.id);
+    expect(entry!.content.kind === "flag" && entry!.content.attachmentId).toBeFalsy();
+  });
+
+  it("changes nothing with Session Capture off: no shot, no entry, no notice", async () => {
+    const { eng, session } = await seed();
+    const shoot = drawPane(session.id, `${PROOF}\n192.0.2.20`);
     await setCaptureOn(qc, eng.id, false);
     const event = await run(session.id, CAT_PROOF);
     expect(event).toMatchObject({ outcome: "skipped", reason: "off" });
+    expect(shoot).not.toHaveBeenCalled();
     expect(await fake.logList(eng.id)).toEqual([]);
     expect(useNotificationStore.getState().notices).toEqual([]);
   });
