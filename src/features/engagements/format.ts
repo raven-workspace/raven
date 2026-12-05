@@ -140,11 +140,11 @@ export function fromDateTimeInput(v: string): number | null {
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])).getTime();
 }
 
-/** Scope textarea → list: one entry per line, trimmed, blanks dropped. */
+/** Scope textarea → list: one entry per line, trimmed, a `#` comment (a segment label) dropped, blanks dropped. */
 export function parseScope(text: string): string[] {
   return text
     .split("\n")
-    .map((l) => l.trim())
+    .map((l) => l.split("#")[0].trim())
     .filter((l) => l !== "");
 }
 

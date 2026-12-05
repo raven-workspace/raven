@@ -80,6 +80,7 @@ function mount(path: string, attempts: CredAttempt[], items: ChecklistItem[] = [
   });
   m.servicesListEngagement.mockResolvedValue(SERVICES);
   m.hopsList.mockResolvedValue([]);
+  m.subnetsList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue([]);
   m.logList.mockResolvedValue([]);
   m.notesList.mockResolvedValue([]);

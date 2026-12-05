@@ -21,7 +21,7 @@ use crate::credentials::{
 use crate::checklist::{self, ChecklistItem, ChecklistItemInput, EntryTicks, GoalRef};
 use crate::engagement_files;
 use crate::engagements::{self, Engagement, EngagementInput, Progress};
-use crate::network::{self, Hop, HopInput, InterfaceDismissal, Tunnel, TunnelInput};
+use crate::network::{self, Hop, HopInput, InterfaceDismissal, Subnet, SubnetInput, Tunnel, TunnelInput};
 use crate::notes::{self, Note, RuledOut, RuledOutInput};
 use crate::nvd::{self, NvdRecord};
 use crate::log::{self, Attachment, LogEntry, LogEntryInput};
@@ -386,6 +386,11 @@ pub async fn host_mark_access_reviewed(app: AppHandle, host_id: String) -> AppRe
 }
 
 #[tauri::command]
+pub async fn host_set_segment(app: AppHandle, host_id: String, segment: Option<String>) -> AppResult<Host> {
+    with_vault(app, move |v| hosts::set_segment(v.conn()?, &host_id, segment.as_deref())).await
+}
+
+#[tauri::command]
 pub async fn host_delete(app: AppHandle, id: String) -> AppResult<()> {
     with_vault(app, move |v| hosts::delete(v.conn()?, &id)).await
 }
@@ -611,6 +616,16 @@ pub async fn interface_dismissals_list(app: AppHandle, engagement_id: String) ->
 #[tauri::command]
 pub async fn interface_dismiss(app: AppHandle, engagement_id: String, host_id: String, subnet: String) -> AppResult<()> {
     with_vault(app, move |v| network::interface_dismiss(v.conn()?, &engagement_id, &host_id, &subnet)).await
+}
+
+#[tauri::command]
+pub async fn subnets_list(app: AppHandle, engagement_id: String) -> AppResult<Vec<Subnet>> {
+    with_vault(app, move |v| network::subnets_list(v.conn()?, &engagement_id)).await
+}
+
+#[tauri::command]
+pub async fn subnet_set(app: AppHandle, engagement_id: String, cidr: String, input: SubnetInput) -> AppResult<Option<Subnet>> {
+    with_vault(app, move |v| network::subnet_set(v.conn()?, &engagement_id, &cidr, input)).await
 }
 
 #[tauri::command]

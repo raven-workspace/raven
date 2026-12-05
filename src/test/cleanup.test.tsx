@@ -68,6 +68,7 @@ beforeEach(() => {
   m.credentialsList.mockResolvedValue([]);
   m.credAttemptsList.mockResolvedValue([]);
   m.hopsList.mockResolvedValue([]);
+  m.subnetsList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue([]);
   m.notesList.mockResolvedValue([]);
   // A small in-memory stand-in for the Rust store.

@@ -92,6 +92,7 @@ beforeEach(() => {
   m.checklistList.mockResolvedValue([]);
   m.checklistPut.mockResolvedValue([]);
   m.hopsList.mockResolvedValue([]);
+  m.subnetsList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue([]);
   m.credentialsList.mockResolvedValue([]);
   m.usernamesList.mockResolvedValue([]);

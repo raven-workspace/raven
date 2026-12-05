@@ -1,3 +1,5 @@
+import type { Segment } from "./network";
+
 /** The board's lanes, in order. */
 export const BOARD_COLUMNS = [
   "information-gathering",
@@ -32,6 +34,11 @@ export interface Host {
   adSet: boolean | null;
   /** Whether the host counts as part of the AD set (`adSet`, else open 88 and 389). */
   adSetEffective: boolean;
+  /**
+   * A network segment set on this host alone (design spec §5.2): it leaves its subnet's box for the segment's. Null
+   * follows its subnet. The store always sends it; fixtures may leave it out, which reads as null.
+   */
+  segment?: Segment | null;
 }
 
 /** Mirrors the Rust `HostInput` (create and full update). */

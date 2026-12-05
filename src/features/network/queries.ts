@@ -1,19 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { registerReads, storeChanged } from "../../lib/storeChange";
-import type { Hop, HopInput, InterfaceDismissal, Tunnel, TunnelInput } from "../../types/network";
+import type { Hop, HopInput, InterfaceDismissal, Subnet, SubnetInput, Tunnel, TunnelInput } from "../../types/network";
 
 const NO_TUNNELS: Tunnel[] = [];
 const NO_HOPS: Hop[] = [];
 const NO_DISMISSALS: InterfaceDismissal[] = [];
+const NO_SUBNETS: Subnet[] = [];
 
 export const tunnelsKey = (engagementId: string) => ["tunnels", engagementId] as const;
 export const hopsKey = (engagementId: string) => ["hops", engagementId] as const;
+export const subnetsKey = (engagementId: string) => ["subnets", engagementId] as const;
 export const interfaceDismissalsKey = (engagementId: string) => ["interfaceDismissals", engagementId] as const;
 
 registerReads(["tunnels"], ["tunnel"]);
 registerReads(["hops"], ["hop"]);
 registerReads(["interfaceDismissals"], ["interfaceDismissal"]);
+registerReads(["subnets"], ["subnet"]);
 
 /** The engagement's tunnels, for filling commands behind a pivot. */
 export function useTunnels(engagementId: string, enabled = true) {
@@ -64,4 +67,20 @@ export function useTunnelMutations(engagementId: string) {
     update: useMutation({ mutationFn: (v: { id: string; input: TunnelInput }) => api.tunnelUpdate(v.id, v.input), onSuccess: (_t, v) => changed(v.id, "updated") }),
     remove: useMutation({ mutationFn: (id: string) => api.tunnelDelete(id), onSuccess: (_r, id) => changed(id, "deleted") }),
   };
+}
+
+/** What the user set on the engagement's subnets: segments and names (design spec §5.2). */
+export function useSubnets(engagementId: string) {
+  const query = useQuery({ queryKey: subnetsKey(engagementId), queryFn: () => api.subnetsList(engagementId) });
+  return { subnets: query.data ?? NO_SUBNETS, query };
+}
+
+/** Sets a subnet's segment and name, both at once. Setting or clearing a segment just regroups the map. */
+export function useSubnetSet(engagementId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { cidr: string; input: SubnetInput }) => api.subnetSet(engagementId, v.cidr, v.input),
+    // Returned, so the mutation settles only after the refetch and a renamed label never flashes back.
+    onSuccess: (_s, v) => storeChanged(qc, { entity: "subnet", id: `${engagementId}:${v.cidr}`, change: "updated" }),
+  });
 }

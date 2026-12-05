@@ -87,6 +87,7 @@ beforeEach(() => {
   m.engagementsProgress.mockResolvedValue({});
   m.hostsList.mockResolvedValue([]);
   m.hopsList.mockResolvedValue([]);
+  m.subnetsList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue([]);
   m.engagementsList.mockImplementation(async () => list);
   m.engagementGet.mockImplementation(async (id) => {

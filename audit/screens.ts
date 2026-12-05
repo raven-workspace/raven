@@ -844,12 +844,24 @@ export const WORKSPACE_SCREENS: Screen[] = [
     },
   },
   // Network (design §5.2): the lab's map (two subnets behind a pivot, a down tunnel, an unrecorded way in, hosts with
-  // no hop yet); the exam sim as the "Network" artboard draws it (?network=exam-sim, src/audit/networkFixtures.ts); and
-  // with no hosts, Kali alone.
+  // no hop yet); the exam sim as the "Network" artboard draws it, DMZ and Internal network included (?network=exam-sim,
+  // src/audit/networkFixtures.ts); and with no hosts, Kali alone.
   { id: "workspace-network", path: workspace(`${E}/s/network`), ready: "role=group[name='Network map']", widths: [1100, 1440], setup: chromeReady },
   {
     id: "workspace-network-exam", path: workspace(`/e/${AUDIT_IDS.examEngagement}/s/network?network=exam-sim`),
     ready: "role=group[name='Network map'] >> role=button[name=/^Ligolo tunnel/]", widths: [1100, 1440], setup: chromeReady,
+  },
+  // Segments (RAV-243): Northwind as the "Network by segment" artboard draws it (?network=segments): the Public network
+  // with Kali in it, the DMZ, and the Internal network nesting Servers and Workstations. The Explorer closed (⌘B), as
+  // the artboard draws it.
+  {
+    id: "workspace-network-segments", path: workspace(`/e/${AUDIT_IDS.clientEngagement}/s/network?network=segments`),
+    ready: "role=group[name='Network map'] >> role=region[name='Internal network']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.keyboard.press(`${MOD}+b`);
+      await page.locator("aside.explorer").waitFor({ state: "detached" });
+    },
   },
   { id: "workspace-network-empty", path: workspace(`${E}/s/network?audit=empty`), ready: "text=Your first foothold records your first hop.", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-notes-tab", path: workspace(`${E}/notes/${AUDIT_IDS.webHost}`), ready: "role=region[name=/^Notes: /]", widths: [1100, 1440], setup: chromeReady },

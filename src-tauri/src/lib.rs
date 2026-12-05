@@ -127,6 +127,7 @@ pub fn run() {
             commands::host_update,
             commands::host_move,
             commands::host_mark_access_reviewed,
+            commands::host_set_segment,
             commands::host_delete,
             commands::host_sync_board,
             commands::services_list,
@@ -230,6 +231,8 @@ pub fn run() {
             commands::cleanup_dismiss,
             commands::interface_dismissals_list,
             commands::interface_dismiss,
+            commands::subnets_list,
+            commands::subnet_set,
             commands::cleanup_delete,
             commands::cleanup_counts,
             #[cfg(feature = "terminal")]

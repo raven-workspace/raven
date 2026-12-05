@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-subnets-list"
+description = "Enables the subnets_list command without any pre-configured scope."
+commands.allow = ["subnets_list"]
+
+[[permission]]
+identifier = "deny-subnets-list"
+description = "Denies the subnets_list command without any pre-configured scope."
+commands.deny = ["subnets_list"]

@@ -19,10 +19,11 @@ import { RavenError } from "../types/errors";
 import type { Report, ReportSection } from "../types/report";
 import type { ServiceVerdict } from "../types/hostFacts";
 import type { Extraction, ExtractionProofs, ExtractionRecord, Filed, PlannedAttemptProof, Progress } from "../types/log";
+import { SEGMENTS, type Segment, type SubnetSegment } from "../types/network";
 import type { Service } from "../types/service";
 import { AUDIT_NOTE_SOURCES, AUDIT_NOW, FIXTURES, type AuditFixtures } from "./fixtures";
 import { fakeTerminal } from "./fakeTerminal";
-import { withExamSimNetwork } from "./networkFixtures";
+import { withExamSimNetwork, withSegmentsNetwork } from "./networkFixtures";
 import { currentOs } from "../lib/shortcuts";
 
 export type { Api };
@@ -41,7 +42,10 @@ let seq = 0;
 export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   db = structuredClone(seed);
   // The Network artboard's exam sim (`?network=exam-sim`), in place of the exam engagement's own network.
-  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("network") === "exam-sim") db = withExamSimNetwork(db);
+  // The "Network by segment" artboard's Northwind (`?network=segments`), in place of the client engagement's network.
+  const network = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("network") : null;
+  if (network === "exam-sim") db = withExamSimNetwork(db);
+  if (network === "segments") db = withSegmentsNetwork(db);
   captureKeys.clear();
   interpretedIds.clear();
   seq = 0;
@@ -173,7 +177,7 @@ type FakeHost = AuditFixtures["hosts"][number];
  * switch and every service change. The switch if set, else 88 and 389 both in state exactly `open`.
  */
 function hostOut(h: FakeHost): FakeHost {
-  return clone({ ...h, adSetEffective: adEffective(h) });
+  return clone({ ...h, adSetEffective: adEffective(h), segment: h.segment ?? null });
 }
 
 function adEffective(h: FakeHost): boolean {
@@ -195,6 +199,22 @@ function remove<T extends { id: string }>(rows: T[], id: string): null {
   if (i < 0) throw notFound();
   rows.splice(i, 1);
   return null;
+}
+/** network.rs `clean_segment`: trimmed, blank is none, else one of the three. */
+function cleanSegment(segment: string | null | undefined): Segment | null {
+  const s = blank(segment);
+  if (s === null) return null;
+  if (!(SEGMENTS as readonly string[]).includes(s)) throw invalid("segment", "segment must be public, dmz or internal");
+  return s as Segment;
+}
+/** A subnet's segment (network.rs `clean_subnet_segment`): one of the three, or `none`. */
+function cleanSubnetSegment(segment: string | null | undefined): SubnetSegment | null {
+  if (blank(segment) === "none") return "none";
+  try {
+    return cleanSegment(segment);
+  } catch {
+    throw invalid("segment", "segment must be public, dmz, internal or none");
+  }
 }
 /** The engagement must exist (db.rs `check_scope` with no host). */
 function engagementMustExist(id: string): void {
@@ -447,6 +467,7 @@ function dropEngagement(id: string): void {
   db.tunnels = rest(db.tunnels);
   db.hops = rest(db.hops);
   db.interfaceDismissals = rest(db.interfaceDismissals);
+  db.subnets = rest(db.subnets);
   db.accessGrants = rest(db.accessGrants);
   db.credAttempts = rest(db.credAttempts);
   db.triedPairs = rest(db.triedPairs);
@@ -1038,6 +1059,11 @@ const base = {
     if (h.boardDerived == null && h.boardManual) return hostOut(Object.assign(h, { boardDerived: derived, updatedAt: now() }));
     return hostOut(Object.assign(h, { boardColumn: derived, boardManual: false, boardDerived: derived, updatedAt: now() }));
   },
+  // hosts.rs `set_segment`.
+  hostSetSegment: async (hostId: string, segment) => {
+    const h = find(db.hosts, hostId);
+    return hostOut(Object.assign(h, { segment: cleanSegment(segment), updatedAt: now() }));
+  },
   hostDelete: async (id: string) => {
     find(db.hosts, id);
     dropHosts(new Set([id]));
@@ -1300,6 +1326,22 @@ const base = {
       db.interfaceDismissals.push({ engagementId, hostId, subnet, createdAt: now() });
     }
     return null;
+  },
+  subnetsList: async (engagementId: string) =>
+    clone(db.subnets.filter((s) => s.engagementId === engagementId).sort((a, b) => (a.cidr < b.cidr ? -1 : a.cidr > b.cidr ? 1 : 0))),
+  // network.rs `subnet_set`: an upsert; with neither a segment nor a name, the row goes.
+  subnetSet: async (engagementId: string, cidr: string, input) => {
+    engagementMustExist(engagementId);
+    const c = cidr.trim();
+    if (!c.includes("/") || !validCidr(c)) throw invalid("cidr", `invalid IPv4 CIDR: ${c}`);
+    const segment = cleanSubnetSegment(input.segment);
+    const name = blank(input.name);
+    if (name !== null && [...name].length > 40) throw invalid("name", "name must be at most 40 characters");
+    db.subnets = db.subnets.filter((s) => !(s.engagementId === engagementId && s.cidr === c));
+    if (segment === null && name === null) return null;
+    const row = { engagementId, cidr: c, segment, name, updatedAt: now() };
+    db.subnets.push(row);
+    return clone(row);
   },
   hopsList: async (engagementId: string) => clone(db.hops.filter((h) => h.engagementId === engagementId)),
   hopCreate: async (engagementId: string, input) => {

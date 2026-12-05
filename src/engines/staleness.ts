@@ -22,6 +22,7 @@ export type Entity =
   | "tunnel"
   | "hop"
   | "interfaceDismissal"
+  | "subnet"
   | "credential"
   | "username"
   | "accessGrant"
@@ -69,6 +70,8 @@ export const ENTITY_TABLES: Record<Entity, readonly string[]> = {
   tunnel: ["tunnels"],
   hop: ["hops"],
   interfaceDismissal: ["interface_dismissals"],
+  /** What the user set on one subnet of the network map: its segment and name (RAV-243). */
+  subnet: ["subnets"],
   credential: ["credentials"],
   username: ["usernames"],
   accessGrant: ["access_grants"],
@@ -127,6 +130,7 @@ export const FOREIGN_KEYS: readonly ForeignKey[] = [
   fk("hops", "log_entry_id", "log_entries", "set null"),
   fk("interface_dismissals", "engagement_id", "engagements", "cascade"),
   fk("interface_dismissals", "host_id", "hosts", "cascade"),
+  fk("subnets", "engagement_id", "engagements", "cascade"),
   fk("credentials", "engagement_id", "engagements", "cascade"),
   fk("credentials", "local_host_id", "hosts", "set null"),
   fk("credentials", "source_host_id", "hosts", "set null"),
