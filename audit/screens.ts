@@ -20,6 +20,8 @@ export const widthsOf = (screen: Pick<Screen, "widths"> | undefined): readonly n
 
 /** ⌘ on macOS; Ctrl under `AUDIT_OS=linux`, where the app reads a Linux platform (visual.spec.ts). */
 const MOD = process.env.AUDIT_OS === "linux" ? "Control" : "Meta";
+/** Screenshot pane: ⌘⇧S on macOS, Ctrl+Alt+S on Linux (a ⌘ chord that already has Shift, src/lib/shortcuts.ts). */
+const SCREENSHOT_KEY = process.env.AUDIT_OS === "linux" ? "Control+Alt+KeyS" : "Meta+Shift+KeyS";
 
 const E = `/e/${AUDIT_IDS.labEngagement}`;
 const H = `${E}/h/${AUDIT_IDS.webHost}`;
@@ -653,6 +655,16 @@ async function captureNmap(page: Page) {
   await page.locator(".notice-toast").waitFor();
 }
 
+/** Shows the terminal with ^`, then saves its pane with Screenshot pane, whose notice toasts above the Bell. */
+async function screenshotPane(page: Page) {
+  await chromeReady(page);
+  await focusBody(page);
+  await page.keyboard.press("Control+Backquote");
+  await page.locator(".terminal-view .xterm").waitFor();
+  await page.keyboard.press(SCREENSHOT_KEY);
+  await page.locator(".notice-toast", { hasText: "Screenshot saved" }).waitFor();
+}
+
 /**
  * A log entry tab screen (`workspace-log-entry-<name>`, `-terminal` with the terminal panel open): L from the host page,
  * the paste area focused, then `fill` pastes or types into it.
@@ -908,12 +920,25 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.locator(".notice-toast").hover();
     },
   },
-  // The Bell open (§1.5, cell 10; RAV-217): after the capture above, a click on the Bell opens Notifications, which
-  // marks it read and presses the Bell. Artboard: Notifications.
+  // Screenshot pane (design §2.3, RAV-221): ⌘⇧S saves the focused pane as a screenshot entry on the Target host, and its
+  // notice toasts above the Bell with Edit, Undo and Dismiss, held under the pointer. Artboard: Spec 2, §2.3.
+  {
+    id: "workspace-terminal-screenshot", path: workspace(H), ready: ".notice-toast", widths: [1100, 1440],
+    setup: async (page) => {
+      await screenshotPane(page);
+      await page.locator(".notice-toast").hover();
+    },
+  },
+  // The Bell open (§1.5, cell 10; RAV-217): a pane screenshot, then the capture above, and a click on the Bell opens
+  // Notifications, newest first (the capture with Undo, the screenshot with Edit and Undo), which marks them read and
+  // presses the Bell. Artboard: Notifications.
   {
     id: "workspace-notifications", path: workspace(H), ready: "role=dialog[name='Notifications']", widths: [1100, 1440],
     setup: async (page) => {
-      await captureNmap(page);
+      await screenshotPane(page);
+      await page.keyboard.type("nmap -sC -sV -p- 10.10.20.15");
+      await page.keyboard.press("Enter");
+      await page.locator(".notice-toast", { hasText: "captured" }).waitFor();
       await page.getByRole("button", { name: /^Notifications/ }).click();
     },
   },

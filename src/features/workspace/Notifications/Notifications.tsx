@@ -1,4 +1,4 @@
-import { Bell, Check, X, type Icon } from "@phosphor-icons/react";
+import { Bell, Camera, Check, WarningCircle, X, type Icon } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
 import { useCallback, useRef, type ReactNode } from "react";
 import { cx } from "../../../lib/cx";
@@ -6,7 +6,8 @@ import { useNow } from "../../../lib/keys";
 import { Button, IconButton, labelClass, useHeldTimeout } from "../../../ui/index";
 import { relativeTime } from "../../engagements/format";
 import { useCaptureNotice } from "../../terminal/useCaptureNotice";
-import { bellLabel, unreadCount, useNotificationStore, type Notice } from "../useNotificationStore";
+import { useScreenshotNotice } from "../../terminal/useScreenshotNotice";
+import { bellLabel, unreadCount, useNotificationStore, type Notice, type SavedShot } from "../useNotificationStore";
 import "./Notifications.scss";
 
 /** "Just now", "8m ago": when a notice came, as its row says it. */
@@ -59,9 +60,11 @@ export function NotificationsLayer() {
   const toast = useNotificationStore((s) => s.toast);
   const open = useNotificationStore((s) => s.open);
   const toasting = open ? undefined : notices.find((n) => n.id === toast);
-  // Where focus was when the popover opened, to go back to on Esc or Close; a click outside keeps its own.
+  // Where focus was when the popover opened, to go back to on Esc or Close. A click outside keeps its own, and an Edit
+  // leaves focus to the edit it opens.
   const returnTo = useRef<HTMLElement | null>(null);
-  const clickedOutside = useRef(false);
+  const leaveFocus = useRef(false);
+  const setOpen = useNotificationStore((s) => s.setOpen);
   const content = useRef<HTMLDivElement>(null);
 
   return (
@@ -81,15 +84,15 @@ export function NotificationsLayer() {
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-            clickedOutside.current = false;
+            leaveFocus.current = false;
             content.current?.focus();
           }}
           onInteractOutside={() => {
-            clickedOutside.current = true;
+            leaveFocus.current = true;
           }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();
-            if (!clickedOutside.current && returnTo.current?.isConnected) returnTo.current.focus();
+            if (!leaveFocus.current && returnTo.current?.isConnected) returnTo.current.focus();
             returnTo.current = null;
           }}
         >
@@ -102,7 +105,15 @@ export function NotificationsLayer() {
           {notices.length > 0 && (
             <ul className="notifications__list">
               {notices.map((n) => (
-                <NoticeRow key={n.id} notice={n} onActed={() => content.current?.focus()} />
+                <NoticeRow
+                  key={n.id}
+                  notice={n}
+                  onActed={() => content.current?.focus()}
+                  onLeave={() => {
+                    leaveFocus.current = true;
+                    setOpen(false);
+                  }}
+                />
               ))}
             </ul>
           )}
@@ -115,29 +126,58 @@ export function NotificationsLayer() {
 /** What a notice shows: its icon and that icon's tone, its text, and its actions. */
 interface NoticeView {
   icon: Icon;
-  tone: "accent" | "muted";
+  tone: "accent" | "muted" | "warn";
   text: string;
+  /** Its Edit (a screenshot's, while its entry is there): opens the entry's edit in the log, in Caption. */
+  edit: (() => void) | null;
   /** Its Undo, while the entry can still be undone. */
   undo: { busy: boolean; run: () => Promise<boolean> } | null;
 }
 
-function useNoticeView(notice: Notice): NoticeView {
+/** A notice's view, from the hook for its kind: each kind is its own component, so each calls its own hooks. */
+function WithView({ notice, children }: { notice: Notice; children: (view: NoticeView) => ReactNode }) {
+  if (notice.kind === "capture") return <CaptureView notice={notice}>{children}</CaptureView>;
+  if (notice.kind === "screenshot") return <ScreenshotView shot={notice.shot}>{children}</ScreenshotView>;
+  return children({ icon: WarningCircle, tone: "warn", text: notice.message, edit: null, undo: null });
+}
+
+function CaptureView({ notice, children }: { notice: Extract<Notice, { kind: "capture" }>; children: (view: NoticeView) => ReactNode }) {
   const capture = useCaptureNotice(notice.event);
-  return {
+  return children({
     icon: Check,
     tone: "accent",
     text: capture.text,
+    edit: null,
     undo: capture.canUndo ? { busy: capture.undoing, run: capture.undo } : null,
-  };
+  });
 }
 
 /**
- * The newest notice's toast (§1.5, cell 10): icon, text, Undo, then X "Dismiss". It shows for 5s, held while hovered
+ * A pane screenshot (§2.3): Camera in --muted, then Edit and Undo while its entry is in the log. Saved but with a step
+ * after it failed, it says so beside a WarningCircle in --warn, and keeps Edit and Undo.
+ */
+function ScreenshotView({ shot, children }: { shot: SavedShot; children: (view: NoticeView) => ReactNode }) {
+  const screenshot = useScreenshotNotice(shot);
+  return children({
+    icon: shot.problem ? WarningCircle : Camera,
+    tone: shot.problem ? "warn" : "muted",
+    text: shot.problem ?? screenshot.text,
+    edit: screenshot.saved ? screenshot.edit : null,
+    undo: screenshot.saved ? { busy: screenshot.undoing, run: screenshot.undo } : null,
+  });
+}
+
+/**
+ * The newest notice's toast (§1.5, cell 10): icon, text, Edit for a screenshot, Undo, then X "Dismiss". Edit marks it
+ * read and opens the entry's edit. It shows for 5s, held while hovered
  * or focused, then goes into Notifications unread; Undo or Dismiss marks it read. A click on it never takes focus from
  * where it is (the terminal keeps its keys); reached with Tab, focus goes back where it came from when it closes.
  */
 function NoticeToast({ notice }: { notice: Notice }) {
-  const view = useNoticeView(notice);
+  return <WithView notice={notice}>{(view) => <NoticeToastOf notice={notice} view={view} />}</WithView>;
+}
+
+function NoticeToastOf({ notice, view }: { notice: Notice; view: NoticeView }) {
   const endToast = useNotificationStore((s) => s.endToast);
   const settle = useNotificationStore((s) => s.settle);
   const timeout = useCallback(() => endToast(notice.id), [endToast, notice.id]);
@@ -167,6 +207,18 @@ function NoticeToast({ notice }: { notice: Notice }) {
       <span className="notice-toast__text" title={view.text}>
         {view.text}
       </span>
+      {view.edit && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            settle(notice.id);
+            view.edit?.();
+          }}
+        >
+          Edit
+        </Button>
+      )}
       {view.undo && (
         <Button variant="ghost" size="sm" disabled={view.undo.busy} onClick={() => void view.undo?.run().then((done) => done && close())}>
           Undo
@@ -179,10 +231,13 @@ function NoticeToast({ notice }: { notice: Notice }) {
 
 /**
  * One of the three most recent, in the open popover: icon (1px lower, to sit on the text's first line), the text over
- * when it came, then its actions. Rows have no Dismiss.
+ * when it came, then its actions. Rows have no Dismiss. Edit closes the popover and leaves focus to the edit it opens.
  */
-function NoticeRow({ notice, onActed }: { notice: Notice; onActed: () => void }) {
-  const view = useNoticeView(notice);
+function NoticeRow({ notice, onActed, onLeave }: { notice: Notice; onActed: () => void; onLeave: () => void }) {
+  return <WithView notice={notice}>{(view) => <NoticeRowOf notice={notice} view={view} onActed={onActed} onLeave={onLeave} />}</WithView>;
+}
+
+function NoticeRowOf({ notice, view, onActed, onLeave }: { notice: Notice; view: NoticeView; onActed: () => void; onLeave: () => void }) {
   const now = useNow();
   return (
     <li className="notice-row">
@@ -193,6 +248,18 @@ function NoticeRow({ notice, onActed }: { notice: Notice; onActed: () => void })
         </span>
         <span className="notice-row__when">{noticeWhen(notice.at, now)}</span>
       </span>
+      {view.edit && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            onLeave();
+            view.edit?.();
+          }}
+        >
+          Edit
+        </Button>
+      )}
       {view.undo && (
         <Button variant="ghost" size="sm" disabled={view.undo.busy} onClick={() => void view.undo?.run().then((done) => done && onActed())}>
           Undo

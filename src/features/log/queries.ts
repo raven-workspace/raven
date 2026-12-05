@@ -1,7 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { registerReads } from "../../lib/storeChange";
-import type { LogEntryInput } from "../../types/log";
+import type { LogEntry, LogEntryInput } from "../../types/log";
 import { entryChanged } from "./entryChange";
 
 export const logKey = (engagementId: string) => ["log", engagementId] as const;
@@ -33,4 +33,12 @@ export function useLogMutations(engagementId: string) {
       },
     }),
   };
+}
+
+/**
+ * The engagement's log as the cache holds it now, the entries saved a moment ago included; fetched when it hasn't
+ * loaded. For a save that must see every earlier one (a screenshot's file name, which no two share).
+ */
+export function logNow(qc: QueryClient, engagementId: string): Promise<LogEntry[]> {
+  return qc.ensureQueryData({ queryKey: logKey(engagementId), queryFn: () => api.logList(engagementId) });
 }

@@ -1,4 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { MemoryRouter, useLocation } from "react-router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const undo = vi.hoisted(() => ({ undoCaptured: vi.fn<(qc: unknown, engagementId: string, entryId: string) => Promise<void>>() }));
 vi.mock("../../../features/capture/terminalCapture", () => undo);
 vi.mock("../../../features/hosts/queries", () => ({ useHosts: () => ({ data: [{ id: "h1", name: "zzweb01" }] }) }));
+// The log, as the screenshot notices read it (whether their entry is still there), and the delete their Undo runs.
+const log = vi.hoisted(() => ({ entries: [] as { id: string }[] }));
+vi.mock("../../../features/log/queries", () => ({ useLog: () => ({ data: log.entries }) }));
+const change = vi.hoisted(() => ({ entryChanged: vi.fn<(args: unknown) => Promise<unknown>>() }));
+vi.mock("../../../features/log/entryChange", () => change);
 const lock = vi.hoisted(() => ({ reportError: vi.fn(), onLockedError: vi.fn() }));
 vi.mock("../../../lib/lockSignal", () => lock);
 
@@ -31,17 +38,33 @@ const capture = (commandId: number): NoticeBody => ({
   event: { commandId, sessionId: "s1", engagementId: "e1", outcome: "filed", entryId: `l${commandId}`, hostIds: [], summary: null, error: null },
 });
 
+/** A pane screenshot saved as entry `entryId` on `hostIds`. */
+const shot = (entryId: string, hostIds: string[] = ["h1"]): NoticeBody => ({ kind: "screenshot", shot: { engagementId: "e1", entryId, hostIds, problem: null } });
+
+/** Where the app is, as the router has it, with the state it was sent there with. */
+let at: { path: string; state: unknown } = { path: "", state: null };
+function Where() {
+  const location = useLocation();
+  useEffect(() => {
+    at = { path: location.pathname + location.search, state: location.state };
+  });
+  return null;
+}
+
 /** The status bar's Bell and what sits above it, as StatusBar lays them out. */
 function mount() {
   return render(
     <QueryClientProvider client={makeQueryClient()}>
-      <button type="button">Elsewhere</button>
-      <NotificationsRoot>
-        <div className="status-bar">
-          <NotificationsBell />
-        </div>
-        <NotificationsLayer />
-      </NotificationsRoot>
+      <MemoryRouter initialEntries={["/e/e1/h/h1"]}>
+        <Where />
+        <button type="button">Elsewhere</button>
+        <NotificationsRoot>
+          <div className="status-bar">
+            <NotificationsBell />
+          </div>
+          <NotificationsLayer />
+        </NotificationsRoot>
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -54,6 +77,8 @@ beforeEach(() => {
   useNotificationStore.getState().reset();
   useCaptureNoticeStore.setState({ undone: [] });
   vi.clearAllMocks();
+  log.entries = [{ id: "shot1" }];
+  change.entryChanged.mockResolvedValue({});
   undo.undoCaptured.mockImplementation(async (_qc, _engagementId, entryId) => useCaptureStore.getState().undone(entryId));
 });
 
@@ -66,7 +91,7 @@ describe("the notification store (design spec §1.5, cell 10)", () => {
 
   it("toasts a new notice, unread, and keeps the three most recent, newest first", () => {
     for (const id of [1, 2, 3, 4]) store().notify(capture(id), id * 1000);
-    expect(store().notices.map((n) => n.event.commandId)).toEqual([4, 3, 2]);
+    expect(store().notices.map((n) => (n.kind === "capture" ? n.event.commandId : null))).toEqual([4, 3, 2]);
     expect(store().notices).toHaveLength(NOTICES_KEPT);
     expect(store().toast).toBe(store().notices[0]!.id);
     expect(unreadCount(store())).toBe(3);
@@ -103,7 +128,7 @@ describe("the notification store (design spec §1.5, cell 10)", () => {
   it("each command Capture files raises one notice; a skipped one, an Undo or a lock raise none", () => {
     record(1);
     record(2, "skipped");
-    expect(store().notices.map((n) => n.event.commandId)).toEqual([1]);
+    expect(store().notices.map((n) => (n.kind === "capture" ? n.event.commandId : null))).toEqual([1]);
     act(() => useCaptureStore.getState().undone("l1"));
     expect(store().notices).toHaveLength(1);
     act(() => useCaptureStore.getState().reset());
@@ -289,5 +314,76 @@ describe("the Bell open (design spec §1.5, cell 10)", () => {
     await user.click(bell());
     await user.click(screen.getByRole("button", { name: "Elsewhere" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("a pane screenshot's notice (design spec §2.3)", () => {
+  it("toasts Camera, where it was saved, then Edit, Undo and Dismiss", () => {
+    mount();
+    act(() => useNotificationStore.getState().notify(shot("shot1")));
+    const t = toast()!;
+    expect(t).toHaveTextContent("Screenshot saved to zzweb01");
+    expect(t.querySelector(".notice-toast__icon")).toHaveClass("notice-toast__icon--muted");
+    expect(within(t).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Edit", "Undo", "Dismiss"]);
+  });
+
+  it("names the engagement log when it went on no host", () => {
+    mount();
+    act(() => useNotificationStore.getState().notify(shot("shot1", [])));
+    expect(toast()).toHaveTextContent("Screenshot saved to the engagement log");
+  });
+
+  it("Undo deletes the entry and takes the toast away, read", async () => {
+    const user = userEvent.setup();
+    mount();
+    act(() => useNotificationStore.getState().notify(shot("shot1")));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(change.entryChanged).toHaveBeenCalledWith(expect.objectContaining({ engagementId: "e1", change: { change: "deleted", id: "shot1" } }));
+    await waitFor(() => expect(toast()).toBeNull());
+    expect(bell()).toHaveAccessibleName("Notifications");
+  });
+
+  it("Edit opens the log filtered to its host, to edit the entry, and marks it read", async () => {
+    const user = userEvent.setup();
+    mount();
+    act(() => useNotificationStore.getState().notify(shot("shot1")));
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(at).toEqual({ path: "/e/e1/s/log?host=h1", state: { editEntry: "shot1" } });
+    expect(toast()).toBeNull();
+    expect(bell()).toHaveAccessibleName("Notifications");
+    expect(change.entryChanged).not.toHaveBeenCalled();
+  });
+
+  it("its row in Notifications keeps Edit and Undo; Edit closes the popover and opens the edit", async () => {
+    const user = userEvent.setup();
+    mount();
+    act(() => useNotificationStore.getState().notify(shot("shot1")));
+    await user.click(bell());
+    const row = within(screen.getByRole("dialog", { name: "Notifications" })).getByRole("listitem");
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Edit", "Undo"]);
+    await user.click(within(row).getByRole("button", { name: "Edit" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(at).toEqual({ path: "/e/e1/s/log?host=h1", state: { editEntry: "shot1" } });
+  });
+
+  it("saved but with a step after it failed, it says so in --warn, and keeps Edit and Undo", () => {
+    mount();
+    act(() =>
+      useNotificationStore.getState().notify({
+        kind: "screenshot",
+        shot: { engagementId: "e1", entryId: "shot1", hostIds: ["h1"], problem: "Saved the entry, but the checklist didn't update." },
+      }),
+    );
+    const t = toast()!;
+    expect(t).toHaveTextContent("Saved the entry, but the checklist didn't update.");
+    expect(t.querySelector(".notice-toast__icon")).toHaveClass("notice-toast__icon--warn");
+    expect(within(t).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Edit", "Undo", "Dismiss"]);
+  });
+
+  it("once its entry is gone, Edit and Undo go", () => {
+    log.entries = [];
+    mount();
+    act(() => useNotificationStore.getState().notify(shot("shot1")));
+    expect(within(toast()!).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Dismiss"]);
   });
 });
