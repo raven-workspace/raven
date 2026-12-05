@@ -55,6 +55,7 @@ function mount(path: string, initial: FailedAttempt[] = []) {
   m.servicesList.mockResolvedValue([]);
   m.checklistList.mockResolvedValue([]);
   m.hopsList.mockResolvedValue([]);
+  m.subnetsList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue([]);
   m.logList.mockResolvedValue([L1]);
   m.notesList.mockResolvedValue([]);

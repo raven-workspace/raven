@@ -23,48 +23,6 @@
     transform-origin: 0 0;
   }
 
-  // A subnet: `--surface` at 70%, a hairline, radius 12, labelled at its top left.
-  .network-map__zone {
-    position: absolute;
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    box-sizing: border-box;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background-color: color-mix(in oklab, var(--surface) 70%, transparent);
-  }
-
-  .network-map__zone-label {
-    display: grid;
-    grid-auto-flow: column;
-    justify-content: start;
-    align-items: baseline;
-    gap: var(--space-sm);
-    min-width: 0;
-    padding: var(--space-md) var(--space-lg) 0;
-  }
-
-  .network-map__zone-cidr {
-    @include type(code);
-    @include mono;
-    color: var(--muted-2);
-  }
-
-  .network-map__zone-meta {
-    @include truncate;
-    @include type(meta);
-    color: var(--faint);
-  }
-
-  // A tunnel's subnet with nothing found in it yet.
-  .network-map__zone-empty {
-    display: grid;
-    place-items: center;
-    padding-bottom: 28px;
-    @include type(meta);
-    color: var(--faint);
-  }
-
   // Under the nodes; edges never take the pointer.
   .network-map__edges {
     position: absolute;
@@ -165,6 +123,35 @@
     grid-auto-flow: column;
     align-items: center;
     gap: var(--space-sm);
+  }
+
+  // Before the segments: a 1px divider, 16 tall.
+  .network-map__legend-rule {
+    width: 1px;
+    height: var(--space-lg);
+    background-color: var(--line-2);
+  }
+
+  // A segment's swatch: 16 × 10, its box's 2px top edge.
+  .network-map__swatch {
+    width: var(--space-lg);
+    height: 10px;
+    box-sizing: border-box;
+    border: 1px solid var(--line-2);
+    border-top-width: 2px;
+    border-radius: 3px;
+
+    &[data-segment="public"] {
+      border-top-color: var(--map-edge);
+    }
+
+    &[data-segment="dmz"] {
+      border-top-color: var(--muted);
+    }
+
+    &[data-segment="internal"] {
+      border-top-color: var(--fg-2);
+    }
   }
 
   // No hosts: Kali alone in the middle of the pane, the hint under it.

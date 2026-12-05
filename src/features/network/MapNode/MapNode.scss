@@ -47,7 +47,14 @@
   }
 
   .map-node__head--kali {
-    grid-template-columns: 24px minmax(0, 1fr);
+    grid-template-columns: 24px max-content minmax(0, 1fr);
+  }
+
+  // "you", beside Kali's name in the Public network.
+  .map-node__you {
+    margin-left: var(--space-xs);
+    @include type(meta);
+    color: var(--faint);
   }
 
   .map-node__name {

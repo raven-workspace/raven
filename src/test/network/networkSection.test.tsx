@@ -8,7 +8,7 @@ import { api } from "../../lib/api";
 import { makeQueryClient } from "../../lib/queryClient";
 import type { Engagement } from "../../types/engagement";
 import type { Host } from "../../types/host";
-import type { Hop, Tunnel } from "../../types/network";
+import type { Hop, Subnet, Tunnel } from "../../types/network";
 
 vi.mock("../../lib/api");
 const m = vi.mocked(api, true);
@@ -33,11 +33,12 @@ const TUNNEL: Tunnel = {
   status: "up", notes: null, createdAt: 1, updatedAt: 1,
 };
 
-function mount({ hosts = [WEB, DB, FILES], hops = [hop("p1", null, "h1", "creds", 1), hop("p2", "h1", "h2", "exploit", 2)], tunnels = [TUNNEL], entry = "/e/e1/s/network" as string | { pathname: string; state: unknown } } = {}) {
+function mount({ hosts = [WEB, DB, FILES], hops = [hop("p1", null, "h1", "creds", 1), hop("p2", "h1", "h2", "exploit", 2)], tunnels = [TUNNEL], subnets = [] as Subnet[], entry = "/e/e1/s/network" as string | { pathname: string; state: unknown } } = {}) {
   m.engagementGet.mockResolvedValue(E1);
   m.hostsList.mockResolvedValue(hosts);
   m.hopsList.mockResolvedValue(hops);
   m.tunnelsList.mockResolvedValue(tunnels);
+  m.subnetsList.mockResolvedValue(subnets);
   return render(
     <QueryClientProvider client={makeQueryClient()}>
       <MemoryRouter initialEntries={[entry]}>
@@ -208,5 +209,122 @@ describe("Network section", () => {
     const db = await within(s).findByRole("link", { name: "DB01" });
     await vi.waitFor(() => expect(nodeOf(db)).toHaveAttribute("data-focused"));
     expect(nodeOf(within(s).getByRole("link", { name: "WEB01" }))).not.toHaveAttribute("data-focused");
+  });
+});
+
+describe("Network section: segments (design spec §5.2)", () => {
+  const VPN = host("h4", "vpn01", "203.0.113.2", { boardColumn: "information-gathering" });
+  const subnet = (cidr: string, segment: Subnet["segment"], name: string | null = null): Subnet => ({ engagementId: "e1", cidr, segment, name, updatedAt: 1 });
+
+  it("a public subnet is the Public network, with Kali in it as you; the legend adds its swatch", async () => {
+    mount({ hosts: [WEB, VPN], hops: [], tunnels: [] });
+    const s = await section();
+    const map = await within(s).findByRole("group", { name: "Network map" });
+    const pub = within(map).getByRole("region", { name: "Public network" });
+    expect(pub).toHaveTextContent("Public network203.0.113.0/24");
+    expect(within(map).getByText("you")).toBeInTheDocument();
+    // The private subnet has no segment: its own box, with its count.
+    expect(within(map).getByRole("region", { name: "10.10.10.0/24" })).toHaveTextContent("1 host");
+    const legend = within(s).getByRole("list", { name: "Legend" });
+    expect(within(legend).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Hop", "Hop not recorded", "Tunnel", "Public"]);
+  });
+
+  it("subnets set to one segment nest in its box, each by its name, the box counting them", async () => {
+    mount({
+      hosts: [WEB, FILES, DB], tunnels: [],
+      subnets: [subnet("10.10.10.0/24", "internal", "Servers"), subnet("172.16.5.0/24", "internal")],
+    });
+    const s = await section();
+    const box = await within(s).findByRole("region", { name: "Internal network" });
+    expect(box).toHaveTextContent("Internal network2 subnets");
+    const map = within(s).getByRole("group", { name: "Network map" });
+    expect(within(map).getByRole("region", { name: "Servers" })).toHaveTextContent("Servers10.10.10.0/24");
+    expect(within(map).getByRole("region", { name: "172.16.5.0/24" })).toBeInTheDocument();
+    expect(within(map).queryByText("you")).not.toBeInTheDocument();
+  });
+
+  it("the label menu sets a subnet's segment and keeps its name", async () => {
+    const user = userEvent.setup();
+    m.subnetSet.mockResolvedValue(null);
+    mount({ hosts: [WEB, FILES], hops: [], tunnels: [], subnets: [subnet("10.10.10.0/24", null, "Servers")] });
+    const s = await section();
+    await user.click(await within(s).findByRole("button", { name: "Actions for Servers" }));
+    const menu = await screen.findByRole("menu", { name: "Actions for Servers" });
+    expect(within(menu).getAllByRole("menuitemradio").map((i) => [i.textContent, i.getAttribute("aria-checked")])).toEqual([
+      ["Public", "false"], ["DMZ", "false"], ["Internal", "false"], ["No segment", "true"],
+    ]);
+    await user.click(within(menu).getByRole("menuitemradio", { name: "DMZ" }));
+    expect(m.subnetSet).toHaveBeenCalledWith("e1", "10.10.10.0/24", { segment: "dmz", name: "Servers" });
+  });
+
+  it("a public subnet's menu has no No segment: Public is its own until another is set", async () => {
+    const user = userEvent.setup();
+    m.subnetSet.mockResolvedValue(null);
+    mount({ hosts: [VPN], hops: [], tunnels: [], subnets: [subnet("203.0.113.0/24", "dmz")] });
+    const s = await section();
+    await user.click(await within(s).findByRole("button", { name: "Actions for 203.0.113.0/24" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual(["Public", "DMZ", "Internal"]);
+    // Back to Public: the stored segment clears, and the rule makes it Public.
+    await user.click(within(menu).getByRole("menuitemradio", { name: "Public" }));
+    expect(m.subnetSet).toHaveBeenCalledWith("e1", "203.0.113.0/24", { segment: null, name: null });
+  });
+
+  it("under a labelled wider range, No segment stores none, which clears the range's segment; Rename keeps it inherited", async () => {
+    const user = userEvent.setup();
+    m.subnetSet.mockResolvedValue(null);
+    mount({ hosts: [WEB], hops: [], tunnels: [], subnets: [subnet("10.10.0.0/16", "internal")] });
+    const s = await section();
+    expect(await within(s).findByRole("region", { name: "Internal network" })).toHaveTextContent("Internal network10.10.10.0/24");
+    await user.click(within(s).getByRole("button", { name: "Actions for 10.10.10.0/24" }));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitemradio", { name: "No segment" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "10.10.10.0/24", { segment: "none", name: null });
+    // Rename writes the subnet's own row, so the segment still follows the /16.
+    await user.click(within(s).getByRole("button", { name: "Actions for 10.10.10.0/24" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    await user.keyboard("Servers{Enter}");
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "10.10.10.0/24", { segment: null, name: "Servers" });
+  });
+
+  it("a subnet stored as none has no segment though a wider range has one; a public one is Public again", async () => {
+    const user = userEvent.setup();
+    m.subnetSet.mockResolvedValue(null);
+    mount({
+      hosts: [WEB, VPN], hops: [], tunnels: [],
+      subnets: [subnet("10.10.0.0/16", "internal"), subnet("10.10.10.0/24", "none"), subnet("203.0.0.0/16", "dmz")],
+    });
+    const s = await section();
+    const map = await within(s).findByRole("group", { name: "Network map" });
+    expect(await within(map).findByRole("region", { name: "10.10.10.0/24" })).toHaveTextContent("1 host");
+    expect(within(map).getByRole("region", { name: "DMZ" })).toHaveTextContent("DMZ203.0.113.0/24");
+    await user.click(within(s).getByRole("button", { name: "Actions for 203.0.113.0/24" }));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitemradio", { name: "Public" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "203.0.113.0/24", { segment: "none", name: null });
+  });
+
+  it("Rename… names the subnet in place: ↵ keeps it, Esc puts it back", async () => {
+    const user = userEvent.setup();
+    m.subnetSet.mockResolvedValue(null);
+    mount({ hosts: [WEB], hops: [], tunnels: [] });
+    const s = await section();
+    await user.click(await within(s).findByRole("button", { name: "Actions for 10.10.10.0/24" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    const field = within(s).getByRole("textbox", { name: "Name for 10.10.10.0/24" });
+    expect(field).toHaveFocus();
+    await user.keyboard("Servers{Escape}");
+    expect(m.subnetSet).not.toHaveBeenCalled();
+    await user.click(within(s).getByRole("button", { name: "Actions for 10.10.10.0/24" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    await user.keyboard("Servers{Enter}");
+    expect(m.subnetSet).toHaveBeenCalledWith("e1", "10.10.10.0/24", { segment: null, name: "Servers" });
+  });
+
+  it("a host set to a segment on its own leaves its subnet's box; the subnet counts the hosts left", async () => {
+    mount({ hosts: [{ ...WEB, segment: "dmz" }, FILES], hops: [], tunnels: [] });
+    const s = await section();
+    const dmz = await within(s).findByRole("region", { name: "DMZ" });
+    expect(dmz).toHaveTextContent("DMZ10.10.10.0/24");
+    expect(within(dmz).queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument();
+    expect(within(s).getByRole("region", { name: "10.10.10.0/24" })).toHaveTextContent("1 host");
   });
 });

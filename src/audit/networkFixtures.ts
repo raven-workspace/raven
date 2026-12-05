@@ -1,5 +1,6 @@
 import type { Host } from "../types/host";
-import type { Hop, Tunnel } from "../types/network";
+import type { Hop, Subnet, Tunnel } from "../types/network";
+import type { Settings } from "../types/settings";
 import { AUDIT_IDS, AUDIT_NOW } from "./fixtures";
 
 /*
@@ -23,7 +24,9 @@ const hosts: Host[] = [
   host("h-net-forge", "forge", "10.10.11.42", { boardColumn: "privilege-escalation", access: "user" }),
   host("h-net-web02", "web02", "10.10.11.51", { boardColumn: "initial-foothold", access: "user" }),
   host("h-net-db01", "db01", "10.10.11.60"),
-  host("h-net-sql", "sql-reporting-prod-replica-02", "10.10.11.75", { os: "windows", dualHomed: true, adSet: true, adSetEffective: true }),
+  // The AD set's external host is the DMZ on its own, and its internal subnet the Internal network: the "Network"
+  // artboard draws both as accepted (design spec §5.2, Segment suggestions).
+  host("h-net-sql", "sql-reporting-prod-replica-02", "10.10.11.75", { os: "windows", dualHomed: true, adSet: true, adSetEffective: true, segment: "dmz" }),
   host("h-net-dc01", "dc01", "172.16.20.10", { os: "windows", adSet: true, adSetEffective: true }),
   host("h-net-app02", "app02", "172.16.20.12", { os: "windows", adSet: true, adSetEffective: true }),
 ];
@@ -45,8 +48,65 @@ const tunnels: Tunnel[] = [
   },
 ];
 
-/** `db` with the exam engagement's hosts, hops and tunnels swapped for the artboard's network. */
-export function withExamSimNetwork<T extends { hosts: Host[]; hops: Hop[]; tunnels: Tunnel[] }>(db: T): T {
-  const other = <X extends { engagementId: string }>(xs: X[]) => xs.filter((x) => x.engagementId !== E);
-  return { ...db, hosts: [...other(db.hosts), ...hosts], hops: [...other(db.hops), ...hops], tunnels: [...other(db.tunnels), ...tunnels] };
+const subnets: Subnet[] = [{ engagementId: E, cidr: "172.16.20.0/24", segment: "internal", name: null, updatedAt: ago(80) }];
+
+interface NetworkDb { hosts: Host[]; hops: Hop[]; tunnels: Tunnel[]; subnets: Subnet[]; settings: Settings }
+
+/** `db` with one engagement's hosts, hops, tunnels and subnets swapped for `net`. */
+function swap<T extends NetworkDb>(db: T, engagementId: string, net: Omit<NetworkDb, "settings">): T {
+  const other = <X extends { engagementId: string }>(xs: X[]) => xs.filter((x) => x.engagementId !== engagementId);
+  return {
+    ...db, hosts: [...other(db.hosts), ...net.hosts], hops: [...other(db.hops), ...net.hops], tunnels: [...other(db.tunnels), ...net.tunnels],
+    subnets: [...other(db.subnets), ...net.subnets],
+  };
+}
+
+/** `db` with the exam engagement's hosts, hops, tunnels and subnets swapped for the artboard's network. */
+export function withExamSimNetwork<T extends NetworkDb>(db: T): T {
+  return swap(db, E, { hosts, hops, tunnels, subnets });
+}
+
+/*
+ * Northwind as the "Network by segment" artboard draws it (design spec §5.2), served in place of the client
+ * engagement's network when the audit opens with `?network=segments`: two public hosts (Public by rule), the DMZ, and
+ * the Internal network's two subnets, Servers and Workstations, behind a Ligolo tunnel through web-ext01. The artboard
+ * draws Workstations as only suggested; suggestions are their own issue, so here it is set. The names and addresses
+ * are the artboard's own synthetic ones: 203.0.113.x and 198.51.100.x are documentation ranges, 172.20.10.x and 10.0.x
+ * private lab-style ones.
+ */
+const C = AUDIT_IDS.clientEngagement;
+const nhost = (id: string, name: string, ip: string, over: Partial<Host> = {}): Host => host(id, name, ip, { engagementId: C, os: "windows", ...over });
+const northwindHosts: Host[] = [
+  nhost("h-nw-vpn", "vpn01", "203.0.113.2", { os: "linux" }),
+  nhost("h-nw-mx", "mx01", "203.0.113.5", { os: "linux" }),
+  nhost("h-nw-web", "web-ext01", "172.20.10.10", { boardColumn: "privilege-escalation", access: "user", dualHomed: true }),
+  nhost("h-nw-owa", "owa01", "172.20.10.20"),
+  nhost("h-nw-files", "files01", "10.0.10.12", { boardColumn: "post-exploitation", access: "root" }),
+  nhost("h-nw-dc", "dc01", "10.0.10.5", { boardColumn: "post-exploitation", access: "root" }),
+  nhost("h-nw-ws42", "ws-0142", "10.0.20.42"),
+  nhost("h-nw-ws57", "ws-0157", "10.0.20.57"),
+];
+const nhop = (id: string, from: string | null, to: string, via: string, min: number): Hop => ({ ...hop(id, to, via, min), engagementId: C, fromHostId: from });
+const northwindHops: Hop[] = [
+  nhop("hp-nw-1", null, "h-nw-web", "unauthenticated upload on /careers, shell as svc_web", 150),
+  nhop("hp-nw-2", "h-nw-web", "h-nw-files", "SMB as backup_svc (password in web.config)", 100),
+  nhop("hp-nw-3", "h-nw-files", "h-nw-dc", "WinRM as Administrator (hash from files01)", 60),
+];
+const northwindTunnels: Tunnel[] = [
+  {
+    id: "t-nw-ligolo", engagementId: C, kind: "ligolo", viaHostId: "h-nw-web", subnets: ["10.0.10.0/24", "10.0.20.0/24"], callbackIp: "198.51.100.23",
+    status: "up", notes: null, createdAt: ago(120), updatedAt: ago(120),
+  },
+];
+const nsubnet = (cidr: string, segment: Subnet["segment"], name: string | null): Subnet => ({ engagementId: C, cidr, segment, name, updatedAt: ago(90) });
+const northwindSubnets: Subnet[] = [
+  nsubnet("172.20.10.0/24", "dmz", null),
+  nsubnet("10.0.10.0/24", "internal", "Servers"),
+  nsubnet("10.0.20.0/24", "internal", "Workstations"),
+];
+
+/** `db` with the client engagement's network swapped for Northwind, and the artboard's attacker IP. */
+export function withSegmentsNetwork<T extends NetworkDb>(db: T): T {
+  const out = swap(db, C, { hosts: northwindHosts, hops: northwindHops, tunnels: northwindTunnels, subnets: northwindSubnets });
+  return { ...out, settings: { ...out.settings, attackerIp: "198.51.100.23" } };
 }

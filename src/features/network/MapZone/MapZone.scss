@@ -1,0 +1,138 @@
+@use "@/styles/abstracts/index" as *;
+
+// A box on the network map (design spec §5.2): a subnet, or a segment's box. Placed by the map, which sets `left`,
+// `top`, `width` and `height` inline.
+@layer features {
+  // A subnet: `--surface` at 70%, a hairline, radius 12, labelled at its top left.
+  .map-zone {
+    position: absolute;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    box-sizing: border-box;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background-color: color-mix(in oklab, var(--surface) 70%, transparent);
+  }
+
+  // A segment's box: a 2px top edge whose brightness follows trust (neutral on purpose: accent and warn mean state).
+  .map-zone--segment {
+    border-top-width: 2px;
+
+    &[data-segment="public"] {
+      border-top-color: var(--map-edge);
+    }
+
+    &[data-segment="dmz"] {
+      border-top-color: var(--muted);
+    }
+
+    &[data-segment="internal"] {
+      border-top-color: var(--fg-2);
+    }
+  }
+
+  // A subnet nested in its segment's box: radius 8, no fill, labelled at 8 12.
+  .map-zone--nested {
+    border-radius: var(--radius);
+    background-color: transparent;
+  }
+
+  .map-zone__label {
+    display: grid;
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: baseline;
+    gap: var(--space-sm);
+    min-width: 0;
+    padding: var(--space-md) var(--space-lg) 0;
+  }
+
+  .map-zone--nested .map-zone__label {
+    padding: var(--space-sm) var(--space-md) 0;
+  }
+
+  // The segment's name: 13/18 600, uppercase, 0.06em, `--fg-2` (the artboard's size; the label role is 12/16).
+  .map-zone__segment {
+    @include type(meta);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--fg-2);
+    white-space: nowrap;
+  }
+
+  // A subnet's own name: meta size at 500, `--muted-2`, never uppercase.
+  .map-zone__name {
+    @include truncate;
+    @include type(meta);
+    font-weight: 500;
+    color: var(--muted-2);
+  }
+
+  .map-zone__cidr {
+    @include type(code);
+    color: var(--muted-2);
+  }
+
+  .map-zone__meta {
+    @include truncate;
+    @include type(meta);
+    color: var(--faint);
+  }
+
+  // The label menu's button: at the box's top right, out of the label's way, and out of sight until the box is
+  // hovered or the button has focus or its menu open.
+  .map-zone__menu {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    opacity: 0;
+  }
+
+  .map-zone__label:hover .map-zone__menu,
+  .map-zone:hover > .map-zone__label .map-zone__menu,
+  .map-zone__menu:focus-visible,
+  .map-zone__menu[data-state="open"] {
+    opacity: 1;
+  }
+
+  // Rename in place: the name's own type in a field as wide as a long name.
+  .map-zone__rename {
+    align-self: center;
+    width: 160px;
+    height: 24px;
+    margin-block: -2px;
+    padding-inline: 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background-color: var(--bg);
+    @include type(meta);
+    font-weight: 500;
+    color: var(--fg);
+  }
+
+  // A tunnel's subnet with nothing found in it yet.
+  .map-zone__empty {
+    display: grid;
+    place-items: center;
+    padding-bottom: 28px;
+    @include type(meta);
+    color: var(--faint);
+  }
+
+  // The label menu: a check in the segment's slot, Rename's pencil in the same one.
+  .map-zone-menu__item {
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: var(--space-sm);
+  }
+
+  .map-zone-menu__icon {
+    color: var(--muted);
+  }
+
+  .map-zone-menu__rule {
+    height: 1px;
+    margin-inline: calc(-1 * var(--space-xs));
+    background-color: var(--line-2);
+  }
+}

@@ -68,6 +68,7 @@ function mount(seed: { creds?: Credential[]; users?: Username[]; services?: Serv
   m.checklistList.mockResolvedValue([]);
   m.servicesListEngagement.mockResolvedValue(seed.services ?? []);
   m.hopsList.mockResolvedValue([]);
+  m.subnetsList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue([]);
   m.logList.mockResolvedValue([]);
   m.notesList.mockResolvedValue([]);

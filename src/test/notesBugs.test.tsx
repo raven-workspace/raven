@@ -159,6 +159,7 @@ describe("notes in the finding split (same editor as the panel)", () => {
     m.accessGrantsList.mockResolvedValue([]);
     m.tunnelsList.mockResolvedValue([]);
     m.hopsList.mockResolvedValue([]);
+    m.subnetsList.mockResolvedValue([]);
     const user = userEvent.setup();
     mount("/e/e1/h/h1");
     await screen.findByRole("tab", { name: "Next" });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { KALI_W, LINE_Y, NODE_H, NODE_W, layoutMap, pathBack, zoneOf, type NodeSize } from "../../../engines/network/map";
 import { buildPath } from "../../../engines/network/path";
 import type { Host } from "../../../types/host";
-import type { Hop, Tunnel } from "../../../types/network";
+import type { Hop, Segment, Subnet, Tunnel } from "../../../types/network";
 
 const host = (id: string, ip: string | null, p: Partial<Host> = {}): Host => ({
   id, engagementId: "e1", name: id, ip, os: "linux", boardColumn: "information-gathering", boardManual: false,
@@ -16,9 +16,10 @@ const tunnel = (id: string, via: string, subnets: string[], over: Partial<Tunnel
 });
 
 const KALI_H = 64;
-function map(hosts: Host[], hops: Hop[], tunnels: Tunnel[] = [], sizes: Record<string, NodeSize> = {}) {
-  return layoutMap({ hosts, tunnels, path: buildPath(hosts, hops), size: (id) => sizes[id], kaliHeight: KALI_H });
+function map(hosts: Host[], hops: Hop[], tunnels: Tunnel[] = [], sizes: Record<string, NodeSize> = {}, subnets: Subnet[] = []) {
+  return layoutMap({ hosts, tunnels, path: buildPath(hosts, hops), subnets, size: (id) => sizes[id], kaliHeight: KALI_H });
 }
+const subnet = (cidr: string, segment: Segment | null, name: string | null = null): Subnet => ({ engagementId: "e1", cidr, segment, name, updatedAt: 0 });
 const at = (m: ReturnType<typeof map>, id: string) => m.nodes.find((n) => n.host.id === id)!;
 const zone = (m: ReturnType<typeof map>, id: string) => m.zones.find((z) => z.id === id)!;
 
@@ -178,5 +179,136 @@ describe("layoutMap", () => {
       ["tunnel:t1:172.16.20.0/24", "up"],
     ]);
     expect([...pathBack(m, "app02")].sort()).toEqual(["hop:forge", "hop:sql", "tunnel:t0:172.16.20.0/24", "tunnel:t1:172.16.20.0/24"]);
+  });
+});
+
+describe("layoutMap with segments (design spec §5.2, the \"Network by segment\" artboard)", () => {
+  /** Northwind on the artboard: two public hosts, the DMZ behind them, and two internal subnets behind a Ligolo tunnel. */
+  const VPN = host("vpn01", "203.0.113.2");
+  const MX = host("mx01", "203.0.113.5");
+  const WEXT = host("web-ext01", "172.20.10.10");
+  const OWA = host("owa01", "172.20.10.20");
+  const FILES = host("files01", "10.0.10.12");
+  const DC1 = host("dc01", "10.0.10.5");
+  const WS1 = host("ws-0142", "10.0.20.42");
+  const WS2 = host("ws-0157", "10.0.20.57");
+  const NW = [VPN, MX, WEXT, OWA, FILES, DC1, WS1, WS2];
+  const NW_HOPS = [hop("n1", null, "web-ext01", 1), hop("n2", "web-ext01", "files01", 2), hop("n3", "files01", "dc01", 3)];
+  const NW_TUNNEL = tunnel("t9", "web-ext01", ["10.0.10.0/24", "10.0.20.0/24"]);
+  const NW_SUBNETS = [subnet("172.20.10.0/24", "dmz"), subnet("10.0.10.0/24", "internal", "Servers"), subnet("10.0.20.0/24", "internal", "Workstations")];
+  const nw = (sizes: Record<string, NodeSize> = {}) => map(NW, NW_HOPS, [NW_TUNNEL], sizes, NW_SUBNETS);
+
+  it("a public subnet is Public with nothing set; a private one has no segment until one is set", () => {
+    const m = map([VPN, WEB], []);
+    expect(zone(m, "203.0.113.0/24").segment).toBe("public");
+    expect(zone(m, "10.10.11.0/24").segment).toBeNull();
+  });
+
+  it("a segment set on a public subnet wins over Public", () => {
+    const m = map([VPN], [], [], {}, [subnet("203.0.113.0/24", "dmz")]);
+    expect(zone(m, "203.0.113.0/24").segment).toBe("dmz");
+  });
+
+  it("boxes run left to right in trust order, 64 apart, and subnets with no segment after them", () => {
+    const m = map([host("i", "10.0.10.5"), host("d", "172.20.10.10"), host("p", "203.0.113.2"), host("n", "10.9.9.9")], [], [], {}, [
+      subnet("10.0.10.0/24", "internal"), subnet("172.20.10.0/24", "dmz"),
+    ]);
+    const [p, d, i, n] = ["203.0.113.0/24", "172.20.10.0/24", "10.0.10.0/24", "10.9.9.0/24"].map((c) => zone(m, c));
+    expect(d.x).toBe(p.x + p.w + 64);
+    expect(i.x).toBe(d.x + d.w + 64);
+    expect(n.x).toBe(i.x + i.w + 64);
+    expect([p, d, i].map((z) => z.nested)).toEqual([false, false, false]);
+    expect(m.segments).toEqual([]);
+  });
+
+  it("Kali sits in the Public network, in its first cell; its first hops in the next column", () => {
+    const m = map([VPN, MX, host("x", "203.0.113.9")], [hop("k", null, "x", 1)]);
+    const p = zone(m, "203.0.113.0/24");
+    expect(m.kali).toEqual({ x: p.x + 24, y: p.y + 48 });
+    expect(at(m, "x")).toMatchObject({ x: p.x + 24 + NODE_W + 56, y: p.y + 48 });
+    // vpn01 and mx01 have no hop yet: the next free cells, reading order, under a row as tall as x's node.
+    expect(at(m, "vpn01")).toMatchObject({ x: p.x + 24, y: p.y + 48 + NODE_H + 24 });
+    expect(at(m, "mx01").y).toBe(at(m, "vpn01").y);
+    expect(at(m, "mx01").x).toBe(at(m, "x").x);
+  });
+
+  it("with no Public network, Kali stays left of every box", () => {
+    const m = map([WEXT], [], [], {}, [subnet("172.20.10.0/24", "dmz")]);
+    expect(m.kali.x).toBe(0);
+    expect(zone(m, "172.20.10.0/24").x).toBe(KALI_W + 40);
+  });
+
+  it("nests a segment's subnets 24 in, 48 down and 24 apart, all as wide as the widest", () => {
+    const m = nw({ "web-ext01": { height: 120, chipY: { t9: 100 } } });
+    expect(m.segments).toHaveLength(1);
+    const box = m.segments[0];
+    const [srv, ws] = [zone(m, "10.0.10.0/24"), zone(m, "10.0.20.0/24")];
+    expect(box).toMatchObject({ segment: "internal", subnets: 2 });
+    expect([srv.nested, srv.name, ws.name]).toEqual([true, "Servers", "Workstations"]);
+    expect(srv).toMatchObject({ x: box.x + 24, y: box.y + 48 });
+    expect(ws).toMatchObject({ x: srv.x, y: srv.y + srv.h + 24 });
+    // files01 → dc01 makes Servers two columns wide; Workstations matches, its two hosts side by side.
+    expect(srv.w).toBe(48 + 2 * NODE_W + 56);
+    expect(ws.w).toBe(srv.w);
+    expect(at(m, "ws-0157").y).toBe(at(m, "ws-0142").y);
+    expect(box.w).toBe(srv.w + 48);
+    expect(box.h).toBe(48 + srv.h + 24 + ws.h + 24);
+  });
+
+  it("the artboard's Northwind: Public, DMZ and Internal side by side, as tall as the tallest", () => {
+    const m = nw({ "web-ext01": { height: 120, chipY: { t9: 100 } } });
+    const [pub, dmz] = [zone(m, "203.0.113.0/24"), zone(m, "172.20.10.0/24")];
+    const internal = m.segments[0];
+    expect([pub.y, dmz.y, internal.y]).toEqual([0, 0, 0]);
+    expect(pub.h).toBe(internal.h);
+    expect(dmz.h).toBe(internal.h);
+    expect(dmz.x).toBe(pub.x + pub.w + 64);
+    expect(internal.x).toBe(dmz.x + dmz.w + 64);
+    // The tunnel runs into each nested subnet, its spine in the gap before the Internal network.
+    const edge = m.edges.find((e) => e.id === "tunnel:t9:10.0.20.0/24")!;
+    const ws = zone(m, "10.0.20.0/24");
+    expect(edge.d).toContain(`${internal.x - 32},`);
+    expect(edge.d.endsWith(`H${ws.x}`)).toBe(true);
+  });
+
+  it("a host set to a segment leaves its subnet's box for the segment's, which shows the same CIDR, stacked under it", () => {
+    const sql = { ...SQL, segment: "dmz" as const };
+    const sizes = { sql: { height: 120, chipY: { t1: 94 } } };
+    const m = map([WEB, FORGE, DB, sql, DC, APP], EXAM_HOPS, [LIGOLO], sizes, [subnet("172.16.20.0/24", "internal")]);
+    const home = zone(m, "10.10.11.0/24");
+    const dmz = zone(m, "10.10.11.0/24|dmz");
+    expect([...home.hostIds].sort()).toEqual(["db01", "forge", "web02"]);
+    expect(dmz).toMatchObject({ cidr: "10.10.11.0/24", segment: "dmz", part: true, hostIds: ["sql"], x: home.x, y: home.y + home.h + 32 });
+    expect(at(m, "sql").zoneId).toBe("10.10.11.0/24|dmz");
+    // The Internal network is next, centred on the tunnel line, as the "Network" artboard draws it.
+    const internal = zone(m, "172.16.20.0/24");
+    expect(internal.x).toBe(home.x + home.w + 64);
+    expect(internal.y + internal.h / 2).toBe(at(m, "sql").y + 94);
+    // Kali, with no Public network, is centred on its first hops, the DMZ host's included.
+    const ys = ["web02", "forge", "sql"].map((id) => at(m, id).y + LINE_Y);
+    expect(m.kali.y + LINE_Y).toBe((Math.min(...ys) + Math.max(...ys)) / 2);
+  });
+
+  it("a segment box reached through a tunnel never rises above the top of the map", () => {
+    const m = nw({ "web-ext01": { height: 120, chipY: { t9: 20 } } });
+    expect(m.segments[0].y).toBe(0);
+  });
+
+  it("every host gone from a subnet takes its box with it; a host set to its subnet's own segment stays", () => {
+    const m = map([{ ...WEB, segment: "dmz" }], [], [], {}, []);
+    expect(m.zones.map((z) => z.id)).toEqual(["10.10.11.0/24|dmz"]);
+    const same = map([{ ...VPN, segment: "public" }], []);
+    expect(same.zones.map((z) => z.id)).toEqual(["203.0.113.0/24"]);
+  });
+
+  it("a wider range's segment (a labelled scope range) covers the subnets inside it, unless one has its own", () => {
+    const m = map([host("a", "10.0.10.5"), host("b", "10.0.20.5")], [], [], {}, [subnet("10.0.0.0/16", "internal"), subnet("10.0.20.0/24", "dmz")]);
+    expect(zone(m, "10.0.10.0/24").segment).toBe("internal");
+    expect(zone(m, "10.0.20.0/24").segment).toBe("dmz");
+  });
+
+  it("names a subnet as set, with or without a segment", () => {
+    const m = map([WEB], [], [], {}, [subnet("10.10.11.0/24", null, "Exam")]);
+    expect(zone(m, "10.10.11.0/24")).toMatchObject({ name: "Exam", segment: null, nested: false });
   });
 });

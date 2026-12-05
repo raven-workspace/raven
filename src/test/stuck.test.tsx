@@ -64,6 +64,7 @@ beforeEach(() => {
   m.logList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue([]);
   m.hopsList.mockResolvedValue([]);
+  m.subnetsList.mockResolvedValue([]);
   m.credentialsList.mockResolvedValue([]);
   m.credAttemptsList.mockResolvedValue([]);
   m.usernamesList.mockResolvedValue([]);
@@ -235,6 +236,7 @@ describe("stuck view", () => {
   it("the dual-homed line opens Network with that host focused", async () => {
     const user = userEvent.setup();
     m.hopsList.mockResolvedValue([]);
+    m.subnetsList.mockResolvedValue([]);
     mount({ hosts: [host({ dualHomed: true })], path: "/e/e1/s/checklist" });
     await user.click(await screen.findByRole("button", { name: /Stuck check/ }));
     await user.click(await screen.findByRole("button", { name: /dual-homed, no tunnel recorded/ }));
@@ -246,6 +248,7 @@ describe("stuck view", () => {
   it("each dual-homed line focuses its own host on Network", async () => {
     const user = userEvent.setup();
     m.hopsList.mockResolvedValue([]);
+    m.subnetsList.mockResolvedValue([]);
     const a = host({ id: "h1", name: "web01", dualHomed: true });
     const b = host({ id: "h2", name: "web07", ip: "10.0.0.6", dualHomed: true });
     mount({ hosts: [a, b], path: "/e/e1/s/checklist" });

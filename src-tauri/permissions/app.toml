@@ -44,6 +44,7 @@ permissions = [
   "allow-host-update",
   "allow-host-move",
   "allow-host-mark-access-reviewed",
+  "allow-host-set-segment",
   "allow-host-delete",
   "allow-host-sync-board",
   "allow-services-list",
@@ -147,6 +148,8 @@ permissions = [
   "allow-cleanup-dismiss",
   "allow-interface-dismissals-list",
   "allow-interface-dismiss",
+  "allow-subnets-list",
+  "allow-subnet-set",
   "allow-cleanup-delete",
   "allow-cleanup-counts",
 ]

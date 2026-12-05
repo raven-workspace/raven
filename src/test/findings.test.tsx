@@ -52,6 +52,7 @@ function mount(findings: Finding[] = [], log: LogEntry[] = [], path = "/e/e1/s/f
   m.servicesListEngagement.mockResolvedValue([S1, S2]);
   m.checklistList.mockResolvedValue([]);
   m.hopsList.mockResolvedValue([]);
+  m.subnetsList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue([]);
   m.logList.mockResolvedValue(log);
   m.notesList.mockResolvedValue([]);

@@ -54,6 +54,7 @@ function mount(path: string, findings: Finding[], files: FindingFile[] = [], log
   m.servicesList.mockResolvedValue([]);
   m.checklistList.mockResolvedValue([]);
   m.hopsList.mockResolvedValue([]);
+  m.subnetsList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue([]);
   if (log === "never") m.logList.mockReturnValue(new Promise<LogEntry[]>(() => {}));
   else if (log instanceof Error) m.logList.mockRejectedValue(log);

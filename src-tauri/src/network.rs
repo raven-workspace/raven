@@ -263,6 +263,86 @@ pub fn interface_dismiss(conn: &Connection, engagement_id: &str, host_id: &str, 
     Ok(())
 }
 
+/// The network segments a subnet or host can be set to (design spec §5.2), in trust order.
+pub(crate) const SEGMENTS: [&str; 3] = ["public", "dmz", "internal"];
+/// A subnet's name ("Servers") is at most this many characters.
+const MAX_SUBNET_NAME: usize = 40;
+
+/// A segment as given, trimmed; blank is none. Anything but the three segments is a validation error.
+pub(crate) fn clean_segment(segment: Option<&str>) -> AppResult<Option<String>> {
+    match blank_to_none(segment) {
+        None => Ok(None),
+        Some(s) if SEGMENTS.contains(&s.as_str()) => Ok(Some(s)),
+        Some(_) => Err(AppError::validation("segment", "segment must be public, dmz or internal")),
+    }
+}
+
+/// A subnet's stored segment: one of the three, or `none`, which clears what a wider range would give it.
+fn clean_subnet_segment(segment: Option<&str>) -> AppResult<Option<String>> {
+    match blank_to_none(segment) {
+        Some(s) if s == "none" => Ok(Some(s)),
+        _ => clean_segment(segment).map_err(|_| AppError::validation("segment", "segment must be public, dmz, internal or none")),
+    }
+}
+
+/// What the user set on one subnet of the map: its segment and its name. A subnet with neither has no row.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Subnet {
+    pub engagement_id: String,
+    pub cidr: String,
+    pub segment: Option<String>,
+    pub name: Option<String>,
+    pub updated_at: i64,
+}
+
+/// A subnet's segment and name, both set at once; null or blank clears either.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubnetInput {
+    #[serde(default)]
+    pub segment: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+pub fn subnets_list(conn: &Connection, engagement_id: &str) -> AppResult<Vec<Subnet>> {
+    let mut st = conn.prepare(
+        "SELECT engagement_id, cidr, segment, name, updated_at FROM subnets WHERE engagement_id = ?1 ORDER BY cidr",
+    )?;
+    let rows = st
+        .query_map([engagement_id], |r| {
+            Ok(Subnet { engagement_id: r.get(0)?, cidr: r.get(1)?, segment: r.get(2)?, name: r.get(3)?, updated_at: r.get(4)? })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Sets a subnet's segment and name. With neither, the subnet's row goes, and `None` comes back.
+pub fn subnet_set(conn: &Connection, engagement_id: &str, cidr: &str, input: SubnetInput) -> AppResult<Option<Subnet>> {
+    check_scope(conn, engagement_id, None)?;
+    let cidr = cidr.trim();
+    if !cidr.contains('/') || !valid_cidr(cidr) {
+        return Err(AppError::validation("cidr", format!("invalid IPv4 CIDR: {cidr}")));
+    }
+    let segment = clean_subnet_segment(input.segment.as_deref())?;
+    let name = blank_to_none(input.name.as_deref());
+    if name.as_ref().is_some_and(|n| n.chars().count() > MAX_SUBNET_NAME) {
+        return Err(AppError::validation("name", format!("name must be at most {MAX_SUBNET_NAME} characters")));
+    }
+    if segment.is_none() && name.is_none() {
+        conn.execute("DELETE FROM subnets WHERE engagement_id = ?1 AND cidr = ?2", params![engagement_id, cidr])?;
+        return Ok(None);
+    }
+    let now = now_ms();
+    conn.execute(
+        "INSERT INTO subnets (engagement_id, cidr, segment, name, updated_at) VALUES (?1,?2,?3,?4,?5) \
+         ON CONFLICT (engagement_id, cidr) DO UPDATE SET segment = excluded.segment, name = excluded.name, updated_at = excluded.updated_at",
+        params![engagement_id, cidr, segment, name, now],
+    )?;
+    Ok(Some(Subnet { engagement_id: engagement_id.to_string(), cidr: cidr.to_string(), segment, name, updated_at: now }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -429,5 +509,48 @@ mod tests {
         interface_dismiss(c, &e, &a, "10.10.0.0/24").unwrap();
         hosts::delete(c, &a).unwrap();
         assert!(interface_dismissals_list(c, &e).unwrap().is_empty());
+    }
+    #[test]
+    fn subnet_set_upserts_validates_and_clears() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng(c);
+        let set = |cidr: &str, segment: Option<&str>, name: Option<&str>| {
+            subnet_set(c, &e, cidr, SubnetInput { segment: segment.map(Into::into), name: name.map(Into::into) })
+        };
+        let s = set("10.0.10.0/24", Some("internal"), Some(" Servers ")).unwrap().unwrap();
+        assert_eq!((s.segment.as_deref(), s.name.as_deref()), (Some("internal"), Some("Servers")));
+        set("10.0.10.0/24", Some("dmz"), None).unwrap();
+        set("10.0.20.0/24", None, Some("Workstations")).unwrap();
+        let rows = subnets_list(c, &e).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[0].cidr.as_str(), rows[0].segment.as_deref(), rows[0].name.as_deref()), ("10.0.10.0/24", Some("dmz"), None));
+        assert_eq!(set("10.0.20.0/24", Some(""), Some("  ")).unwrap(), None);
+        assert_eq!(subnets_list(c, &e).unwrap().len(), 1);
+        assert_eq!(field(set("10.0.10.0/24", Some("guest"), None)), "segment");
+        // `none` clears a wider range's segment for one subnet; a host can't take it.
+        assert_eq!(set("10.0.30.0/24", Some("none"), None).unwrap().unwrap().segment.as_deref(), Some("none"));
+        set("10.0.30.0/24", None, None).unwrap();
+        assert_eq!(field(set("10.0.10.5", Some("dmz"), None)), "cidr");
+        assert_eq!(field(set("10.0.10.0/33", Some("dmz"), None)), "cidr");
+        assert_eq!(field(set("10.0.10.0/24", None, Some(&"x".repeat(41)))), "name");
+        assert_eq!(subnet_set(c, "missing", "10.0.10.0/24", SubnetInput { segment: Some("dmz".into()), name: None }), Err(AppError::NotFound));
+        let j = serde_json::to_value(&subnets_list(c, &e).unwrap()[0]).unwrap();
+        assert!(j.get("engagementId").is_some() && j.get("updatedAt").is_some());
+    }
+
+    #[test]
+    fn host_segment_sets_and_clears() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng(c);
+        let h = host(c, &e, "10.10.11.75");
+        assert_eq!(hosts::get(c, &h).unwrap().segment, None);
+        assert_eq!(hosts::set_segment(c, &h, Some("dmz")).unwrap().segment.as_deref(), Some("dmz"));
+        assert_eq!(hosts::list(c, &e).unwrap()[0].segment.as_deref(), Some("dmz"));
+        assert_eq!(field(hosts::set_segment(c, &h, Some("edge"))), "segment");
+        assert_eq!(field(hosts::set_segment(c, &h, Some("none"))), "segment");
+        assert_eq!(hosts::set_segment(c, &h, None).unwrap().segment, None);
+        assert_eq!(hosts::set_segment(c, "missing", Some("dmz")), Err(AppError::NotFound));
     }
 }

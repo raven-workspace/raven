@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
-import { NODE_W, layoutMap, pathBack, type MapEdge, type MapZone, type NodeSize } from "../../../engines/network/map";
+import { NODE_W, layoutMap, pathBack, type MapEdge, type NodeSize } from "../../../engines/network/map";
+import { SEGMENT_SHORT } from "../../../engines/network/segments";
 import { buildPath } from "../../../engines/network/path";
 import { centreOn, fitView, type Size } from "../../../engines/network/view";
-import { shortHostLabel } from "../../../lib/hostName";
 import type { Host } from "../../../types/host";
-import type { Hop, Tunnel } from "../../../types/network";
+import { SEGMENTS, type Hop, type Segment, type Tunnel } from "../../../types/network";
 import { Button, labelClass, queryState } from "../../../ui/index";
 import { prefersReducedMotion } from "../../../ui/motion";
 import { useHosts } from "../../hosts/queries";
 import { useSettings } from "../../settings/queries";
 import { HopForm } from "../HopForm/HopForm";
 import { HostNode, KaliNode, type NodeContext } from "../MapNode/MapNode";
-import { useHops, useTunnels } from "../queries";
+import { MapZone, SegmentBox } from "../MapZone/MapZone";
+import { useHops, useSubnetSet, useSubnets, useTunnels } from "../queries";
 import { TunnelForm } from "../TunnelForm/TunnelForm";
 import "./NetworkSection.scss";
 
@@ -67,6 +68,8 @@ export function NetworkSection() {
   const hostsQ = useHosts(id);
   const { tunnels, query: tunnelsQ } = useTunnels(id);
   const { hops, query: hopsQ } = useHops(id);
+  const { subnets, query: subnetsQ } = useSubnets(id);
+  const setSubnet = useSubnetSet(id);
   const settings = useSettings();
   const [dialog, setDialog] = useState<Dialog>();
   const [paneRef, pane] = usePaneSize();
@@ -126,11 +129,11 @@ export function NetworkSection() {
   const hosts = hostsQ.data;
   const path = useMemo(() => (hosts ? buildPath(hosts, hops) : undefined), [hosts, hops]);
   const map = useMemo(
-    () => (hosts && path ? layoutMap({ hosts, tunnels, path, size: (h) => sizes[h], kaliHeight: kaliH }) : undefined),
-    [hosts, tunnels, path, sizes, kaliH],
+    () => (hosts && path ? layoutMap({ hosts, tunnels, path, subnets, size: (h) => sizes[h], kaliHeight: kaliH }) : undefined),
+    [hosts, tunnels, path, subnets, sizes, kaliH],
   );
 
-  const state = queryState([hostsQ, tunnelsQ, hopsQ, settings], "the network");
+  const state = queryState([hostsQ, tunnelsQ, hopsQ, subnetsQ, settings], "the network");
   if (state || !map || !hosts || !tunnelsQ.data || !settings.data) return state;
 
   const attackerIp = settings.data.attackerIp.trim();
@@ -141,6 +144,9 @@ export function NetworkSection() {
   if (pane && target) view = centreOn(view, { x: target.x + NODE_W / 2, y: target.y + (sizes[target.host.id]?.height ?? 0) / 2 }, world, pane);
   const lit = hovered ? pathBack(map, hovered) : undefined;
   const still = prefersReducedMotion();
+  // The segments on the map, in trust order, for the legend; Kali is "you" in the Public network.
+  const onMap = new Set<Segment>([...map.segments.map((b) => b.segment), ...map.zones.flatMap((z) => (z.segment ? [z.segment] : []))]);
+  const shown = SEGMENTS.filter((seg) => onMap.has(seg));
 
   const ctx: NodeContext = {
     engagementId: id,
@@ -177,11 +183,19 @@ export function NetworkSection() {
           data-audit-reason="Design spec §5.2: the map scales its nodes to fit (and, later, to zoom), and a node draws its name and via lines 20 and 18px tall, 4 apart"
           style={{ width: map.width, height: map.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
         >
-          {map.zones.map((z) => <Zone key={z.id} zone={z} pivot={z.via ? byId.get(z.via.pivotId) : undefined} />)}
+          {map.segments.map((b) => <SegmentBox key={b.segment} box={b} />)}
+          {map.zones.map((z) => (
+            <MapZone
+              key={z.id}
+              zone={z}
+              pivot={z.via ? byId.get(z.via.pivotId) : undefined}
+              onSet={(cidr, input) => setSubnet.mutate({ cidr, input })}
+            />
+          ))}
           <svg className="network-map__edges" width={map.width} height={map.height} aria-hidden>
             {map.edges.map((e) => <Edge key={e.id} edge={e} lit={lit} still={still} />)}
           </svg>
-          <KaliNode ref={observe} attackerIp={attackerIp} style={{ left: map.kali.x, top: map.kali.y }} />
+          <KaliNode ref={observe} attackerIp={attackerIp} you={onMap.has("public")} style={{ left: map.kali.x, top: map.kali.y }} />
           {map.nodes.map((n) => (
             <HostNode
               key={n.host.id}
@@ -207,6 +221,13 @@ export function NetworkSection() {
         <LegendItem kind="hop">Hop</LegendItem>
         <LegendItem kind="unrecorded">Hop not recorded</LegendItem>
         <LegendItem kind="tunnel">Tunnel</LegendItem>
+        {shown.length > 0 && <li aria-hidden className="network-map__legend-rule" />}
+        {shown.map((seg) => (
+          <li key={seg} className="network-map__legend-item">
+            <span aria-hidden data-segment={seg} className="network-map__swatch" />
+            {SEGMENT_SHORT[seg]}
+          </li>
+        ))}
       </ul>
 
       {dialog?.kind === "hop" && (
@@ -221,28 +242,6 @@ export function NetworkSection() {
           onClose={() => setDialog(undefined)}
         />
       )}
-    </section>
-  );
-}
-
-/**
- * A subnet's box: its CIDR, then the host count, or "via <pivot>" for a tunnel's subnet. A tunnel subnet with no hosts
- * yet still shows, so the next network is on the map before anything in it is found.
- */
-function Zone({ zone, pivot }: { zone: MapZone; pivot: Host | undefined }) {
-  const n = zone.hostIds.length;
-  const meta = pivot ? `via ${shortHostLabel(pivot)}` : `${n} ${n === 1 ? "host" : "hosts"}`;
-  return (
-    <section
-      aria-label={zone.cidr ?? "No IP"}
-      className="network-map__zone"
-      style={{ left: zone.x, top: zone.y, width: zone.w, height: zone.h }}
-    >
-      <header className="network-map__zone-label">
-        <span className={zone.cidr ? "network-map__zone-cidr" : "network-map__zone-meta"}>{zone.cidr ?? "No IP"}</span>
-        <span className="network-map__zone-meta">{meta}</span>
-      </header>
-      {n === 0 && <p className="network-map__zone-empty">No hosts yet</p>}
     </section>
   );
 }

@@ -79,6 +79,7 @@ beforeEach(() => {
   m.engagementsProgress.mockResolvedValue({});
   m.hostsList.mockResolvedValue([]);
   m.hopsList.mockResolvedValue([]);
+  m.subnetsList.mockResolvedValue([]);
   m.tunnelsList.mockResolvedValue([]);
   m.engagementsList.mockImplementation(async () => list);
   m.engagementGet.mockImplementation(async (id) => {
@@ -300,6 +301,34 @@ describe("dashboard", () => {
     expect(input.timeboxMinutes ?? null).toBeNull();
     expect(input.client ?? null).toBeNull();
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("a scope label after a range sets its subnet's segment once; the stored scope keeps only the ranges", async () => {
+    const user = userEvent.setup();
+    m.engagementCreate.mockImplementation(async (input) => eng({ id: "n1", ...input } as Engagement));
+    // 10.0.10.0/24 already has a segment, set by hand: the label leaves it. 10.0.20.0/24 has only a name: kept.
+    m.subnetsList.mockResolvedValue([
+      { engagementId: "n1", cidr: "10.0.10.0/24", segment: "dmz", name: null, updatedAt: 1 },
+      { engagementId: "n1", cidr: "10.0.20.0/24", segment: null, name: "Workstations", updatedAt: 1 },
+    ]);
+    m.subnetSet.mockResolvedValue(null);
+    mount();
+    await screen.findByRole("table");
+    await user.keyboard("{Meta>}n{/Meta}");
+    const dialog = await screen.findByRole("dialog", { name: "New engagement" });
+    await user.type(within(dialog).getByLabelText("Name"), "Northwind");
+    await user.type(
+      within(dialog).getByLabelText("Scope"),
+      "203.0.113.0/28 # external\n10.0.10.0/24 # internal\n10.0.20.0/24 # Internal\n10.0.30.0/24 # guest wifi\n10.0.40.5",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Create engagement" }));
+    await vi.waitFor(() => expect(m.engagementCreate).toHaveBeenCalledTimes(1));
+    expect(m.engagementCreate.mock.calls[0]![0].scopeCidrs).toEqual(["203.0.113.0/28", "10.0.10.0/24", "10.0.20.0/24", "10.0.30.0/24", "10.0.40.5"]);
+    await vi.waitFor(() => expect(m.subnetSet).toHaveBeenCalledTimes(2));
+    expect(m.subnetSet.mock.calls).toEqual([
+      ["n1", "203.0.113.0/24", { segment: "public", name: null }],
+      ["n1", "10.0.20.0/24", { segment: "internal", name: "Workstations" }],
+    ]);
   });
 
   it("exam sim submits a 23h 45m timebox and the local start time", async () => {
