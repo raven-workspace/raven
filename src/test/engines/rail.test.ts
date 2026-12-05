@@ -14,6 +14,8 @@ describe("the rail's current view", () => {
   it("follows the route", () => {
     expect(view("/e/e1")).toBe("board");
     expect(view("/e/e1/s/log")).toBe("log");
+    // A host's log tab (design §2.7): the bar is on Log for it too.
+    expect(view("/e/e1/log/h1")).toBe("log");
     expect(view("/e/e1/s/checklist")).toBe("checklist");
     expect(view("/e/e1/notes")).toBe("notes");
     expect(view("/e/e1/notes/h1")).toBe("notes");

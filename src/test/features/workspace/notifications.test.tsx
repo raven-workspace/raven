@@ -343,12 +343,12 @@ describe("a pane screenshot's notice (design spec §2.3)", () => {
     expect(bell()).toHaveAccessibleName("Notifications");
   });
 
-  it("Edit opens the log filtered to its host, to edit the entry, and marks it read", async () => {
+  it("Edit opens its host's log tab (design §2.7), to edit the entry, and marks it read", async () => {
     const user = userEvent.setup();
     mount();
     act(() => useNotificationStore.getState().notify(shot("shot1")));
     await user.click(screen.getByRole("button", { name: "Edit" }));
-    expect(at).toEqual({ path: "/e/e1/s/log?host=h1", state: { editEntry: "shot1" } });
+    expect(at).toEqual({ path: "/e/e1/log/h1", state: { editEntry: "shot1" } });
     expect(toast()).toBeNull();
     expect(bell()).toHaveAccessibleName("Notifications");
     expect(change.entryChanged).not.toHaveBeenCalled();
@@ -363,7 +363,7 @@ describe("a pane screenshot's notice (design spec §2.3)", () => {
     expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Edit", "Undo"]);
     await user.click(within(row).getByRole("button", { name: "Edit" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(at).toEqual({ path: "/e/e1/s/log?host=h1", state: { editEntry: "shot1" } });
+    expect(at).toEqual({ path: "/e/e1/log/h1", state: { editEntry: "shot1" } });
   });
 
   it("saved but with a step after it failed, it says so in --warn, and keeps Edit and Undo", () => {

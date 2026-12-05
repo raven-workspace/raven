@@ -28,7 +28,7 @@ const REFERENCE_LABELS = { arsenal: "Arsenal", manual: "Manual", payloads: "Payl
 
 /**
  * Each tab's label, read from the vault (never from storage): the host's short name as the Explorer gives it, "Notes: "
- * and that name (or the engagement's), the finding's title, the section's name. Until the vault answers, the kind of
+ * and that name (or the engagement's), "Log: " and a host's name, the finding's title, the section's name. Until the vault answers, the kind of
  * page stands in.
  */
 function useLabels(engagementId: string) {
@@ -46,6 +46,10 @@ function useLabels(engagementId: string) {
         return SECTIONS.find((s) => s.id === page.section)?.label ?? "Board";
       case "host":
         return hostName(page.hostId) ?? "Host";
+      case "log": {
+        const name = hostName(page.hostId);
+        return name ? `Log: ${name}` : "Log";
+      }
       case "notes": {
         const name = page.hostId ? hostName(page.hostId) : engagement?.name;
         return name ? `Notes: ${name}` : "Notes";
@@ -84,7 +88,7 @@ export function EditorTabs({ engagementId }: { engagementId: string }) {
     for (const t of tabs) {
       if (t.key === activeKey) continue;
       const page = pageOf(engagementId, t.route);
-      const hostId = page?.kind === "host" || page?.kind === "notes" || page?.kind === "new-finding" ? page.hostId : null;
+      const hostId = page?.kind === "host" || page?.kind === "log" || page?.kind === "notes" || page?.kind === "new-finding" ? page.hostId : null;
       if (hostId && hostsSettled && !hostsSettled.some((h) => h.id === hostId)) gone.add(t.key);
       if (page?.kind === "finding" && findingsSettled && !findingsSettled.some((f) => f.id === page.findingId)) gone.add(t.key);
     }

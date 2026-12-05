@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { Route, Routes, useLocation, useNavigate } from "react-router";
 import { Dashboard } from "./features/engagements/Dashboard/Dashboard";
 import { SectionView } from "./features/engagements/sections/sections";
-import { EngagementShell, HostRoute, SectionRoute } from "./features/engagements/EngagementShell/EngagementShell";
+import { EngagementShell, HostLogRoute, HostRoute, SectionRoute } from "./features/engagements/EngagementShell/EngagementShell";
 import { ArsenalBrowse } from "./features/arsenal/ArsenalBrowse/ArsenalBrowse";
 import { ManualPage } from "./features/manual/ManualPage/ManualPage";
 import { PayloadsWorkbench } from "./features/payloads/PayloadsWorkbench/PayloadsWorkbench";
@@ -64,6 +64,7 @@ export default function App() {
         <Route index element={<SectionView section="board" />} />
         <Route path="s/:section" element={<SectionRoute />} />
         <Route path="h/:hostId" element={<HostRoute />} />
+        <Route path="log/:hostId" element={<HostLogRoute />} />
         {/* In the workspace shell the drawers are editor tabs, and a finding (design §2.1), a new finding (§5.1)
             and the log entry (§2.5) each open in one. */}
         {WORKSPACE_SHELL && (

@@ -1,6 +1,6 @@
 // A pane screenshot's Edit (design spec §2.3), on the checked in-browser fake (src/test/support/fakeStore.tsx): the
-// toast's Edit opens the log filtered to the shot's host, the entry open, its edit open with focus in Caption, and
-// Undo deletes the entry. The per-host log tab (§2.7) isn't built yet, so Edit opens develop's log (RAV-221).
+// toast's Edit opens the shot's host's own log tab ("Log: zzweb01", §2.7), the entry open, its edit open with focus in
+// Caption, and Undo deletes the entry.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 
 describe("a pane screenshot's Edit (design spec §2.3)", () => {
-  it("opens the log filtered to its host, the entry open, and its edit with focus in Caption", async () => {
+  it("opens its host's log tab, the entry open, and its edit with focus in Caption", async () => {
     const user = userEvent.setup();
     const { eng, web, shot } = await seed();
     renderApp(`/e/${eng.id}/h/${web.id}`);
@@ -52,9 +52,10 @@ describe("a pane screenshot's Edit (design spec §2.3)", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Edit entry" });
     await waitFor(() => expect(within(dialog).getByRole("textbox", { name: "Caption" })).toHaveFocus());
-    // Behind the edit (hidden from assistive tech while it is open): the log on the host, the entry open, the other shut.
+    // Behind the edit (hidden from assistive tech while it is open): the host's log tab, the entry open, the other shut.
     const log = screen.getByRole("region", { name: "Log", hidden: true });
-    expect(within(log).getByRole("combobox", { name: "Host", hidden: true })).toHaveTextContent("zzweb01.lab.test");
+    expect(screen.getByRole("tab", { name: "Log: zzweb01", selected: true, hidden: true })).toBeInTheDocument();
+    expect(within(log).queryByRole("combobox", { name: "Host", hidden: true })).toBeNull();
     expect(within(log).getByRole("button", { name: /Screenshot/, expanded: true, hidden: true })).toBeInTheDocument();
     expect(within(log).getByRole("button", { name: /whoami/, expanded: false, hidden: true })).toBeInTheDocument();
 

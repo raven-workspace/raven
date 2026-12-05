@@ -3,7 +3,7 @@ import type { Host } from "../../types/host";
 import type { LogEntry } from "../../types/log";
 import type { Note } from "../../types/notes";
 import { sortFindingsBySeverity } from "../findings/index";
-import { pageOf } from "../tabs/index";
+import { hostLogRoute, pageOf } from "../tabs/index";
 
 /**
  * The Explorer's tree (design §1.4): the engagement at the root, its Log and Notes under it, then each host as a folder
@@ -140,7 +140,8 @@ export function visibleRows(root: TreeNode, isOpen: (node: TreeNode) => boolean)
 
 /**
  * The row key of the page a route shows (`TreeNode.selects`), or null for a page no row stands for (a section other than
- * the Board and the Log, a reference page, the log entry tab). The Log's `?host=` is a host's log.
+ * the Board and the Log, a reference page, the log entry tab). A host's log tab selects that host's Log row; the
+ * engagement's Log selects its own, whatever its Host filter shows (design §2.7, Selection).
  */
 export function selectionKey(engagementId: string, route: string): string | null {
   const page = pageOf(engagementId, route);
@@ -148,11 +149,10 @@ export function selectionKey(engagementId: string, route: string): string | null
   switch (page.kind) {
     case "section": {
       if (page.section === "board") return "board";
-      if (page.section !== "log") return null;
-      const q = route.indexOf("?");
-      const host = q === -1 ? null : new URLSearchParams(route.slice(q + 1).split("#")[0]).get("host");
-      return host ? `log:${host}` : "log";
+      return page.section === "log" ? "log" : null;
     }
+    case "log":
+      return `log:${page.hostId}`;
     case "host":
       return `host:${page.hostId}`;
     case "notes":
@@ -183,7 +183,7 @@ export function revealPath(root: TreeNode, key: string): string[] | null {
 }
 
 /**
- * The route a row opens, the inverse of `selectionKey`: a host's page, the engagement's or a host's log (`?host=`), a
+ * The route a row opens, the inverse of `selectionKey`: a host's page, the engagement's log or a host's own log tab, a
  * note, a finding. Null for a row with no page of its own (the engagement and a Findings folder only fold).
  */
 export function pageRoute(engagementId: string, node: TreeNode): string | null {
@@ -193,7 +193,7 @@ export function pageRoute(engagementId: string, node: TreeNode): string | null {
     case "host":
       return `${base}/h/${id(node.hostId)}`;
     case "log":
-      return node.hostId ? `${base}/s/log?host=${id(node.hostId)}` : `${base}/s/log`;
+      return node.hostId ? hostLogRoute(engagementId, node.hostId) : `${base}/s/log`;
     case "notes":
       return node.hostId ? `${base}/notes/${id(node.hostId)}` : `${base}/notes`;
     case "finding":
