@@ -38,6 +38,12 @@
     padding-inline: var(--space-md);
   }
 
+  // A masked value draws each character as U+2022. Jost's bullet is a speck above the field's middle, so the dots take
+  // the mono face's, which is readable and centred. Only the family changes: the size and line box stay the body's.
+  .input[type="password"] {
+    font-family: var(--font-mono);
+  }
+
   .textarea {
     display: block;
     width: 100%;
