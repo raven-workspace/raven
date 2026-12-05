@@ -830,7 +830,11 @@ async function fileExtraction(engagementId: string, logEntryId: string, p: Extra
 }
 
 const base = {
-  vaultStatus: async () => ({ exists: true, unlocked: true }),
+  // Unlocked unless the page asks for a vault screen: `?vault=locked` shows Unlock, `?vault=new` shows Setup.
+  vaultStatus: async () => {
+    const asked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("vault");
+    return { exists: asked !== "new", unlocked: asked !== "locked" && asked !== "new" };
+  },
   vaultCreate: async () => null,
   vaultUnlock: async () => ({ migratedFrom: 0, migratedTo: 0, dailyBackup: null, dailyBackupError: null }),
   vaultLock: async () => null,

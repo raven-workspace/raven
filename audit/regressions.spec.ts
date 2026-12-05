@@ -1865,3 +1865,18 @@ test("/__terminal: a row is 20px tall, in WebKit too", async ({ page, playwright
     await expectTwentyPixelRows(p.locator(".terminal-view .xterm"));
   });
 });
+
+test("the vault screens draw a masked password in the mono face, whose bullet is readable and centred (RAV-292)", async ({ page, playwright, baseURL }) => {
+  await inBothEngines(page, playwright, baseURL, async (p) => {
+    await p.setViewportSize({ width: 1440, height: 900 });
+    for (const [vault, fields] of [["locked", 1], ["new", 2]] as const) {
+      await p.goto(`/?vault=${vault}`);
+      const masked = p.locator("input[type='password']");
+      await expect(masked).toHaveCount(fields);
+      // Jost's own bullet is a speck above the field's middle; the mono face's is the size and height of a lowercase o.
+      for (const input of await masked.all()) {
+        expect(await input.evaluate((e) => getComputedStyle(e).fontFamily)).toMatch(/^"?Ioskeley Mono Term"?,/);
+      }
+    }
+  });
+});
