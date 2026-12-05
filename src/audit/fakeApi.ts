@@ -183,7 +183,7 @@ type FakeHost = AuditFixtures["hosts"][number];
  * switch and every service change. The switch if set, else 88 and 389 both in state exactly `open`.
  */
 function hostOut(h: FakeHost): FakeHost {
-  return clone({ ...h, adSetEffective: adEffective(h), segment: h.segment ?? null });
+  return clone({ ...h, adSetEffective: adEffective(h), segment: h.segment ?? null, publishedIp: h.publishedIp ?? null });
 }
 
 function adEffective(h: FakeHost): boolean {
@@ -1081,6 +1081,14 @@ const base = {
   hostSetSegment: async (hostId: string, segment) => {
     const h = find(db.hosts, hostId);
     return hostOut(Object.assign(h, { segment: cleanSegment(segment), updatedAt: now() }));
+  },
+  // hosts.rs `set_published_ip`: one IPv4 address, bare or `/32`; blank clears it.
+  hostSetPublishedIp: async (hostId: string, publishedIp) => {
+    const h = find(db.hosts, hostId);
+    const raw = blank(publishedIp);
+    const ip = raw === null ? null : singleIp(raw);
+    if (raw !== null && ip === null) throw invalid("publishedIp", "must be a single IPv4 address");
+    return hostOut(Object.assign(h, { publishedIp: ip, updatedAt: now() }));
   },
   hostDelete: async (id: string) => {
     find(db.hosts, id);

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-host-set-published-ip"
+description = "Enables the host_set_published_ip command without any pre-configured scope."
+commands.allow = ["host_set_published_ip"]
+
+[[permission]]
+identifier = "deny-host-set-published-ip"
+description = "Denies the host_set_published_ip command without any pre-configured scope."
+commands.deny = ["host_set_published_ip"]

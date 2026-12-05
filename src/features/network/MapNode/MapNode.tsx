@@ -94,8 +94,8 @@ function ViaLine({ host, node, ctx }: { host: Host; node: PathNode | null; ctx: 
 }
 
 /**
- * A host on the map: glyph, name to its page and its access; IP; how it was reached (or that it has no hop yet); and
- * its tunnels or the need for one.
+ * A host on the map: glyph, name to its page and its access; IP, then the public address it is published on, faint;
+ * how it was reached (or that it has no hop yet); and its tunnels or the need for one.
  */
 export function HostNode({ host, node, ctx, style, focused, onHover, ref }: {
   host: Host;
@@ -125,7 +125,21 @@ export function HostNode({ host, node, ctx, style, focused, onHover, ref }: {
         </Link>
         {host.access !== "none" && <Chip variant="accent">{host.access}</Chip>}
       </div>
-      {host.ip && <span className="map-node__ip">{host.ip}</span>}
+      {(host.ip || host.publishedIp) && (
+        <span className="map-node__ip">
+          {host.ip}
+          {host.publishedIp && (
+            <Tooltip content={`Published as ${host.publishedIp}`}>
+              <span className="map-node__published">
+                {host.ip && <span aria-hidden className="map-node__published-dot">·</span>}
+                {/* The tooltip only opens on hover: a screen reader hears what the address is from here. */}
+                <span className="map-node__sr-only">{host.ip ? " published as " : "Published as "}</span>
+                {host.publishedIp}
+              </span>
+            </Tooltip>
+          )}
+        </span>
+      )}
       <ViaLine host={host} node={node} ctx={ctx} />
       {(tunnels.length > 0 || needsTunnel) && (
         <ChipSet className="map-node__chips">

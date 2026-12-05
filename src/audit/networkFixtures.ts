@@ -79,8 +79,8 @@ const nhost = (id: string, name: string, ip: string, over: Partial<Host> = {}): 
 const northwindHosts: Host[] = [
   nhost("h-nw-vpn", "vpn01", "203.0.113.2", { os: "linux" }),
   nhost("h-nw-mx", "mx01", "203.0.113.5", { os: "linux" }),
-  nhost("h-nw-web", "web-ext01", "172.20.10.10", { boardColumn: "privilege-escalation", access: "user", dualHomed: true }),
-  nhost("h-nw-owa", "owa01", "172.20.10.20"),
+  nhost("h-nw-web", "web-ext01", "172.20.10.10", { boardColumn: "privilege-escalation", access: "user", dualHomed: true, publishedIp: "203.0.113.10" }),
+  nhost("h-nw-owa", "owa01", "172.20.10.20", { publishedIp: "203.0.113.11" }),
   nhost("h-nw-files", "files01", "10.0.10.12", { boardColumn: "post-exploitation", access: "root" }),
   nhost("h-nw-dc", "dc01", "10.0.10.5", { boardColumn: "post-exploitation", access: "root" }),
   nhost("h-nw-ws42", "ws-0142", "10.0.20.42"),

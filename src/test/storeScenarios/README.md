@@ -60,7 +60,7 @@ IDs and timestamps differ between the two stores, so check them through bound na
 | `engagement-delete-cascade.json` | An engagement delete removes everything in it, and nothing in another engagement. |
 | `record-delete-cascades.json` | Deleting a service, log entry, credential, username or finding cleans up what refers to it. |
 | `scope-hosts.json` | Single IPs in the scope become hosts on create, and only newly added ones on save. |
-| `network-segments.json` | A subnet keeps a segment and a name, and loses its row when both are cleared; a host keeps a segment of its own. |
+| `network-segments.json` | A subnet keeps a segment and a name, and loses its row when both are cleared; a host keeps a segment and a published address of its own. |
 | `duplicate-ip.json` | A host's IP is one IPv4 address, unique in its engagement. |
 | `service-duplicate-port.json` | Editing a service can't give it the port and protocol of another service on its host. |
 | `ad-set.json` | The AD set: the switch, else open 88 and 389. |

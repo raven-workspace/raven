@@ -39,6 +39,11 @@ export interface Host {
    * follows its subnet. The store always sends it; fixtures may leave it out, which reads as null.
    */
   segment?: Segment | null;
+  /**
+   * The public IPv4 address the host is published on (NAT), shown after its IP on the network map (design spec §5.2).
+   * Null when none is known. The store always sends it; fixtures may leave it out, which reads as null.
+   */
+  publishedIp?: string | null;
 }
 
 /** Mirrors the Rust `HostInput` (create and full update). */
