@@ -162,7 +162,7 @@ A viewport in the terminal panel showing one session: the main pane, and the spl
 _Avoid_: split, view, window
 
 **Capture**:
-Raven filing each finished terminal command and its output as a Log entry on the host it touched, or at engagement level, while the engagement's "Capture to engagement" setting is on.
+Raven filing each finished terminal command and its output as a Log entry on the host it touched, or at engagement level, while the engagement's "Session Capture" setting is on.
 _Avoid_: recording, session log, auto-log
 
 **Signed mark**:

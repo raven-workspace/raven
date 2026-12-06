@@ -1,8 +1,9 @@
 @use "@/styles/abstracts" as *;
 
-// The terminal panel (design spec §2.3): a 36px header of terminal tabs and actions over the main pane, under a top
-// hairline. Its height is the owner's (--terminal-h, set on the section), 360 by default; maximized, it fills the
-// editor area instead, and minimized it is just the header.
+// The terminal panel (design spec §2.3): a 36px header of terminal tabs and actions over the main pane. Its top edge is
+// --line-strong, a panel edge like the Explorer's, so a log divider never reads as one. Its height is the owner's
+// (--terminal-h, set on the section), 360 by default; maximized, it fills the editor area instead, and minimized it is
+// just the header.
 @layer features {
   // Collapse's wrapper: the slot's one row, so a maximized panel can fill it.
   .terminal-panel__collapse {
@@ -19,7 +20,7 @@
     height: var(--terminal-h, 360px);
     min-width: 0;
     min-height: 0;
-    border-top: 1px solid var(--line);
+    border-top: 1px solid var(--line-strong);
     background-color: var(--bg);
 
     &[data-maximized="true"] {

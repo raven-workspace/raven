@@ -1213,8 +1213,8 @@ describe("Clear history on lock (RAV-83, RAV-260)", () => {
   });
 });
 
-describe("Capture to engagement (design spec §2.3, RAV-130)", () => {
-  const capture = () => within(panel()!).getByRole("button", { name: /^Capture to engagement/ });
+describe("Session Capture (design spec §2.3, RAV-130, RAV-218)", () => {
+  const capture = () => within(panel()!).getByRole("button", { name: "Session Capture" });
   const pressed = (on: boolean) => waitFor(() => expect(capture()).toHaveAttribute("aria-pressed", String(on)));
   const captureKey = "{Meta>}{Shift>}c{/Shift}{/Meta}";
 
@@ -1305,6 +1305,40 @@ describe("Capture to engagement (design spec §2.3, RAV-130)", () => {
     expect(captureOn.e1).toBe(true);
   });
 
+  it("is small, led by a circle that fills while on, with ⌘⇧C in its tooltip and not on the button", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    await pressed(true);
+    expect(capture()).toHaveClass("toggle", "toggle--sm");
+    expect(capture().querySelector(".kbd")).toBeNull();
+    expect(capture()).toHaveTextContent(/^Session Capture$/);
+    const glyph = () => capture().querySelector("svg")!.innerHTML;
+    const filled = glyph();
+    await user.click(capture());
+    await pressed(false);
+    expect(glyph()).not.toBe(filled);
+    act(() => capture().blur());
+    act(() => capture().focus());
+    const tip = await screen.findByRole("tooltip");
+    expect(tip).toHaveTextContent("Session Capture");
+    expect(tip).toHaveTextContent("⌘⇧C");
+  });
+
+  it("leads the header's actions, before Screenshot, Split pane, Minimize, Maximize and Hide", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    const actions = panel()!.querySelector(".terminal-panel__actions")!;
+    const names = within(actions as HTMLElement)
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    expect(names[0]).toBe("Session Capture");
+    expect(names.slice(1, 2)).toEqual(["Screenshot pane"]);
+    expect(names.slice(-3)).toEqual(["Minimize terminal", "Maximize terminal", "Hide terminal"]);
+  });
 });
 
 describe("Send to terminal from command blocks (FR-14, design spec §2.2, RAV-89)", () => {
