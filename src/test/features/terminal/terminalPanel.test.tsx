@@ -1326,7 +1326,7 @@ describe("Session Capture (design spec §2.3, RAV-130, RAV-218)", () => {
     expect(tip).toHaveTextContent("⌘⇧C");
   });
 
-  it("leads the header's actions, before Screenshot, Split pane, Minimize, Maximize and Hide", async () => {
+  it("leads the header's actions, which are exactly Session Capture, Screenshot, Split pane, Minimize, Maximize and Hide", async () => {
     const user = userEvent.setup();
     await mount("/e/e1/h/h1");
     await user.keyboard(toggleKey);
@@ -1335,9 +1335,14 @@ describe("Session Capture (design spec §2.3, RAV-130, RAV-218)", () => {
     const names = within(actions as HTMLElement)
       .getAllByRole("button")
       .map((b) => b.getAttribute("aria-label") ?? b.textContent);
-    expect(names[0]).toBe("Session Capture");
-    expect(names.slice(1, 2)).toEqual(["Screenshot pane"]);
-    expect(names.slice(-3)).toEqual(["Minimize terminal", "Maximize terminal", "Hide terminal"]);
+    expect(names).toEqual([
+      "Session Capture",
+      "Screenshot pane",
+      "Split pane",
+      "Minimize terminal",
+      "Maximize terminal",
+      "Hide terminal",
+    ]);
   });
 });
 

@@ -317,7 +317,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
               disabled={capture.on === null}
               size="sm"
               shortcut={SHORTCUTS.sessionCapture}
-              tooltip="Session Capture"
+              label="Session Capture"
             >
               <Circle size={12} weight={capture.on ? "fill" : "regular"} aria-hidden />
               Session Capture
