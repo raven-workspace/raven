@@ -132,7 +132,7 @@ export function TitleBarGroup({ children }: { children: ReactNode }) {
 /**
  * The title bar's shortcut list: the page's own keys first (registered with `usePageShortcuts`), then those of the
  * surfaces on it (`useSurfaceShortcuts`, such as command blocks with Send to terminal), then the keys that work
- * everywhere. The `?` key opens it too, unless focus is inside a surface with its own list (a drawer, the Manual,
+ * everywhere. The `?` key opens it too, unless focus is inside a surface with its own list (a drawer,
  * the palette) or a dialog. `place="rail"` is the workspace rail's foot (design §1.2): an IconButton-styled trigger
  * whose tooltip and list open to its right.
  */
