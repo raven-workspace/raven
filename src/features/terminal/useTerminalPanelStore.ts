@@ -93,6 +93,10 @@ function storedMinimized(): Record<string, true> {
   }
 }
 
+function persistMinimized(minimized: Record<string, true>) {
+  store(PANEL_MINIMIZED_KEY, JSON.stringify(Object.keys(minimized)));
+}
+
 const EMPTY: EngagementSessions = { sessions: [], selected: null, split: null, focused: "main", loaded: false, error: null };
 
 interface TerminalPanelState {
@@ -270,14 +274,14 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
     toggleMaximized: () => set((s) => ({ maximized: !s.maximized })),
     minimize: (engagementId) => {
       const minimized: Record<string, true> = { ...get().minimized, [engagementId]: true };
-      store(PANEL_MINIMIZED_KEY, JSON.stringify(Object.keys(minimized)));
+      persistMinimized(minimized);
       set({ minimized, maximized: false });
     },
     restore: (engagementId) => {
       if (!get().minimized[engagementId]) return;
       const minimized = { ...get().minimized };
       delete minimized[engagementId];
-      store(PANEL_MINIMIZED_KEY, JSON.stringify(Object.keys(minimized)));
+      persistMinimized(minimized);
       set({ minimized });
     },
     requestFocus: () => set((s) => ({ focusRequest: s.focusRequest + 1 })),

@@ -201,7 +201,10 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
     if (from instanceof HTMLElement && !e.currentTarget.contains(from)) returnTo.current = from;
   };
 
-  const restore = () => useTerminalPanelStore.getState().restore(engagementId);
+  // Only while minimized as shown: maximized masks the flag, and leaving full must still find it (RAV-219).
+  const restore = () => {
+    if (minimized) useTerminalPanelStore.getState().restore(engagementId);
+  };
 
   // The selected tab is the active pane's session (the split pane's while it is active): selecting never swaps panes.
   const active = activeSession({ selected, split, focused });
@@ -244,7 +247,8 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
       >
         {!maximized && (
           // The top edge: drag it, or ↑ and ↓ while it has focus, to set the panel's height between 200 and 520.
-          // Minimized, it sits on the header: moved up, it restores the panel at the height it is moved to.
+          // Minimized, it sits on the header: moved up (a drag or ↑), it restores the panel at the height it had, and
+          // a drag goes on from there.
           <ResizeEdge
             edge="top"
             label="Resize terminal"
@@ -252,10 +256,10 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
             min={minimized ? PANEL_HEADER_HEIGHT : PANEL_HEIGHT.min}
             max={PANEL_HEIGHT.max}
             step={PANEL_HEIGHT_STEP}
+            rebaseOn={minimized}
             onResize={(to) => {
-              if (minimized && to <= PANEL_HEADER_HEIGHT) return;
-              restore();
-              useTerminalPanelStore.getState().setHeight(to);
+              if (!minimized) return useTerminalPanelStore.getState().setHeight(to);
+              if (to > PANEL_HEADER_HEIGHT) restore();
             }}
             className="terminal-panel__edge"
           />

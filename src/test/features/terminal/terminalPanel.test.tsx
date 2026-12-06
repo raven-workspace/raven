@@ -1460,7 +1460,7 @@ describe("Minimize (design spec §2.3, Minimized; RAV-219)", () => {
     expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]);
   });
 
-  it("dragging the top edge up from the header restores it, at the height it is dragged to", async () => {
+  it("dragging the top edge up from the header restores it at the height it had, and the drag goes on from there", async () => {
     const user = userEvent.setup();
     await shownAt(user, 440);
     await user.click(button("Minimize terminal"));
@@ -1471,11 +1471,28 @@ describe("Minimize (design spec §2.3, Minimized; RAV-219)", () => {
     fireEvent.pointerDown(edge, { button: 0, pointerId: 1, clientY: 800 });
     fireEvent.pointerMove(edge, { pointerId: 1, clientY: 820 });
     expect(minimized()).toBe(true);
-    // Up: the panel comes back under the pointer, 36 + 264.
-    fireEvent.pointerMove(edge, { pointerId: 1, clientY: 536 });
-    fireEvent.pointerUp(edge, { pointerId: 1, clientY: 536 });
+    // A pixel up restores it at the 440 it had, not at the minimum.
+    fireEvent.pointerMove(edge, { pointerId: 1, clientY: 799 });
     expect(minimized()).toBe(false);
-    expect(within(panel()!).getByRole("separator", { name: "Resize terminal" })).toHaveAttribute("aria-valuenow", "300");
+    expect(edge).toHaveAttribute("aria-valuenow", "440");
+    expect(useTerminalPanelStore.getState().height).toBe(440);
+    // The same drag goes on from there: 40 more up is 480.
+    fireEvent.pointerMove(edge, { pointerId: 1, clientY: 759 });
+    fireEvent.pointerUp(edge, { pointerId: 1, clientY: 759 });
+    expect(edge).toHaveAttribute("aria-valuenow", "480");
+  });
+
+  it("one ↑ on the focused edge restores it at the height it had; ↓ and Home leave it minimized", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    const edge = within(panel()!).getByRole("separator", { name: "Resize terminal" });
+    act(() => edge.focus());
+    await user.keyboard("{ArrowDown}{Home}");
+    expect(minimized()).toBe(true);
+    await user.keyboard("{ArrowUp}");
+    expect(minimized()).toBe(false);
+    expect(edge).toHaveAttribute("aria-valuenow", "440");
   });
 
   it("Maximize from minimized goes full; leaving full goes back to minimized", async () => {
@@ -1499,6 +1516,20 @@ describe("Minimize (design spec §2.3, Minimized; RAV-219)", () => {
     expect(minimized()).toBe(true);
     await user.click(button("Restore terminal"));
     expect(within(panel()!).getByRole("separator", { name: "Resize terminal" })).toHaveAttribute("aria-valuenow", "440");
+  });
+
+  it("a tab click or ←/→ while full keeps the minimized state, so leaving full still goes back to minimized", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    await user.click(button("Maximize terminal"));
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzdb02" }));
+    act(() => within(panel()!).getByRole("tab", { name: "zzdb02" }).focus());
+    await user.keyboard("{ArrowLeft}");
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    await user.click(button("Restore terminal"));
+    expect(work()).not.toHaveClass("workspace-shell__work--terminal-max");
+    expect(minimized()).toBe(true);
   });
 
   it("Minimize from full leaves full and minimizes", async () => {
