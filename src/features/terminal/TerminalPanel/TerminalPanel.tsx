@@ -17,7 +17,7 @@ import {
 } from "../../../engines/terminal/panel";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
-import { Button, Collapse, IconButton, Toggle } from "../../../ui/index";
+import { Button, Collapse, IconButton, Toggle, useSurfaceShortcuts, type Hint } from "../../../ui/index";
 import { TabMarker } from "../../../ui/TabMarker";
 import { setCaptureOn } from "../../capture/terminalCapture";
 import { useEngagementToggle } from "../../engagements/useEngagementToggle";
@@ -42,6 +42,19 @@ const EDITOR_TAB = '[role="tablist"][aria-label="Open editors"] [role="tab"][ari
 
 const targetOf = (engagementId: string) => useTargetStore.getState().byEngagement[engagementId] ?? null;
 const openTerminal = (engagementId: string) => useTerminalPanelStore.getState().open(engagementId, targetOf(engagementId));
+
+/**
+ * The panel's keys, listed as the Shortcuts popover's Terminal group, in a column of its own, while the panel shows
+ * (design §6.6). ⌃` can only hide it from here: the panel is on screen whenever the group is.
+ */
+const TERMINAL_HINTS: Hint[] = [
+  { keys: SHORTCUTS.toggleTerminal, label: "hide terminal", priority: 1 },
+  { keys: SHORTCUTS.newTerminal, label: "new terminal", priority: 1 },
+  { keys: SHORTCUTS.maximizeTerminal, label: "maximize terminal", priority: 1 },
+  { keys: SHORTCUTS.sessionCapture, label: "Session Capture", priority: 1 },
+  { keys: SHORTCUTS.screenshotPane, label: "screenshot pane", priority: 1 },
+  { keys: SHORTCUTS.closeSplitPane, label: "close split pane", priority: 1 },
+];
 
 /**
  * The panel's keys (design spec §3.1, §3.2), from anywhere in the engagement but a dialog. ^` from the page shows the
@@ -137,6 +150,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
 
   const returnFocus = useTerminalPanelStore((s) => s.returnFocus);
   usePanelKeys(engagementId, panelRef, toggleCapture, screenshot);
+  useSurfaceShortcuts("Terminal", TERMINAL_HINTS, shown, "own");
 
   // Hidden with focus inside (^`, Hide, the rail, the last tab closing): focus goes back to what had it before the
   // pane, or else the editor tab in view. After the commit that hid the panel, so a maximized panel's editor is back in

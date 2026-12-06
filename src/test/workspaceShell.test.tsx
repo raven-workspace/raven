@@ -293,6 +293,14 @@ describe("the rail (design §1.2)", () => {
     await userEvent.keyboard("?");
     expect(await screen.findByRole("region", { name: "Everywhere" })).toBeVisible();
   });
+
+  it("? lists Everywhere in two columns, ⌘W ending the first and ⌘K starting the second (design §6.6)", async () => {
+    renderAt("/e/e1");
+    await userEvent.keyboard("?");
+    const lists = within(await screen.findByRole("region", { name: "Everywhere" })).getAllByRole("list");
+    const labels = lists.map((l) => within(l).getAllByRole("listitem").map((li) => li.lastChild?.textContent));
+    expect(labels.map((c) => [c[0], c.at(-1)])).toEqual([["sections", "close tab"], ["search", "shortcuts"]]);
+  });
 });
 
 describe("the rail at home (design §4.1)", () => {

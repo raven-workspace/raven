@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cx } from "../../../lib/cx";
 import { Link, useParams } from "react-router";
-import { ChipSet, Chip, CommandBlock, useSurfaceShortcuts, type Hint } from "../../../ui/index";
+import { ChipSet, Chip, COMMAND_BLOCK_HINTS, CommandBlock, useSurfaceShortcuts } from "../../../ui/index";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { sectionPath } from "../../engagements/sections/sections";
 import { copyKey } from "../../commands/copyCommand";
@@ -11,8 +11,6 @@ import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import "./CommandList.scss";
 
 /** What a page with Send to terminal's ⌘↵ lists under the Shortcuts button (design spec §3.1). */
-const SEND_HINTS: Hint[] = [{ keys: SHORTCUTS.sendToTerminal, label: "send command to terminal", priority: 1 }];
-
 const noToken = () => {};
 const noCred = () => {};
 
@@ -104,7 +102,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   });
-  useSurfaceShortcuts("Command blocks", SEND_HINTS, sendToTerminal !== null && commands.length > 0);
+  useSurfaceShortcuts("Command blocks", COMMAND_BLOCK_HINTS, sendToTerminal !== null && commands.length > 0);
 
   const copy = (c: FilledCommand, button: HTMLElement) => {
     setPressed(c.id);

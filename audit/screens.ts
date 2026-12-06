@@ -884,6 +884,18 @@ export const WORKSPACE_SCREENS: Screen[] = [
     },
   },
   {
+    // The Shortcuts popover as the Shortcuts artboard draws it (design §6.6): on the host page, with the terminal panel
+    // shown, opened from the rail's button: This host and Command blocks, Terminal, then Everywhere in two columns.
+    id: "workspace-shortcuts-host", path: workspace(H), ready: "role=region[name='This host'] >> role=list", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("Control+Backquote");
+      await page.locator(".terminal-view .xterm").waitFor();
+      await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "Shortcuts" }).click();
+    },
+  },
+  {
     // Settings over the window (design §6.1, the "Settings" artboard), opened by the rail's Gear: the section nav beside
     // the panels, the board underneath.
     id: "workspace-settings", path: workspace(E), ready: "role=dialog[name='Settings'] >> role=heading[name='Field Manual']",

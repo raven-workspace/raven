@@ -15,15 +15,21 @@ export interface Hint {
   priority: number;
 }
 
+/** A hint's keys: one cap per key or chord ("⌃⇧`" is one cap; "⌥H ⌥C" is two side by side). */
+export function HintKeys({ keys, className = "hint__keys" }: { keys: Keys; className?: string }) {
+  return (
+    <span className={className}>
+      {keyLabel(keys).split(" ").map((k) => (
+        <Kbd key={k}><KeyText keys={k} /></Kbd>
+      ))}
+    </span>
+  );
+}
+
 export function HintUnit({ hint }: { hint: Hint }) {
   return (
     <span data-hint className="hint">
-      {/* "⌥H ⌥C" is two caps side by side in one unit. */}
-      <span className="hint__keys">
-        {keyLabel(hint.keys).split(" ").map((k) => (
-          <Kbd key={k}><KeyText keys={k} /></Kbd>
-        ))}
-      </span>
+      <HintKeys keys={hint.keys} />
       <span>{hint.label}</span>
     </span>
   );

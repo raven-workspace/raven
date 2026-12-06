@@ -40,26 +40,31 @@ const SECTION_ICONS: Record<RailSection, Icon> = {
   checklist: ListChecks,
 };
 
-/** The keys listed under the rail's Shortcuts button after the page's own: the rail's, then the app's. */
+/** Everywhere's second column starts here (§6.6: column 3 ends at ⌘W close tab, column 4 starts at ⌘K search). */
+const SEARCH: Hint = { keys: SHORTCUTS.search, label: "search", priority: 1 };
+
+/**
+ * The keys listed under the rail's Shortcuts button after the page's own and the surfaces' (design §6.6), in the
+ * artboard's order: the views, then the app's. The terminal panel's keys are its own Terminal group (TerminalPanel).
+ * L is listed here too, for the pages whose own group doesn't list it; the host page's This host does.
+ */
 const EVERYWHERE: Hint[] = [
-  { keys: SHORTCUTS.toggleSidebar, label: "Explorer", priority: 1 },
-  { keys: SHORTCUTS.toggleTerminal, label: "terminal", priority: 1 },
-  { keys: SHORTCUTS.newTerminal, label: "new terminal", priority: 1 },
-  { keys: SHORTCUTS.maximizeTerminal, label: "maximize terminal", priority: 1 },
-  { keys: SHORTCUTS.closeSplitPane, label: "close split pane", priority: 1 },
   { keys: "1–6", label: "sections", priority: 1 },
   { keys: "7", label: "Report", priority: 1 },
-  { keys: "N", label: "Field notes", priority: 1 },
-  { keys: "L", label: "log entry", priority: 1 },
+  { keys: SHORTCUTS.toggleSidebar, label: "Explorer", priority: 1 },
   { keys: "A", label: "Arsenal", priority: 1 },
   { keys: "P", label: "Payloads", priority: 1 },
   { keys: "M", label: "Manual", priority: 1 },
-  { keys: SHORTCUTS.addHost, label: "add host", priority: 1 },
+  { keys: "N", label: "Field notes", priority: 1 },
+  { keys: "L", label: "log entry", priority: 1 },
   { keys: SHORTCUTS.closeTab, label: "close tab", priority: 1 },
-  { keys: SHORTCUTS.search, label: "search", priority: 1 },
+  SEARCH,
+  { keys: SHORTCUTS.addHost, label: "add host", priority: 1 },
+  { keys: SHORTCUTS.copyLhost, label: "copy LHOST", priority: 1 },
   { keys: SHORTCUTS.lock, label: "lock", priority: 1 },
   { keys: SHORTCUTS.lockAndClear, label: "lock and clear", priority: 1 },
   { keys: SHORTCUTS.settings, label: "settings", priority: 1 },
+  { keys: "?", label: "shortcuts", priority: 1 },
 ];
 
 /**
@@ -150,7 +155,7 @@ export function Rail({ engagementId }: { engagementId?: string }) {
   const sectionLabel = (id: RailSection) => SECTIONS.find((s) => s.id === id)!.label;
 
   return (
-    <nav aria-label="Workspace" className="rail">
+    <nav aria-label="Workspace" data-shortcuts-boundary className="rail">
       <Link to="/" aria-label="Raven home" className="rail__mark">
         <RavenMark />
       </Link>
@@ -203,7 +208,7 @@ export function Rail({ engagementId }: { engagementId?: string }) {
         <Slot view="manual" current={current} icon={BookOpenText} label="Manual" keys="M" needsEngagement={home} onClick={() => openReference("manual")} />
       </div>
       <div className="rail__app">
-        <TitleBarShortcuts everywhere={home ? AT_HOME : EVERYWHERE} place="rail" />
+        <TitleBarShortcuts everywhere={home ? AT_HOME : EVERYWHERE} continueAt={home ? undefined : SEARCH} place="rail" />
         <LockButton onLock={() => lock?.()} onLockAndClear={() => lockAndClear?.()} />
         <IconButton
           icon={Gear}

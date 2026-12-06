@@ -26,6 +26,8 @@
 
   /* What lifts a popover or toast off the page (the hand-off's raven-tokens.css). */
   --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.6);
+  /* What lifts the Shortcuts panel off the rail (design §6.6, the Shortcuts artboard). */
+  --shadow-panel: 0 16px 48px rgba(0, 0, 0, 0.6);
   /* What lifts the Settings overlay off the window (design §6.1). */
   --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.6);
 

@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,13 +54,27 @@ describe("CommandList Send to terminal (RAV-89)", () => {
     const user = userEvent.setup();
     const view = list();
     expect(usePageShortcutsStore.getState().surfaces).toEqual([
-      expect.objectContaining({ title: "Command blocks", hints: [expect.objectContaining({ keys: SHORTCUTS.sendToTerminal })] }),
+      expect.objectContaining({
+        title: "Command blocks",
+        hints: [expect.objectContaining({ keys: SHORTCUTS.copy }), expect.objectContaining({ keys: SHORTCUTS.sendToTerminal })],
+      }),
     ]);
     act(() => screen.getByRole("button", { name: "Copy command: Fetch it" }).focus());
     await user.keyboard("{Meta>}{Enter}{/Meta}");
     expect(send).toHaveBeenCalledWith("e1", null, CMD.copied);
     view.unmount();
     expect(groups()).toEqual([]);
+  });
+
+  it("⌘C in a block copies its command, as the Shortcuts popover's Command blocks group says (design spec §3.1)", async () => {
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const user = userEvent.setup();
+    list();
+    const copy = screen.getByRole("button", { name: "Copy command: Fetch it" });
+    expect(copy).toHaveAttribute("aria-keyshortcuts", "Meta+C");
+    act(() => screen.getByRole("button", { name: "Send to terminal: Fetch it" }).focus());
+    await user.keyboard("{Meta>}c{/Meta}");
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
   });
 
   it("without a terminal panel there is no Send and no key listed", () => {
