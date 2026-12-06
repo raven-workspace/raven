@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LARGE_NOTE, SESSIONS_NOTE } from "../features/engagements/CloseOutDialog/CloseOutDialog";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LARGE_NOTE, SESSION_POLL_MS, SESSIONS_NOTE } from "../features/engagements/CloseOutDialog/CloseOutDialog";
 import { EngagementHeader } from "../features/engagements/EngagementHeader/EngagementHeader";
 import { StoredFiles } from "../features/engagements/StoredFiles/StoredFiles";
 import { formatSize, sessionState } from "../features/engagements/format";
@@ -40,6 +40,10 @@ function mount(e: Engagement = ENGAGEMENT) {
 async function archive(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Archive" }));
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -111,7 +115,9 @@ describe("engagement close-out (RAV-119)", () => {
   });
 
   it("an open session blocks Move and delete until it's closed", async () => {
-    const user = userEvent.setup();
+    // The 2s polls run on fake time, so the test never waits on the clock (real time still moves for user events).
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     m.engagementCloseOutPlan
       .mockResolvedValueOnce(plan({}, [ZSH, RESPONDER]))
       .mockResolvedValueOnce(plan({}, [RESPONDER]))
@@ -121,14 +127,14 @@ describe("engagement close-out (RAV-119)", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
     // Looked at again 2 seconds on: one closed, one left, and the sentence counts it.
-    await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent(`Close the engagement's open terminal session first. ${SESSIONS_NOTE}`), {
-      timeout: 4000,
-    });
+    await act(() => vi.advanceTimersByTimeAsync(SESSION_POLL_MS));
+    await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent(`Close the engagement's open terminal session first. ${SESSIONS_NOTE}`));
     expect(within(dialog).getAllByRole("listitem").map((r) => r.textContent)).toEqual(["dc01running, 1h 12m"]);
     expect(within(dialog).getByRole("button", { name: "Move and delete" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Keep the folder" })).toBeEnabled();
     // The prompt looks again while a session is open; once it's closed, the move is offered.
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Move and delete" })).toBeEnabled(), { timeout: 4000 });
+    await act(() => vi.advanceTimersByTimeAsync(SESSION_POLL_MS));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Move and delete" })).toBeEnabled());
     expect(m.engagementCloseOutPlan).toHaveBeenCalledTimes(3);
     expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
   });

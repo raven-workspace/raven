@@ -12,7 +12,7 @@ import "./CloseOutDialog.scss";
 export const closeOutPlanKey = (engagementId: string) => ["engagement-close-out", engagementId] as const;
 
 /** While a session is open, how often the prompt looks again, so closing it enables Move and delete. */
-const SESSION_POLL_MS = 2000;
+export const SESSION_POLL_MS = 2000;
 
 export const SESSIONS_NOTE = "Raven won't move files a running tool may still be writing.";
 export const LARGE_NOTE = "That's over 1 GB: moving it takes a while, and the vault grows by as much.";
