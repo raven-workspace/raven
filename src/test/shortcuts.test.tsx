@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   ALL_SHORTCUTS,
   ariaKeys,
@@ -16,7 +16,8 @@ import {
   SHORTCUTS,
   type Os,
 } from "../lib/shortcuts";
-import { HintUnit } from "../ui/HintLine";
+import { HintUnit, type Hint } from "../ui/HintLine";
+import { usePageShortcutsStore } from "../ui/pageShortcuts";
 import { IconButton } from "../ui/IconButton";
 import { TitleBarIconButton, TitleBarShortcuts } from "../ui/TitleBar";
 import { TooltipProvider } from "../ui/Tooltip";
@@ -363,5 +364,60 @@ describe("showing the keys", () => {
     render(<HintUnit hint={{ keys: SHORTCUTS.redo, label: "redo", priority: 1 }} />);
     // Shift is drawn as an icon (KeyText); the text around it is the rest of the key.
     expect(screen.getByText("⌘Z")).toBeInTheDocument();
+  });
+});
+
+describe("the Shortcuts popover (design §6.6)", () => {
+  afterEach(() => act(() => usePageShortcutsStore.setState({ page: null, surfaces: [] })));
+
+  const row = (keys: string, label: string): Hint => ({ keys, label, priority: 1 });
+  const everywhere = ["1–6", "7", "A", "P", "M", "N", "L", "⌘W", "⌘K", "⌘N", "⌘L", "?"].map((k) => row(k, `do ${k}`));
+  everywhere[6] = row("L", "log entry");
+
+  function open(keys = everywhere) {
+    render(
+      <TooltipProvider>
+        <TitleBarShortcuts everywhere={keys} />
+      </TooltipProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Shortcuts" }));
+    return document.querySelector<HTMLElement>(".shortcuts-popover")!;
+  }
+
+  it("lays the page's group with its surfaces' groups under it, then a surface's own column, then Everywhere", () => {
+    act(() => {
+      const store = usePageShortcutsStore.getState();
+      store.set({ title: "This host", hints: [row("J", "next step"), row("L", "log entry")] });
+      store.mount("Command blocks", [row("⌘C", "copy command")]);
+      store.mount("Terminal", [row("⌃⇧`", "new terminal")], "own");
+    });
+    const panel = open();
+    const columns = [...panel.children].map((c) => [...c.querySelectorAll("section")].map((s) => s.getAttribute("aria-label")));
+    expect(columns).toEqual([["This host", "Command blocks"], ["Terminal"], []]);
+    expect(panel.lastElementChild).toHaveAttribute("aria-label", "Everywhere");
+    // ⌃⇧` is one cap.
+    expect(within(screen.getByRole("region", { name: "Terminal" })).getAllByRole("listitem")[0]!.querySelectorAll("kbd")).toHaveLength(1);
+  });
+
+  it("runs Everywhere on into a second list past eight rows, and leaves out a row the page's group already lists", () => {
+    act(() => usePageShortcutsStore.getState().set({ title: "This host", hints: [row("L", "log entry")] }));
+    open();
+    const lists = within(screen.getByRole("region", { name: "Everywhere" })).getAllByRole("list");
+    const labels = lists.map((l) => within(l).getAllByRole("listitem").map((li) => li.textContent));
+    expect(labels).toEqual([
+      ["1–6do 1–6", "7do 7", "Ado A", "Pdo P", "Mdo M", "Ndo N", "⌘Wdo ⌘W", "⌘Kdo ⌘K"],
+      ["⌘Ndo ⌘N", "⌘Ldo ⌘L", "?do ?"],
+    ]);
+  });
+
+  it("lists L in Everywhere off the host page", () => {
+    open();
+    expect(screen.getByRole("region", { name: "Everywhere" })).toHaveTextContent("log entry");
+  });
+
+  it("keeps a short Everywhere in one list, and draws no empty columns", () => {
+    const panel = open(everywhere.slice(0, 5));
+    expect(within(screen.getByRole("region", { name: "Everywhere" })).getAllByRole("list")).toHaveLength(1);
+    expect(panel.children).toHaveLength(1);
   });
 });

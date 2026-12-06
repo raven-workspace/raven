@@ -277,6 +277,21 @@ describe("terminal panel (design spec §2.3)", () => {
     expect(m.terminalSpawn).not.toHaveBeenCalled();
   });
 
+  it("lists its keys as the Shortcuts popover's Terminal group, in a column of its own, only while it shows (§6.6)", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await editorTabs();
+    const group = () => usePageShortcutsStore.getState().surfaces.find((g) => g.title === "Terminal");
+    expect(group()).toBeUndefined();
+    await user.keyboard(toggleKey);
+    await waitFor(() => expect(group()?.column).toBe("own"));
+    expect(group()!.hints.map((h) => h.label)).toEqual([
+      "hide terminal", "new terminal", "maximize terminal", "Session Capture", "screenshot pane", "close split pane",
+    ]);
+    await user.keyboard(toggleKey);
+    await waitFor(() => expect(group()).toBeUndefined());
+  });
+
   it("^` shows it with a session pinned to the Target, labelled with its host, and focuses its pane", async () => {
     const user = userEvent.setup();
     await mount("/e/e1/h/h1");

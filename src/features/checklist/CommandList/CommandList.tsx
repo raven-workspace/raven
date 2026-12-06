@@ -11,7 +11,10 @@ import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import "./CommandList.scss";
 
 /** What a page with Send to terminal's ⌘↵ lists under the Shortcuts button (design spec §3.1). */
-const SEND_HINTS: Hint[] = [{ keys: SHORTCUTS.sendToTerminal, label: "send command to terminal", priority: 1 }];
+const SEND_HINTS: Hint[] = [
+  { keys: SHORTCUTS.copy, label: "copy command", priority: 1 },
+  { keys: SHORTCUTS.sendToTerminal, label: "send command to terminal", priority: 1 },
+];
 
 const noToken = () => {};
 const noCred = () => {};

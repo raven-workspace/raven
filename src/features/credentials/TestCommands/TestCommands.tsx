@@ -12,7 +12,10 @@ const NOTICE: Record<NonNullable<CommandSet["notice"]>, string> = {
 };
 
 /** What Send to terminal's ⌘↵ lists under the Shortcuts button while the commands are on screen (design spec §3.1). */
-const SEND_HINTS: Hint[] = [{ keys: SHORTCUTS.sendToTerminal, label: "send command to terminal", priority: 1 }];
+const SEND_HINTS: Hint[] = [
+  { keys: SHORTCUTS.copy, label: "copy command", priority: 1 },
+  { keys: SHORTCUTS.sendToTerminal, label: "send command to terminal", priority: 1 },
+];
 
 function CopyUsersButton({ text }: { text: string }) {
   const [copied, flash] = useFlash(1500);

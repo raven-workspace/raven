@@ -9,7 +9,7 @@ import { highlight as highlightText, rangesOf } from "./highlight";
 import { IconButton } from "./IconButton";
 import { escapeRegExp } from "../engines/regex";
 import { findPlaceholders } from "../engines/checklist/template";
-import { matches, SHORTCUTS } from "../lib/shortcuts";
+import { ariaKeys, matches, SHORTCUTS } from "../lib/shortcuts";
 
 export interface CommandBlockProps {
   text: string;
@@ -42,7 +42,7 @@ export interface CommandBlockProps {
   /** Squares the bottom corners so the command's output can join the box from below (a logged step). */
   attached?: boolean;
   /**
-   * Send to terminal (design spec §2.2): a button before Copy, and ⌘↵ while focus is in the block. The caller types the
+   * Send to terminal (design spec §2.2): a button before Copy, and ⌘↵ while focus is in the block (⌘C copies there). The caller types the
    * command into the terminal; without it the block has Copy alone. A click hands it the Send button, for a caller that
    * holds the send back to keep focus on; ⌘↵ hands it null, since focus is already in the block.
    */
@@ -82,7 +82,16 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
           ? { "data-audit-allow": "mid-token-wrap", "data-audit-reason": "Design spec §2.2: with Send to terminal's track, the command text wraps anywhere" }
           : {})}
         onKeyDown={onSend && ((e) => {
-          if (e.defaultPrevented || !matches(SHORTCUTS.sendToTerminal, e.nativeEvent)) return;
+          if (e.defaultPrevented) return;
+          // ⌘C copies the command, as its Copy button does (design spec §3.1), unless text is selected: that copies as
+          // it always does.
+          if (matches(SHORTCUTS.copy, e.nativeEvent) && !window.getSelection()?.toString()) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.currentTarget.querySelector<HTMLButtonElement>("[data-command-copy]")?.click();
+            return;
+          }
+          if (!matches(SHORTCUTS.sendToTerminal, e.nativeEvent)) return;
           e.preventDefault();
           e.stopPropagation();
           onSend(null);
@@ -133,6 +142,8 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
         <IconButton
           icon={copied ? Check : Copy}
           label={copyLabel ?? "Copy"}
+          // With Send to terminal the block takes keys of its own, ⌘C among them.
+          {...(onSend ? { shortcut: SHORTCUTS.copy, "aria-keyshortcuts": ariaKeys(SHORTCUTS.copy), "data-command-copy": true } : {})}
           {...(copyTabIndex !== undefined ? { tabIndex: copyTabIndex } : {})}
           onClick={(e) => {
             // A failed copy (a locked vault included) goes to the shared error path, never an unhandled rejection, and
