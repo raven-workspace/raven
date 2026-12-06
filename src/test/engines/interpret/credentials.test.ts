@@ -14,6 +14,20 @@ const ranOn = { ranOn: true } as const
 const view = (cs: FoundCredential[]) =>
   cs.map((c) => [c.username, c.domain, c.type, c.secret, c.scope, c.machine === true])
 
+describe('source lines (RAV-140)', () => {
+  it("a logonpasswords credential is read from its account's Username line and its secret's", () => {
+    const r = interpret({ command: '', output: logon })
+    const lines = logon.split('\n')
+    for (const c of r.credentials) {
+      const read = c.lines!.map((n) => lines[n]!)
+      expect(read[0]).toMatch(/\* Username\s*:/)
+      expect(read.at(-1)).toMatch(c.type === 'hash' ? /\* NTLM\s*:/ : /\* Password\s*:/)
+      expect(read.at(-1)).toContain(c.secret.length === 32 ? c.secret.slice(0, 8) : c.secret)
+    }
+    expect(r.credentials.length).toBeGreaterThan(0)
+  })
+})
+
 describe('secretsdump', () => {
   it('SAM gives local NTLM hashes on the target and skips machine accounts and the empty hash', () => {
     const r = interpret({ command: 'impacket-secretsdump -sam sam.save -system system.save -security security.save LOCAL', output: sam })
@@ -54,7 +68,7 @@ describe('secretsdump', () => {
     // Only the NT hash form; plain_password_hex is skipped.
     expect(acc).toEqual([{
       username: '$MACHINE.ACC', domain: null, type: 'hash', secret: '000c000c000c000c000c000c000c000c',
-      hashType: 'NTLM', scope: 'domain', host: ranOn, source: 'secretsdump', machine: true,
+      hashType: 'NTLM', scope: 'domain', host: ranOn, source: 'secretsdump', machine: true, lines: [19],
     }])
     const n = interpret({ command: '', output: ntds })
     expect(view(n.credentials.filter((c) => c.machine))).toEqual([
@@ -234,9 +248,9 @@ describe('cracked', () => {
   it('john --show and live lines give user+plaintext', () => {
     const show = interpret({ command: 'john --show config.hash', output: johnShow })
     expect(show.parsers).toEqual(['cracked'])
-    expect(show.cracks).toEqual([{ hash: '', plaintext: 'Winter2000!', username: 'archive.zip/web/app.conf' }])
+    expect(show.cracks).toEqual([{ hash: '', plaintext: 'Winter2000!', username: 'archive.zip/web/app.conf', lines: [0] }])
     const live = interpret({ command: 'john --wordlist=rockyou.txt config.hash', output: johnLive })
-    expect(live.cracks).toEqual([{ hash: '', plaintext: 'Winter2000!', username: 'archive.zip/web/app.conf' }])
+    expect(live.cracks).toEqual([{ hash: '', plaintext: 'Winter2000!', username: 'archive.zip/web/app.conf', lines: [5] }])
     // Loaded/Cost/status lines that end in ")" are never read as cracks
     const noisy = interpret({ command: 'john x', output: johnLive + '\n' + johnShow })
     expect(noisy.cracks).toHaveLength(1)
@@ -250,8 +264,8 @@ describe('cracked', () => {
       '2 password hashes cracked, 1 left',
     ].join('\n')
     expect(interpret({ command: 'john --show --format=NT h.txt', output: out }).cracks).toEqual([
-      { hash: '', plaintext: 'Pass:word1', username: 'zoe' },
-      { hash: '', plaintext: 'Winter2000!', username: 'omar' },
+      { hash: '', plaintext: 'Pass:word1', username: 'zoe', lines: [0] },
+      { hash: '', plaintext: 'Winter2000!', username: 'omar', lines: [1] },
     ])
   })
 
@@ -267,8 +281,8 @@ describe('cracked', () => {
   it('john --show keeps colons in a plain user:password line; a container file cuts at field 2', () => {
     const out = ['zoe:Pa:ss:2026', 'archive.zip/web/app.conf:Winter2000!:web/app.conf:archive.zip:loot/archive.zip', '', '2 password hashes cracked, 0 left'].join('\n')
     expect(interpret({ command: 'john --show h.txt', output: out }).cracks).toEqual([
-      { hash: '', plaintext: 'Pa:ss:2026', username: 'zoe' },
-      { hash: '', plaintext: 'Winter2000!', username: 'archive.zip/web/app.conf' },
+      { hash: '', plaintext: 'Pa:ss:2026', username: 'zoe', lines: [0] },
+      { hash: '', plaintext: 'Winter2000!', username: 'archive.zip/web/app.conf', lines: [1] },
     ])
   })
 
@@ -286,19 +300,19 @@ describe('cracked', () => {
       '6 password hashes cracked, 0 left',
     ].join('\n')
     expect(interpret({ command: 'john --show responder.txt', output: out }).cracks).toEqual([
-      { hash: '', plaintext: 'Password1', username: 'zoe' },
-      { hash: '', plaintext: 'Pa:ss1', username: 'noah' },
-      { hash: '', plaintext: 'Pa:ss2', username: 'sam' },
-      { hash: '', plaintext: 'Winter2000!', username: 'omar' },
-      { hash: '', plaintext: 'Summer2000!', username: 'CORP/stan' },
-      { hash: '', plaintext: 'pa:ss', username: 'user' },
+      { hash: '', plaintext: 'Password1', username: 'zoe', lines: [0] },
+      { hash: '', plaintext: 'Pa:ss1', username: 'noah', lines: [1] },
+      { hash: '', plaintext: 'Pa:ss2', username: 'sam', lines: [2] },
+      { hash: '', plaintext: 'Winter2000!', username: 'omar', lines: [3] },
+      { hash: '', plaintext: 'Summer2000!', username: 'CORP/stan', lines: [4] },
+      { hash: '', plaintext: 'pa:ss', username: 'user', lines: [5] },
     ])
   })
 
   it('john --show on an unshadowed passwd file takes field 2 only', () => {
     const out = 'zoe:Winter2000!:1000:1000:Zoe,,,:/home/zoe:/bin/bash\n\n1 password hash cracked, 0 left'
     expect(interpret({ command: 'john --show unshadowed.txt', output: out }).cracks).toEqual([
-      { hash: '', plaintext: 'Winter2000!', username: 'zoe' },
+      { hash: '', plaintext: 'Winter2000!', username: 'zoe', lines: [0] },
     ])
   })
 

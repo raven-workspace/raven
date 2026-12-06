@@ -64,6 +64,16 @@ export function promptShell(prompt: string): string | undefined {
 }
 
 /** A finished command as the command block a Log entry stores: its line, its output, and the shell its prompt names. */
+/**
+ * A captured command's output lines (`terminalBlock`'s, 0-based) as lines of what it printed, which the pane drew from
+ * its output start: `terminalBlock` drops the blank lines it began with (RAV-140).
+ */
+export function printedLines(printed: string, lines: readonly number[]): number[] {
+  const lead = /^(?:[ \t]*\n)+/.exec(printed.replace(/\r\n?/g, '\n'))?.[0] ?? '';
+  const dropped = lead.split('\n').length - 1;
+  return lines.map((l) => l + dropped);
+}
+
 export function terminalBlock(command: { prompt: string; command: string; output: string }): CommandBlock {
   const shell = promptShell(command.prompt);
   const output = command.output.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();

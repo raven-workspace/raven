@@ -12,7 +12,7 @@ export const lsassy: Parser = {
   parse: (i) => {
     const credentials: FoundCredential[] = []
     const seen = new Set<string>()
-    for (const line of i.output.split('\n')) {
+    for (const [at, line] of i.output.split('\n').entries()) {
       const m = LINE.exec(line)
       if (!m) continue
       const [, domain, username, rest] = m
@@ -23,7 +23,7 @@ export const lsassy: Parser = {
         const secret = f[2]
         let cred: FoundCredential | null = null
         // Whether DOMAIN is a real domain or the host's own name can't be told from this line, so scope is 'domain'.
-        const base = { username, domain, scope: 'domain' as const, host: null, source: 'lsassy', machine }
+        const base = { username, domain, scope: 'domain' as const, host: null, source: 'lsassy', machine, lines: [at] }
         if (f[1] === 'NT' && isUsableNt(secret)) {
           cred = { ...base, type: 'hash', secret: secret.toLowerCase(), hashType: 'NTLM' }
         } else if (f[1] === 'PWD' && secret && secret !== '(null)' && !machine && !isSystemLogon(username, domain)) {

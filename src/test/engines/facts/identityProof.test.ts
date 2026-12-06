@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { identityBlocksOf, isIdentityBlockFor, isIdentityEntryFor, parseIdentity, usableIdentity } from "../../../engines/facts";
+import { identityBlocksOf, identityLines, isIdentityBlockFor, isIdentityEntryFor, parseIdentity, usableIdentity } from "../../../engines/facts";
 import type { Host } from "../../../types/host";
 import type { LogEntry } from "../../../types/log";
 
@@ -95,5 +95,24 @@ describe("Kali shell blocks", () => {
   it("a cat'ed file with a literal `# whoami` line is read as a prompt: its following text becomes whoami output (current behaviour)", () => {
     const proof = "# cat notes.txt\n# whoami\nnot-a-user\n# cat /root/proof.txt\n44444444444444444444444444444444";
     expect(usernames(flag(proof, "Srv11"), SRV11)).toEqual(["not-a-user"]);
+  });
+});
+
+describe("identityLines (RAV-140)", () => {
+  it("is the lines naming the user, a privilege or a group: not a table's header or rule", () => {
+    const priv = [
+      "",
+      "PRIVILEGES INFORMATION",
+      "----------------------",
+      "",
+      "Privilege Name                Description                               State",
+      "============================= ========================================= ========",
+      "SeChangeNotifyPrivilege       Bypass traverse checking                  Enabled",
+      "SeImpersonatePrivilege        Impersonate a client after authentication Enabled",
+    ].join("\n");
+    const parsed = parseIdentity("whoami /priv", priv)!;
+    expect(identityLines(priv, parsed)).toEqual([6, 7]);
+    const id = "uid=1000(zoe) gid=1000(zoe) groups=1000(zoe),27(sudo)";
+    expect(identityLines(id, parseIdentity("id", id)!)).toEqual([0]);
   });
 });

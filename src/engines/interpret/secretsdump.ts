@@ -33,7 +33,8 @@ export const secretsdump: Parser = {
     let section: Section = 'other'
     let ntdsHashes = 0
     let hashes = 0
-    for (const line of i.output.split('\n')) {
+    for (const [at, line] of i.output.split('\n').entries()) {
+      const lines = [at]
       const h = HEADER.exec(line)
       if (h) { section = SECTIONS[h[1]]; continue }
       if (/^\[\*\] (Kerberos keys grabbed|Cleaning up)/.test(line) || line.startsWith('[-]')) { section = 'other'; continue }
@@ -43,20 +44,20 @@ export const secretsdump: Parser = {
         if (!m || !isUsableNt(m[3]) || /_history\d+$/.test(m[2])) continue
         const domain = m[1] && m[1] !== '.' ? m[1] : null
         const local = section === 'sam'
-        credentials.push(hash(m[2], domain, m[3].toLowerCase(), 'NTLM', local ? 'local' : 'domain', local ? { ranOn: true } : null))
+        credentials.push({ ...hash(m[2], domain, m[3].toLowerCase(), 'NTLM', local ? 'local' : 'domain', local ? { ranOn: true } : null), lines })
         hashes++
         if (!local) ntdsHashes++
       } else if (section === 'cached') {
         const m = DCC2_LINE.exec(line)
         if (!m) continue
-        credentials.push(hash(m[2], m[1] ?? null, m[3], 'DCC2', 'domain', null))
+        credentials.push({ ...hash(m[2], m[1] ?? null, m[3], 'DCC2', 'domain', null), lines })
         hashes++
       } else if (section === 'lsa') {
         const acc = MACHINE_ACC.exec(line)
         if (acc) {
           if (!isUsableNt(acc[1])) continue
           // The dumped host's own account. Its real name (<HOST>$) isn't known here; Task 9 renames it once the host is resolved.
-          credentials.push({ ...hash('$MACHINE.ACC', null, acc[1].toLowerCase(), 'NTLM', 'domain', { ranOn: true }), machine: true })
+          credentials.push({ ...hash('$MACHINE.ACC', null, acc[1].toLowerCase(), 'NTLM', 'domain', { ranOn: true }), machine: true, lines })
           hashes++
           continue
         }
@@ -68,7 +69,7 @@ export const secretsdump: Parser = {
         credentials.push({
           username: clear[2], domain: local ? null : clear[1], type: 'password', secret: clear[3], hashType: null,
           scope: local ? 'local' : 'domain', host: local ? { ranOn: true } : null, source: 'secretsdump',
-          machine: false,
+          machine: false, lines,
         })
       }
     }

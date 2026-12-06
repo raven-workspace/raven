@@ -25,14 +25,15 @@ export interface CaptureMarks {
 }
 
 /**
- * Marks the output rows of each command Capture filed from this pane's session (design spec §2.3, RAV-130): a 2px
- * accent bar beside each row, drawn as an xterm.js decoration, so its place and height come from xterm.js's own rows
- * and follow the buffer as it scrolls, trims and reflows.
+ * Marks the output lines each command Capture filed from this pane's session was filed from (design spec §2.3, RAV-130,
+ * RAV-140): a 2px accent bar beside each row of a line an interpreter filed something from (a service, a credential, a
+ * privesc vector), drawn as an xterm.js decoration, so its place and height come from xterm.js's own rows and follow
+ * the buffer as it scrolls, trims and reflows. The rest of the output, which went to the Log all the same, has none.
  *
  * Which rows comes from Rust alone: each finished command names where its signed `133;C` and `133;D` end in this
- * pane's output, and the pane notes where its cursor was at every OSC 133 it draws (`ShownBlocks`). Whether the
- * command was filed comes from the capture store, so a skipped command, or one filed with Capture off, has no mark.
- * Marks go on Undo or a vault lock, never because the store let an old event go.
+ * pane's output, and the pane notes where its cursor was at every OSC 133 it draws (`ShownBlocks`). Which of its lines
+ * comes from the capture store, as does whether it was filed, so a skipped command, one filed with Capture off, or
+ * one that filed nothing has no mark. Marks go on Undo or a vault lock, never because the store let an old event go.
  *
  * Only commands whose `133;D` the pane drew get marks: a redraw (the pane mounting again) carries no marks.
  */
@@ -54,13 +55,19 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
   };
   const letGo = (place: MarkerPlace) => place.marker.dispose();
 
-  const draw = (block: Block<MarkerPlace>): IDisposable[] => {
+  /** Marks the rows of the block's output lines `lines` (0-based, as Rust's text counts them: a soft-wrapped line is
+   *  one line, and each of its rows is marked). */
+  const draw = (block: Block<MarkerPlace>, lines: readonly number[]): IDisposable[] => {
     const rows = blockRows(block);
-    if (!rows) return [];
+    if (!rows || lines.length === 0) return [];
+    const wanted = new Set(lines);
     const buffer = term.buffer.active;
     const cursorLine = buffer.baseY + buffer.cursorY;
     const made: IDisposable[] = [];
+    let line = 0;
     for (let row = rows.first; row <= rows.last; row++) {
+      if (row > rows.first && !buffer.getLine(row)?.isWrapped) line++;
+      if (!wanted.has(line)) continue;
       const marker = term.registerMarker(row - cursorLine);
       made.push(marker);
       const decoration = term.registerDecoration({ marker, x: 0, width: 1 });
@@ -89,7 +96,7 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
     for (const [commandId, entry] of paired) {
       const event = events.find((e) => e.commandId === commandId);
       if (event?.outcome === "filed") {
-        if (!entry.drawn && normal) entry.drawn = draw(entry.block);
+        if (!entry.drawn && normal) entry.drawn = draw(entry.block, event.lines);
       } else if (event || wasUndone(notices, commandId)) {
         // Skipped, failed for good, or undone: it will never have marks. With no event, it is either waiting to be
         // filed or kept after the store let its event go.

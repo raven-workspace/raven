@@ -68,7 +68,7 @@ describe("an entry saved", () => {
   it("ticks the checklist, moves the board, stores and shows the summary", async () => {
     const { eng, web07 } = await seed();
     const entry = await filedEntry(eng.id, flagOn(web07));
-    const result = await change(eng.id, saved(entry, { filing: { summary: SUMMARY, ticks: [] } }));
+    const result = await change(eng.id, saved(entry, { filing: { summary: SUMMARY, ticks: [], lines: [] } }));
     expect(result).toEqual({ summary: SUMMARY });
     expect(await row(eng.id, web07.id, "h-orient-proof")).toMatchObject({ status: "done", auto: true, evidence: [{ entryId: entry.id, commandId: "flag" }] });
     expect(await column(eng.id, web07.id)).toBe("privilege-escalation");
@@ -97,9 +97,10 @@ describe("a partial save", () => {
     const { eng, dc01 } = await seed("exam-sim");
     vi.spyOn(fake, "checklistApplyEntryTicks").mockRejectedValue(new Error("disk full"));
     const entry = await filedEntry(eng.id, commandOn(dc01, PSEXEC));
-    const error = await change(eng.id, saved(entry, { filing: { summary: SUMMARY, ticks: [] } })).catch((e: unknown) => e);
+    const error = await change(eng.id, saved(entry, { filing: { summary: SUMMARY, ticks: [], lines: [4, 5] } })).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(EntryChangeError);
-    expect(error).toMatchObject({ message: CHECKLIST_FAILED, entryId: entry.id, summary: SUMMARY });
+    // The extraction stayed filed, so the lines it was read from go with the error, for the pane's marks.
+    expect(error).toMatchObject({ message: CHECKLIST_FAILED, entryId: entry.id, summary: SUMMARY, lines: [4, 5] });
     // The lock and the summary ran after the failed sync.
     expect(await lock(eng.id)).toBe(dc01.id);
     expect((await fake.extractionGet(entry.id))?.summary).toEqual(SUMMARY);
@@ -214,7 +215,7 @@ describe("an extraction undone", () => {
     const entry = await filedEntry(eng.id, commandOn(dc01, PSEXEC));
     const outputTick = { ownerId: web07.id, goalId: "h-orient-proof", parser: "flag" };
     vi.spyOn(fake, "engagementSetMsfHost").mockRejectedValueOnce(new Error("db busy"));
-    await change(eng.id, saved(entry, { filing: { summary: SUMMARY, ticks: [outputTick] } })).catch(() => undefined);
+    await change(eng.id, saved(entry, { filing: { summary: SUMMARY, ticks: [outputTick], lines: [] } })).catch(() => undefined);
     expect(await row(eng.id, web07.id, "h-orient-proof")).toMatchObject({ status: "done", evidence: [{ entryId: entry.id }] });
     expect(await lock(eng.id)).toBeNull();
 

@@ -16,7 +16,7 @@ describe('nxc results', () => {
       output: line('10.10.1.10', '+', '(Pwn3d!)').replace('Passw0rd1', '31d6cfe0d16ae931b73c59d7e0c089c0') })
     expect(i.parsers).toEqual(['nxc-results'])
     expect(i.attempts).toEqual([{ username: 'zoe', domain: null, secret: '31d6cfe0d16ae931b73c59d7e0c089c0',
-      secretKind: 'hash', host: { ip: '10.10.1.10' }, service: 'smb', result: 'admin', authMode: 'local' }])
+      secretKind: 'hash', host: { ip: '10.10.1.10' }, service: 'smb', result: 'admin', authMode: 'local', lines: [0] }])
     expect(i.ticks).toEqual([{ host: { ip: '10.10.1.10' }, goalId: 'h-vuln-spray', parser: 'nxc-results' }])
   })
 })

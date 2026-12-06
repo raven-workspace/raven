@@ -223,3 +223,15 @@ export function isIdentityBlockFor(entry: LogEntry, host: Host, block: Pick<Comm
   if (!ranOn) return true;
   return !isKaliLabel(ranOn) && ranOn.toLowerCase() === host.name.toLowerCase();
 }
+
+/**
+ * The lines of an identity command's output (0-based) that what was parsed from it is read from: the lines naming its
+ * user, a privilege or a group (RAV-140).
+ */
+export function identityLines(output: string, parsed: ParsedIdentity): number[] {
+  const names = [parsed.username ?? "", ...parsed.privileges, ...parsed.groups].map((n) => n.trim().toLowerCase()).filter((n) => n);
+  return output.split("\n").flatMap((line, at) => {
+    const l = line.toLowerCase();
+    return names.some((n) => l.includes(n)) ? [at] : [];
+  });
+}

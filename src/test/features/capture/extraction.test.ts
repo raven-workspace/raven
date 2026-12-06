@@ -93,6 +93,28 @@ const NO_TICKS: Ticked = { ticks: [], lines: [], dcNames: new Set() };
 const names = (hosts: Host[]) => (id: string | null | undefined) => hosts.find((h) => h.id === id)?.name ?? "";
 
 describe("what an output proves", () => {
+  it("the lines its proofs were read from, numbered in the entry's whole output; a dropped result has none (RAV-140)", async () => {
+    const kerbrute = [
+      "Version: v1.0.3",
+      "2026/01/01 00:00:01 >  [+] VALID USERNAME:\tzoe@corp.lan",
+      "2026/01/01 00:00:02 >  Done! Tested 3 usernames (1 valid)",
+    ].join("\n");
+    // An NTLM hash a crack line names, which no stored or dumped credential holds: nothing is filed from it.
+    const hashcat = `${"a".repeat(32)}:Winter2026!`;
+    const { proved } = await prove(
+      [
+        { command: "echo start", output: "one\ntwo" },
+        { command: "kerbrute userenum -d corp.lan --dc 10.10.1.5 users.txt", output: kerbrute },
+        { command: "hashcat -m 1000 h.txt --show", output: hashcat },
+      ],
+      ["hC"],
+    );
+    expect(proved!.proofs.usernames.map((u) => u.username)).toEqual(["zoe"]);
+    expect(proved!.proofs.cracks).toEqual([]);
+    // Block 2 starts on line 2 of the whole output, after block 1's two lines; its username is on its line 1.
+    expect(proved!.lines).toEqual([3]);
+  });
+
   it("an nxc spray: the valid pair is a credential to accept, the failed pairs with an unknown secret are tried pairs", async () => {
     const { proved } = await prove([{ command: SPRAY_CMD, output: SPRAY }], ["hC"]);
     const intake = proved!.proofs.intake!;
