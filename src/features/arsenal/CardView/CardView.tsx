@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import { examList } from "../../../engines/exam";
 import { categoryLabel } from "../../../engines/library/categories";
 import { useLibrary, useToolkit } from "../../../engines/library/store";
-import type { LibraryCommand } from "../../../engines/library/types";
+import type { CardMeta, LibraryCommand } from "../../../engines/library/types";
 import { isTypingTarget } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { reportError } from "../../../lib/lockSignal";
@@ -18,7 +18,7 @@ import type { SuggestContext } from "../../palette/suggest";
 import { shortHostName } from "../../../lib/hostName";
 import { WikiText } from "../WikiText/WikiText";
 import { FillBar } from "../FillBar/FillBar";
-import { autoFill, tokensOf } from "../fillTokens";
+import { autoFill, tokensOf, tokenUses } from "../fillTokens";
 import { RavenError } from "../../../types/errors";
 import "./CardView.scss";
 
@@ -37,7 +37,7 @@ const FILL_VALUES = '[aria-label="Fill values"]';
  * through the copy guard, and ⌘↵ sends it to the terminal where the block has Send to terminal (design spec §2.2).
  * `focusBlockId` scrolls to a block and outlines it until the next keypress.
  */
-export function CommandPane({ commands, also = [], engagementId, hostId, overrides, onOverrides, focusCred: focusCredChip, focusBlockId = null, contents = false, autoFocus = true, onOpenCard }: {
+export function CommandPane({ commands, also = [], engagementId, hostId, overrides, onOverrides, focusCred: focusCredChip, focusBlockId = null, contents = false, numbered = false, autoFocus = true, onOpenCard }: {
   commands: LibraryCommand[]; also?: LibraryCommand[]; engagementId: string; hostId: string | null;
   /** Chip edits, owned by the screen so they can be dropped when the host changes. */
   overrides: Record<string, string>; onOverrides: (next: Record<string, string>) => void;
@@ -45,6 +45,11 @@ export function CommandPane({ commands, also = [], engagementId, hostId, overrid
   focusBlockId?: string | null;
   /** Shows the sticky strip of block titles (a card, not one command). */
   contents?: boolean;
+  /**
+   * A card's layout (design spec §5.4): the fill fields in a panel, the commands numbered, "Also in Raven" over a rule
+   * (its wrapper is `#card-also`, for "On this card").
+   */
+  numbered?: boolean;
   /** Take focus on mount so j/k/c work at once (off where focus belongs to a list beside the pane). */
   autoFocus?: boolean;
   /** Opens a card a `[[link]]` in a note points at; without it, links show as plain text. */
@@ -67,6 +72,7 @@ export function CommandPane({ commands, also = [], engagementId, hostId, overrid
   const templates = [...main.shown, ...extra.shown].map((c) => c.template);
   const tokens = tokensOf(templates);
   const auto = autoFill(tokens, makeInput({}));
+  const uses = numbered ? tokenUses(main.shown.map((c) => c.template)) : {};
   const suggestCtx: SuggestContext = { engagement: d.engagement, hosts: d.hosts, services: d.services, credentials: d.credentials, host, toolkit };
 
   // The outline of the block the card opened at, until the next keypress.
@@ -239,7 +245,8 @@ export function CommandPane({ commands, also = [], engagementId, hostId, overrid
     el?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   };
 
-  const block = (c: LibraryCommand, msf: Set<string>) => (
+  /** `number`: the command's number on a card ("" in "Also in Raven"); undefined outside a card. */
+  const block = (c: LibraryCommand, msf: Set<string>, number?: string) => (
     <div
       key={c.id} id={`block-${c.id}`} data-block="" data-block-id={c.id} tabIndex={-1}
       // The ring stands 6px clear of the block as an outline: outlines take no room, so the block never widens its column,
@@ -248,6 +255,7 @@ export function CommandPane({ commands, also = [], engagementId, hostId, overrid
     >
       <CommandList
         commands={[fillLibraryCommand(c, input, msf.has(c.id))]} hostName={hostName} hideDcNote strongTitles
+        {...(number !== undefined ? { number } : {})}
         focusToken={(t) => {
           waitingBlock.current = c.id;
           focusToken(t);
@@ -257,12 +265,12 @@ export function CommandPane({ commands, also = [], engagementId, hostId, overrid
           focusCredChip?.();
         }}
       />
-      {c.why && <p className="command-pane__note"><WikiText text={c.why} onOpenCard={onOpenCard} /></p>}
+      {c.why && <p className={cx("command-pane__note", number !== undefined && "command-pane__note--numbered")}><WikiText text={c.why} onOpenCard={onOpenCard} /></p>}
     </div>
   );
 
   return (
-    <div ref={root} tabIndex={-1} onKeyDown={onKeyDown} className="command-pane">
+    <div ref={root} tabIndex={-1} onKeyDown={onKeyDown} className={cx("command-pane", numbered && "command-pane--card")}>
       {hasStrip && (
         // Even padding above and below: the labels and the scroll arrows share the strip's middle.
         <nav
@@ -288,40 +296,60 @@ export function CommandPane({ commands, also = [], engagementId, hostId, overrid
       )}
       <FillBar
         tokens={tokens} hasCred={cred !== null} auto={auto} overrides={overrides} onOverrides={onOverrides} suggest={suggestCtx}
-        os={host?.os === "linux" || host?.os === "windows" ? host.os : null}
+        os={host?.os === "linux" || host?.os === "windows" ? host.os : null} panel={numbered} uses={uses}
         fieldRef={(t, el) => (el ? fieldEls.current.set(t, el) : fieldEls.current.delete(t))}
       />
-      <div className="command-pane__blocks">{main.shown.map((c) => block(c, main.msfMarker))}</div>
+      <div className="command-pane__blocks">{main.shown.map((c, i) => block(c, main.msfMarker, numbered ? String(i + 1) : undefined))}</div>
       {main.shown.length === 0 && commands.length > 0 && <p className="command-pane__note">Nothing here is allowed in this exam.</p>}
       {extra.shown.length > 0 && (
-        <Disclosure label="Also in Raven" count={extra.shown.length} open={alsoOpen} onOpenChange={setAlsoOpen}>
-          <div className="command-pane__blocks command-pane__blocks--also">{extra.shown.map((c) => block(c, extra.msfMarker))}</div>
-        </Disclosure>
+        <div id={numbered ? CARD_ALSO_ID : undefined} className={cx(numbered && "command-pane__also")}>
+          <Disclosure label="Also in Raven" count={extra.shown.length} open={alsoOpen} onOpenChange={setAlsoOpen}>
+            <div className="command-pane__blocks command-pane__blocks--also">{extra.shown.map((c) => block(c, extra.msfMarker, numbered ? "" : undefined))}</div>
+          </Disclosure>
+        </div>
       )}
     </div>
   );
 }
 
-/** One Field-Manual card: title and where it sits, a strip of its blocks, then the blocks in vault order, filled for the host. */
-export function CardView({ cardId, engagementId, hostId, overrides, onOverrides, focusCred, focusBlockId = null, autoFocus = true, onOpenCard }: {
-  cardId: string; engagementId: string; hostId: string | null; overrides: Record<string, string>; onOverrides: (next: Record<string, string>) => void;
-  focusCred?: () => void;
-  /** The block to open at: scrolled into view and outlined until the next keypress. */
-  focusBlockId?: string | null;
-  autoFocus?: boolean;
-  onOpenCard?: (cardId: string) => void;
-}) {
+/** The wrapper of a card's "Also in Raven", which "On this card" lists last. */
+export const CARD_ALSO_ID = "card-also";
+
+/** A card's own commands and the "Also in Raven" ones (built-in commands for the same goals), before the exam rules. */
+export function useCardCommands(cardId: string): { card: CardMeta | undefined; commands: LibraryCommand[]; also: LibraryCommand[] } {
   const library = useLibrary();
   const card = library.cards.find((c) => c.id === cardId);
-  const [obsidianError, setObsidianError] = useState<string>();
   const commands = useMemo(() => library.commands.filter((c) => c.cardId === cardId), [cardId, library]);
   const also = useMemo(() => {
     const goals = new Set(commands.flatMap((c) => c.goals));
     const ids = new Set(commands.map((c) => c.id));
     return library.commands.filter((c) => (c.source === "raven" || c.source === "oscp-notes") && !ids.has(c.id) && c.goals.some((g) => goals.has(g)));
   }, [commands, library]);
+  return { card, commands, also };
+}
+
+const OS_NAME: Record<CardMeta["os"], string> = { linux: "Linux", windows: "Windows", any: "Any OS" };
+
+/**
+ * One Field-Manual card (design spec §5.4): its title with Open in Obsidian at the right, then category, OS and how many
+ * commands; the fill fields in a panel; the numbered commands in vault order, filled for the host; "Also in Raven".
+ * `contents`: the strip of block names at the top (the drawer's); the Arsenal tab lists them in "On this card" instead.
+ */
+export function CardView({ cardId, engagementId, hostId, overrides, onOverrides, focusCred, focusBlockId = null, autoFocus = true, contents = true, onOpenCard }: {
+  cardId: string; engagementId: string; hostId: string | null; overrides: Record<string, string>; onOverrides: (next: Record<string, string>) => void;
+  focusCred?: () => void;
+  /** The block to open at: scrolled into view and outlined until the next keypress. */
+  focusBlockId?: string | null;
+  autoFocus?: boolean;
+  contents?: boolean;
+  onOpenCard?: (cardId: string) => void;
+}) {
+  const { card, commands, also } = useCardCommands(cardId);
+  const { exam } = useFillBase(engagementId, hostId);
+  const [obsidianError, setObsidianError] = useState<string>();
 
   if (!card) return <p className="card-view__missing">That card is not in the library.</p>;
+  const shown = examList(commands, exam).shown.length;
   const openInObsidian = () => {
     setObsidianError(undefined);
     api.openObsidian(card.file).catch((e: unknown) => {
@@ -332,17 +360,23 @@ export function CardView({ cardId, engagementId, hostId, overrides, onOverrides,
   return (
     <article className="card-view" aria-label={card.title}>
       <header className="card-view__header">
-        <h2 className="card-view__title">{card.title}</h2>
-        <p className="card-view__where"><span>{categoryLabel(card.category)}</span><span>{card.os}</span></p>
+        <div className="card-view__heading">
+          <h2 className="card-view__title">{card.title}</h2>
+          <p className="card-view__where">
+            <span>{categoryLabel(card.category)}</span>
+            <span aria-hidden="true">·</span>
+            <span>{OS_NAME[card.os]}</span>
+            <span aria-hidden="true">·</span>
+            <span>{shown === 1 ? "1 command" : `${shown} commands`}</span>
+          </p>
+        </div>
+        <Button size="sm" onClick={openInObsidian}>Open in Obsidian</Button>
+        {obsidianError && <p role="alert" className="card-view__error">{obsidianError}</p>}
       </header>
       <CommandPane
         key={cardId} commands={commands} also={also} engagementId={engagementId} hostId={hostId} overrides={overrides} onOverrides={onOverrides}
-        focusCred={focusCred} focusBlockId={focusBlockId} autoFocus={autoFocus} onOpenCard={onOpenCard} contents
+        focusCred={focusCred} focusBlockId={focusBlockId} autoFocus={autoFocus} onOpenCard={onOpenCard} contents={contents} numbered
       />
-      <div className="card-view__actions">
-        <Button size="sm" onClick={openInObsidian}>Open in Obsidian</Button>
-        {obsidianError && <p role="alert" className="card-view__error">{obsidianError}</p>}
-      </div>
     </article>
   );
 }

@@ -22,3 +22,10 @@ export function autoFill(tokens: string[], input: FillInput): Record<string, { t
   }
   return out;
 }
+
+/** How many of the templates use each editable token (a field's "needed by n commands"). */
+export function tokenUses(templates: string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const template of templates) for (const t of tokensOf([template])) out[t] = (out[t] ?? 0) + 1;
+  return out;
+}

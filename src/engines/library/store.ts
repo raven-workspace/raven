@@ -34,12 +34,25 @@ export const useToolkit = (): ToolkitSnapshot => useStore((s) => s.toolkit);
 /** The library now, outside React (the checklist's tick context). */
 export const currentLibrary = (): LibrarySnapshot => useStore.getState().library;
 
+/** A library no import replaces: set only by the audit (`?library=synthetic`, src/audit/arsenalFixtures.ts). */
+let pinned = false;
+
+/**
+ * Audit seam: shows `library` in place of the built-ins and keeps it there, whatever an import later sets, so the
+ * audit's Arsenal screens show synthetic cards rather than the Field Manual's.
+ */
+export function pinLibrary(library: { commands: LibraryCommand[]; cards: CardMeta[] }): void {
+  pinned = true;
+  useStore.setState((s) => ({ library: { ...library, version: s.library.version + 1 } }));
+}
+
 /**
  * Replaces the imported layer. Imported commands replace built-ins with the same id; new ids are appended.
  * Always applied over the built-ins, so applying the same list twice gives the same library, and an empty layer gives
  * the built-ins: the one place the built-in fallback applies.
  */
 export function setImported(imported: { commands: LibraryCommand[]; cards: CardMeta[]; toolkit?: ToolkitEntry[] }): void {
+  if (pinned) return;
   const byId = new Map(imported.commands.map((c) => [c.id, c]));
   const builtinIds = new Set(BUILTIN_LIBRARY.map((c) => c.id));
   const commands = imported.commands.length === 0

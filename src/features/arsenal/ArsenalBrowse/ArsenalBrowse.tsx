@@ -1,17 +1,24 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { examList } from "../../../engines/exam";
 import { searchArsenal, type ArsenalHit } from "../../../engines/library/arsenalSearch";
 import { allCategories, categoryLabel, categoryOf } from "../../../engines/library/categories";
 import { useLibrary } from "../../../engines/library/store";
 import type { CardMeta } from "../../../engines/library/types";
+import { cx } from "../../../lib/cx";
+import { shortHostName } from "../../../lib/hostName";
 import { isDialogOpen, isTypingTarget, useEscapeBack, useKeydown } from "../../../lib/keys";
-import { Button, HintLine, Select, type Hint } from "../../../ui/index";
+import { WORKSPACE_SHELL } from "../../../lib/shell";
+import { Button, Disclosure, labelClass, usePageShortcuts, type Hint } from "../../../ui/index";
 import { useCredPickStore } from "../../checklist/credPick";
 import { useFillBase } from "../../commands/fillData";
+import { jumpBehavior, useOutlineSpy } from "../../manual/ManualOutline/ManualOutline";
 import { GENERATORS } from "../../palette/generators";
-import { browseList, OTHER_TOOLS, type BrowseSection } from "../browseList";
-import { CardView, CommandPane } from "../CardView/CardView";
+import { useReferenceBase } from "../../workspace/referenceBase";
+import { ArsenalTree, hitKey, type TreeCategory } from "../ArsenalTree/ArsenalTree";
+import { browseList } from "../browseList";
+import { CardOutline, type CardOutlineEntry } from "../CardOutline/CardOutline";
+import { CARD_ALSO_ID, CardView, CommandPane, useCardCommands } from "../CardView/CardView";
 import { CredChip, isCredPickKey } from "../CredChip/CredChip";
 import type { CredChipHandle } from "../CredChip/CredChip";
 import { HostChip, isHostPickKey } from "../HostChip/HostChip";
@@ -21,21 +28,19 @@ import type { ResultGroup, ResultRow } from "../ResultList/ResultList";
 import { SearchBar } from "../SearchBar/SearchBar";
 import { useArsenalStore } from "../useArsenalStore";
 import { useFillScope, useLastEngagementStore } from "../useFillScope";
-import { TabMarker } from "../../../ui/TabMarker";
-import { useReferenceBase } from "../../workspace/referenceBase";
 import "./ArsenalBrowse.scss";
 
 type Row = ResultRow & { hit: ArsenalHit };
 type Kind = "card" | "command" | "generator";
 type Pick = { kind: Kind; id: string };
 
-/** `withTool`: a command row shows its tool at the right (search results, and the "Other tools" block). */
-const hitRow = (hit: ArsenalHit, searching: boolean, withTool = searching): Row => ({
+/** A search hit: a command shows its tool at the right, a card or generator its kind. */
+const hitRow = (hit: ArsenalHit): Row => ({
   hit, id: `browse-${hit.type}-${hit.id}`, title: hit.title,
-  tag: withTool && hit.type === "command" ? hit.command.tool : searching ? hit.type : hit.type === "generator" ? "generator" : "",
-  mono: withTool && hit.type === "command",
-  // Pane 2 is narrow: the tool goes under the title instead of eating its width.
-  stack: withTool && hit.type === "command",
+  tag: hit.type === "command" ? hit.command.tool : hit.type,
+  mono: hit.type === "command",
+  // The rail is narrow: the tool goes under the title instead of eating its width.
+  stack: hit.type === "command",
 });
 const sameHit = (h: ArsenalHit, p: Pick | null): boolean => p !== null && h.type === p.kind && h.id === p.id;
 const hitCategory = (h: ArsenalHit, cards: CardMeta[]): string =>
@@ -43,39 +48,60 @@ const hitCategory = (h: ArsenalHit, cards: CardMeta[]): string =>
 const SEARCH_ID = "arsenal-search";
 const READING_ID = "arsenal-reading";
 
-/** `/arsenal`: categories | the category's list | the open item in full. Fills for the engagement and host you came from. */
+/** The Arsenal's keys, listed under the Shortcuts button (design spec §5.4: no hint line). */
+const hintsFor = (searching: boolean, engagement: boolean): Hint[] => [
+  { keys: "/", label: "search", priority: 1 },
+  { keys: "↑↓", label: "move", priority: 1 },
+  { keys: "→", label: "open", priority: 1 },
+  { keys: "←", label: "back", priority: 1 },
+  { keys: "↵", label: "copy command", priority: 1 },
+  ...(engagement && !WORKSPACE_SHELL ? [{ keys: "⌥H", label: "host", priority: 1 }] : []),
+  ...(engagement ? [{ keys: "⌥C", label: "credential", priority: 1 }] : []),
+  { keys: "Esc", label: searching ? "clear search" : "back", priority: 1 },
+];
+const HINTS = {
+  browse: hintsFor(false, false), search: hintsFor(true, false),
+  browseFill: hintsFor(false, true), searchFill: hintsFor(true, true),
+};
+
+/**
+ * The Arsenal (design spec §5.4), on the Manual's skeleton: the library rail (a search over the category tree, which a
+ * search turns into the hit list), the open item under the Fills row, and "On this card" (from 1100px of page; narrower,
+ * a disclosure at the top of the card). It opens on the card the opener asked for (at its command, when one was named),
+ * else where you stopped. Fills for Target in the workspace shell; on the old shell's full page, for the host picked here.
+ */
 export function ArsenalBrowse() {
   const lib = useLibrary();
   const [params] = useSearchParams();
   const [query, setQuery] = useState(() => params.get("q") ?? "");
-  const { engagementId, hostId } = useFillScope();
+  const { engagementId, hostId, pending: scopePending } = useFillScope();
   const setHostId = (id: string | null) => useLastEngagementStore.setState({ engagementId: engagementId || null, hostId: id });
   const { d, host, cred, credOwnerId, examReady, exam } = useFillBase(engagementId, hostId);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const hostRef = useRef<HostChipHandle>(null);
   const credRef = useRef<CredChipHandle>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const treeRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const readingRef = useRef<HTMLElement>(null);
-  const catsRef = useRef<HTMLDivElement>(null);
-  const selectRef = useRef<HTMLButtonElement>(null);
-  // A category picked by arrow keeps focus on its button once the list has re-rendered.
-  const focusAfter = useRef<string | null>(null);
-  useEffect(() => {
-    if (focusAfter.current === null) return;
-    catsRef.current?.querySelector<HTMLElement>(`button[data-category="${focusAfter.current}"]`)?.focus();
-    focusAfter.current = null;
-  });
+  const paneRef = useRef<HTMLElement>(null);
 
-  const [category, setCategory] = useState<string | null>(null);
   const [selected, setSelected] = useState<Pick | null>(() => {
     const { cardId, lastRead } = useArsenalStore.getState();
     return cardId ? { kind: "card", id: cardId } : lastRead;
   });
+  // The command the opener named (⌘K on a card's command): read once, as the tab mounts.
+  const [blockId, setBlockId] = useState(() => {
+    const { cardId, blockId: at } = useArsenalStore.getState();
+    if (at) useArsenalStore.setState({ blockId: null });
+    return cardId ? at : null;
+  });
+  /** The open category; undefined follows the item on screen. */
+  const [openCategory, setOpenCategory] = useState<string | null | undefined>(undefined);
 
+  const showsHostChip = !WORKSPACE_SHELL && !!engagementId;
   useKeydown((e) => {
     if (e.defaultPrevented || isDialogOpen()) return;
-    if (engagementId && isHostPickKey(e)) {
+    if (showsHostChip && isHostPickKey(e)) {
       e.preventDefault();
       hostRef.current?.open();
     } else if (engagementId && isCredPickKey(e)) {
@@ -99,11 +125,17 @@ export function ArsenalBrowse() {
       }),
     };
   }, [exam, lib]);
-  const lists = useMemo(() => {
-    const out = new Map<string, BrowseSection[]>();
+  const tree = useMemo<TreeCategory[]>(() => {
+    const out: TreeCategory[] = [];
     for (const c of allCategories(cards)) {
       const sections = browseList(c, library, cards, GENERATORS);
-      if (sections.length > 0) out.set(c, sections);
+      if (sections.length === 0) continue;
+      out.push({
+        id: c, label: categoryLabel(c),
+        items: sections.filter((s) => s.heading === null).flatMap((s) => s.rows),
+        // The card-less commands, every tool's, under one "Other tools" (each shows its tool).
+        other: sections.filter((s) => s.heading !== null).flatMap((s) => s.rows),
+      });
     }
     return out;
   }, [cards, library]);
@@ -113,38 +145,24 @@ export function ArsenalBrowse() {
   );
   const searching = query.trim() !== "";
 
-  const counts = new Map<string, number>([...lists].map(([c, s]) => [c, s.reduce((n, x) => n + x.rows.length, 0)]));
-  const visible = [...counts.keys()];
-  const hits = new Map(groups.map((g) => [g.category, g.hits.length]));
-
-  // Which category pane 2 lists: the one picked, else the open item's, else the first.
-  const selectedCategory = (() => {
-    if (!selected) return null;
-    if (selected.kind === "card") return cards.find((c) => c.id === selected.id)?.category ?? null;
-    if (selected.kind === "generator") return GENERATORS.find((g) => g.id === selected.id)?.category ?? null;
-    const c = library.find((x) => x.id === selected.id);
-    return c ? categoryOf(c, cards) : null;
-  })();
-  const current = [category, selectedCategory].find((c): c is string => c !== null && visible.includes(c)) ?? visible[0] ?? null;
-
-  const resultGroups: ResultGroup<Row>[] = searching
-    ? groups.map((g) => ({ key: g.category, label: g.label, rows: g.hits.map((h) => hitRow(h, true)) }))
-    : (lists.get(current ?? "") ?? []).map((s, i) => ({
-        key: s.heading ?? `top${i}`, ...(s.heading === null ? {} : { label: s.heading }), rows: s.rows.map((h) => hitRow(h, false, s.heading === OTHER_TOOLS)),
-      }));
+  const resultGroups: ResultGroup<Row>[] = groups.map((g) => ({ key: g.category, label: g.label, rows: g.hits.map(hitRow) }));
   const rows = resultGroups.flatMap((g) => g.rows);
   const found = rows.findIndex((r) => sameHit(r.hit, selected));
   const index = found >= 0 ? found : 0;
-  const open = rows[index]?.hit ?? null;
+  const leaves = tree.flatMap((c) => [...c.items, ...c.other]);
+  // What the card column shows: the hit picked (the first while searching), else the item picked, else the first.
+  const open = searching ? (rows[index]?.hit ?? null) : (leaves.find((h) => sameHit(h, selected)) ?? leaves[0] ?? null);
+  const treeOpen = openCategory === undefined ? (open && !searching ? hitCategory(open, lib.cards) : (tree[0]?.id ?? null)) : openCategory;
 
   const pick = (hit: ArsenalHit) => {
     const next = { kind: hit.type, id: hit.id };
     setSelected(next);
+    setBlockId(null);
     useArsenalStore.setState({ lastRead: next, ...(hit.type === "card" ? { cardId: hit.id } : {}) });
   };
   const clearSearch = () => {
-    // The category of what was open stays listed.
-    if (open) setCategory(hitCategory(open, lib.cards));
+    // The category of what was open stays open in the tree.
+    if (open) setOpenCategory(hitCategory(open, lib.cards));
     setQuery("");
   };
   // Esc clears a typed search first; registered before the leave-Esc, which then sees it handled.
@@ -155,18 +173,11 @@ export function ArsenalBrowse() {
   });
   // Back to wherever full screen was opened from, not always home.
   useEscapeBack();
-  const openCategory = (c: string, move: boolean) => {
-    setCategory(c);
-    setQuery("");
-    const first = lists.get(c)?.[0]?.rows[0];
-    if (first) pick(first);
-    if (move) listRef.current?.focus();
-  };
   const fromCard = (cardId: string) => {
     const card = cards.find((c) => c.id === cardId);
     if (!card) return;
     setQuery("");
-    setCategory(card.category);
+    setOpenCategory(card.category);
     pick({ type: "card", id: card.id, title: card.title, card });
   };
 
@@ -174,55 +185,33 @@ export function ArsenalBrowse() {
   const navigate = useNavigate();
   const refBase = useReferenceBase();
   const payloadsPath = (id: string) => `${refBase}/payloads?generator=${encodeURIComponent(id)}`;
+  const activate = (hit: ArsenalHit) => {
+    if (hit.type === "generator") return void navigate(payloadsPath(hit.id));
+    pick(hit);
+  };
   const focusReading = () => {
     if (open?.type === "generator") void navigate(payloadsPath(open.id));
-    else (readingRef.current?.querySelector<HTMLElement>("[data-block]") ?? readingRef.current)?.focus();
+    else (paneRef.current?.querySelector<HTMLElement>("[data-block]") ?? paneRef.current)?.focus();
   };
-  const wide = () => !catsRef.current || getComputedStyle(catsRef.current).display !== "none";
-  // While the Arsenal is narrow the categories are the Select above the list, so ← goes there.
-  const focusCategory = () => (wide() ? catsRef.current?.querySelector<HTMLElement>('button[tabindex="0"]') : selectRef.current)?.focus();
+  /** The rail's place: the hit list while searching, else the tree's row in the Tab order. */
+  const focusRail = () => (searching ? listRef.current : treeRef.current?.querySelector<HTMLElement>('[tabindex="0"]'))?.focus();
   const modified = (e: ReactKeyboardEvent) => e.metaKey || e.ctrlKey || e.altKey || e.nativeEvent.isComposing;
 
   const onSearchKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (modified(e)) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      listRef.current?.focus();
+      focusRail();
     } else if (e.key === "Enter" && open) {
       e.preventDefault();
       focusReading();
     }
   };
-  const onCategoryKey = (e: ReactKeyboardEvent<HTMLElement>) => {
-    if (modified(e)) return;
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      listRef.current?.focus();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End") {
-      e.preventDefault();
-      // From the focused tab (while searching it can differ from the open category).
-      const from = (e.target as HTMLElement).closest<HTMLElement>("[data-category]")?.dataset.category ?? current ?? "";
-      const at = visible.indexOf(from);
-      const to = e.key === "Home" ? 0 : e.key === "End" ? visible.length - 1 : at + (e.key === "ArrowDown" ? 1 : -1);
-      const next = visible[Math.max(0, Math.min(visible.length - 1, to))];
-      if (!next) return;
-      // While searching the arrows only move; Enter or a click picks (and ends the search).
-      if (searching) {
-        const buttons = [...(catsRef.current?.querySelectorAll<HTMLElement>("button") ?? [])];
-        buttons[visible.indexOf(next)]?.focus();
-      } else {
-        openCategory(next, false);
-        focusAfter.current = next;
-      }
-    }
-  };
   const onListKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (modified(e)) return;
-    if (e.key === "/" || e.key === "a" || e.key === "A") {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      searchRef.current?.focus();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
+      if (e.key === "ArrowUp" && index === 0) return void searchRef.current?.focus();
       const next = rows[Math.max(0, Math.min(rows.length - 1, index + (e.key === "ArrowDown" ? 1 : -1)))];
       if (next) pick(next.hit);
       requestAnimationFrame(() => listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }));
@@ -231,14 +220,29 @@ export function ArsenalBrowse() {
       focusReading();
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
-      focusCategory();
+      searchRef.current?.focus();
     }
   };
   const onReadingKey = (e: ReactKeyboardEvent<HTMLElement>) => {
     if (modified(e) || e.defaultPrevented || isTypingTarget(e.target) || e.key !== "ArrowLeft") return;
     e.preventDefault();
-    listRef.current?.focus();
+    focusRail();
   };
+
+  // "On this card": the card's commands the exam rules leave, then "Also in Raven" when it has any.
+  const cardId = open?.type === "card" ? open.id : "";
+  const { commands: cardCommands, also: cardAlso } = useCardCommands(cardId);
+  const outline = useMemo<CardOutlineEntry[]>(() => {
+    if (!cardId) return [];
+    const entries = examList(cardCommands, exam).shown.map((c, i) => ({ id: `block-${c.id}`, number: String(i + 1), title: c.title }));
+    return examList(cardAlso, exam).shown.length > 0 ? [...entries, { id: CARD_ALSO_ID, number: "", title: "Also in Raven" }] : entries;
+  }, [cardId, cardCommands, cardAlso, exam]);
+  const spy = useOutlineSpy(paneRef, cardId, outline.map((o) => o.id));
+  const pickEntry = (i: number) => {
+    const el = spy.jump(i, jumpBehavior());
+    (el?.matches("[data-block]") ? el : el?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+  };
+  const [outlineOpen, setOutlineOpen] = useState(false);
 
   const focusCred = () => credRef.current?.focus();
   const reading = (() => {
@@ -253,7 +257,22 @@ export function ArsenalBrowse() {
         </article>
       );
     }
-    if (open.type === "card") return <CardView key={open.id} cardId={open.id} {...common} />;
+    if (open.type === "card") {
+      return (
+        <>
+          {outline.length > 0 && (
+            <div className="arsenal-browse__inline-outline">
+              <Disclosure label="On this card" count={outline.length} open={outlineOpen} onOpenChange={setOutlineOpen}>
+                <nav aria-label="On this card" className="arsenal-browse__inline-outline-nav">
+                  <CardOutline entries={outline} current={spy.current} onPick={pickEntry} />
+                </nav>
+              </Disclosure>
+            </div>
+          )}
+          <CardView key={open.id} cardId={open.id} contents={false} focusBlockId={blockId} {...common} />
+        </>
+      );
+    }
     const c = open.command;
     const card = c.cardId ? cards.find((k) => k.id === c.cardId) : undefined;
     return (
@@ -272,93 +291,92 @@ export function ArsenalBrowse() {
     );
   })();
 
-  const hints: Hint[] = [
-    { keys: "↑↓", label: "move", priority: 2 },
-    { keys: "→", label: "read", priority: 1 },
-    { keys: "←", label: "categories", priority: 4 },
-    { keys: "/", label: "search", priority: 3 },
-    ...(engagementId ? [{ keys: "⌥H", label: "host", priority: 4 }, { keys: "⌥C", label: "credential", priority: 5 }] : []),
-    { keys: "Esc", label: query === "" ? "back" : "clear search", priority: 1 },
-  ];
+  usePageShortcuts("Arsenal", engagementId ? (searching ? HINTS.searchFill : HINTS.browseFill) : searching ? HINTS.search : HINTS.browse);
 
   return (
     <main aria-label="Arsenal" data-arsenal-browse="" data-hint-surface="" className="raven-page arsenal-browse">
-      <header className="arsenal-browse__header">
-        <SearchBar
-          label="Search the Arsenal" id={SEARCH_ID} inputRef={searchRef} placeholder="Search cards and commands" trailing={null}
-          value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onSearchKey}
-        />
-        <div className="arsenal-browse__scope">
-          {d.engagement && <span title={d.engagement.name} className="arsenal-browse__engagement">{d.engagement.name}</span>}
-          {engagementId ? (
-            <>
-              <HostChip
-                ref={hostRef} align="start" hosts={d.hosts} loadError={d.hostsError} value={host?.id ?? null} className="arsenal-browse__host"
-                onChange={(id) => {
-                  setHostId(id);
-                  setOverrides({});
+      <div className="arsenal-browse__body">
+        <nav aria-label="Library" className="arsenal-browse__rail">
+          <SearchBar
+            label="Search the Arsenal" id={SEARCH_ID} inputRef={searchRef} placeholder="Search cards and commands" trailing={null}
+            value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onSearchKey}
+          />
+          {searching ? (
+            <div className="arsenal-browse__results">
+              {examReady && rows.length === 0 && <p className="arsenal-browse__empty">Nothing matches</p>}
+              <ResultList
+                id="arsenal-results" label="Arsenal results" groups={resultGroups} selected={index}
+                onActivate={(r) => {
+                  activate(r.hit);
+                  listRef.current?.focus();
                 }}
+                listRef={listRef}
+                listProps={{ tabIndex: 0, onKeyDown: onListKey, "aria-activedescendant": rows[index]?.id }}
               />
+            </div>
+          ) : (
+            <ArsenalTree
+              treeRef={treeRef} categories={tree} open={treeOpen} onOpenChange={setOpenCategory}
+              selected={open ? hitKey(open) : null} onPick={pick} onActivate={activate} onRead={focusReading}
+            />
+          )}
+        </nav>
+        <div className="arsenal-browse__column">
+          {/* The Fills row: what the commands fill for; kept above the scroll so it never moves. */}
+          <div data-fills-row="" className="arsenal-browse__fills">
+            {WORKSPACE_SHELL ? (
+              // Target fills the card; change it in the chrome bar. Nothing here picks another host.
+              <>
+                <span className="arsenal-browse__fills-label">Fills for</span>
+                {host ? (
+                  <>
+                    <span title={host.name} className="arsenal-browse__host">{shortHostName(host.name)}</span>
+                    <span className="arsenal-browse__host-ip">{host.ip ?? ""}</span>
+                  </>
+                ) : (
+                  <span className="arsenal-browse__fills-label">No host</span>
+                )}
+              </>
+            ) : engagementId ? (
+              <>
+                <HostChip
+                  ref={hostRef} align="start" hosts={d.hosts} loadError={d.hostsError} value={host?.id ?? null} className="arsenal-browse__host-chip"
+                  onChange={(id) => {
+                    setHostId(id);
+                    setOverrides({});
+                  }}
+                />
+                <span className="arsenal-browse__host-ip">{host?.ip ?? ""}</span>
+              </>
+            ) : (
+              !scopePending && <span className="arsenal-browse__fills-label">No active engagement</span>
+            )}
+            {engagementId && (
               <CredChip
-                ref={credRef} credentials={d.credentials ?? []} attempts={d.attempts ?? []} hostId={host?.id ?? null} value={cred}
+                ref={credRef} align="start" credentials={d.credentials ?? []} attempts={d.attempts ?? []} hostId={host?.id ?? null} value={cred}
                 onPick={(id) => useCredPickStore.getState().set(credOwnerId, id)} className="arsenal-browse__cred"
               />
+            )}
+          </div>
+          <section
+            id={READING_ID} ref={paneRef} tabIndex={-1} aria-label="Reading" onKeyDown={onReadingKey}
+            className="arsenal-browse__pane"
+          >
+            {reading}
+          </section>
+        </div>
+        <aside aria-label="Outline" className="arsenal-browse__aside">
+          {outline.length > 0 && (
+            <>
+              {/* Sticky, so the label never scrolls away while the aside follows a long card. */}
+              <h2 data-outline-head="" className={cx(labelClass, "arsenal-browse__aside-head")}>On this card</h2>
+              <nav aria-label="On this card" className="arsenal-browse__aside-nav">
+                <CardOutline entries={outline} current={spy.current} onPick={pickEntry} follow />
+              </nav>
             </>
-          ) : (
-            <span>no active engagement</span>
           )}
-        </div>
-      </header>
-      <div className="arsenal-browse__body">
-        <nav aria-label="Categories" className="arsenal-browse__categories">
-          <div className="arsenal-browse__category-picker">
-            <Select
-              aria-label="Category" ref={selectRef} value={current ?? ""} onValueChange={(c) => openCategory(c, false)}
-              options={visible.map((c) => ({ value: c, label: `${categoryLabel(c)} (${searching ? (hits.get(c) ?? 0) : counts.get(c)})` }))}
-              className="arsenal-browse__category-select"
-            />
-          </div>
-          <div ref={catsRef} role="tablist" aria-label="Categories" aria-orientation="vertical" onKeyDown={onCategoryKey} className="arsenal-browse__tabs">
-            <TabMarker className="arsenal-browse__marker" />
-            {visible.map((c) => {
-              const n = searching ? (hits.get(c) ?? 0) : (counts.get(c) ?? 0);
-              const on = c === current;
-              return (
-                <button
-                  key={c} type="button" role="tab" data-category={c} data-dim={searching && n === 0 ? "true" : undefined}
-                  tabIndex={on ? 0 : -1} aria-selected={on} title={categoryLabel(c)} onClick={() => openCategory(c, true)}
-                  className="arsenal-browse__tab"
-                >
-                  <span className="arsenal-browse__tab-name">{categoryLabel(c)}</span>
-                  <span className="arsenal-browse__tab-count">{n}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-        <div className="arsenal-browse__results">
-          {examReady && rows.length === 0 && <p className="arsenal-browse__empty">Nothing matches</p>}
-          <ResultList
-            id="arsenal-results" label="Arsenal results" groups={resultGroups} selected={index}
-            onActivate={(r) => {
-              if (r.hit.type === "generator") return void navigate(payloadsPath(r.hit.id));
-              pick(r.hit);
-              listRef.current?.focus();
-            }}
-            listRef={listRef}
-            listProps={{ tabIndex: 0, onKeyDown: onListKey, "aria-activedescendant": rows[index]?.id }}
-          />
-        </div>
-        <section
-          id={READING_ID} ref={readingRef} tabIndex={-1} aria-label="Reading" onKeyDown={onReadingKey}
-          className="arsenal-browse__reading"
-        >
-          {reading}
-        </section>
+        </aside>
       </div>
-      <footer className="arsenal-browse__footer">
-        <HintLine hints={hints} ariaLabel="Arsenal shortcuts" />
-      </footer>
     </main>
   );
 }
