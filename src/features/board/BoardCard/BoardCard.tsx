@@ -65,14 +65,13 @@ export function BoardCard({ host, onShift, msf = false, findings = 0 }: BoardCar
         </span>
         {access && <Chip variant="accent" size="sm">{host.access}</Chip>}
       </span>
-      {host.ip && (
-        // One line wherever the window can be; in a lane narrower than the address it breaks only after a dot, never mid-octet.
-        <span className="board-card__ip">
-          {host.ip.split(".").map((part, i, all) => (
-            <Fragment key={i}>{part}{i < all.length - 1 && <>.<wbr /></>}</Fragment>
-          ))}
-        </span>
-      )}
+      {/* One line wherever the window can be; in a lane narrower than the address it breaks only after a dot, never
+          mid-octet. A host with no IP keeps the row, empty, so every card has the same shape. */}
+      <span className="board-card__ip">
+        {host.ip?.split(".").map((part, i, all) => (
+          <Fragment key={i}>{part}{i < all.length - 1 && <>.<wbr /></>}</Fragment>
+        ))}
+      </span>
       <span className="board-card__foot">
         {host.os ? (
           // OS is metadata, not state: the brand icon and its name as text (DESIGN.md Chips).

@@ -269,6 +269,10 @@ describe("board", () => {
     const mystery = within(column("Information gathering")).getByRole("link", { name: /mystery/ });
     expect(within(mystery).getByText("OS unknown")).toBeInTheDocument();
     expect(mystery.querySelector(".board-card__foot")).not.toBeNull();
+    // No IP either: the IP row is still there, empty, so the card keeps its three rows.
+    const rows = [...mystery.children];
+    expect(rows.map((r) => r.className)).toEqual(["board-card__head", "board-card__ip", "board-card__foot"]);
+    expect(rows[1]).toBeEmptyDOMElement();
   });
 
   it("the full name is the card name's title, never shortened to its first label", async () => {

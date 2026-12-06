@@ -59,7 +59,9 @@
     align-items: center;
   }
 
+  // Never collapses: an empty row (no IP) keeps the card's height.
   .board-card__ip {
+    min-height: var(--text-code--line-height);
     margin-top: 2px;
     @include type(code);
     color: var(--muted-2);
