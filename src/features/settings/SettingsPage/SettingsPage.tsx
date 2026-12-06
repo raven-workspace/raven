@@ -48,7 +48,7 @@ function NumberSetting({
   hint,
   unit,
   error,
-  className,
+  fill = false,
   onSave,
 }: {
   label: string;
@@ -59,13 +59,13 @@ function NumberSetting({
   /** Shown after the input; the field then takes the unit row's width, not a fixed one. */
   unit?: string;
   error?: string | undefined;
-  /** Replaces the fixed width a unitless field takes, for a field whose row sets its width. */
-  className?: string;
+  /** Fill the grid cell the row gives it, in place of the fixed width a unitless field takes. */
+  fill?: boolean;
   onSave: (n: number) => void;
 }) {
   const [text, setText] = useState(String(value));
   return (
-    <Field label={label} hint={hint} error={error} className={className ?? (unit ? undefined : "settings-page__number")}>
+    <Field label={label} hint={hint} error={error} className={unit || fill ? undefined : "settings-page__number"}>
       <UnitInput
         unit={unit}
         type="number"
@@ -440,7 +440,7 @@ export function SettingsPanels({ engagementId, onRestored }: { engagementId?: st
                 value={settings.data.backupRetention}
                 min={1}
                 max={200}
-                className="settings-page__keep-field"
+                fill
                 error={fieldError?.field === "backupRetention" ? fieldError.msg : undefined}
                 onSave={(n) => update.mutate({ backupRetention: n })}
               />
