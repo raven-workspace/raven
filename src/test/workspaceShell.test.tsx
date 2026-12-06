@@ -190,6 +190,40 @@ describe("workspace shell", () => {
     await userEvent.click(button);
     expect(within(screen.getByRole("listbox", { name: "Hosts" })).getByRole("option", { name: new RegExp(long.replace(/\./g, "\\.")) })).toBeVisible();
   });
+
+  it("the Target list keeps the short name whole, the rest of the FQDN after it, the full name as the tooltip (design §6.5)", async () => {
+    const long = "web-portal-dmz-frontend-01.dmz.acme.corp";
+    m.hostsList.mockResolvedValue([host("h1", "forge", "10.10.11.42"), host("h3", long, "10.10.20.15")]);
+    renderAt("/e/e1/h/h3");
+    await userEvent.click(await screen.findByRole("button", { name: "Target: web-portal-dmz-frontend-01" }));
+    const row = within(screen.getByRole("listbox", { name: "Hosts" })).getByRole("option", { name: /^web-portal/ });
+    expect(row).toHaveAttribute("title", long);
+    expect(row.querySelector(".chip-picker__short")).toHaveTextContent(/^web-portal-dmz-frontend-01$/);
+    expect(row.querySelector(".chip-picker__tail")).toHaveTextContent(/^\.dmz\.acme\.corp$/);
+    expect(row).toHaveTextContent("10.10.20.15");
+    // A single-label name has no tail.
+    const forge = within(screen.getByRole("listbox", { name: "Hosts" })).getByRole("option", { name: /^forge/ });
+    expect(forge.querySelector(".chip-picker__tail")).toBeNull();
+    expect(forge).toHaveAttribute("title", "forge");
+  });
+
+  it("the current Target keeps its check while the highlight moves (design §6.5)", async () => {
+    renderAt("/e/e1/h/h1");
+    await userEvent.click(await screen.findByRole("button", { name: "Target: forge" }));
+    const list = screen.getByRole("listbox", { name: "Hosts" });
+    const forge = within(list).getByRole("option", { name: /^forge/ });
+    expect(forge).toHaveAttribute("aria-selected", "true");
+    expect(forge).toHaveAttribute("aria-current", "true");
+    expect(forge.querySelector(".chip-picker__check svg")).not.toBeNull();
+    await userEvent.keyboard("{ArrowDown}");
+    const web01 = within(list).getByRole("option", { name: /^web01/ });
+    expect(web01).toHaveAttribute("aria-selected", "true");
+    expect(web01).not.toHaveAttribute("aria-current");
+    expect(web01.querySelector(".chip-picker__check svg")).toBeNull();
+    expect(forge).toHaveAttribute("aria-selected", "false");
+    expect(forge).toHaveAttribute("aria-current", "true");
+    expect(forge.querySelector(".chip-picker__check svg")).not.toBeNull();
+  });
 });
 
 describe("the rail (design §1.2)", () => {
