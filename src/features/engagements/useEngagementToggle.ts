@@ -4,7 +4,7 @@ import { reportError } from "../../lib/lockSignal";
 import { useEngagement } from "./queries";
 
 /**
- * One of the engagement's own on/off settings: Capture to engagement in the terminal panel's header (design spec §2.3,
+ * One of the engagement's own on/off settings: Session Capture in the terminal panel's header (design spec §2.3,
  * RAV-130), turned over by a click or ⌘⇧C, and Clear terminal history on lock in Settings › Security (§6.2, RAV-83),
  * by a click. Each press turns over what the control shows, which is what was last asked for until the vault has it,
  * and the calls go one at a time in that order, so quick presses each count. A failed call shows the stored setting

@@ -1,4 +1,4 @@
-import { ArrowsIn, ArrowsOut, Camera, CaretUp, Minus, Plus, Terminal, X } from "@phosphor-icons/react";
+import { ArrowsIn, ArrowsOut, Camera, CaretUp, Circle, Minus, Plus, Terminal, X } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useEffect,
@@ -46,7 +46,7 @@ const openTerminal = (engagementId: string) => useTerminalPanelStore.getState().
 /**
  * The panel's keys (design spec §3.1, §3.2), from anywhere in the engagement but a dialog. ^` from the page shows the
  * panel and focuses its pane; from the pane it hides the panel and gives focus back. ^⇧` opens a session pinned to the
- * Target, and ^⇧M maximizes the panel over the editor and restores it. ⌘⇧C turns Capture to engagement on and off,
+ * Target, and ^⇧M maximizes the panel over the editor and restores it. ⌘⇧C turns Session Capture on and off,
  * shown or hidden, ⌘⇧S screenshots the focused pane while the panel shows (from anywhere but the report editor), and
  * ⌘⇧W closes the split pane while there is one. All six reach Raven from inside a pane too: TerminalView lets ^`, ^⇧`
  * and ^⇧M through though they have no ⌘ (design spec §3.2, RAV-134), and ⌘⇧C, ⌘⇧S and ⌘⇧W as Raven's chords.
@@ -73,7 +73,7 @@ function usePanelKeys(
       e.preventDefault();
       if (!panel.shown) panel.show();
       panel.toggleMaximized();
-    } else if (matches(SHORTCUTS.captureToEngagement, e)) {
+    } else if (matches(SHORTCUTS.sessionCapture, e)) {
       e.preventDefault();
       toggleCapture();
     } else if (matches(SHORTCUTS.screenshotPane, e) && panel.shown) {
@@ -95,7 +95,7 @@ function usePanelKeys(
  * running in Rust, and the pane reattaches when it comes back.
  *
  * Shown with no session yet, it opens one pinned to the Target, as a terminal panel does. Showing focuses the pane;
- * hiding with focus inside gives focus back to what had it before the pane. Capture to engagement shows and changes the
+ * hiding with focus inside gives focus back to what had it before the pane. Session Capture shows and changes the
  * engagement's own setting; Clear terminal history on lock lives in Settings › Security (§6.2). Split pane shows another session beside the main pane (`SplitPane`); the pane that
  * last had focus is the store's `focused`, which ^` focuses and Screenshot and Send to terminal act on. Screenshot
  * (the Camera, or ⌘⇧S) saves that pane as a screenshot log entry on the Target host (`screenshotPane`).
@@ -310,13 +310,17 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
             />
           </div>
           <div className="terminal-panel__actions">
+            {/* Small, so it clears the 36px header; its key is in the tooltip, not on the button (design spec §2.3). */}
             <Toggle
               on={capture.on ?? false}
               onChange={toggleCapture}
               disabled={capture.on === null}
-              keys={SHORTCUTS.captureToEngagement}
+              size="sm"
+              shortcut={SHORTCUTS.sessionCapture}
+              label="Session Capture"
             >
-              Capture to engagement
+              <Circle size={12} weight={capture.on ? "fill" : "regular"} aria-hidden />
+              Session Capture
             </Toggle>
             <IconButton
               icon={Camera}

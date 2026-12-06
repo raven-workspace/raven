@@ -278,8 +278,8 @@ export const SHORTCUTS = {
   newTerminal: shortcut("⌃⇧`"),
   /** Maximizes the terminal panel over the editor, and restores it (design §3.1). Reaches Raven from a pane (RAV-134). */
   maximizeTerminal: shortcut("⌃⇧M"),
-  /** Turns Capture to engagement on and off (design §3.1, RAV-84). ⇧ already: Ctrl+Alt+C on Linux. */
-  captureToEngagement: shortcut("⌘⇧C"),
+  /** Turns Session Capture on and off (design §3.1, RAV-84, RAV-218). ⇧ already: Ctrl+Alt+C on Linux. */
+  sessionCapture: shortcut("⌘⇧C"),
   /** Closes the terminal panel's split pane (design §2.3, §3.1). ⇧ already: Ctrl+Alt+W on Linux. */
   closeSplitPane: shortcut("⌘⇧W"),
   /**
