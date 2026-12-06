@@ -64,6 +64,9 @@ describe("Capture", () => {
     expect((await fake.servicesList(forge.id)).map((s) => s.port).sort((a, b) => a - b)).toEqual([22, 80, 445]);
     expect(event).toMatchObject({ outcome: "filed", entryId: log[0]!.id, hostIds: [forge.id], sessionId: session.id, engagementId: eng.id, error: null });
     expect(event!.outcome === "filed" && event!.summary?.counts.join(" ")).toMatch(/3 services/);
+    // The pane marks the three port lines, as printed (after the blank line nmap began with), not the chatter around
+    // them (design spec §2.3, RAV-140): three services, three marks.
+    expect(event).toMatchObject({ lines: [4, 5, 6] });
     expect(filedAs(useCaptureStore.getState().events, event!.commandId)).toBe(log[0]!.id);
     // The terminal pane says what Capture filed (RAV-130), so no save summary toast pops up.
     expect(useSaveSummaryStore.getState().current).toBeNull();
@@ -74,7 +77,19 @@ describe("Capture", () => {
     const [event] = await run(session.id, { command: "nxc smb 192.0.2.0/24", output: "SMB 192.0.2.20 445 FORGE [*] Windows" });
     const log = await fake.logList(eng.id);
     expect(log.map((e) => e.hostIds)).toEqual([[]]);
-    expect(event).toMatchObject({ outcome: "filed", hostIds: [] });
+    // Filed, but nothing was filed from its output: no line gets a mark.
+    expect(event).toMatchObject({ outcome: "filed", hostIds: [], lines: [] });
+  });
+
+  it("reports the line a working pair was filed from, not the banner or a result on a host Raven doesn't have", async () => {
+    const { session } = await seed();
+    const spray = [
+      "SMB 192.0.2.20 445 FORGE [*] Windows Server 2019 (name:FORGE) (domain:corp.lan)",
+      "SMB 192.0.2.20 445 FORGE [+] corp.lan\\zoe:Winter2026! (Pwn3d!)",
+      "SMB 192.0.2.99 445 OTHER [-] corp.lan\\zoe:Winter2026! STATUS_LOGON_FAILURE",
+    ].join("\n");
+    const [nxc] = await run(session.id, { command: "nxc smb 192.0.2.0/24 -u zoe -p 'Winter2026!'", output: spray });
+    expect(nxc).toMatchObject({ outcome: "filed", lines: [1] });
   });
 
   it("skips cd, other housekeeping, empty lines and typos", async () => {

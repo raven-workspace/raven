@@ -141,6 +141,53 @@ function scanFor(output: string, target: HostRef, domain: string): CaptureDraft[
   return { hostId: target.id, ports: toScanPorts(result.ports, result.format), os: detectOsFromScan(result, output.trim())?.os ?? null };
 }
 
+/** Whether a line names `port`: nmap's port row, a gnmap host line, rustscan's `Open ip:port`, or an XML `<port>`. */
+function namesPort(line: string, port: number, protocol: string): boolean {
+  return (
+    new RegExp(`^\\s*${port}/${protocol}\\s+open`, 'i').test(line) ||
+    new RegExp(`(?:^|[\\s,])${port}/open(?:\\|filtered)?/${protocol}/`, 'i').test(line) ||
+    (protocol === 'tcp' && new RegExp(`\\bOpen\\s+\\S+:${port}\\b`).test(line)) ||
+    new RegExp(`<port\\s[^>]*protocol="${protocol}"[^>]*portid="${port}"`, 'i').test(line)
+  );
+}
+
+/**
+ * The lines of a scan's output (0-based) that the scan of `target` filed its services from (RAV-140): the lines naming
+ * one of `ports`. In a scan of several hosts only `target`'s section counts, and a scan whose hosts can't be told
+ * apart by section (Nmap XML, a gnmap line per host) counts only lines that name `target`'s IP or none.
+ */
+export function scanPortLines(
+  output: string,
+  ports: readonly Pick<ScanPort, 'port' | 'protocol'>[],
+  target: HostRef,
+  domain: string,
+): number[] {
+  const lines = output.split('\n');
+  let from = 0;
+  let to = lines.length;
+  const headers = lines.flatMap((l, at) => (REPORT_HEADER.test(l) ? [at] : []));
+  if (headers.length > 1) {
+    const i = headers.findIndex((at) => {
+      const m = lines[at]!.match(REPORT_HEADER)!;
+      return isTarget(m[2], [m[1], m[2]], target, domain);
+    });
+    if (i < 0) return [];
+    from = headers[i]!;
+    to = headers[i + 1] ?? lines.length;
+  }
+  // Several hosts' gnmap lines or XML <host>s: a gnmap line counts only for `target`'s IP, an XML port line never.
+  const several = (output.match(/<host[\s>]/g) ?? []).length > 1 || (output.match(/^Host:\s/gm) ?? []).length > 1;
+  const out: number[] = [];
+  for (let at = from; at < to; at++) {
+    const line = lines[at]!;
+    if (!ports.some((p) => namesPort(line, p.port, p.protocol))) continue;
+    if (several && /<port\s/.test(line)) continue;
+    if (several && /^Host:\s/.test(line) && /^Host:\s+(\S+)/.exec(line)?.[1] !== target.ip) continue;
+    out.push(at);
+  }
+  return out;
+}
+
 export function buildDraft(input: DraftInput): CaptureDraft {
   const { text, hosts, scope, domain, machines } = input;
   const kind = input.kind ?? detectKind(text, input.image !== null, input.library);

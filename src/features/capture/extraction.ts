@@ -1,5 +1,5 @@
 import { shellHost } from "../../engines/attribution";
-import { OPEN_STATES, type CaptureDraft } from "../../engines/capture";
+import { OPEN_STATES, scanPortLines, type CaptureDraft } from "../../engines/capture";
 import {
   AD_PLAYBOOKS,
   ENGAGEMENT_SETUP,
@@ -23,10 +23,11 @@ import {
   type CredentialIntakePlan,
   type PlannedAttempt,
 } from "../../engines/credentials";
-import { identityBlocksOf, isIdentityBlockFor, mergeIdentity, usableIdentity, vectorsFromIdentity, type IdentityFields } from "../../engines/facts";
+import { identityBlocksOf, identityLines, isIdentityBlockFor, mergeIdentity, usableIdentity, vectorsFromIdentity, type IdentityFields } from "../../engines/facts";
 import { interpret } from "../../engines/interpret";
 import { resolveInterpretation, type Placement, type ResolvedInterpretation } from "../../engines/interpret/resolve";
-import type { HostRef, Interpretation } from "../../engines/interpret/types";
+import { blockStarts, shiftLines } from "../../engines/interpret/lines";
+import type { HostRef, Interpretation, SourceLines } from "../../engines/interpret/types";
 import { ipInScope } from "../../engines/parse/scope";
 import { api } from "../../lib/api";
 import { shortHostName } from "../../lib/hostName";
@@ -57,6 +58,20 @@ function mapHosts(i: Interpretation, swap: (h: HostRef) => HostRef): Interpretat
   };
 }
 
+/** Every result's source lines moved down by `offset`: a block's lines, numbered in the entry's whole output. */
+function shiftAll(i: Interpretation, offset: number): Interpretation {
+  if (!offset) return i;
+  const one = <T extends { lines?: SourceLines }>(x: T): T => (x.lines ? { ...x, lines: shiftLines(x.lines, offset) } : x);
+  return {
+    ...i,
+    credentials: i.credentials.map(one),
+    attempts: i.attempts.map(one),
+    cracks: i.cracks.map(one),
+    usernames: i.usernames.map(one),
+    vectors: i.vectors.map(one),
+  };
+}
+
 /** The nxc IP changes (a known host answering on a new IP, matched by the name nxc printed), from the output alone. */
 function ipChangesOf(entry: LogEntry, hosts: Host[]): CredentialIntakePlan["ipChanges"] {
   if (entry.content.kind !== "command") return [];
@@ -84,9 +99,11 @@ export function interpretEntry(entry: LogEntry, hosts: Host[], domain = "", scop
   if (entry.content.kind !== "command") return out;
   const moved = new Map(ipChangesOf(entry, hosts).map((c) => [c.to, c.hostId]));
   const refs = hosts.map((h) => ({ id: h.id, name: h.name, ip: h.ip }));
-  for (const block of entry.content.blocks) {
+  const starts = blockStarts(entry.content.blocks);
+  for (const [b, block] of entry.content.blocks.entries()) {
     let found = interpret({ command: block.command ?? "", output: block.output ?? "" });
     if (found.parsers.length === 0) continue;
+    found = shiftAll(found, starts[b]!);
     const target = IMPACKET_TARGET.exec(block.command ?? "")?.[1];
     found = mapHosts(found, (h) => {
       if ("ranOn" in h && target) h = { ip: target };
@@ -125,18 +142,24 @@ export interface IdentityProved {
   groups: string[];
   /** Privesc vector titles the output points to. */
   vectors: string[];
+  /** The output lines it was read from (`SourceLines`); none for a flag's proof, which is no output of the entry's. */
+  lines: SourceLines;
 }
 
 /**
  * The identity the entry's whoami/id output proves for its host, merged by kind into the stored one (`whoami /priv`
- * changes only the privileges, and so on), with the privesc vectors it points to. Null when the entry holds no
- * identity output for one host.
+ * changes only the privileges, and so on), with the privesc vectors it points to and the output lines it was read
+ * from. Null when the entry holds no identity output for one host.
  */
 export async function identityOf(entry: LogEntry, hosts: Host[]): Promise<IdentityProved | null> {
   const host = hosts.find((h) => h.id === entry.hostIds[0]);
   if (!host) return null;
-  const parsedBlocks = identityBlocksOf(entry).flatMap((block) => {
+  const blocks = identityBlocksOf(entry);
+  const starts = entry.content.kind === "command" ? blockStarts(blocks) : null;
+  const lines: SourceLines = [];
+  const parsedBlocks = blocks.flatMap((block, b) => {
     const parsed = isIdentityBlockFor(entry, host, block) ? usableIdentity(block) : null;
+    if (parsed && starts) lines.push(...identityLines(block.output, parsed).map((l) => l + starts[b]!));
     return parsed ? [{ parsed, command: block.command }] : [];
   });
   if (parsedBlocks.length === 0) return null;
@@ -146,7 +169,9 @@ export async function identityOf(entry: LogEntry, hosts: Host[]): Promise<Identi
     merged = mergeIdentity(merged, parsed, command);
     for (const title of vectorsFromIdentity(parsed)) if (!vectors.includes(title)) vectors.push(title);
   }
-  return { hostId: host.id, username: merged?.username ?? "unknown", privileges: merged?.privileges ?? [], groups: merged?.groups ?? [], vectors };
+  return {
+    hostId: host.id, username: merged?.username ?? "unknown", privileges: merged?.privileges ?? [], groups: merged?.groups ?? [], vectors, lines,
+  };
 }
 
 /** What saveCapture read before the output: the hosts as saved, the scans, and the identity. */
@@ -157,6 +182,8 @@ export interface SaveContext {
   createdHostIds: string[];
   scans: NonNullable<CaptureDraft["scan"]>[];
   identity: IdentityProved | null;
+  /** The engagement's domain, which names a scan's host by its FQDN. */
+  domain?: string;
 }
 
 /** The proofs of one saved entry, and what the summary needs of how they were read. */
@@ -165,6 +192,8 @@ export interface Proved {
   plan: CredentialIntakePlan | null;
   /** Where a result is, once filed: its host, or for an IP the host the store found or made for it. */
   hostOf: (p: Placement, filed: Filed) => string | null;
+  /** The output lines the proofs were read from (`SourceLines`), in order: what the terminal pane marks (RAV-140). */
+  lines: SourceLines;
 }
 
 const newHostKey = (ip: string) => `new-host:${ip}`;
@@ -278,11 +307,22 @@ export async function proveEntry(engagementId: string, entry: LogEntry, r: Place
     return h?.name || h?.ip || "";
   };
 
+  // The output lines each proof below is read from.
+  const lines = new Set<number>();
+  const from = (xs: SourceLines | undefined) => xs?.forEach((l) => lines.add(l));
+  const output = blocks.map((b) => b.output).join("\n");
+
   // Closed and filtered ports are not services.
-  for (const s of save.scans) proofs.scans.push({ hostId: s.hostId, ports: s.ports.filter((p) => OPEN_STATES.has(p.state.toLowerCase())), os: s.os });
+  for (const s of save.scans) {
+    const ports = s.ports.filter((p) => OPEN_STATES.has(p.state.toLowerCase()));
+    proofs.scans.push({ hostId: s.hostId, ports, os: s.os });
+    const h = hosts.find((x) => x.id === s.hostId);
+    if (h) from(scanPortLines(output, ports, { id: h.id, name: h.name, ip: h.ip }, save.domain ?? ""));
+  }
   if (save.identity) {
     const { hostId, username, privileges, groups } = save.identity;
     proofs.identity = { hostId, username, privileges, groups };
+    from(save.identity.lines);
   }
 
   // Dumped and pasted credentials.
@@ -300,6 +340,7 @@ export async function proveEntry(engagementId: string, entry: LogEntry, r: Place
       type: c.type, username, domain: c.domain, secret: c.secret, hashType: c.hashType, scope: c.scope,
       localHostId: c.scope === "local" ? hostId : null, sourceHostId: hostId, source: c.source,
     });
+    from(c.lines);
   }
 
   const needsStore = blocks.length > 0 || r.cracks.length > 0;
@@ -334,23 +375,31 @@ export async function proveEntry(engagementId: string, entry: LogEntry, r: Place
       credentialIds: match.flatMap(({ ref }) => (typeof ref === "string" ? [ref] : [])),
       proofCredentials: match.flatMap(({ ref }) => (typeof ref === "number" ? [ref] : [])),
     });
+    from(k.lines);
   }
 
   // Usernames. The store returns the one it lists already when this is the same username: proved again.
-  for (const u of r.usernames) proofs.usernames.push({ username: u.username, domain: u.domain, sourceHostId: placed(u), source: u.source });
+  for (const u of r.usernames) {
+    proofs.usernames.push({ username: u.username, domain: u.domain, sourceHostId: placed(u), source: u.source });
+    from(u.lines);
+  }
 
   // nxc results and roast hashes, planned against the hosts as they will be (new IPs included).
   const plan = blocks.length ? planCredentialIntake({ blocks, engagement: { id: engagementId }, hosts, credentials: stored, usernames: storedUsers }) : null;
   if (plan) {
     proofs.intake = intakeProof(plan);
     proofs.triedPairs = triedPairsOf(plan);
+    from(plan.lines);
   }
 
   // Privesc vectors: the identity's and the output's.
   if (save.identity) for (const title of save.identity.vectors) proofs.vectors.push({ hostId: save.identity.hostId, title });
   for (const v of r.vectors) {
     const hostId = placed(v);
-    if (hostId) proofs.vectors.push({ hostId, title: v.title });
+    if (hostId) {
+      proofs.vectors.push({ hostId, title: v.title });
+      from(v.lines);
+    }
   }
 
   const parsed = r.parsers.length > 0 || plan !== null || save.scans.length > 0 || save.identity !== null;
@@ -358,7 +407,7 @@ export async function proveEntry(engagementId: string, entry: LogEntry, r: Place
     const id = placed(p);
     return id === null ? null : (filed.hostIds[id] ?? id);
   };
-  return parsed ? { proofs, plan, hostOf } : null;
+  return parsed ? { proofs, plan, hostOf, lines: [...lines].sort((a, b) => a - b) } : null;
 }
 
 const GOALS = new Map<string, ChecklistGoal>(

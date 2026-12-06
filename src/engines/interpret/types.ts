@@ -1,3 +1,10 @@
+/**
+ * Where in the output a result was read (RAV-140): 0-based line numbers. A parser numbers the lines of the output it
+ * was given; `interpretEntry` renumbers them in the entry's whole output, its blocks' outputs joined by newlines. The
+ * terminal pane marks the lines of a captured command that something was filed from.
+ */
+export type SourceLines = number[]
+
 export type HostRef = { ip: string } | { hostId: string } | { ranOn: true }; // ranOn = the entry's tagged/target host
 
 export interface FoundCredential {
@@ -10,6 +17,8 @@ export interface FoundCredential {
   host: HostRef | null
   source: string
   machine?: boolean
+  /** The output lines it was read from (`SourceLines`). */
+  lines?: SourceLines
 }
 
 export interface FoundAttempt {
@@ -21,6 +30,8 @@ export interface FoundAttempt {
   service: string
   result: 'admin' | 'valid' | 'failed' | 'errored'
   authMode: 'domain' | 'local'
+  /** The output lines it was read from (`SourceLines`). */
+  lines?: SourceLines
 }
 
 export interface FoundCrack {
@@ -29,6 +40,8 @@ export interface FoundCrack {
   username?: string
   /** john's `--format` (lowercased), set when the entry is placed: narrows a `user:password` line to one hash type. */
   format?: string
+  /** The output lines it was read from (`SourceLines`). */
+  lines?: SourceLines
 }
 
 export interface FoundUsername {
@@ -36,11 +49,15 @@ export interface FoundUsername {
   domain: string | null
   host: HostRef | null
   source: string
+  /** The output lines it was read from (`SourceLines`). */
+  lines?: SourceLines
 }
 
 export interface FoundVector {
   host: HostRef
   title: string
+  /** The output lines it was read from (`SourceLines`). */
+  lines?: SourceLines
 }
 
 export interface FoundTick {

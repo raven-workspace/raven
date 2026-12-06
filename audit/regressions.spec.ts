@@ -1802,6 +1802,26 @@ test("workspace terminal: a tab's close button shows on the selected tab and on 
   await expect(close(tabs.first())).toBeVisible();
 });
 
+// The captured-line mark goes only beside the lines Capture filed a fact from (design §2.3, RAV-140): the audit's
+// `nmap` prints its banner, the report line, the PORT header, a filtered port and two open ones, and the footer; only
+// the two open ports become services, so two rows are marked, one under the other.
+test("workspace terminal: a filed nmap marks only its open port lines", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/e/e-lab/h/h-web?workspace");
+  await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press("Control+Backquote");
+  await page.locator(".terminal-view .xterm").waitFor();
+  await page.keyboard.type("nmap -sC -sV -p- 10.10.20.15");
+  await page.keyboard.press("Enter");
+  await page.locator(".notice-toast").waitFor();
+  const marks = page.locator(".terminal-view__mark");
+  await expect(marks).toHaveCount(2);
+  const [first, second] = [(await marks.nth(0).boundingBox())!, (await marks.nth(1).boundingBox())!].sort((a, b) => a.y - b.y);
+  // A mark's element is its row (the bar is drawn inside it), so the next row's starts one row's height lower.
+  expect(Math.round(second!.y - first!.y), "the two port lines are adjacent rows").toBe(Math.round(first!.height));
+});
+
 // The capture notice is a toast above the status bar's Bell (design §2.3, §1.5 cell 10; RAV-217): showing it and
 // dismissing it leave the screen and the session's rows as they were. Read with the real CSS.
 test("workspace terminal: the capture toast never resizes the session", async ({ page }) => {

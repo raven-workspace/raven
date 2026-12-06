@@ -1,5 +1,6 @@
 import { vectorsFromIdentity } from '../facts'
-import { capVectors, sudoVectors, suidVectors } from './privescLinux'
+import { joinLines } from './lines'
+import { capFound, sudoFound, suidFound, uniqTitled, type Titled } from './privescLinux'
 import { hasRedOnYellow, normalize } from './text'
 import type { FoundVector, HostRef, Parser } from './types'
 
@@ -26,73 +27,88 @@ function kindOf(command: string, output: string): Kind | null {
   return /[A-Z]:\\|\bHKLM\b|\bHKCU\b/.test(output) ? 'win' : 'lin'
 }
 
+/** A line of the output and its number there. */
+type Numbered = [at: number, line: string]
+
 /** Lines of the section whose header satisfies `isStart`, up to the next header (or box). */
-function section(lines: string[], isStart: (l: string) => boolean, isHeader: (l: string) => boolean): string[] {
-  const out: string[] = []
+function section(lines: string[], isStart: (l: string) => boolean, isHeader: (l: string) => boolean): Numbered[] {
+  const out: Numbered[] = []
   let inside = false
-  for (const l of lines) {
+  for (const [at, l] of lines.entries()) {
     if (isHeader(l)) {
       inside = isStart(l)
       continue
     }
-    if (inside) out.push(l)
+    if (inside) out.push([at, l])
   }
   return out
 }
 
-const uniq = (xs: string[]): string[] => [...new Set(xs)]
+/** What `read` finds in some lines of the output, its line numbers those of the output. */
+function readLines(lines: Numbered[], read: (text: string) => Titled[]): Titled[] {
+  return read(lines.map(([, l]) => l).join('\n')).map((t) => ({ ...t, lines: t.lines.map((n) => lines[n]![0]) }))
+}
 
 // `ls -l` line from linPEAS's SUID section: perms, links, owner, group, size, date..., path, optional " ---> note".
 // The owner-execute slot (4th character) is s/S for SUID.
 const SUID_LINE = /^-[r-][w-][sS]\S*\s.*?\s(\/\S+)(?:\s+--->.*|\s+\(.*\))?$/
 
-function linuxVectors(text: string): string[] {
+function linuxVectors(text: string): Titled[] {
   const lines = text.split('\n')
   const isHeader = (l: string) => LIN_HEADER.test(l) || LIN_BOX.test(l)
   const titleIs = (re: RegExp) => (l: string) => re.test(LIN_HEADER.exec(l)?.[1] ?? '')
   const sect = (re: RegExp) => section(lines, titleIs(re), isHeader)
 
-  const suidPaths = sect(/^SUID\b/)
-    .map((l) => SUID_LINE.exec(l.trim())?.[1])
-    .filter((p): p is string => !!p && !p.startsWith('/snap/')) // snap mounts carry copies that are not the host's binaries
-  return uniq([
-    ...suidVectors(suidPaths.join('\n')),
-    ...sudoVectors(sect(/^Checking 'sudo -l'/).join('\n')),
-    ...capVectors(sect(/^(?:Capabilities|Users with capabilities)\b/).join('\n')),
+  const suidPaths = sect(/^SUID\b/).flatMap(([at, l]): Numbered[] => {
+    const path = SUID_LINE.exec(l.trim())?.[1]
+    // snap mounts carry copies that are not the host's binaries
+    return path && !path.startsWith('/snap/') ? [[at, path]] : []
+  })
+  return uniqTitled([
+    ...readLines(suidPaths, suidFound),
+    ...readLines(sect(/^Checking 'sudo -l'/), sudoFound),
+    ...readLines(sect(/^(?:Capabilities|Users with capabilities)\b/), capFound),
   ])
 }
 
 const WIN_PRIVS = ['SeImpersonatePrivilege', 'SeAssignPrimaryTokenPrivilege', 'SeBackupPrivilege', 'SeDebugPrivilege']
 
-function windowsVectors(text: string): string[] {
+function windowsVectors(text: string): Titled[] {
   const lines = text.split('\n')
   const isHeader = (l: string) => WIN_HEADER.test(l)
   const tokenLines = section(lines, (l) => /Current Token privileges/.test(l), isHeader)
-  const privileges = tokenLines.map((l) => /^\s*(Se\w+Privilege):/.exec(l)?.[1]).filter((p): p is string => !!p)
-  const titles = vectorsFromIdentity({ privileges, groups: [] }).filter((t) =>
-    WIN_PRIVS.some((p) => t === `${p} abuse`))
-
-  if (/AlwaysInstallElevated set to 1 in HKLM/.test(text) && /AlwaysInstallElevated set to 1 in HKCU/.test(text)) {
-    titles.push('AlwaysInstallElevated set')
+  const privileges = tokenLines.flatMap(([at, l]) => {
+    const p = /^\s*(Se\w+Privilege):/.exec(l)?.[1]
+    return p ? [{ p, at }] : []
+  })
+  const found: Titled[] = []
+  for (const { p, at } of privileges) {
+    for (const title of vectorsFromIdentity({ privileges: [p], groups: [] })) {
+      if (WIN_PRIVS.some((w) => title === `${w} abuse`)) found.push({ title, lines: [at] })
+    }
   }
+
+  const elevated = (hive: string) => lines.flatMap((l, at) => (l.includes(`AlwaysInstallElevated set to 1 in ${hive}`) ? [at] : []))
+  const [hklm, hkcu] = [elevated('HKLM'), elevated('HKCU')]
+  if (hklm.length && hkcu.length) found.push({ title: 'AlwaysInstallElevated set', lines: joinLines(hklm, hkcu) ?? [] })
   // "Name(Company - Display)[C:\Program Files\x\svc.exe] - Auto - Running - No quotes and Space detected"
-  for (const l of lines) {
+  for (const [at, l] of lines.entries()) {
     if (!/ - No quotes and Space detected\s*$/.test(l)) continue
     const name = /^\s*([^(\s][^(]*)\(/.exec(l)?.[1]
-    if (name) titles.push(`Unquoted service path ${name.trim()}`)
+    if (name) found.push({ title: `Unquoted service path ${name.trim()}`, lines: [at] })
   }
-  return uniq(titles)
+  return uniqTitled(found)
 }
 
 /** Every line printed red-on-yellow (PEAS's "95% a PE vector"), colour stripped and cut to 80 characters. */
-function redOnYellowVectors(raw: string): string[] {
-  const titles: string[] = []
-  for (const line of raw.split('\n')) {
+function redOnYellowVectors(raw: string): Titled[] {
+  const found: Titled[] = []
+  for (const [at, line] of raw.split('\n').entries()) {
     if (!hasRedOnYellow(line)) continue
     const text = normalize(line).trim()
-    if (text) titles.push(`PEAS: ${text.slice(0, 80)}`)
+    if (text) found.push({ title: `PEAS: ${text.slice(0, 80)}`, lines: [at] })
   }
-  return uniq(titles)
+  return uniqTitled(found)
 }
 
 export const peas: Parser = {
@@ -102,8 +118,7 @@ export const peas: Parser = {
     const kind = kindOf(i.command, i.output) as Kind
     const raw = i.raw ?? i.output
     const plain = kind === 'lin' ? linuxVectors(i.output) : windowsVectors(i.output)
-    const titles = uniq([...plain, ...redOnYellowVectors(raw)])
-    const vectors: FoundVector[] = titles.map((title) => ({ host: RAN_ON, title }))
+    const vectors: FoundVector[] = uniqTitled([...plain, ...redOnYellowVectors(raw)]).map(({ title, lines }) => ({ host: RAN_ON, title, lines }))
     return { ...empty, vectors, ticks: [{ host: RAN_ON, goalId: kind === 'lin' ? 'h-pe-lin-auto' : 'h-pe-win-auto', parser: 'peas' }] }
   },
 }

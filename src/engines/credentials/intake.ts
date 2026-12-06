@@ -4,6 +4,7 @@ import type { Engagement } from "../../types/engagement";
 import type { Host } from "../../types/host";
 import { credKey, usernameKey } from "./keys";
 import { ATTEMPT_RESULT_RANK, LOCAL_ONLY_SERVICES, isNtShape, isOwnerless, ntHalf } from "./matrix";
+import { blockStarts } from "../interpret/lines";
 import { parseNxcAuthResults, parseRoastHashes, type NxcAuthResult } from "./nxc";
 import type { CredAuthMode, SprayService } from "./types";
 
@@ -60,6 +61,11 @@ export interface CredentialIntakePlan {
   /** [-] lines whose secret matches no credential (each pair is also a failed-only newCredentials entry). */
   unrecorded: number;
   summary: { admin: number; valid: number; failed: number; errored: number };
+  /**
+   * The output lines the plan's records come from (0-based, in the blocks' outputs joined by newlines, RAV-140): the
+   * result lines of known hosts, and the roast hash lines. A result on a host Raven doesn't have records nothing.
+   */
+  lines?: number[];
 }
 
 /**
@@ -194,6 +200,9 @@ export function planCredentialIntake(input: {
   };
   let unrecorded = 0;
   let sawAuth = false;
+  const lines = new Set<number>();
+  // Where each block's output starts in the blocks' outputs joined by newlines.
+  const starts = blockStarts(blocks);
 
   /** R6: strongest result wins (admin > valid > failed > errored); equal strength keeps the later line. */
   const merge = <T extends { result: PlannedAttemptBase['result'] }>(m: Map<string, T>, key: string, a: T) => {
@@ -228,7 +237,7 @@ export function planCredentialIntake(input: {
   const pendingKey = (input: PlannedCredential, authMode: CredAuthMode, hostId: string) =>
     credKey(asCredential(input)) + (authMode === 'local' ? `|local:${hostId}` : '');
 
-  for (const block of blocks) {
+  for (const [b, block] of blocks.entries()) {
     const results: NxcAuthResult[] = parseNxcAuthResults(block.output, knownSecretsOf(block.command));
     if (results.length) sawAuth = true;
 
@@ -244,6 +253,7 @@ export function planCredentialIntake(input: {
         if (!unknownHosts.includes(r.ip)) unknownHosts.push(r.ip);
         continue;
       }
+      lines.add(starts[b]! + r.index);
       const authMode = nxcAuthMode(block.command, r.protocol);
       const domain = authMode === 'local' ? undefined : r.domain;
       const base = {
@@ -351,8 +361,9 @@ export function planCredentialIntake(input: {
   // Roast hashes, one per account and kind as printed. Whether one is stored already is the store's call.
   const seenHashes = new Set<string>();
   const newHashes: PlannedCredential[] = [];
-  for (const block of blocks) {
+  for (const [b, block] of blocks.entries()) {
     for (const h of parseRoastHashes(block.output)) {
+      lines.add(starts[b]! + h.index);
       const hashInput: PlannedCredential = {
         type: 'hash', username: h.username, secret: h.hash,
         ...(h.domain ? { domain: h.domain } : {}),
@@ -378,5 +389,6 @@ export function planCredentialIntake(input: {
     ipChanges,
     unrecorded,
     summary,
+    lines: [...lines].sort((a, b) => a - b),
   };
 }

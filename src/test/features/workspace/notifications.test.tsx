@@ -32,20 +32,20 @@ function record(commandId: number, outcome: "filed" | "skipped" = "filed", lines
   const base = { commandId, sessionId: "s1", engagementId: "e1" };
   const event: CaptureEvent =
     outcome === "filed"
-      ? { ...base, outcome, entryId: `l${commandId}`, hostIds: ["h1"], summary: { wins: [], counts: lines, ticks: [] }, error: null }
+      ? { ...base, outcome, entryId: `l${commandId}`, hostIds: ["h1"], summary: { wins: [], counts: lines, ticks: [] }, lines: [], error: null }
       : { ...base, outcome: "skipped", reason: "housekeeping" };
   act(() => useCaptureStore.getState().record(event));
 }
 
 const capture = (commandId: number): NoticeBody => ({
   kind: "capture",
-  event: { commandId, sessionId: "s1", engagementId: "e1", outcome: "filed", entryId: `l${commandId}`, hostIds: [], summary: null, error: null },
+  event: { commandId, sessionId: "s1", engagementId: "e1", outcome: "filed", entryId: `l${commandId}`, hostIds: [], summary: null, lines: [], error: null },
 });
 
 /** Capture filed command `commandId`'s flag with its pane's screenshot; `missing` is the IP the shot doesn't show. */
 function recordProof(commandId: number, missing: string | null, flagKind: "local" | "proof" = "proof") {
   const event: CaptureEvent = {
-    commandId, sessionId: "s1", engagementId: "e1", outcome: "filed", entryId: `l${commandId}`, hostIds: ["h1"], summary: null, error: null,
+    commandId, sessionId: "s1", engagementId: "e1", outcome: "filed", entryId: `l${commandId}`, hostIds: ["h1"], summary: null, lines: [], error: null,
     proof: { flagKind, ip: "10.10.11.42", missing },
   };
   act(() => useCaptureStore.getState().record(event));

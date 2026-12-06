@@ -25,6 +25,8 @@ import { CHECKLIST_FAILED, ChecklistSyncError, syncChecklist, type SyncChange } 
 export interface Filing {
   summary: ExtractionSummary;
   ticks: OutputTick[];
+  /** The output lines what was filed was read from (`SourceLines`): what the terminal pane marks (RAV-140). */
+  lines: number[];
 }
 
 /** A step that failed, with its message when it comes first and its sentence when it follows another. */
@@ -79,7 +81,9 @@ export class EntryChangeError extends RavenError {
   readonly summary: ExtractionSummary | null;
   /** A capture save's interpreters didn't finish: what its output proves isn't filed, and running them again can. */
   readonly unfinished: boolean;
-  constructor(entryId: string, failures: StepFailure[], summary: ExtractionSummary | null, unfinished = false) {
+  /** The output lines the extraction a capture save stored was read from; none when none was stored. */
+  readonly lines: number[];
+  constructor(entryId: string, failures: StepFailure[], summary: ExtractionSummary | null, unfinished = false, lines: number[] = []) {
     const [first, ...rest] = failures;
     super(RavenError.from(first!.reason).code, rest.reduce((acc, f) => `${acc}${acc.endsWith(".") ? "" : "."} ${f.also}`, first!.message));
     this.name = "EntryChangeError";
@@ -88,6 +92,7 @@ export class EntryChangeError extends RavenError {
     this.reasons = failures.map((f) => f.reason);
     this.summary = summary;
     this.unfinished = unfinished;
+    this.lines = lines;
   }
 }
 
@@ -115,7 +120,7 @@ export async function entryChanged({ qc, engagementId, change }: EntryChangeArgs
   if (failures.length === 0) return { summary };
   // A `locked` rejection must reach the vault gate, as query and mutation errors do.
   for (const f of failures) reportError(f.reason);
-  throw new EntryChangeError(entryId, failures, summary, change.change === "saved" && change.unfinished === true);
+  throw new EntryChangeError(entryId, failures, summary, change.change === "saved" && change.unfinished === true, filing?.lines ?? []);
 }
 
 /** Runs one step, recording its failure. */

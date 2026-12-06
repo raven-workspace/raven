@@ -12,6 +12,8 @@ export interface NxcAuthResult {
   result: AttemptResult;
   detail?: string;
   line: string;
+  /** Which line of the text it is, from 0. */
+  index: number;
 }
 
 const LINE_RE = /^\s*(SMB|WINRM|RDP|SSH|MSSQL|LDAPS?|FTP|WMI|VNC|NFS)\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\d+)\s+(\S+)\s+\[([+-])\]\s+(.*)$/;
@@ -61,7 +63,7 @@ function splitPrincipal(principal: string): { domain?: string; username: string 
 export function parseNxcAuthResults(text: string, knownSecrets: string[] = []): NxcAuthResult[] {
   const secrets = knownSecrets.filter(s => s).sort((a, b) => b.length - a.length);
   const out: NxcAuthResult[] = [];
-  for (const raw of text.split(/\r?\n/)) {
+  for (const [index, raw] of text.split(/\r?\n/).entries()) {
     const m = LINE_RE.exec(raw);
     if (!m) continue;
     const [, proto, ip, port, hostLabel, mark, body] = m;
@@ -105,21 +107,31 @@ export function parseNxcAuthResults(text: string, knownSecrets: string[] = []): 
       username: who.username, secret, result,
       ...(detail ? { detail } : {}),
       line: raw.trim(),
+      index,
     });
   }
   return out;
 }
 
-export function parseRoastHashes(text: string): { kind: 'krb5tgs' | 'krb5asrep'; username: string; domain?: string; hash: string }[] {
-  const out: { kind: 'krb5tgs' | 'krb5asrep'; username: string; domain?: string; hash: string }[] = [];
-  for (const line of text.split(/\r?\n/)) {
+/** A Kerberoast or AS-REP roast hash in the text, and which line of it (from 0) it is on. */
+export interface RoastHash {
+  kind: 'krb5tgs' | 'krb5asrep';
+  username: string;
+  domain?: string;
+  hash: string;
+  index: number;
+}
+
+export function parseRoastHashes(text: string): RoastHash[] {
+  const out: RoastHash[] = [];
+  for (const [index, line] of text.split(/\r?\n/).entries()) {
     const tgs = /\$krb5tgs\$\d+\$\*([^$*]+)\$([^$*]+)\$[^\s]*/.exec(line);
     if (tgs) {
-      out.push({ kind: 'krb5tgs', username: tgs[1], domain: tgs[2], hash: tgs[0] });
+      out.push({ kind: 'krb5tgs', username: tgs[1], domain: tgs[2], hash: tgs[0], index });
       continue;
     }
     const as = /\$krb5asrep\$(?:\d+\$)?([^@:$\s]+)(?:@([^:\s]+))?:\S+/.exec(line);
-    if (as) out.push({ kind: 'krb5asrep', username: as[1], ...(as[2] ? { domain: as[2] } : {}), hash: as[0] });
+    if (as) out.push({ kind: 'krb5asrep', username: as[1], ...(as[2] ? { domain: as[2] } : {}), hash: as[0], index });
   }
   return out;
 }

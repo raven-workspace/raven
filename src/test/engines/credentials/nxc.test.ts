@@ -90,8 +90,8 @@ describe('parseRoastHashes', () => {
     const asrep = '$krb5asrep$23$dina@ZONE2.TEST:aabbcc$ddeeff';
     const out = parseRoastHashes(`LDAP  10.10.60.97  389  DC01  ${tgs}\nLDAP        10.10.60.97  389    DC01             ${asrep}\nnoise`);
     expect(out).toEqual([
-      { kind: 'krb5tgs', username: 'sqlsvc', domain: 'ZONE2.TEST', hash: tgs },
-      { kind: 'krb5asrep', username: 'dina', domain: 'ZONE2.TEST', hash: asrep },
+      { kind: 'krb5tgs', username: 'sqlsvc', domain: 'ZONE2.TEST', hash: tgs, index: 0 },
+      { kind: 'krb5asrep', username: 'dina', domain: 'ZONE2.TEST', hash: asrep, index: 1 },
     ]);
   });
   it('C1: a known secret only matches at a word boundary (a shorter one never steals a longer password)', () => {
