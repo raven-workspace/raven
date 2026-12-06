@@ -952,6 +952,17 @@ export const WORKSPACE_SCREENS: Screen[] = [
   { id: "workspace-notes-tab", path: workspace(`${E}/notes/${AUDIT_IDS.webHost}`), ready: "role=region[name=/^Notes: /]", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-arsenal-tab", path: workspace(`${E}/arsenal`), ready: "role=main[name='Arsenal']", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-manual-tab", path: workspace(`${E}${MANUAL_LONG}`), ready: `${NOTE_PANE} article[aria-label='Zz Status Codes'] table`, widths: [1100, 1440], setup: chromeReady },
+  {
+    // The Manual tab as on the Manual artboard (design spec §5.3): M from a host page opens it with that host as Target,
+    // so the Fills row reads "Fills for" the host and its IP, and a tool note's commands fill for it.
+    id: "workspace-manual-target", path: workspace(H), ready: `${NOTE_PANE} article[aria-label='Zz Scanner']`, widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("m");
+      await page.getByRole("navigation", { name: "Manual notes" }).getByRole("button", { name: "Zz Scanner" }).click();
+    },
+  },
   { id: "workspace-payloads-tab", path: workspace(`${E}/payloads`), ready: "role=main[name='Payloads']", widths: [1100, 1440], setup: chromeReady },
   // The Payloads tab's three columns (design spec §5.5), one per artboard: Shell at a PowerShell prompt (Payloads),
   // SQL injection on the PostgreSQL host (Payloads-SQL), Transfer with no parts column (Payloads-Transfer) and msfvenom

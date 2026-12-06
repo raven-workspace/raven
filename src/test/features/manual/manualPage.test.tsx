@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +17,7 @@ import { usePaletteStore } from "../../../features/palette/usePaletteStore";
 import { usePayloadsStore } from "../../../features/payloads/usePayloadsStore";
 import { logCommand } from "../../../features/capture/logCommand";
 import { api } from "../../../lib/api";
+import { usePageShortcutsStore } from "../../../ui/pageShortcuts";
 import { makeQueryClient } from "../../../lib/queryClient";
 import type { Engagement } from "../../../types/engagement";
 import { RavenError } from "../../../types/errors";
@@ -91,6 +92,9 @@ const rail = () => within(screen.getByRole("navigation", { name: "Manual notes" 
 const press = (key: string, init: KeyboardEventInit = {}) => fireEvent.keyDown(document.body, { key, ...init });
 const user0 = () => userEvent.setup();
 const openNote = (title: string) => screen.findByRole("article", { name: title });
+/** The Manual's keys as the title bar's Shortcuts list shows them, as "keys label" (a shortcut's keys as written). */
+const shortcuts = () =>
+  (usePageShortcutsStore.getState().page?.hints ?? []).map((h) => `${typeof h.keys === "string" ? h.keys : "mac" in h.keys ? h.keys.mac : ""} ${h.label}`);
 
 /** Where Bb Basics' headings sit down the note, in px: jsdom lays nothing out, so [ ] and the bar read these. */
 const HEADING_AT: Record<string, number> = { alpha: 100, beta: 300, "beta-two": 500, "table-1": 700 };
@@ -398,11 +402,13 @@ describe("Manual: leaving, sections and place", () => {
     expect(stored.state).toEqual({ place: { noteId: BASICS.id, scrollTop: 80 } });
   });
 
-  it("the hint line lists the page's keys", async () => {
+  it("no hint line: the page's keys are listed under the title bar's Shortcuts button (design spec §5.3)", async () => {
     mount(["/manual"]);
     await openNote("Bb Basics");
-    const hints = screen.getByRole("group", { name: "Manual shortcuts" });
-    for (const label of ["filter", "previous note", "back"]) expect(within(hints).getByText(label)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Manual shortcuts" })).toBeNull();
+    expect(screen.getByRole("main", { name: "Manual" })).not.toHaveAttribute("data-hint-surface");
+    expect(usePageShortcutsStore.getState().page?.title).toBe("Manual");
+    for (const label of ["/ filter", "[ ] section", "M focus the note", "Esc back"]) expect(shortcuts()).toContain(label);
   });
 });
 
@@ -915,31 +921,26 @@ describe("Manual: title bar and focus", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "Core Concept" })).toHaveFocus());
   });
 
-  it("the hint line lists ⌘↵ copy and log with a host", async () => {
+  it("the Shortcuts list names ⌘↵ copy and log with a host", async () => {
     withEngagement();
     useLastEngagementStore.setState({ engagementId: "e1", hostId: "h1" });
     mount(["/manual"]);
     await openNote("Bb Basics");
     await user0().click(rail().getByRole("button", { name: "Aa Tool" }));
     await openNote("Aa Tool");
-    const hints = within(screen.getByRole("group", { name: "Manual shortcuts" }));
-    expect(await hints.findByText("copy and log")).toBeInTheDocument();
-    expect(hints.queryByText("log (no host)")).toBeNull();
+    await waitFor(() => expect(shortcuts()).toContain("⌘↵ copy and log"));
+    expect(shortcuts()).not.toContain("⌘↵ log (no host)");
   });
 
-  it("with no engagement the ⌘↵ hint says there is no host to log to", async () => {
+  it("with no engagement the Shortcuts list says ⌘↵ has no host to log to", async () => {
     mount(["/manual"]);
     await openNote("Bb Basics");
-    await user0().click(rail().getByRole("button", { name: "Aa Tool" }));
-    await openNote("Aa Tool");
-    const hints = within(screen.getByRole("group", { name: "Manual shortcuts" }));
-    expect(hints.getByText("log (no host)")).toBeInTheDocument();
-    expect(hints.queryByText("copy and log")).toBeNull();
+    expect(shortcuts()).toContain("⌘↵ log (no host)");
+    expect(shortcuts()).not.toContain("⌘↵ copy and log");
   });
 });
 
 const CARDY = parseNote("03-Tools/Cc Card.md", "# Cc Card\nSee [[Some-Card]].\n")!;
-const INLINEY = parseNote("03-Tools/Dd Inline.md", "# Dd Inline\nRun `zzscan -t {TARGET_IP}` now.\n")!;
 
 describe("Manual: focus follows intent, one Tab stop, hints", () => {
   it("filter Enter opens the first match and focuses the note", async () => {
@@ -1056,56 +1057,19 @@ describe("Manual: focus follows intent, one Tab stop, hints", () => {
     expect(screen.getByText("No previous note")).not.toHaveClass("manual-page__status--ok");
   });
 
-  it("the hint line keeps five; [ ] and ⌥H stay, / and ⌘[ wait in the ? list", async () => {
-    const user = userEvent.setup();
-    mount([`/manual/${TOOL.id}`]);
-    await openNote("Aa Tool");
-    const line = within(screen.getByRole("group", { name: "Manual shortcuts" }));
-    for (const label of ["copy command", "log (no host)", "section", "host", "back"]) expect(line.getByText(label)).toBeInTheDocument();
-    expect(line.queryByText("filter")).toBeNull();
-    expect(line.queryByText("previous note")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "All shortcuts" }));
-    const list = within((await screen.findByText("focus the note")).closest("[role=dialog]") as HTMLElement);
-    expect(list.getByText("filter")).toBeInTheDocument();
-    expect(list.getByText("previous note")).toBeInTheDocument();
-  });
-
-  it("a note with no commands drops the copy hints; / and ⌘[ take their slots", async () => {
-    mount(["/manual"]);
+  it("the Shortcuts list adds ⌥↓ ⌥↑ and Esc clears the search while a match bar shows", async () => {
+    mount([`/manual/${BASICS.id}?q=text`]);
     await openNote("Bb Basics");
-    const hints = within(screen.getByRole("group", { name: "Manual shortcuts" }));
-    for (const label of ["section", "host", "filter", "previous note", "back"]) expect(hints.getByText(label)).toBeInTheDocument();
-    expect(hints.queryByText("copy command")).toBeNull();
-    expect(hints.queryByText(/copy and log|log \(no host\)/)).toBeNull();
+    await waitFor(() => expect(shortcuts()).toContain("⌥↓ ⌥↑ next / previous match"));
+    expect(shortcuts()).toContain("Esc clear search");
+    expect(shortcuts()).not.toContain("Esc back");
   });
 
-  it("a note with a code block or an inline command keeps the copy hints", async () => {
-    mount([`/manual/${TOOL.id}`]);
-    await openNote("Aa Tool");
-    let hints = within(screen.getByRole("group", { name: "Manual shortcuts" }));
-    expect(hints.getByText("copy command")).toBeInTheDocument();
-    cleanup();
-    m.fieldManualLoad.mockResolvedValue(snapshot([...NOTES, INLINEY]));
-    mount([`/manual/${INLINEY.id}`]);
-    await openNote("Dd Inline");
-    hints = within(screen.getByRole("group", { name: "Manual shortcuts" }));
-    expect(hints.getByText("copy command")).toBeInTheDocument();
-  });
-
-  it("the ? list adds M and ⌥↓ ⌥↑, and single-character caps share one width", async () => {
-    const user = userEvent.setup();
-    mount(["/manual"]);
+  it("leaving the Manual takes its keys out of the Shortcuts list", async () => {
+    mount([`/manual/${BASICS.id}`]);
     await openNote("Bb Basics");
-    await user.click(screen.getByRole("button", { name: "All shortcuts" }));
-    const list = (await screen.findByText("focus the note")).closest("[role=dialog]") as HTMLElement;
-    expect(within(list).getByText("M")).toBeInTheDocument();
-    expect(within(list).getByText("next / previous match")).toBeInTheDocument();
-    expect(within(list).getByText("⌥↓")).toBeInTheDocument();
-    const caps = [...list.querySelectorAll("kbd")].filter((k) => (k.textContent ?? "").length === 1);
-    expect(caps.length).toBeGreaterThan(2);
-    for (const k of caps) {
-      expect(k.className).toBe(caps[0]!.className);
-      expect(k.className).not.toMatch(/w-full|stretch/);
-    }
+    expect(usePageShortcutsStore.getState().page?.title).toBe("Manual");
+    press("Escape");
+    await waitFor(() => expect(usePageShortcutsStore.getState().page?.title).not.toBe("Manual"));
   });
 });

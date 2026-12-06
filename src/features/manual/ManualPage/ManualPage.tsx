@@ -1,15 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type RefObject } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { ManualNote } from "../../../engines/manual/index";
-import { isInlineCommand, lookupRows, type LookupRow } from "../../../engines/manual/lookup";
+import { lookupRows, type LookupRow } from "../../../engines/manual/lookup";
 import { useLibrary } from "../../../engines/library/store";
 import { isFreeKey, isTypingTarget, useKeydown } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { useFontsLoaded } from "../../../lib/useFontsLoaded";
 import { RavenError } from "../../../types/errors";
-import { Button, Disclosure, EmptyState, ErrorState, HintLine, labelClass, useFadeOnChange, type Hint } from "../../../ui/index";
+import { Button, Disclosure, EmptyState, ErrorState, labelClass, useFadeOnChange, usePageShortcuts, type Hint } from "../../../ui/index";
 import { HostChip, isHostPickKey, type HostChipHandle } from "../../arsenal/HostChip/HostChip";
-import { useFillScope, useLastEngagementStore } from "../../arsenal/useFillScope";
+import { useFillScope, useLastEngagementStore, type FillScope } from "../../arsenal/useFillScope";
 import { useFillBase } from "../../commands/fillData";
 import { AnswerCard } from "../AnswerCard/AnswerCard";
 import { MANUAL_NOTE_ID, manualKeysBlocked } from "../keys";
@@ -21,6 +21,8 @@ import { useManualStatus } from "../useManualStatus";
 import { useManualStore, type ManualPlace } from "../useManualStore";
 import { firstNote, useManualNotes, type ManualStatus } from "../useManualNotes";
 import { cx } from "../../../lib/cx";
+import { shortHostName } from "../../../lib/hostName";
+import { WORKSPACE_SHELL } from "../../../lib/shell";
 import "./ManualPage.scss";
 import { useReferenceBase } from "../../workspace/referenceBase";
 import { useOpenSettings } from "../../settings/settingsOverlay";
@@ -33,29 +35,20 @@ const SAVE_MS = 200;
 /** A note's route: under `base` (useReferenceBase) when the Manual is an editor tab. */
 export const manualPath = (noteId: string, base = "") => `${base}/manual/${encodeURIComponent(noteId)}`;
 
+/**
+ * The Manual's keys, listed under the title bar's Shortcuts button (design spec §5.3: no hint line). ⌥H picks the host
+ * only in the old shell; the workspace shell fills for Target, set in the chrome bar.
+ */
 const HINTS: Hint[] = [
-  // The line keeps five (DESIGN.md); the rest wait in the ? list, and "/" and "⌘[" take a slot when copy hints go.
-  { keys: "/", label: "filter", priority: 4 },
-  { keys: "↵", label: "copy command", priority: 2 },
-  { keys: SHORTCUTS.copyAndLog, label: "copy and log", priority: 2 },
-  { keys: SHORTCUTS.previousNote, label: "previous note", priority: 4 },
-  { keys: "[ ]", label: "section", priority: 3 },
-  { keys: "⌥H", label: "host", priority: 3 },
+  { keys: "/", label: "filter", priority: 1 },
+  { keys: "↵", label: "copy command", priority: 1 },
+  { keys: SHORTCUTS.copyAndLog, label: "copy and log", priority: 1 },
+  { keys: SHORTCUTS.previousNote, label: "previous note", priority: 1 },
+  { keys: "[ ]", label: "section", priority: 1 },
+  ...(WORKSPACE_SHELL ? [] : [{ keys: "⌥H", label: "host", priority: 1 }]),
+  { keys: "M", label: "focus the note", priority: 1 },
   { keys: "Esc", label: "back", priority: 1 },
 ];
-
-/** Only in the `?` list: keys the line has no room for. */
-const MORE: Hint[] = [
-  { keys: "M", label: "focus the note", priority: 1 },
-  { keys: "⌥↓ ⌥↑", label: "next / previous match", priority: 1 },
-];
-
-/** The note holds a command: a code block, or an inline code span that reads as one. */
-const hasCommands = (note: ManualNote | undefined): boolean =>
-  !!note && (/^\s*(```|~~~)/m.test(note.body) || [...note.body.matchAll(/`([^`\n]+)`/g)].some((m) => isInlineCommand(m[1]!)));
-
-/** Hints for copying a command mean nothing on a note without one. */
-const withoutCopy = (hints: Hint[]): Hint[] => hints.filter((h) => h.keys !== "↵" && h.keys !== SHORTCUTS.copyAndLog);
 
 /** Without notes only Esc applies. */
 const HINTS_EMPTY: Hint[] = HINTS.slice(-1);
@@ -70,8 +63,17 @@ const HINTS_SEARCH: Hint[] = [
 /** With an answer card: the first Esc closes the card (the match bar stays). */
 const HINTS_CARD: Hint[] = HINTS_SEARCH.map((h) => (h.keys === "Esc" ? { ...h, label: "close card" } : h));
 
-/** No engagement or no host: ⌘↵ copies but has nowhere to log, worded as the Arsenal drawer words it. */
+/** No host: ⌘↵ copies but has nowhere to log, worded as the Arsenal words it. */
 const noHost = (hints: Hint[]): Hint[] => hints.map((h) => (h.keys === SHORTCUTS.copyAndLog ? { ...h, label: "log (no host)" } : h));
+
+/**
+ * Where the Manual fills for. The workspace shell's tab fills for Target (the chrome bar's), and its full page
+ * (`/manual`) has no Target, so no host; the old shell's Manual picks its own host with the host chip.
+ */
+function useManualScope(): FillScope {
+  const scope = useFillScope();
+  return WORKSPACE_SHELL && scope.remembered ? { ...scope, hostId: null } : scope;
+}
 
 const EMPTY_TITLE: Record<Exclude<ManualStatus, "loading" | "ready" | "error">, string> = {
   "never-imported": "Import your Field Manual to fill the Manual",
@@ -135,7 +137,7 @@ function firstAfter(pane: HTMLElement, anchor: string): number {
   return Math.max(0, i);
 }
 
-/** The reader column's rows: the host row, then the match bar and the answer card when they show, then the note. */
+/** The reader column's rows: the Fills row, then the match bar and the answer card when they show, then the note. */
 const ROWS = [undefined, "manual-page__column--3", "manual-page__column--4"];
 
 /** The lookup row a match sits in (by its table's anchor and its row), or null in prose or any other table. */
@@ -178,7 +180,7 @@ function MatchBar({ query, at, count }: { query: string; at: number; count: numb
 const TONE = { ok: "manual-page__status--ok", warn: "manual-page__status--warn", muted: undefined } as const;
 
 /**
- * The one status line: what the last copy, hold-back or jump said, right-aligned in the host row. It clears itself
+ * The one status line: what the last copy, hold-back or jump said, right-aligned in the Fills row. It clears itself
  * after a moment, and when the note or the host changes. It truncates before the host's IP gives up any room.
  */
 function StatusSlot() {
@@ -196,7 +198,7 @@ function Reader({ notes, noteId, cardEscRef, onCard }: {
   const location = useLocation();
   const refBase = useReferenceBase();
   const note = noteId ? notes.find((n) => n.id === noteId) : undefined;
-  const { engagementId, hostId, pending: scopePending } = useFillScope();
+  const { engagementId, hostId, pending: scopePending } = useManualScope();
   const base = useFillBase(engagementId, hostId);
   const fontsLoaded = useFontsLoaded();
   /** Exam rules, fill data and web fonts are all in: the note's layout won't move again on its own. */
@@ -217,7 +219,7 @@ function Reader({ notes, noteId, cardEscRef, onCard }: {
   const [params] = useSearchParams();
   const query = params.get(MANUAL_QUERY)?.trim() ?? "";
   const filterRef = useRef<HTMLInputElement>(null);
-  /** The pane or anything in it has focus: the host row's hairline shows it. */
+  /** The pane or anything in it has focus: the Fills row's hairline shows it. */
   const [paneFocused, setPaneFocused] = useState(false);
   /** The next note opened takes focus even from the rail (↵ in the filter). */
   const readNext = useRef(false);
@@ -470,7 +472,7 @@ function Reader({ notes, noteId, cardEscRef, onCard }: {
       showMatch((from + (e.code === "ArrowDown" ? 1 : -1) + match.count) % match.count, true, true);
       return;
     }
-    if (engagementId && isHostPickKey(e) && !isTypingTarget(e.target)) {
+    if (!WORKSPACE_SHELL && engagementId && isHostPickKey(e) && !isTypingTarget(e.target)) {
       e.preventDefault();
       hostRef.current?.open();
       return;
@@ -493,12 +495,25 @@ function Reader({ notes, noteId, cardEscRef, onCard }: {
     <div className="manual-page__reader">
       <ManualRail notes={notes} currentId={note?.id ?? null} filter={filter} onFilter={setFilter} filterRef={filterRef} onOpen={open} />
       <div className={cx("manual-page__column", ROWS[(query && note ? 1 : 0) + (shownCard ? 1 : 0)])}>
-        {/* What the note's commands fill for, and where ⌘↵ logs: kept above the scroll so it never moves. */}
+        {/* The Fills row: what the note's commands fill for, and where ⌘↵ logs; kept above the scroll so it never moves. */}
         <div
           data-host-row="" {...(paneFocused ? { "data-pane-focused": "" } : {})}
           className="manual-page__host-row"
         >
-          {engagementId ? (
+          {WORKSPACE_SHELL ? (
+            // Target fills the note; change it in the chrome bar. Nothing here picks another host.
+            <>
+              <span className="manual-page__fills">Fills for</span>
+              {base.host ? (
+                <>
+                  <span title={base.host.name} className="manual-page__host">{shortHostName(base.host.name)}</span>
+                  <span data-testid="manual-host-ip" className="manual-page__host-ip">{base.host.ip ?? ""}</span>
+                </>
+              ) : (
+                <span className="manual-page__no-host">No host</span>
+              )}
+            </>
+          ) : engagementId ? (
             <>
               <div data-host-chip-cell="" className="manual-page__host-cell">
                 <HostChip ref={hostRef} hosts={base.d.hosts} loadError={base.d.hostsError} value={base.host?.id ?? null} onChange={setHostId} align="start" className="manual-page__host-chip" />
@@ -566,7 +581,7 @@ export function ManualPage() {
   const [firstEntry] = useState(() => location.key === "default");
   const [params] = useSearchParams();
   const searching = !!params.get(MANUAL_QUERY)?.trim();
-  const scope = useFillScope();
+  const scope = useManualScope();
   const { host } = useFillBase(scope.engagementId, scope.hostId);
   const cardEscRef: CardEsc = useRef(null);
   const [cardShown, setCardShown] = useState(false);
@@ -596,11 +611,12 @@ export function ManualPage() {
     else void (firstEntry ? navigate("/") : navigate(-1));
   });
 
-  const open = noteId ? notes.find((n) => n.id === noteId) : undefined;
-  // An answer card has commands of its own, so only the plain variants lose the copy hints.
   const base = searching ? (cardShown ? HINTS_CARD : HINTS_SEARCH) : HINTS;
-  const pageHints = cardShown || hasCommands(open) ? base : withoutCopy(base);
-  const hints = status !== "ready" ? HINTS_EMPTY : scope.engagementId && host ? pageHints : noHost(pageHints);
+  const hints = useMemo(
+    () => (status !== "ready" ? HINTS_EMPTY : scope.engagementId && host ? base : noHost(base)),
+    [status, scope.engagementId, host, base],
+  );
+  usePageShortcuts("Manual", hints);
 
   let body = null;
   if (status === "ready") body = <Reader notes={notes} noteId={noteId} cardEscRef={cardEscRef} onCard={setCardShown} />;
@@ -618,11 +634,8 @@ export function ManualPage() {
   } else if (status !== "loading") body = <ManualEmpty status={status} />;
   else if (slow) body = <p className="manual-page__loading">Opening the Manual…</p>;
   return (
-    <main aria-label="Manual" data-hint-surface="" className="raven-page manual-page">
+    <main aria-label="Manual" className="raven-page manual-page">
       {body ?? <div />}
-      <footer className="manual-page__footer">
-        <HintLine hints={hints} more={status === "ready" ? MORE.filter((h) => !hints.some((x) => x.keys === h.keys)) : []} ariaLabel="Manual shortcuts" />
-      </footer>
     </main>
   );
 }
