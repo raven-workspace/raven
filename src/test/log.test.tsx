@@ -139,6 +139,19 @@ describe("log", () => {
     expect(within(nmap!).queryByText("dc01")).toBeNull();
   });
 
+  it("an entry opened from the host page arrives open in the host's log, its edit closed (design §2.2)", async () => {
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <MemoryRouter initialEntries={[{ pathname: "/e/e1/log/h1", state: { openEntry: "b" } }]}>
+          <App />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText("port 445 open")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Command: nmap scan" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Title" })).toBeNull();
+  });
+
   it("a host's log with nothing on it says so", async () => {
     mount("/e/e1/log/h2");
     expect(await screen.findByText("Nothing logged on this host yet. Press L to add a log entry.")).toBeInTheDocument();

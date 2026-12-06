@@ -98,19 +98,6 @@ export function StuckView({
 }
 
 function Body({ root, engagementId, host, onClose, onOpenGoal, skipRestoreRef }: { root: React.RefObject<HTMLElement | null>; engagementId: string; host: Host; onClose: () => void; onOpenGoal: (goalId: string) => void; skipRestoreRef: React.RefObject<boolean> }) {
-  const hostsQ = useHosts(engagementId);
-  const engagement = useEngagement(engagementId);
-  const library = useLibrary();
-  const settings = useSettings();
-  const log = useLog(engagementId);
-  const { byOwner, query: checklistQ } = useChecklist(engagementId);
-  const { servicesByHost, query: servicesQ } = useEngagementServices(engagementId);
-  const { tunnels, query: tunnelsQ } = useTunnels(engagementId);
-  const note = useNote(engagementId, host.id);
-  const pending = useNotesStore((s) => s.pending[noteKey({ engagementId, hostId: host.id })]);
-  const creds = useCredFill(engagementId, host);
-  const credsQ = useCredentials(engagementId);
-
   // Focus the panel on open and give focus back on close, like the notes panel.
   useEffect(() => {
     const active = document.activeElement;
@@ -126,116 +113,8 @@ function Body({ root, engagementId, host, onClose, onOpenGoal, skipRestoreRef }:
     };
   }, [root, skipRestoreRef]);
 
-  const hosts = hostsQ.data;
-  const eng = engagement.data;
   // The short host name, as in the command lists below; the heading's tooltip keeps the full one.
   const title = `Stuck on ${shortHostName(host.name)}`;
-  // Every query the body reads: a failed checklist would otherwise look like "nothing skipped", and failed tunnels
-  // would quietly change the filled commands.
-  const queries = [hostsQ, engagement, settings, servicesQ, log, note, credsQ, checklistQ, tunnelsQ];
-
-  let content: React.ReactNode;
-  if (queries.some((q) => q.error)) {
-    content = queryState(queries, "this host");
-  } else if (!hosts || !eng || !settings.data || !servicesQ.data || !log.data || !credsQ.data || !checklistQ.data || !tunnelsQ.data) {
-    content = <LoadingState label="this host" />;
-  } else {
-    const s = hostStuck({
-      host, engagement: eng, hosts, servicesByHost, state: byOwner.get(host.id) ?? {},
-      entries: log.data ?? [], hostNote: pending?.body ?? note.data?.body ?? "",
-      library: library.commands,
-    });
-    const input: FillInput = {
-      host, engagement: eng, hosts, servicesByHost, tunnels,
-      ...settingsFill(settings.data), cred: creds.cred,
-    };
-    const filled = s.commands
-      .map((c) => ({ ...c, commands: goalCommands(c.goalId, input, eng, library.commands).commands }))
-      .filter((c) => c.commands.length > 0);
-    const after = s.phase === "after-foothold";
-    const empty =
-      s.hints.length === 0 &&
-      s.threads.length === 0 &&
-      (after
-        ? filled.length === 0 && s.notes.trim() === ""
-        : s.skipped.length + s.unidentified.length + s.untouched.length === 0);
-    content = (
-      <>
-        <p className="stuck-view__text">{s.phase === "after-foothold" ? "After a foothold" : "Before a foothold"}</p>
-        {s.phase === "before-foothold" ? (
-          <>
-            {s.skipped.length > 0 && (
-              <Section title="Skipped steps">
-                <ul className="stuck-view__list">
-                  {s.skipped.map((g) => (
-                    <li key={g.goalId}>
-                      <button type="button" onClick={() => onOpenGoal(g.goalId)} className="stuck-view__goal">
-                        {g.title}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-            )}
-            {s.unidentified.length > 0 && (
-              <Section title="Unidentified services">
-                {s.unidentified.map((u) => (
-                  <div key={u.service.id} className="stuck-view__group">
-                    <p className="stuck-view__service">
-                      <span className="stuck-view__code">{u.service.port}/{u.service.protocol}</span>
-                      <span className="stuck-view__code stuck-view__code--truncate" title={u.service.nmapService ?? undefined}>{u.service.nmapService ?? ""}</span>
-                      <span className="stuck-view__reason">{u.reason === "guess" ? "nmap is guessing" : "no version"}</span>
-                    </p>
-                    <CommandList commands={nudgeCommands(u.service.id, u.nudges)} hostName={shortHostName(host.name)} />
-                  </div>
-                ))}
-              </Section>
-            )}
-            {s.untouched.length > 0 && (
-              <Section title="Never touched">
-                <ul className="stuck-view__list">
-                  {s.untouched.map((v) => (
-                    <li key={v.id} className="stuck-view__untouched">
-                      <span className="stuck-view__code stuck-view__code--soft">{v.port}/{v.protocol}</span>
-                      <span className="stuck-view__product" title={v.confirmedProduct ?? v.nmapService ?? undefined}>{v.confirmedProduct ?? v.nmapService ?? ""}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-            )}
-          </>
-        ) : (
-          <>
-            {filled.length > 0 && (
-              <Section title="Commands to try">
-                {filled.map((c) => (
-                  <div key={c.goalId} className="stuck-view__group">
-                    <p className="stuck-view__text stuck-view__text--strong">{c.title}</p>
-                    <CommandList commands={c.commands} hostName={shortHostName(host.name)} />
-                  </div>
-                ))}
-              </Section>
-            )}
-            {s.notes.trim() !== "" && (
-              <Section title="Notes">
-                <pre className="stuck-view__notes">{s.notes}</pre>
-              </Section>
-            )}
-          </>
-        )}
-        {s.threads.length > 0 && (
-          <Section title="Open threads">
-            <ul className="stuck-view__list">
-              {s.threads.map((t) => <li key={t.line} className="stuck-view__text">{t.text}</li>)}
-            </ul>
-          </Section>
-        )}
-        {empty && <p className="stuck-view__text stuck-view__text--muted">Nothing obvious left on this host</p>}
-        {s.hints.map((h) => <p key={h} className="stuck-view__text stuck-view__text--muted">{h}</p>)}
-      </>
-    );
-  }
-
   return (
     <aside
       ref={root}
@@ -249,11 +128,137 @@ function Body({ root, engagementId, host, onClose, onOpenGoal, skipRestoreRef }:
         <h2 className="stuck-view__title" title={`Stuck on ${host.name}`}>{title}</h2>
         <IconButton icon={XIcon} label="Close" shortcut="Esc" onClick={onClose} />
       </header>
-      <div className="stuck-view__body">{content}</div>
+      <div className="stuck-view__body">
+        <StuckContent engagementId={engagementId} host={host} onOpenGoal={onOpenGoal} />
+      </div>
       <footer className="stuck-view__footer">
         <HintLine hints={HINTS} ariaLabel="Stuck view shortcuts" />
       </footer>
     </aside>
+  );
+}
+
+/**
+ * What to try next on `host`, all on one screen: the stuck view's content. The workspace shell's host page shows it as
+ * its Stuck? work tab (design §2.2); the engagement shell shows it in the slide-over above.
+ */
+export function StuckContent({ engagementId, host, onOpenGoal }: { engagementId: string; host: Host; onOpenGoal: (goalId: string) => void }) {
+  const hostsQ = useHosts(engagementId);
+  const engagement = useEngagement(engagementId);
+  const library = useLibrary();
+  const settings = useSettings();
+  const log = useLog(engagementId);
+  const { byOwner, query: checklistQ } = useChecklist(engagementId);
+  const { servicesByHost, query: servicesQ } = useEngagementServices(engagementId);
+  const { tunnels, query: tunnelsQ } = useTunnels(engagementId);
+  const note = useNote(engagementId, host.id);
+  const pending = useNotesStore((s) => s.pending[noteKey({ engagementId, hostId: host.id })]);
+  const creds = useCredFill(engagementId, host);
+  const credsQ = useCredentials(engagementId);
+
+  const hosts = hostsQ.data;
+  const eng = engagement.data;
+  // Every query the body reads: a failed checklist would otherwise look like "nothing skipped", and failed tunnels
+  // would quietly change the filled commands.
+  const queries = [hostsQ, engagement, settings, servicesQ, log, note, credsQ, checklistQ, tunnelsQ];
+
+  if (queries.some((q) => q.error)) return queryState(queries, "this host");
+  if (!hosts || !eng || !settings.data || !servicesQ.data || !log.data || !credsQ.data || !checklistQ.data || !tunnelsQ.data) {
+    return <LoadingState label="this host" />;
+  }
+  const s = hostStuck({
+    host, engagement: eng, hosts, servicesByHost, state: byOwner.get(host.id) ?? {},
+    entries: log.data ?? [], hostNote: pending?.body ?? note.data?.body ?? "",
+    library: library.commands,
+  });
+  const input: FillInput = {
+    host, engagement: eng, hosts, servicesByHost, tunnels,
+    ...settingsFill(settings.data), cred: creds.cred,
+  };
+  const filled = s.commands
+    .map((c) => ({ ...c, commands: goalCommands(c.goalId, input, eng, library.commands).commands }))
+    .filter((c) => c.commands.length > 0);
+  const after = s.phase === "after-foothold";
+  const empty =
+    s.hints.length === 0 &&
+    s.threads.length === 0 &&
+    (after
+      ? filled.length === 0 && s.notes.trim() === ""
+      : s.skipped.length + s.unidentified.length + s.untouched.length === 0);
+  return (
+    <>
+      <p className="stuck-view__text">{s.phase === "after-foothold" ? "After a foothold" : "Before a foothold"}</p>
+      {s.phase === "before-foothold" ? (
+        <>
+          {s.skipped.length > 0 && (
+            <Section title="Skipped steps">
+              <ul className="stuck-view__list">
+                {s.skipped.map((g) => (
+                  <li key={g.goalId}>
+                    <button type="button" onClick={() => onOpenGoal(g.goalId)} className="stuck-view__goal">
+                      {g.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {s.unidentified.length > 0 && (
+            <Section title="Unidentified services">
+              {s.unidentified.map((u) => (
+                <div key={u.service.id} className="stuck-view__group">
+                  <p className="stuck-view__service">
+                    <span className="stuck-view__code">{u.service.port}/{u.service.protocol}</span>
+                    <span className="stuck-view__code stuck-view__code--truncate" title={u.service.nmapService ?? undefined}>{u.service.nmapService ?? ""}</span>
+                    <span className="stuck-view__reason">{u.reason === "guess" ? "nmap is guessing" : "no version"}</span>
+                  </p>
+                  <CommandList commands={nudgeCommands(u.service.id, u.nudges)} hostName={shortHostName(host.name)} />
+                </div>
+              ))}
+            </Section>
+          )}
+          {s.untouched.length > 0 && (
+            <Section title="Never touched">
+              <ul className="stuck-view__list">
+                {s.untouched.map((v) => (
+                  <li key={v.id} className="stuck-view__untouched">
+                    <span className="stuck-view__code stuck-view__code--soft">{v.port}/{v.protocol}</span>
+                    <span className="stuck-view__product" title={v.confirmedProduct ?? v.nmapService ?? undefined}>{v.confirmedProduct ?? v.nmapService ?? ""}</span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+        </>
+      ) : (
+        <>
+          {filled.length > 0 && (
+            <Section title="Commands to try">
+              {filled.map((c) => (
+                <div key={c.goalId} className="stuck-view__group">
+                  <p className="stuck-view__text stuck-view__text--strong">{c.title}</p>
+                  <CommandList commands={c.commands} hostName={shortHostName(host.name)} />
+                </div>
+              ))}
+            </Section>
+          )}
+          {s.notes.trim() !== "" && (
+            <Section title="Notes">
+              <pre className="stuck-view__notes">{s.notes}</pre>
+            </Section>
+          )}
+        </>
+      )}
+      {s.threads.length > 0 && (
+        <Section title="Open threads">
+          <ul className="stuck-view__list">
+            {s.threads.map((t) => <li key={t.line} className="stuck-view__text">{t.text}</li>)}
+          </ul>
+        </Section>
+      )}
+      {empty && <p className="stuck-view__text stuck-view__text--muted">Nothing obvious left on this host</p>}
+      {s.hints.map((h) => <p key={h} className="stuck-view__text stuck-view__text--muted">{h}</p>)}
+    </>
   );
 }
 

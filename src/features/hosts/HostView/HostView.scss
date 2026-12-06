@@ -49,7 +49,7 @@
     grid-template-rows: auto minmax(0, 1fr);
   }
 
-  // Tabs, then the tab's own control and Stuck?.
+  // Tabs, then the tab's own controls (the engagement shell) or J's note (the workspace shell).
   .host-view__tab-bar {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -87,16 +87,24 @@
   }
 
   // The workspace shell (design §2.2). Both columns at every width: the window's 1100px minimum leaves the editor about
-  // 770px, room for both (Spec 1, "At 1100px, the minimum").
+  // 770px, room for both (Spec 1, "At 1100px, the minimum"). Facts, a 1px divider the body's full height, then work.
+  // The page has no padding at its foot (the shell's flush main), so the body runs down to the terminal; the page never
+  // scrolls, and the facts column and the work tab's panel each keep 24 at their own foot, so their last item scrolls
+  // fully into view 24 above the terminal.
   .host-view--workspace {
     .host-view__body {
-      grid-template-columns: minmax(16rem, 1fr) minmax(0, 1.4fr);
+      grid-template-columns: minmax(16rem, 1fr) 1px minmax(0, 1.4fr);
       grid-template-rows: repeat(1, minmax(0, 1fr));
       gap: var(--space-xl);
     }
 
     .host-view__facts {
       max-height: none;
+      padding-bottom: var(--space-xl);
+    }
+
+    .host-view__divider {
+      background-color: var(--line);
     }
 
     // The work tabs sit straight on the content.
@@ -104,14 +112,10 @@
       gap: 0;
     }
 
-    // A 36px row over a hairline: Next, Log and Findings, then the tab's control and Stuck?.
+    // A 36px row over a hairline: Next, Full checklist and Stuck?, and J's note at the right while it shows.
     .host-view__tab-bar {
       height: 36px;
       box-shadow: inset 0 -1px 0 var(--line);
-    }
-
-    .host-view__tab-controls {
-      gap: var(--space-lg);
     }
 
     // The workspace's one tab style; the list fills the 36px bar.
@@ -121,8 +125,19 @@
       height: 100%;
     }
 
+    // 16 under the tab row, 24 at its foot.
     .host-view__panel {
       border-top: 0;
+      padding-top: var(--space-lg);
+      padding-bottom: var(--space-xl);
     }
+  }
+
+  // The Stuck? tab: the stuck view's sections, 16 apart.
+  .host-view__stuck {
+    display: grid;
+    align-content: start;
+    gap: var(--space-lg);
+    color: var(--fg-2);
   }
 }

@@ -790,8 +790,6 @@ export const WORKSPACE_SCREENS: Screen[] = [
     id: "workspace-host-windows", path: workspace(`/e/${AUDIT_IDS.findingsListEngagement}/h/${AUDIT_IDS.windowsHost}`),
     ready: "role=region[name='Who am I']", widths: [1100, 1440], setup: chromeReady,
   },
-  // The work tab row with the Log tab's own control (Order) beside Stuck?, at the 1100 work column's width.
-  { id: "workspace-host-log", path: workspace(H), ready: "role=tab[name='Log'][selected]", widths: [1100, 1440], setup: async (page) => { await chromeReady(page); await tab("Log")(page); } },
   // The engagement's log and a host's own log tab (design §2.7, artboards Log and Log-host): Host, Kind, Ran on on the
   // first; the host's tab has no Host filter, leaves the host's name off its rows and selects its Log row in the Explorer.
   { id: "workspace-log", path: workspace(`${E}/s/log`), ready: "role=tab[name='Log'][selected]", widths: [1100, 1440], setup: chromeReady },
@@ -808,9 +806,14 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.getByRole("region", { name: "Entries" }).getByRole("button", { name: /SMB share listing on dc01/ }).click();
     },
   },
+  // The work tabs (design §2.2): Full checklist, every stage, and Stuck?, the stuck view's content in the column.
   {
-    id: "workspace-host-full-checklist", path: workspace(H), ready: "role=button[name='Full checklist'][expanded]", widths: [1100, 1440],
-    setup: async (page) => { await chromeReady(page); await page.getByRole("button", { name: "Full checklist" }).click(); },
+    id: "workspace-host-full-checklist", path: workspace(H), ready: "role=tab[name='Full checklist'][selected]", widths: [1100, 1440],
+    setup: async (page) => { await chromeReady(page); await tab("Full checklist")(page); },
+  },
+  {
+    id: "workspace-host-stuck", path: workspace(H), ready: "role=tabpanel[name='Stuck?'] >> text=After a foothold", widths: [1100, 1440],
+    setup: async (page) => { await chromeReady(page); await tab("Stuck?")(page); },
   },
   {
     // The Explorer's tree with the host in view open on its Log, Notes and Findings, as on the Host View (design §1.4).
