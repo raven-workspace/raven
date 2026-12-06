@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../../lib/api";
 import type { CloseOutPlan, Engagement, SkippedFile } from "../../../types/engagement";
 import { Button, Dialog } from "../../../ui/index";
-import { formatSize } from "../format";
+import { sessionLabel } from "../../../engines/terminal/panel";
+import { formatSize, sessionState } from "../format";
 import { engagementSaved } from "../queries";
 import { engagementFolderKey } from "../EngagementFolderRow/EngagementFolderRow";
 import { storedFilesKey } from "../StoredFiles/StoredFiles";
@@ -11,7 +12,7 @@ import "./CloseOutDialog.scss";
 export const closeOutPlanKey = (engagementId: string) => ["engagement-close-out", engagementId] as const;
 
 /** While a session is open, how often the prompt looks again, so closing it enables Move and delete. */
-const SESSION_POLL_MS = 2000;
+export const SESSION_POLL_MS = 2000;
 
 export const SESSIONS_NOTE = "Raven won't move files a running tool may still be writing.";
 export const LARGE_NOTE = "That's over 1 GB: moving it takes a while, and the vault grows by as much.";
@@ -25,10 +26,15 @@ const SKIP_REASON: Record<SkippedFile["reason"], string> = {
 /** "1 file", "6 files". */
 const files = (n: number) => `${n} ${n === 1 ? "file" : "files"}`;
 
+/** "Close the engagement's 2 open terminal sessions first." */
+const closeSessions = (n: number) =>
+  `Close the engagement's ${n === 1 ? "open terminal session" : `${n} open terminal sessions`} first.`;
+
 /**
  * Engagement close-out (RAV-119, terminal spec SR-6): archiving an engagement whose folder has files in it offers to
  * move them into the vault and delete the folder. Move and delete; Keep the folder (archive, folder left as it is); or
- * Cancel. An open terminal session of the engagement blocks the move until it's closed. `onDone` gets a message to
+ * Cancel. An open terminal session of the engagement blocks the move until it's closed: the prompt lists them, named
+ * as their terminal tabs are and idle or running, so you know which to close (design spec §4.9, RAV-238). `onDone` gets a message to
  * show once archived, when there is one: everything was stored but the folder couldn't be deleted.
  */
 export function CloseOutDialog({
@@ -49,7 +55,7 @@ export function CloseOutDialog({
     initialData: initial,
     // Just read by Archive: no second read on open.
     staleTime: SESSION_POLL_MS,
-    refetchInterval: (q) => ((q.state.data?.openSessions ?? 0) > 0 ? SESSION_POLL_MS : false),
+    refetchInterval: (q) => ((q.state.data?.openSessions.length ?? 0) > 0 ? SESSION_POLL_MS : false),
   }).data;
   const folder = plan.folder;
 
@@ -70,7 +76,8 @@ export function CloseOutDialog({
     onSuccess: (saved) => archived(saved, null),
   });
   const busy = move.isPending || keep.isPending;
-  const blocked = plan.openSessions > 0 || (folder?.alreadyStored.length ?? 0) > 0;
+  const sessions = plan.openSessions;
+  const blocked = sessions.length > 0 || (folder?.alreadyStored.length ?? 0) > 0;
   const error = move.error ?? keep.error;
 
   return (
@@ -144,10 +151,23 @@ export function CloseOutDialog({
         ) : (
           <p className="close-out__question">The engagement folder is empty now. Archive the engagement?</p>
         )}
-        {plan.openSessions > 0 && (
-          <p role="status" className="close-out__warning">
-            Close this engagement's open terminal {plan.openSessions === 1 ? "session" : `${plan.openSessions} sessions`} first. {SESSIONS_NOTE}
-          </p>
+        {sessions.length > 0 && (
+          <div role="status" className="close-out__group">
+            <p className="close-out__warning">
+              {closeSessions(sessions.length)} {SESSIONS_NOTE}
+            </p>
+            {/* Its run times change every poll: only the sentence above is announced. */}
+            <ul aria-label="Open sessions" aria-live="off" className="close-out__list">
+              {sessions.map((s) => (
+                <li key={s.id} className="close-out__item">
+                  <span className="close-out__item-path" title={sessionLabel(s)}>
+                    {sessionLabel(s)}
+                  </span>
+                  <span className="close-out__item-meta">{sessionState(s.runningSecs)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         {error && (
           <p role="alert" className="close-out__error">

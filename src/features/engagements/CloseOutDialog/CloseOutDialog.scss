@@ -55,8 +55,11 @@
     color: var(--fg-2);
   }
 
+  // One line, as the artboard draws it: "running, 1h 12m" never wraps under the name (design spec §4.9).
   .close-out__item-meta {
+    @include truncate;
     @include type(meta);
+    min-width: 0;
     color: var(--muted);
   }
 

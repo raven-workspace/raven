@@ -302,14 +302,14 @@ pub async fn engagement_folder(app: AppHandle, id: String) -> AppResult<engageme
     with_vault(app, move |v| engagements::folder_info(v.conn()?, &root, &home, &id)).await
 }
 
-/// The engagement's open terminal sessions: none without the built-in terminal.
-fn open_sessions(app: &AppHandle, engagement_id: &str) -> usize {
+/// The engagement's open terminal sessions, oldest first: none without the built-in terminal.
+fn open_sessions(app: &AppHandle, engagement_id: &str) -> Vec<engagement_files::OpenSession> {
     #[cfg(feature = "terminal")]
-    return crate::terminal::ipc::session_count(app, engagement_id);
+    return crate::terminal::ipc::open_sessions(app, engagement_id);
     #[cfg(not(feature = "terminal"))]
     {
         let _ = (app, engagement_id);
-        0
+        Vec::new()
     }
 }
 
@@ -330,7 +330,7 @@ pub async fn engagement_close_out(app: AppHandle, id: String) -> AppResult<engag
         // Marked and counted under one lock that a session registers under too (`CloseOuts`): a session that started
         // before is counted, and one that tries to start from now until the move ends is refused.
         let outs = handle.state::<engagement_files::CloseOuts>();
-        let (_closing, sessions) = outs.begin(&id, || open_sessions(&handle, &id))?;
+        let (_closing, sessions) = outs.begin(&id, || open_sessions(&handle, &id).len())?;
         engagement_files::close_out(v.conn()?, &id, sessions)
     })
     .await

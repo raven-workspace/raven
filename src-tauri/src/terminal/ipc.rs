@@ -202,9 +202,20 @@ pub fn wipe_sessions(app: &AppHandle, engagements: Option<&[String]>) {
     };
 }
 
-/// How many sessions of the engagement are open (RAV-119: they block its close-out).
-pub fn session_count(app: &AppHandle, engagement_id: &str) -> usize {
-    app.try_state::<SessionManager>().map_or(0, |sessions| sessions.list(engagement_id).len())
+/// The engagement's open sessions, oldest first, with whether each is running a command (RAV-119, RAV-238: they
+/// block its close-out, and the prompt lists them).
+pub fn open_sessions(app: &AppHandle, engagement_id: &str) -> Vec<crate::engagement_files::OpenSession> {
+    let Some(sessions) = app.try_state::<SessionManager>() else { return Vec::new() };
+    sessions
+        .list_with_state(engagement_id)
+        .into_iter()
+        .map(|(info, running)| crate::engagement_files::OpenSession {
+            id: info.id.as_str().to_string(),
+            host_name: info.host_name,
+            shell: info.shell,
+            running_secs: running.map(|d| d.as_secs()),
+        })
+        .collect()
 }
 
 /// Raven is quitting: end every session, its screen dropped and zeroised on its own thread first.
