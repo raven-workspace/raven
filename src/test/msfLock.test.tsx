@@ -104,7 +104,7 @@ describe("dual-homed flag", () => {
 
     await user.click(within(screen.getByRole("region", { name: "Host" })).getByRole("button", { name: "Edit host" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit host" });
-    await user.click(within(dialog).getByRole("button", { name: "Dual-homed (reaches another network)" }));
+    await user.click(within(dialog).getByRole("switch", { name: "Dual-homed" }));
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit host" })).not.toBeInTheDocument());
     expect((await fake.hostsList(eng.id)).find((h) => h.id === srv11.id)?.dualHomed).toBe(true);

@@ -100,7 +100,8 @@ export function adSetHosts(hosts: Host[]): Host[] {
   return hosts.filter((h) => h.adSetEffective);
 }
 
-const kerberosAndLdapOpen = (services: Service[]): boolean =>
+/** Kerberos (88) and LDAP (389) both strictly open: the domain controller ports the automatic AD set reads. */
+export const kerberosAndLdapOpen = (services: Service[]): boolean =>
   [88, 389].every((port) => services.some((s) => s.port === port && isStrictlyOpen(s)));
 
 /** AD set members with Kerberos (88) and LDAP (389) both strictly open: the DC candidates. */

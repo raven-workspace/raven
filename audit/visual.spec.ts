@@ -33,8 +33,9 @@ for (const screen of VISUAL_SCREENS) {
       const ux = await page.evaluate(collectUxIssues);
       const issues = [...layout, ...a11y, ...ux, ...(await page.evaluate(collectOptOuts, CHECK_IDS))];
       await writeIssues(screen.id, width, issues);
-      // Raven scrolls inside its own containers: grow the viewport so the shot shows the below-fold content.
-      const overflow = await page.evaluate(() => {
+      // Raven scrolls inside its own containers: grow the viewport so the shot shows the below-fold content (unless the
+      // screen keeps the window, as a dialog does).
+      const overflow = screen.grow === false ? 0 : await page.evaluate(() => {
         let max = document.documentElement.scrollHeight - window.innerHeight;
         for (const el of document.querySelectorAll("*")) {
           const oy = getComputedStyle(el).overflowY;
