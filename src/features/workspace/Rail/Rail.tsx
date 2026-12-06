@@ -40,14 +40,14 @@ const SECTION_ICONS: Record<RailSection, Icon> = {
   checklist: ListChecks,
 };
 
+/** Everywhere's second column starts here (§6.6: column 3 ends at ⌘W close tab, column 4 starts at ⌘K search). */
+const SEARCH: Hint = { keys: SHORTCUTS.search, label: "search", priority: 1 };
+
 /**
  * The keys listed under the rail's Shortcuts button after the page's own and the surfaces' (design §6.6), in the
  * artboard's order: the views, then the app's. The terminal panel's keys are its own Terminal group (TerminalPanel).
  * L is listed here too, for the pages whose own group doesn't list it; the host page's This host does.
  */
-/** Everywhere's second column starts here (§6.6: column 3 ends at ⌘W close tab, column 4 starts at ⌘K search). */
-const SEARCH: Hint = { keys: SHORTCUTS.search, label: "search", priority: 1 };
-
 const EVERYWHERE: Hint[] = [
   { keys: "1–6", label: "sections", priority: 1 },
   { keys: "7", label: "Report", priority: 1 },
