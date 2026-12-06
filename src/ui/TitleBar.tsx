@@ -129,9 +129,6 @@ export function TitleBarGroup({ children }: { children: ReactNode }) {
   return <div className="title-bar-group">{children}</div>;
 }
 
-/** Everywhere runs on into a second column past this many rows, so the panel stays under the window's height (§6.6). */
-const EVERYWHERE_ROWS = 8;
-
 /**
  * The panel's gap from what it opens beside: the title bar's button, or on the rail the rail's outer edge (design §6.6:
  * 6 clear of the rail, not of the button).
@@ -161,9 +158,13 @@ function ShortcutGroup({ title, hints }: { title: string; hints: Hint[] }) {
   );
 }
 
-/** Everywhere: one group, whose rows run on into a second column, under no heading of its own, past EVERYWHERE_ROWS. */
-function EverywhereGroup({ hints }: { hints: Hint[] }) {
-  const columns = hints.length > EVERYWHERE_ROWS ? [hints.slice(0, EVERYWHERE_ROWS), hints.slice(EVERYWHERE_ROWS)] : [hints];
+/**
+ * Everywhere: one group, whose rows run on into a second column, under no heading of its own, from `continueAt` (§6.6:
+ * column 3 ends at ⌘W, column 4 starts at ⌘K, so the panel stays under the window's height). Without it, one column.
+ */
+function EverywhereGroup({ hints, continueAt }: { hints: Hint[]; continueAt?: Hint }) {
+  const at = continueAt ? hints.indexOf(continueAt) : -1;
+  const columns = at > 0 ? [hints.slice(0, at), hints.slice(at)] : [hints];
   return (
     <section aria-label="Everywhere" className="shortcuts-popover__group shortcuts-popover__group--everywhere">
       <h2 className={labelClass}>Everywhere</h2>
@@ -179,12 +180,17 @@ const sameRow = (a: Hint, b: Hint) => a.label === b.label && keyLabel(a.keys) ==
  * The title bar's shortcut list (design §6.6), in columns 32 apart: the page's own keys (registered with
  * `usePageShortcuts`) with the groups of the surfaces on it under them (`useSurfaceShortcuts`, such as command blocks
  * with Send to terminal); then any surface group with a column of its own (the terminal panel's Terminal); then the keys
- * that work everywhere, running on into a fourth column. The `?` key opens it too, unless focus is inside a surface
+ * that work everywhere, running on into a fourth column from `continueAt`. The `?` key opens it too, unless focus is inside a surface
  * with its own list (a drawer, the palette) or a dialog. `place="rail"` is the workspace rail's foot (design §1.2): an
  * IconButton-styled trigger whose tooltip and list open to its right, the list's bottom level with the button's and
  * 6 clear of the rail (`data-shortcuts-boundary` marks the rail).
  */
-export function TitleBarShortcuts({ everywhere, place = "title-bar" }: { everywhere: Hint[]; place?: "title-bar" | "rail" }) {
+export function TitleBarShortcuts({ everywhere, continueAt, place = "title-bar" }: {
+  everywhere: Hint[];
+  /** The `everywhere` row that starts Everywhere's second column; unset keeps one column. */
+  continueAt?: Hint;
+  place?: "title-bar" | "rail";
+}) {
   const rail = place === "rail";
   const [open, setOpen] = useState(false);
   const [sideOffset, setSideOffset] = useState(PANEL_GAP);
@@ -246,7 +252,7 @@ export function TitleBarShortcuts({ everywhere, place = "title-bar" }: { everywh
               <ShortcutGroup title={g.title} hints={g.hints} />
             </div>
           ))}
-          <EverywhereGroup hints={rest} />
+          <EverywhereGroup hints={rest} continueAt={continueAt} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

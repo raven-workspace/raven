@@ -374,10 +374,12 @@ describe("the Shortcuts popover (design §6.6)", () => {
   const everywhere = ["1–6", "7", "A", "P", "M", "N", "L", "⌘W", "⌘K", "⌘N", "⌘L", "?"].map((k) => row(k, `do ${k}`));
   everywhere[6] = row("L", "log entry");
 
-  function open(keys = everywhere) {
+  const search = everywhere[8]!;
+
+  function open(keys = everywhere, continueAt: Hint | undefined = search) {
     render(
       <TooltipProvider>
-        <TitleBarShortcuts everywhere={keys} />
+        <TitleBarShortcuts everywhere={keys} continueAt={continueAt} />
       </TooltipProvider>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Shortcuts" }));
@@ -399,24 +401,30 @@ describe("the Shortcuts popover (design §6.6)", () => {
     expect(within(screen.getByRole("region", { name: "Terminal" })).getAllByRole("listitem")[0]!.querySelectorAll("kbd")).toHaveLength(1);
   });
 
-  it("runs Everywhere on into a second list past eight rows, and leaves out a row the page's group already lists", () => {
+  const everywhereLists = () =>
+    within(screen.getByRole("region", { name: "Everywhere" }))
+      .getAllByRole("list")
+      .map((l) => within(l).getAllByRole("listitem").map((li) => li.textContent));
+
+  it("runs Everywhere on into a second list at ⌘K, and leaves out a row the page's group already lists", () => {
     act(() => usePageShortcutsStore.getState().set({ title: "This host", hints: [row("L", "log entry")] }));
     open();
-    const lists = within(screen.getByRole("region", { name: "Everywhere" })).getAllByRole("list");
-    const labels = lists.map((l) => within(l).getAllByRole("listitem").map((li) => li.textContent));
-    expect(labels).toEqual([
-      ["1–6do 1–6", "7do 7", "Ado A", "Pdo P", "Mdo M", "Ndo N", "⌘Wdo ⌘W", "⌘Kdo ⌘K"],
-      ["⌘Ndo ⌘N", "⌘Ldo ⌘L", "?do ?"],
+    expect(everywhereLists()).toEqual([
+      ["1–6do 1–6", "7do 7", "Ado A", "Pdo P", "Mdo M", "Ndo N", "⌘Wdo ⌘W"],
+      ["⌘Kdo ⌘K", "⌘Ndo ⌘N", "⌘Ldo ⌘L", "?do ?"],
     ]);
   });
 
-  it("lists L in Everywhere off the host page", () => {
+  it("lists L in Everywhere off the host page, and still breaks at ⌘K", () => {
     open();
-    expect(screen.getByRole("region", { name: "Everywhere" })).toHaveTextContent("log entry");
+    const lists = everywhereLists();
+    expect(lists[0]).toContain("Llog entry");
+    expect(lists[0]!.at(-1)).toBe("⌘Wdo ⌘W");
+    expect(lists[1]![0]).toBe("⌘Kdo ⌘K");
   });
 
   it("keeps a short Everywhere in one list, and draws no empty columns", () => {
-    const panel = open(everywhere.slice(0, 5));
+    const panel = open(everywhere.slice(0, 5), undefined);
     expect(within(screen.getByRole("region", { name: "Everywhere" })).getAllByRole("list")).toHaveLength(1);
     expect(panel.children).toHaveLength(1);
   });

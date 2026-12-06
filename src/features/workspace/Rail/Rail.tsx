@@ -45,6 +45,9 @@ const SECTION_ICONS: Record<RailSection, Icon> = {
  * artboard's order: the views, then the app's. The terminal panel's keys are its own Terminal group (TerminalPanel).
  * L is listed here too, for the pages whose own group doesn't list it; the host page's This host does.
  */
+/** Everywhere's second column starts here (§6.6: column 3 ends at ⌘W close tab, column 4 starts at ⌘K search). */
+const SEARCH: Hint = { keys: SHORTCUTS.search, label: "search", priority: 1 };
+
 const EVERYWHERE: Hint[] = [
   { keys: "1–6", label: "sections", priority: 1 },
   { keys: "7", label: "Report", priority: 1 },
@@ -55,7 +58,7 @@ const EVERYWHERE: Hint[] = [
   { keys: "N", label: "Field notes", priority: 1 },
   { keys: "L", label: "log entry", priority: 1 },
   { keys: SHORTCUTS.closeTab, label: "close tab", priority: 1 },
-  { keys: SHORTCUTS.search, label: "search", priority: 1 },
+  SEARCH,
   { keys: SHORTCUTS.addHost, label: "add host", priority: 1 },
   { keys: SHORTCUTS.copyLhost, label: "copy LHOST", priority: 1 },
   { keys: SHORTCUTS.lock, label: "lock", priority: 1 },
@@ -205,7 +208,7 @@ export function Rail({ engagementId }: { engagementId?: string }) {
         <Slot view="manual" current={current} icon={BookOpenText} label="Manual" keys="M" needsEngagement={home} onClick={() => openReference("manual")} />
       </div>
       <div className="rail__app">
-        <TitleBarShortcuts everywhere={home ? AT_HOME : EVERYWHERE} place="rail" />
+        <TitleBarShortcuts everywhere={home ? AT_HOME : EVERYWHERE} continueAt={home ? undefined : SEARCH} place="rail" />
         <LockButton onLock={() => lock?.()} onLockAndClear={() => lockAndClear?.()} />
         <IconButton
           icon={Gear}

@@ -1,6 +1,5 @@
 import type { CommandSet } from "../../../engines/credentials/index";
-import { SHORTCUTS } from "../../../lib/shortcuts";
-import { Button, CommandBlock, useFlash, useSurfaceShortcuts, type Hint } from "../../../ui/index";
+import { Button, COMMAND_BLOCK_HINTS, CommandBlock, useFlash, useSurfaceShortcuts } from "../../../ui/index";
 import { copySecret } from "../../../lib/clipboard";
 import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import "./TestCommands.scss";
@@ -12,11 +11,6 @@ const NOTICE: Record<NonNullable<CommandSet["notice"]>, string> = {
 };
 
 /** What Send to terminal's ⌘↵ lists under the Shortcuts button while the commands are on screen (design spec §3.1). */
-const SEND_HINTS: Hint[] = [
-  { keys: SHORTCUTS.copy, label: "copy command", priority: 1 },
-  { keys: SHORTCUTS.sendToTerminal, label: "send command to terminal", priority: 1 },
-];
-
 function CopyUsersButton({ text }: { text: string }) {
   const [copied, flash] = useFlash(1500);
   return (
@@ -32,7 +26,7 @@ function CopyUsersButton({ text }: { text: string }) {
  */
 export function TestCommands({ set, shown }: { set: CommandSet & { usersFile?: string }; shown: CommandSet }) {
   const sendToTerminal = useSendToTerminal();
-  useSurfaceShortcuts("Command blocks", SEND_HINTS, sendToTerminal !== null && set.commands.length > 0);
+  useSurfaceShortcuts("Command blocks", COMMAND_BLOCK_HINTS, sendToTerminal !== null && set.commands.length > 0);
   if (set.commands.length === 0) {
     return <p className="test-commands__notice">{set.notice ? NOTICE[set.notice] : "Nothing to run."}</p>;
   }

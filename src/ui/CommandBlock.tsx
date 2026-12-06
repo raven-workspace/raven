@@ -10,6 +10,16 @@ import { IconButton } from "./IconButton";
 import { escapeRegExp } from "../engines/regex";
 import { findPlaceholders } from "../engines/checklist/template";
 import { ariaKeys, matches, SHORTCUTS } from "../lib/shortcuts";
+import type { Hint } from "./HintLine";
+
+/**
+ * The keys of a command block with Send to terminal, listed as the Shortcuts popover's "Command blocks" group by the
+ * lists that show such blocks (design §6.6). One constant, since the group keeps the first one mounted.
+ */
+export const COMMAND_BLOCK_HINTS: Hint[] = [
+  { keys: SHORTCUTS.copy, label: "copy command", priority: 1 },
+  { keys: SHORTCUTS.sendToTerminal, label: "send command to terminal", priority: 1 },
+];
 
 export interface CommandBlockProps {
   text: string;
