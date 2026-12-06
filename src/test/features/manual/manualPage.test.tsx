@@ -496,7 +496,7 @@ describe("Manual: On this page follows the reading", () => {
     await openNote("Bb Basics");
     const bar = screen.getByTestId("section-indicator");
     expect(bar).not.toBeVisible();
-    expect(bar).toHaveClass("manual-outline__bar");
+    expect(bar).toHaveClass("outline-track__bar");
     layOut();
     press("]");
     expect(bar).toBeVisible();

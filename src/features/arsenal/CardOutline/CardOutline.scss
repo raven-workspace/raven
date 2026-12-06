@@ -1,87 +1,16 @@
 @use "@/styles/abstracts/index" as *;
 
-// "On this card": entries on a hairline track, each its number in mono --faint and its title in meta --muted; a lime bar
-// (placed from script) slides to the one in view, which reads --fg.
+// "On this card" on the outline track (OutlineTrack): each entry its number in mono --faint, then its title in --muted.
 @layer features {
-  .card-outline {
-    position: relative;
-    display: grid;
-  }
-
-  .card-outline__track {
-    position: absolute;
-    inset-block: 0;
-    left: 0;
-    width: 1px;
-    background-color: var(--line);
-  }
-
-  .card-outline__bar {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 2px;
-    border-radius: var(--radius-full);
-    background-color: var(--accent);
-    transition-property: transform, height;
-    transition-timing-function: var(--ease-decelerate);
-    transition-duration: var(--duration-turn);
-
-    @media (prefers-reduced-motion: reduce) {
-      transition-property: none;
-    }
-  }
-
-  .card-outline__list {
-    display: grid;
-    gap: 0;
-  }
-
-  .card-outline__item {
-    display: grid;
-  }
-
   .card-outline__entry {
-    display: grid;
+    --outline-entry-color: var(--muted);
     grid-template-columns: 16px minmax(0, 1fr);
-    align-items: start;
     gap: var(--space-xs);
-    width: 100%;
-    min-height: 28px;
-    padding: var(--space-xs) var(--space-sm) var(--space-xs) var(--space-md);
-    border-width: 0;
-    border-radius: var(--radius-sm);
-    background-color: transparent;
-    text-align: left;
-    @include type(meta);
     line-height: 20px;
-    color: var(--muted);
-    cursor: default;
-    @include transition-colors;
-    transition-duration: var(--duration-turn);
-
-    @media (hover: hover) {
-      &:hover {
-        color: var(--fg);
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      transition-property: none;
-    }
-
-    &[aria-current="location"] {
-      color: var(--fg);
-    }
   }
 
   .card-outline__number {
     @include mono;
     color: var(--faint);
-  }
-
-  .card-outline__text {
-    min-width: 0;
-    overflow-wrap: anywhere;
   }
 }
