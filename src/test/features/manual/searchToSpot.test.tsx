@@ -178,18 +178,6 @@ describe("⌘K finds Manual text", () => {
     expect(screen.queryByRole("group", { name: "Manual" })).toBeNull();
   });
 
-  it("on a Manual row the hints drop copy-and-log and in-card", async () => {
-    const user = userEvent.setup();
-    mount();
-    await ready();
-    await user.keyboard(cmdK);
-    await user.type(await screen.findByRole("combobox", { name: "Search" }), "STATUS_ACCESS");
-    await screen.findByRole("group", { name: "Manual" });
-    const hints = screen.getByLabelText("Search shortcuts");
-    expect(hints).toHaveTextContent("open note");
-    expect(hints).not.toHaveTextContent("copy and log");
-    expect(hints).not.toHaveTextContent("in card");
-  });
 
   it("a hit in a link label: ⌘K shows the label as the note does, and the note marks it current", async () => {
     const user = userEvent.setup();

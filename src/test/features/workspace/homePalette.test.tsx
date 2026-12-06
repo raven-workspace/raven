@@ -115,3 +115,36 @@ describe("⌘K on the Engagements view (workspace shell)", () => {
     expect(where()).toBe("/");
   });
 });
+
+describe("⌘K drops from the chrome bar's search field (design §6.3)", () => {
+  const FIELD = { top: 3, bottom: 35, left: 400, right: 693, width: 293, height: 32, x: 400, y: 3, toJSON: () => ({}) } as DOMRect;
+
+  it("takes the field's top and right edges and its width, with no header; Esc gives the field back", async () => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <MemoryRouter initialEntries={["/"]}>
+          <App />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole("main", { name: "Engagements" });
+    const field = screen.getByRole("button", { name: "Search commands, cards, this engagement, the Manual" });
+    expect(field).toHaveAttribute("data-palette-anchor");
+    vi.spyOn(field, "getBoundingClientRect").mockReturnValue(FIELD);
+    await user.click(field);
+    const dlg = await screen.findByRole("dialog", { name: "Search" });
+    expect(dlg).toHaveClass("palette--dropped");
+    expect(dlg.style.getPropertyValue("--palette-top")).toBe("3px");
+    expect(dlg.style.getPropertyValue("--palette-right")).toBe(`${document.documentElement.clientWidth - 693}px`);
+    // The stylesheet keeps it at 560 at least: max(field width, 560px).
+    expect(dlg.style.getPropertyValue("--palette-field-w")).toBe("293px");
+    // No header: no Close button; the field is the panel's first row, and it has focus.
+    expect(within(dlg).queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+    expect(within(dlg).getByRole("combobox", { name: "Search" })).toHaveFocus();
+    expect(within(within(dlg).getByRole("search", { name: "Search" })).getByText("Esc")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument());
+    expect(field).toHaveFocus();
+  });
+});

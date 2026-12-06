@@ -851,6 +851,33 @@ export const WORKSPACE_SCREENS: Screen[] = [
     id: "workspace-target-picker", path: workspace(H), ready: "role=listbox[name='Hosts']", widths: [1100, 1440],
     setup: (page) => page.locator(".chrome-bar").getByRole("button", { name: /^Target/ }).click(),
   },
+  // ⌘K drops from the chrome bar's search field (design §6.3): a click on the field, or ⌘K, at the window's minimum
+  // and its drawn size. Beside rendered/Palette.html and rendered/Palette-states.html at 1440.
+  {
+    id: "workspace-palette", path: workspace(H), ready: "role=dialog[name='Search'] >> role=listbox[name='Results']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.locator(".chrome-bar").getByRole("button", { name: "Search commands, cards, this engagement, the Manual" }).click();
+      await page.getByRole("combobox", { name: "Search" }).fill("sudo");
+    },
+  },
+  {
+    id: "workspace-palette-lookup", path: workspace(H), ready: "role=group[name^='STATUS_ZZ_DENIED'] >> role=option >> nth=0", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.keyboard.press(`${MOD}+K`);
+      await page.getByRole("combobox", { name: "Search" }).fill("STATUS_ZZ_DENIED");
+    },
+  },
+  {
+    id: "workspace-palette-guard", path: workspace(FS01), ready: "text=/not filled. Press ↵ again to copy anyway/", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.keyboard.press(`${MOD}+K`);
+      await page.getByRole("combobox", { name: "Search" }).fill(GUARD_QUERY);
+      await page.keyboard.press("Enter");
+    },
+  },
   // Editor tabs (design §2.1), drawn as on the Host View: the host, its notes and a finding open, the host in view.
   {
     id: "workspace-tabs", path: workspace(H), ready: "role=tablist[name='Open editors'] >> role=tab[name=/^web-portal/][selected]", widths: [1100, 1440],
