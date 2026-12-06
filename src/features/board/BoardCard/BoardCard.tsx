@@ -1,4 +1,5 @@
 import { Fragment, type DragEvent, type KeyboardEvent } from "react";
+import { ListMagnifyingGlass } from "@phosphor-icons/react";
 import { Link } from "react-router";
 import type { Host } from "../../../types/host";
 import { cx } from "../../../lib/cx";
@@ -14,10 +15,20 @@ export interface BoardCardProps {
   onShift: (host: Host, delta: -1 | 1) => void;
   /** This host holds the exam's one Metasploit lock. */
   msf?: boolean;
+  /** Findings linked to this host. */
+  findings?: number;
 }
 
-export function BoardCard({ host, onShift, msf = false }: BoardCardProps) {
+const findingsLabel = (n: number) => `${n} ${n === 1 ? "finding" : "findings"}`;
+
+/**
+ * A host on the board (design §2.6): three rows, the same shape on every card so a lane scans as a list. The head is
+ * the name (one line, ellipsis), its marks and the access chip at the right edge; then the IP; then a foot under a
+ * hairline with the OS and the findings count.
+ */
+export function BoardCard({ host, onShift, msf = false, findings = 0 }: BoardCardProps) {
   const threads = useThreadCounts(host.engagementId).byHost.get(host.id) ?? 0;
+  const access = host.access !== "none";
   function onDragStart(e: DragEvent) {
     e.dataTransfer.setData("text/plain", host.id);
     e.dataTransfer.effectAllowed = "move";
@@ -40,43 +51,47 @@ export function BoardCard({ host, onShift, msf = false }: BoardCardProps) {
       onKeyDown={onKeyDown}
       className="board-card"
     >
-      {/* Two groups, spaced apart: who it is (name, IP), then what it is and what's held (OS, access). */}
-      <span className="board-card__who">
-        <span className={cx("board-card__name-row", msf && "board-card__name-row--msf")}>
+      <span className={cx("board-card__head", access && "board-card__head--access")}>
+        {/* The name gives way to its marks and the chip; the full name is one hover away. */}
+        <span className="board-card__title">
           <span title={host.name} className="board-card__name">{host.name}</span>
           {msf && (
-            // The exam's one Metasploit host, so it's never used on a second box by mistake. Sits on the name's first line.
+            // The exam's one Metasploit host, so it's never used on a second box by mistake.
             <span role="img" aria-label="Metasploit host" title="Metasploit host" className="board-card__msf">
               <BrandIcon brand="metasploit" />
             </span>
           )}
           <ThreadDot count={threads} />
         </span>
-        {host.ip && (
-          // One line wherever the window can be; in a lane narrower than the address it breaks only after a dot, never mid-octet.
-          <span className="board-card__ip">
-            {host.ip.split(".").map((part, i, all) => (
-              <Fragment key={i}>{part}{i < all.length - 1 && <>.<wbr /></>}</Fragment>
-            ))}
+        {access && <Chip variant="accent" size="sm">{host.access}</Chip>}
+      </span>
+      {/* One line wherever the window can be; in a lane narrower than the address it breaks only after a dot, never
+          mid-octet. A host with no IP keeps the row, empty, so every card has the same shape. */}
+      <span className="board-card__ip">
+        {host.ip?.split(".").map((part, i, all) => (
+          <Fragment key={i}>{part}{i < all.length - 1 && <>.<wbr /></>}</Fragment>
+        ))}
+      </span>
+      <span className="board-card__foot">
+        {host.os ? (
+          // OS is metadata, not state: the brand icon and its name as text (DESIGN.md Chips).
+          <span className={cx("board-card__os", host.os === "other" && "board-card__os--plain")}>
+            {host.os !== "other" && <BrandIcon brand={host.os} />}
+            <span className="board-card__os-name">{OS_LABELS[host.os]}</span>
+          </span>
+        ) : (
+          <span className="board-card__os board-card__os--plain board-card__os--unknown">
+            <span className="board-card__os-name">OS unknown</span>
+          </span>
+        )}
+        {findings > 0 && (
+          <span title={findingsLabel(findings)} className="board-card__findings">
+            <ListMagnifyingGlass size={14} aria-hidden="true" className="board-card__findings-icon" />
+            <span aria-hidden="true">{findings}</span>
+            <span className="board-card__vh">{findingsLabel(findings)}</span>
           </span>
         )}
       </span>
-      {(host.os || host.access !== "none") && (
-        // Wide enough (a lane body of 156px: "Windows" and a "root" or "user" chip need about 130px inside 12px padding), the access
-        // chip ends the OS row; narrower, it sits under the OS. Either way every card in a lane has the same shape.
-        <div className="board-card__what">
-          {host.os && (
-            // OS is metadata, not state: the brand icon and its name as text (DESIGN.md Chips).
-            <span
-              className={cx("board-card__os", host.os === "other" && "board-card__os--other")}
-            >
-              {host.os !== "other" && <BrandIcon brand={host.os} />}
-              <span className="board-card__os-name">{OS_LABELS[host.os]}</span>
-            </span>
-          )}
-          {host.access !== "none" && <Chip variant="accent">{host.access}</Chip>}
-        </div>
-      )}
     </Link>
   );
 }

@@ -746,6 +746,11 @@ export const WORKSPACE_SCREENS: Screen[] = [
     },
   },
   { id: "workspace-board", path: workspace(E), ready: "section[aria-label='Information gathering']", widths: [1100, 1440], setup: chromeReady },
+  // A full lane with a long host name (design §2.6): the name ends in an ellipsis on one line, every card the same height.
+  {
+    id: "workspace-board-sweep", path: workspace(`/e/${AUDIT_IDS.boardEngagement}`), ready: "section[aria-label='Information gathering']",
+    widths: [1100, 1440], setup: chromeReady,
+  },
   { id: "workspace-host", path: workspace(H), ready: "role=tab[name='Next'][selected]", widths: [1100, 1440], setup: chromeReady },
   // The host page in an editor tab (design §2.2), as on the Host View: a foothold, so Who am I and Privesc vectors open
   // and Services folded to its line. Both columns stay at 1100 (Spec 1 §1.7).

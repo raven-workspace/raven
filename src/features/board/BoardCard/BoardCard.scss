@@ -1,15 +1,15 @@
 @use "@/styles/abstracts/index" as *;
 
-// A host card in a lane. Its padding and OS row follow the lane body's width (the lane body is the container).
+// A host card in a lane (design §2.6): head, IP, then a foot under a hairline. Same three rows on every card.
 @layer features {
   .board-card {
+    position: relative;
     display: grid;
     min-width: 0;
-    gap: var(--space-md);
     border: 1px solid var(--line-2);
     border-radius: var(--radius);
     background-color: var(--bg);
-    padding: var(--space-sm);
+    padding: var(--space-md) var(--space-md) 0;
     color: var(--fg);
     text-decoration-line: none;
     @include transition-colors;
@@ -17,83 +17,111 @@
     @media (hover: hover) {
       &:hover {
         border-color: var(--line-strong);
+        background-color: var(--surface);
       }
     }
-
-    @container (width >= 150px) {
-      padding: var(--space-md);
-    }
   }
 
-  .board-card__who {
+  // 20 tall: the name and its marks, then the access chip pushed to the right edge. The chip never truncates.
+  .board-card__head {
+    display: grid;
+    height: 20px;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    column-gap: var(--space-sm);
+  }
+
+  .board-card__head--access {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  // The name takes what it needs and gives way first; the Metasploit mark and thread dot sit right after it.
+  .board-card__title {
     display: grid;
     min-width: 0;
-    gap: var(--space-xs);
-  }
-
-  .board-card__name-row {
-    display: grid;
-    min-width: 0;
-    grid-template-columns: minmax(0, 1fr) 8px;
-    align-items: flex-start;
-    gap: var(--space-xs);
-  }
-
-  .board-card__name-row--msf {
-    grid-template-columns: minmax(0, 1fr) 16px 8px;
+    grid-auto-columns: max-content;
+    grid-auto-flow: column;
+    grid-template-columns: minmax(0, max-content);
+    align-items: center;
+    justify-content: start;
+    column-gap: var(--space-sm);
   }
 
   .board-card__name {
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    @include truncate;
     @include type(body);
     font-weight: 600;
-    overflow-wrap: break-word;
   }
 
   .board-card__msf {
     display: grid;
-    height: 1.25rem;
     align-items: center;
   }
 
+  // Never collapses: an empty row (no IP) keeps the card's height.
   .board-card__ip {
+    min-height: var(--text-code--line-height);
+    margin-top: 2px;
     @include type(code);
     color: var(--muted-2);
   }
 
-  // From a 156px lane body the access chip ends the OS row; narrower, it sits under the OS.
-  .board-card__what {
+  // 10 below the IP: a hairline, then a 36px row with the OS and, at the right, the findings count.
+  .board-card__foot {
     display: grid;
+    height: 36px;
     min-width: 0;
+    margin-top: 10px;
+    grid-template-columns: minmax(0, 1fr) max-content;
     align-items: center;
-    justify-items: start;
     column-gap: var(--space-sm);
-    row-gap: var(--space-xs);
-
-    @container (width >= 156px) {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
+    border-top: 1px solid var(--line);
   }
 
   .board-card__os {
     display: grid;
     min-width: 0;
-    max-width: 100%;
     grid-template-columns: 16px minmax(0, 1fr);
     align-items: center;
-    gap: var(--space-xs);
+    gap: 6px;
     @include type(meta);
     color: var(--fg-2);
   }
 
-  .board-card__os--other {
+  .board-card__os--plain {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .board-card__os--unknown {
+    color: var(--faint);
   }
 
   .board-card__os-name {
     @include truncate;
+  }
+
+  .board-card__findings {
+    display: inline-grid;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: var(--space-xs);
+    @include type(meta);
+    @include mono;
+    color: var(--muted-2);
+  }
+
+  .board-card__findings-icon {
+    color: var(--faint);
+  }
+
+  // Screen-reader text: "<n> findings" read whole, where the eye gets the icon and the number.
+  .board-card__vh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

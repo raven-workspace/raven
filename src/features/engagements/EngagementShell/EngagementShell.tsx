@@ -28,6 +28,8 @@ import "./EngagementShell.scss";
  */
 export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "workspace" }) {
   const { id = "", hostId, section } = useParams();
+  // The Board (the engagement's index route) can be wider than the editor, which then scrolls sideways (design §2.6).
+  const board = useMatch("/e/:id") !== null || section === "board";
   const qc = useQueryClient();
   const navigate = useNavigate();
   const openLogEntry = useLogEntryStore((s) => s.openLogEntry);
@@ -107,7 +109,7 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
     // Field notes (design §2.1) and the log entry (§2.5) are editor tabs here, not panels.
     const Page = reference ? "div" : "main";
     return (
-      <Page className={cx("engagement-shell__main", padded && !reference && "engagement-shell__main--padded", flush && "engagement-shell__main--flush")}>
+      <Page className={cx("engagement-shell__main", padded && !reference && "engagement-shell__main--padded", flush && "engagement-shell__main--flush", board && "engagement-shell__main--board")}>
         <Outlet />
       </Page>
     );
@@ -121,7 +123,7 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
         {!hostId && <EngagementHeader engagement={e} />}
         {strip && <StatusStrip engagement={e} named={!!hostId} />}
         {/* The Report lays out its own panes and strip edge to edge. */}
-        <main className={cx("engagement-shell__main", padded && "engagement-shell__main--padded")}>
+        <main className={cx("engagement-shell__main", padded && "engagement-shell__main--padded", board && "engagement-shell__main--board")}>
           <Outlet />
         </main>
       </div>
