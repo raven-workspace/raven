@@ -1,7 +1,9 @@
 @use "@/styles/abstracts/index" as *;
 
 @layer features {
+  // Relative, so the native selects Radix hides inside OS and Access stay inside the dialog's scrolling body.
   .host-dialog {
+    position: relative;
     display: grid;
     gap: var(--space-lg);
   }
@@ -13,28 +15,34 @@
     gap: var(--space-md);
   }
 
-  .host-dialog__dual-homed {
-    justify-self: flex-start;
+  // The note under Dual-homed wraps in balanced lines (Host-add artboard).
+  .host-dialog__dual-homed .switch-row__note {
+    text-wrap: balance;
   }
 
+  // Label, then 8 below it the segmented control with what Automatic means 12 to its right.
   .host-dialog__ad-set {
     display: grid;
     gap: var(--space-sm);
   }
 
   .host-dialog__ad-label {
-    display: block;
     @include type(meta);
     color: var(--muted-2);
   }
 
-  .host-dialog__ad-choices {
+  .host-dialog__ad-row {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
     align-items: center;
+    gap: var(--space-md);
   }
 
   .host-dialog__ad-auto {
+    min-width: 0;
     @include type(meta);
     color: var(--muted);
+    text-wrap: pretty;
   }
 
   .host-dialog__error {

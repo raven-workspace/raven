@@ -1,9 +1,10 @@
 import { useId, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import type { Host, HostAccess, HostInput, HostOs } from "../../../types/host";
-import { Button, ChipSet, Dialog, Field, Input, Select, Toggle } from "../../../ui/index";
+import { Button, Dialog, Field, Input, SegmentedControl, Select, Switch } from "../../../ui/index";
 import { useHostMutations } from "../queries";
 import { useEngagement } from "../../engagements/queries";
+import { useServices } from "../../services/queries";
 import { ConfirmDelete } from "../../checklist/ConfirmDelete/ConfirmDelete";
 import { RavenError } from "../../../types/errors";
 import { OS_LABELS } from "../columns";
@@ -26,6 +27,12 @@ const AD_CHOICES: { value: AdChoice; label: string }[] = [
   { value: "off", label: "Off" },
 ];
 const AD_VALUE: Record<AdChoice, boolean | null> = { auto: null, on: true, off: false };
+
+/** What Automatic means for this host (design §6.4): the rule for a new host, else what its ports make it. */
+function adAutoNote(isNew: boolean, dcPortsOpen: boolean): string {
+  if (isNew) return "Automatic turns it on when 88 and 389 are open, as on a domain controller";
+  return dcPortsOpen ? "Automatic: on, domain controller ports open" : "Automatic: off, no domain controller ports open";
+}
 
 const ACCESS_OPTIONS = [
   { value: "none", label: "None" },
@@ -58,6 +65,14 @@ function HostForm({ engagementId, host, onClose }: { engagementId: string; host?
   const engagement = useEngagement(engagementId);
   const examSim = engagement.data?.kind === "exam-sim";
   const [adChoice, setAdChoice] = useState<AdChoice>(host?.adSet == null ? "auto" : host.adSet ? "on" : "off");
+  // With no stored choice the effective value is the ports' verdict; a stored one hides it, so read the services.
+  const services = useServices(host?.id ?? "", examSim && host?.adSet != null);
+  const dcPortsOpen =
+    host?.adSet == null
+      ? (host?.adSetEffective ?? false)
+      : [88, 389].every((port) => services.data?.some((s) => s.port === port && s.state === "open"));
+  const adLabelId = useId();
+  const adNoteId = useId();
   const [errors, setErrors] = useState<Partial<Record<"name" | "ip" | "form", string>>>({});
   const [deleting, setDeleting] = useState(false);
   const pending = create.isPending || update.isPending;
@@ -124,29 +139,30 @@ function HostForm({ engagementId, host, onClose }: { engagementId: string; host?
             <Select options={ACCESS_OPTIONS} value={access} onValueChange={(v) => setAccess(v as HostAccess)} />
           </Field>
         </div>
-        <Toggle on={dualHomed} onChange={setDualHomed} className="host-dialog__dual-homed">
-          Dual-homed (reaches another network)
-        </Toggle>
+        <Switch
+          on={dualHomed}
+          onChange={setDualHomed}
+          label="Dual-homed"
+          note="Reaches another network. Network marks it as needing a tunnel until you add one."
+          className="host-dialog__dual-homed"
+        />
         {examSim && (
-          <div role="radiogroup" aria-label="Part of the AD set" className="host-dialog__ad-set">
-            <span className="host-dialog__ad-label">Part of the AD set</span>
-            <ChipSet className="host-dialog__ad-choices">
-              {AD_CHOICES.map((c) => (
-                <Toggle
-                  key={c.value}
-                  role="radio"
-                  aria-checked={adChoice === c.value}
-                  aria-pressed={undefined}
-                  on={adChoice === c.value}
-                  onChange={() => setAdChoice(c.value)}
-                >
-                  {c.label}
-                </Toggle>
-              ))}
-              {adChoice === "auto" && (
-                <span className="host-dialog__ad-auto">{host?.adSet == null && host?.adSetEffective ? "(auto: DC detected)" : "(auto)"}</span>
-              )}
-            </ChipSet>
+          <div className="host-dialog__ad-set">
+            <span id={adLabelId} className="host-dialog__ad-label">
+              Part of the AD set
+            </span>
+            <div className="host-dialog__ad-row">
+              <SegmentedControl
+                options={AD_CHOICES}
+                value={adChoice}
+                onChange={setAdChoice}
+                aria-labelledby={adLabelId}
+                aria-describedby={adNoteId}
+              />
+              <span id={adNoteId} className="host-dialog__ad-auto">
+                {adAutoNote(!host, dcPortsOpen)}
+              </span>
+            </div>
           </div>
         )}
         {errors.form && <p className="host-dialog__error">{errors.form}</p>}

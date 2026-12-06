@@ -1114,6 +1114,24 @@ export const WORKSPACE_SCREENS: Screen[] = [
   { id: "workspace-findings", path: workspace(`${E}/s/findings`), ready: "role=region[name='Findings and attempts']", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-finding-tab", path: workspace(`${E}/f/f-3`), ready: "role=tab[name='SNMP community string public'][selected]", widths: [1100, 1440], setup: chromeReady },
   // The status bar (design §1.5–§1.7) on the exam sim, which has every cell: at 1100 the cells drop in their order.
+  {
+    // Host-add (design §6.4): an exam sim's dialog, so Part of the AD set shows with Automatic's rule for a new host.
+    id: "host-add", path: workspace(`/e/${AUDIT_IDS.examEngagement}`), ready: "role=dialog[name='Add host'] >> role=radiogroup[name='Part of the AD set']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press(`${MOD}+KeyN`);
+    },
+  },
+  {
+    // Host-edit (design §6.4): a stored-automatic exam host with no domain controller ports open.
+    id: "host-edit", path: workspace(`/e/${AUDIT_IDS.examEngagement}/h/h-exam-lnx`),
+    ready: "role=dialog[name='Edit host'] >> text=Automatic: off, no domain controller ports open", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.getByRole("button", { name: "Edit host" }).click();
+    },
+  },
   { id: "workspace-exam-host", path: workspace(EXAM_DC), ready: TIMEBOX, widths: [1100, 1440], setup: chromeReady },
   // The timebox's other states (design §1.6), and LHOST when tun0 differs from Settings.
   {

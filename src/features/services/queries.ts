@@ -28,8 +28,8 @@ export function useEngagementServices(engagementId: string, enabled = true) {
   return { servicesByHost, services, query };
 }
 
-export function useServices(hostId: string) {
-  return useQuery({ queryKey: hostServicesKey(hostId), queryFn: () => api.servicesList(hostId) });
+export function useServices(hostId: string, enabled = true) {
+  return useQuery({ queryKey: hostServicesKey(hostId), queryFn: () => api.servicesList(hostId), enabled });
 }
 
 export function useServiceMutations(engagementId: string, hostId: string) {
