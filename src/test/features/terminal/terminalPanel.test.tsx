@@ -11,6 +11,7 @@ import { resetNotesStore } from "../../../features/notes/useNotesStore";
 import {
   focusedSession,
   PANEL_HEIGHT_KEY,
+  PANEL_MINIMIZED_KEY,
   PANEL_SHOWN_KEY,
   SPLIT_WIDTH_KEY,
   useTerminalPanelStore,
@@ -183,7 +184,7 @@ beforeEach(() => {
   rust = [];
   seq = 0;
   useTerminalPanelStore.getState().reset();
-  useTerminalPanelStore.setState({ shown: false, height: 360, splitWidth: 320, maximized: false });
+  useTerminalPanelStore.setState({ shown: false, height: 360, splitWidth: 320, maximized: false, minimized: {} });
   useEditorTabsStore.getState().reset();
   useTargetStore.getState().reset();
   useExplorerStore.getState().reset();
@@ -1390,5 +1391,189 @@ describe("Send to terminal from command blocks (FR-14, design spec §2.2, RAV-89
     expect(buttons.map((b) => b.getAttribute("aria-label")?.split(":")[0])).toEqual(["Send to terminal", "Copy command"]);
     const blocks = usePageShortcutsStore.getState().surfaces.find((g) => g.title === "Command blocks");
     expect(blocks?.hints).toContainEqual(expect.objectContaining({ keys: SHORTCUTS.sendToTerminal, label: "send command to terminal" }));
+  });
+});
+
+describe("Minimize (design spec §2.3, Minimized; RAV-219)", () => {
+  const work = () => document.querySelector(".workspace-shell__work")!;
+  const button = (name: string) => within(panel()!).getByRole("button", { name });
+  const minimized = () => panel()?.getAttribute("data-minimized") === "true";
+  const mainPane = () => document.getElementById("terminal-main-pane");
+  const focusPage = () =>
+    act(() => within(screen.getByRole("tablist", { name: "Open editors" })).getAllByRole("tab")[0]!.focus());
+
+  /** e1's panel shown on two sessions, zzweb01 selected, then set to `height` with its top edge's End and arrows. */
+  async function shownAt(user: ReturnType<typeof userEvent.setup>, height: number) {
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await go("/e/e1/h/h2");
+    await user.click(button("New terminal"));
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]));
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzweb01" }));
+    act(() => useTerminalPanelStore.getState().setHeight(height));
+  }
+
+  it("collapses to the header: tabs and actions stay, the panes go, and every session runs on", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    expect(minimized()).toBe(true);
+    expect(mainPane()).toBeNull();
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    // Minimize becomes Restore, in the same place; the other actions stay.
+    expect(button("Restore terminal")).toHaveFocus();
+    expect(button("Maximize terminal")).toBeInTheDocument();
+    expect(button("Hide terminal")).toBeInTheDocument();
+    // Nothing to shoot: no pane is drawn.
+    expect(button("Screenshot pane")).toBeDisabled();
+    expect(m.terminalClose).not.toHaveBeenCalled();
+    expect(rust.map((s) => s.id)).toEqual(["t1", "t2"]);
+    // The height it had is kept for Restore.
+    expect(useTerminalPanelStore.getState().height).toBe(440);
+  });
+
+  it("Restore brings back the height it had, never the default", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    await user.click(button("Restore terminal"));
+    expect(minimized()).toBe(false);
+    expect(within(panel()!).getByRole("separator", { name: "Resize terminal" })).toHaveAttribute("aria-valuenow", "440");
+    expect(panel()).toHaveStyle({ "--terminal-h": "440px" });
+    expect(mainPane()).not.toBeNull();
+    expect(button("Minimize terminal")).toHaveFocus();
+  });
+
+  it("a click on any session tab restores it at the height it had and makes that tab active", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 280);
+    await user.click(button("Minimize terminal"));
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzdb02" }));
+    expect(minimized()).toBe(false);
+    expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]);
+    expect(within(panel()!).getByRole("separator", { name: "Resize terminal" })).toHaveAttribute("aria-valuenow", "280");
+    // The tab already active restores too.
+    await user.click(button("Minimize terminal"));
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzdb02" }));
+    expect(minimized()).toBe(false);
+    expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]);
+  });
+
+  it("dragging the top edge up from the header restores it at the height it had, and the drag goes on from there", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    const edge = within(panel()!).getByRole("separator", { name: "Resize terminal" });
+    expect(edge).toHaveAttribute("aria-valuenow", "36");
+    Object.assign(edge, { setPointerCapture: () => {}, hasPointerCapture: () => false, releasePointerCapture: () => {} });
+    // Down from the header does nothing.
+    fireEvent.pointerDown(edge, { button: 0, pointerId: 1, clientY: 800 });
+    fireEvent.pointerMove(edge, { pointerId: 1, clientY: 820 });
+    expect(minimized()).toBe(true);
+    // A pixel up restores it at the 440 it had, not at the minimum.
+    fireEvent.pointerMove(edge, { pointerId: 1, clientY: 799 });
+    expect(minimized()).toBe(false);
+    expect(edge).toHaveAttribute("aria-valuenow", "440");
+    expect(useTerminalPanelStore.getState().height).toBe(440);
+    // The same drag goes on from there: 40 more up is 480.
+    fireEvent.pointerMove(edge, { pointerId: 1, clientY: 759 });
+    fireEvent.pointerUp(edge, { pointerId: 1, clientY: 759 });
+    expect(edge).toHaveAttribute("aria-valuenow", "480");
+  });
+
+  it("one ↑ on the focused edge restores it at the height it had; ↓ and Home leave it minimized", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    const edge = within(panel()!).getByRole("separator", { name: "Resize terminal" });
+    act(() => edge.focus());
+    await user.keyboard("{ArrowDown}{Home}");
+    expect(minimized()).toBe(true);
+    await user.keyboard("{ArrowUp}");
+    expect(minimized()).toBe(false);
+    expect(edge).toHaveAttribute("aria-valuenow", "440");
+  });
+
+  it("Maximize from minimized goes full; leaving full goes back to minimized", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    await user.click(button("Maximize terminal"));
+    expect(work()).toHaveClass("workspace-shell__work--terminal-max");
+    expect(minimized()).toBe(false);
+    expect(mainPane()).not.toBeNull();
+    // Full shows Minimize, not a second Restore.
+    expect(button("Minimize terminal")).toBeInTheDocument();
+    await user.click(button("Restore terminal"));
+    expect(work()).not.toHaveClass("workspace-shell__work--terminal-max");
+    expect(minimized()).toBe(true);
+    // ^⇧M from the page: the same round trip.
+    focusPage();
+    await user.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
+    expect(work()).toHaveClass("workspace-shell__work--terminal-max");
+    await user.keyboard("{Control>}{Shift>}M{/Shift}{/Control}");
+    expect(minimized()).toBe(true);
+    await user.click(button("Restore terminal"));
+    expect(within(panel()!).getByRole("separator", { name: "Resize terminal" })).toHaveAttribute("aria-valuenow", "440");
+  });
+
+  it("a tab click or ←/→ while full keeps the minimized state, so leaving full still goes back to minimized", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    await user.click(button("Maximize terminal"));
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzdb02" }));
+    act(() => within(panel()!).getByRole("tab", { name: "zzdb02" }).focus());
+    await user.keyboard("{ArrowLeft}");
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+    await user.click(button("Restore terminal"));
+    expect(work()).not.toHaveClass("workspace-shell__work--terminal-max");
+    expect(minimized()).toBe(true);
+  });
+
+  it("Minimize from full leaves full and minimizes", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Maximize terminal"));
+    await user.click(button("Minimize terminal"));
+    expect(work()).not.toHaveClass("workspace-shell__work--terminal-max");
+    expect(minimized()).toBe(true);
+  });
+
+  it("is kept per engagement, and across runs", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    expect(JSON.parse(localStorage.getItem(PANEL_MINIMIZED_KEY)!)).toEqual(["e1"]);
+    await go("/e/e2");
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zsh]"]));
+    expect(minimized()).toBe(false);
+    await go("/e/e1/h/h1");
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]));
+    expect(minimized()).toBe(true);
+    // A lock forgets the tabs, not the state.
+    act(() => useTerminalPanelStore.getState().reset());
+    expect(useTerminalPanelStore.getState().minimized).toEqual({ e1: true });
+  });
+
+  it("^` from the page restores it and focuses the pane, since a pane can't take keys out of view", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    focusPage();
+    await user.keyboard(toggleKey);
+    expect(minimized()).toBe(false);
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    expect(within(panel()!).getByRole("separator", { name: "Resize terminal" })).toHaveAttribute("aria-valuenow", "440");
+  });
+
+  it("Send to terminal restores it before typing into the pane", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    await act(() => useTerminalPanelStore.getState().sendToTerminal("e1", "h1", "id"));
+    await waitFor(() => expect(h.terms.find((x) => x.textarea && mainPane()?.contains(x.textarea))?.pasted).toEqual(["id"]));
+    expect(minimized()).toBe(false);
   });
 });

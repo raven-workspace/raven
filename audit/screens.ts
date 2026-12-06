@@ -1094,6 +1094,22 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.keyboard.press("Control+Shift+M");
     },
   },
+  // The terminal minimized to its header (design §2.3, Minimized; RAV-219) under the Credentials tab, the Explorer closed
+  // with ⌘B: the "Credentials, more room" artboard. The matrix and dock take the editor's height.
+  {
+    id: "workspace-credentials-room", path: workspace(`${E}/s/credentials`),
+    ready: "section[aria-label='Terminal'][data-minimized='true']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("Control+Backquote");
+      await page.locator(".terminal-view .xterm").waitFor();
+      await page.getByRole("region", { name: "Terminal" }).getByRole("button", { name: "Minimize terminal" }).click();
+      await focusBody(page);
+      await page.keyboard.press(`${MOD}+b`);
+      await page.locator("aside.explorer").waitFor({ state: "detached" });
+    },
+  },
   // The Findings tab (design §5.1): findings and attempts in one scroll pane, ending 24 above the terminal.
   { id: "workspace-findings", path: workspace(`${E}/s/findings`), ready: "role=region[name='Findings and attempts']", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-finding-tab", path: workspace(`${E}/f/f-3`), ready: "role=tab[name='SNMP community string public'][selected]", widths: [1100, 1440], setup: chromeReady },
