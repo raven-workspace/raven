@@ -1,10 +1,10 @@
-import { BUILTIN_LIBRARY } from "../engines/library/data";
 import type { CardMeta, LibraryCommand } from "../engines/library/types";
 
 /**
  * A synthetic Arsenal library for the audit's Arsenal screens (`?library=synthetic`): made-up cards and commands in the
- * shape of the design's artboard (design spec §5.4, PrivEsc Linux › Sudo rights), never the Field Manual's. Raven's own
- * card-less commands stay, so every category still lists its "Other tools".
+ * shape of the design's artboard (design spec §5.4, PrivEsc Linux › Sudo rights), never the Field Manual's. They stand in
+ * for the Field Manual's built-in cards (src/audit/fieldManualData.ts); Raven's own card-less commands stay, so every
+ * category still lists its "Other tools".
  */
 const card = (id: string, title: string, category: string, os: CardMeta["os"]): CardMeta => ({
   id, title, category, os, stage: "privesc", file: `02-Cards/${category}/${id}.md`,
@@ -45,9 +45,3 @@ export const SYNTHETIC_COMMANDS: LibraryCommand[] = [
   cmd("zz-service-perms", 1, "Query a service", "sc", "sc qc {SERVICE}", { os: "windows" }),
   cmd("zz-share-sweep", 1, "List shares", "nxc", "nxc smb {TARGET_IP} --shares", { os: "any", runFrom: "attacker" }),
 ];
-
-/** Raven's own built-ins (never the Field Manual's), then the synthetic cards' commands. */
-export const SYNTHETIC_LIBRARY = {
-  commands: [...BUILTIN_LIBRARY.filter((c) => c.source !== "field-manual" && !c.cardId), ...SYNTHETIC_COMMANDS],
-  cards: SYNTHETIC_CARDS,
-};

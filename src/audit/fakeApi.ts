@@ -6,8 +6,7 @@ import { hashCaptureKind } from "../engines/credentials/matrix";
 import { PASSWORD_REUSE_DETAIL, PASSWORD_REUSE_SERVICE } from "../engines/credentials/reuse";
 import type { CommandOverlay, FieldManualSnapshot } from "../engines/fieldManual/merge";
 import { BUILTIN_LIBRARY } from "../engines/library/data";
-import { FIELD_MANUAL_CARDS } from "../engines/library/data/fieldManual";
-import { pinLibrary } from "../engines/library/store";
+import { FIELD_MANUAL_CARDS } from "./fieldManualData";
 import { parseNote } from "../engines/manual";
 import type { Api } from "../lib/api";
 import type { ChecklistItem, EntryTick, EntryTicks } from "../types/checklist";
@@ -24,7 +23,6 @@ import { SEGMENTS, type Segment, type SubnetSegment } from "../types/network";
 import type { Service } from "../types/service";
 import { AUDIT_NOTE_SOURCES, AUDIT_NOW, FIXTURES, type AuditFixtures } from "./fixtures";
 import { fakeTerminal } from "./fakeTerminal";
-import { SYNTHETIC_LIBRARY } from "./arsenalFixtures";
 import { withExamSimNetwork, withExamSimSuggestedNetwork, withSegmentsNetwork } from "./networkFixtures";
 import { currentOs } from "../lib/shortcuts";
 
@@ -1818,7 +1816,5 @@ const api = Object.fromEntries(
 ) as unknown as typeof base;
 
 setAuditScenario(scenarioFromSearch(typeof window === "undefined" ? "" : window.location.search));
-// `?library=synthetic`: the Arsenal shows synthetic cards in place of the Field Manual's (src/audit/arsenalFixtures.ts).
-if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("library") === "synthetic") pinLibrary(SYNTHETIC_LIBRARY);
 
 export { api };
