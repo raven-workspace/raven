@@ -66,7 +66,10 @@ function mount(pending?: (release: (e: Engagement) => void) => void) {
     </QueryClientProvider>,
   );
 }
-const categories = () => within(screen.getByRole("navigation", { name: "Categories" }));
+const tree = () => within(screen.getByRole("tree", { name: "Categories" }));
+const category = (name: RegExp) => tree().getByRole("treeitem", { name });
+/** The items listed under the open category. */
+const leaves = () => tree().getAllByRole("treeitem").filter((el) => el.getAttribute("aria-level") === "2");
 
 beforeEach(() => {
   localStorage.clear();
@@ -103,25 +106,28 @@ describe("browseList tools", () => {
   });
 });
 
-describe("three-pane browse", () => {
-  it("opens on the first category's first item, never 'Pick a card.'", async () => {
+describe("the library rail, card column and On this card (design §5.4)", () => {
+  it("opens on the first category's first item, its category open, never 'Pick a card.'", async () => {
     mount();
     // Active-Directory is first by label; its first row is the first card (A..).
     expect(await screen.findByRole("heading", { name: "Aardvark roasting" })).toBeInTheDocument();
     expect(screen.queryByText("Pick a card.")).not.toBeInTheDocument();
-    expect(await screen.findByRole("option", { name: /Aardvark roasting/ })).toHaveAttribute("aria-selected", "true");
+    expect(await tree().findByRole("treeitem", { name: "Aardvark roasting" })).toHaveAttribute("aria-selected", "true");
+    expect(category(/^Active Directory/)).toHaveAttribute("aria-expanded", "true");
+    // The three panes and the hint line are gone.
+    expect(screen.queryByRole("tablist", { name: "Categories" })).toBeNull();
+    expect(screen.queryByRole("listbox", { name: "Arsenal results" })).toBeNull();
+    expect(screen.queryByRole("contentinfo")).toBeNull();
   });
 
-  it("hovering another row changes neither the selection nor the reading pane", async () => {
+  it("hovering another row changes neither the selection nor the card", async () => {
     mount();
     await screen.findByRole("heading", { name: "Aardvark roasting" });
-    const list = within(screen.getByRole("listbox", { name: "Arsenal results" }));
-    const first = await list.findByRole("option", { name: /Aardvark roasting/ });
-    const other = list.getByRole("option", { name: /Aakerbrute user enum/ });
+    const first = tree().getByRole("treeitem", { name: "Aardvark roasting" });
+    const other = tree().getByRole("treeitem", { name: /^Aakerbrute user enum/ });
     fireEvent.mouseMove(other);
     expect(first).toHaveAttribute("aria-selected", "true");
     expect(other).toHaveAttribute("aria-selected", "false");
-    expect(screen.getByRole("heading", { name: "Aardvark roasting" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Aakerbrute user enum" })).not.toBeInTheDocument();
   });
 
@@ -130,17 +136,32 @@ describe("three-pane browse", () => {
     mount();
     expect(await screen.findByRole("heading", { name: "Zzchisel socks proxy" })).toBeInTheDocument();
     expect(screen.getByText("Reach the inner net.")).toBeInTheDocument();
+    expect(category(/^Pivoting/)).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("lists categories with counts and has no Stage filter", async () => {
+  it("opens at the card and command the opener named", async () => {
+    useArsenalStore.setState({ cardId: "kerb-card", blockId: "kerb-fm" });
+    mount();
+    expect(await screen.findByRole("heading", { name: "Aardvark roasting" })).toBeInTheDocument();
+    expect(document.activeElement?.id).toBe("block-kerb-fm");
+    // Read once: the next opening starts at the top of the card.
+    expect(useArsenalStore.getState().blockId).toBeNull();
+  });
+
+  it("counts each category's items, has no Stage filter, and keeps one category open", async () => {
+    const user = userEvent.setup();
     mount();
     await screen.findByRole("heading", { name: "Aardvark roasting" });
     expect(screen.queryByRole("region", { name: "Stage" })).toBeNull();
-    // Cards plus card-less commands (plus generators) in the category: the number of rows pane 2 lists.
-    const ad = categories().getByRole("tab", { name: /Active Directory/ });
-    const rows = within(screen.getByRole("listbox", { name: "Arsenal results" })).getAllByRole("option");
-    expect(ad).toHaveTextContent(String(rows.length));
-    expect(categories().getByRole("tab", { name: /Pivoting/ })).toHaveAttribute("tabindex", "-1");
+    // Cards plus card-less commands (plus generators) in the category: the items listed under it.
+    expect(category(/^Active Directory/)).toHaveTextContent(String(leaves().length));
+    await user.click(category(/^Pivoting/));
+    expect(category(/^Pivoting/)).toHaveAttribute("aria-expanded", "true");
+    expect(category(/^Active Directory/)).toHaveAttribute("aria-expanded", "false");
+    expect(leaves().map((el) => el.getAttribute("title"))).toContain("Zzchisel socks proxy");
+    expect(leaves().map((el) => el.getAttribute("title"))).not.toContain("Aardvark roasting");
+    // The card on screen stays until another item is picked.
+    expect(screen.getByRole("heading", { name: "Aardvark roasting" })).toBeInTheDocument();
   });
 
   it("until the engagement kind is known, lists no command that needs a verdict", async () => {
@@ -150,29 +171,28 @@ describe("three-pane browse", () => {
     useLastEngagementStore.setState({ engagementId: "e1", hostId: "h1" });
     mount((r) => (release = r));
     await screen.findByRole("button", { name: /^Fill for host/ });
-    const list = within(await screen.findByRole("listbox", { name: "Arsenal results" }));
-    expect(await list.findByRole("option", { name: /Aakerbrute user enum/ })).toBeInTheDocument();
-    expect(list.queryByRole("option", { name: /Aabanned sweep/ })).not.toBeInTheDocument();
+    expect(await tree().findByRole("treeitem", { name: /^Aakerbrute user enum/ })).toBeInTheDocument();
+    expect(tree().queryByRole("treeitem", { name: /^Aabanned sweep/ })).not.toBeInTheDocument();
     // An exam sim keeps it hidden; a lab would have shown it.
     await act(async () => release({ ...E1, kind: "exam-sim" }));
     expect(await screen.findByRole("heading", { name: "Aardvark roasting" })).toBeInTheDocument();
-    expect(list.queryByRole("option", { name: /Aabanned sweep/ })).not.toBeInTheDocument();
+    expect(tree().queryByRole("treeitem", { name: /^Aabanned sweep/ })).not.toBeInTheDocument();
   });
 
-  it("shows tool headings as plain labels, and a command reads in pane 3", async () => {
+  it("lists card-less commands under 'Other tools' with their tool, and a command reads in the card column", async () => {
     const user = userEvent.setup();
     mount();
     await screen.findByRole("heading", { name: "Aardvark roasting" });
-    const list = within(screen.getByRole("listbox", { name: "Arsenal results" }));
-    expect(list.getByText("aakerbrute")).toBeInTheDocument();
-    expect(list.getByText("aanxc")).toBeInTheDocument();
-    await user.click(list.getByRole("option", { name: /Aakerbrute user enum/ }));
+    expect(tree().getByText("Other tools")).toBeInTheDocument();
+    const row = tree().getByRole("treeitem", { name: /^Aakerbrute user enum/ });
+    expect(row).toHaveTextContent("aakerbrute");
+    await user.click(row);
     expect(await screen.findByRole("heading", { name: "Aakerbrute user enum" })).toBeInTheDocument();
     expect(screen.getByText("Find valid users.")).toBeInTheDocument();
     expect(await screen.findByText((_, el) => el?.tagName === "PRE" && el.textContent === "kerbrute userenum {TARGET_IP}")).toBeInTheDocument();
   });
 
-  it("typing filters pane 2 to grouped results and marks categories with hits", async () => {
+  it("a search turns the tree into the hit list grouped by category", async () => {
     const user = userEvent.setup();
     mount();
     await screen.findByRole("heading", { name: "Aardvark roasting" });
@@ -181,8 +201,7 @@ describe("three-pane browse", () => {
     expect(await list.findByRole("option", { name: /Zzchisel socks proxy/ })).toBeInTheDocument();
     expect(list.queryByRole("option", { name: /Aakerbrute/ })).toBeNull();
     expect(list.getByRole("group", { name: "Pivoting" })).toBeInTheDocument();
-    expect(categories().getByRole("tab", { name: /Pivoting/ })).toHaveTextContent("1");
-    expect(categories().getByRole("tab", { name: /Active Directory/ })).toHaveAttribute("data-dim", "true");
+    expect(screen.queryByRole("tree", { name: "Categories" })).toBeNull();
   });
 
   it("searching 'lateral movement' shows Pivoting items", async () => {
@@ -192,8 +211,6 @@ describe("three-pane browse", () => {
     await user.type(screen.getByRole("textbox", { name: "Search the Arsenal" }), "lateral movement");
     expect(await screen.findByRole("option", { name: /Zzchisel socks proxy/ })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Pivoting" })).toBeInTheDocument();
-    expect(categories().getByRole("tab", { name: /Pivoting/ })).not.toHaveAttribute("data-dim");
-    expect(categories().getByRole("tab", { name: /Client Side Attacks/ })).toHaveAttribute("data-dim", "true");
   });
 
   it("/ focuses the search with no engagement", async () => {
@@ -206,30 +223,31 @@ describe("three-pane browse", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    await screen.findByText("no active engagement");
+    await screen.findByText("No active engagement");
     await user.keyboard("/");
     expect(screen.getByRole("textbox", { name: "Search the Arsenal" })).toHaveFocus();
   });
 
-  it("browsing a command or generator leaves the drawer's open card alone", async () => {
+  it("browsing a command leaves the drawer's open card alone", async () => {
     const user = userEvent.setup();
     mount();
     await screen.findByRole("heading", { name: "Aardvark roasting" });
     act(() => useArsenalStore.setState({ cardId: "web-card" }));
-    await user.click(screen.getByRole("option", { name: /Aakerbrute user enum/ }));
+    await user.click(tree().getByRole("treeitem", { name: /^Aakerbrute user enum/ }));
     expect(await screen.findByRole("heading", { name: "Aakerbrute user enum" })).toBeInTheDocument();
     expect(useArsenalStore.getState().cardId).toBe("web-card");
   });
 
-  it("Esc clears the search before it leaves", async () => {
+  it("Esc clears the search before it leaves, and the tree opens on what was picked", async () => {
     const user = userEvent.setup();
     mount();
     await screen.findByRole("heading", { name: "Aardvark roasting" });
     const box = screen.getByRole("textbox", { name: "Search the Arsenal" });
     await user.type(box, "zzchisel");
+    await screen.findByRole("heading", { name: "Zzchisel socks proxy" });
     await user.keyboard("{Escape}");
     expect(box).toHaveValue("");
-    expect(screen.getByRole("navigation", { name: "Categories" })).toBeInTheDocument();
+    expect(category(/^Pivoting/)).toHaveAttribute("aria-expanded", "true");
   });
 
   it("/ and A focus the search", async () => {
@@ -245,55 +263,66 @@ describe("three-pane browse", () => {
     expect(useArsenalStore.getState().open).toBe(false);
   });
 
-  it("←/→ move focus between panes, ↑/↓ move within one", async () => {
+  it("tree keys: ↑↓ move and show, → reads or opens, ← backs out to the category and closes it", async () => {
     const user = userEvent.setup();
     mount();
     await screen.findByRole("heading", { name: "Aardvark roasting" });
-    const active = categories().getByRole("tab", { name: /Active Directory/ });
-    active.focus();
+    await user.click(screen.getByRole("textbox", { name: "Search the Arsenal" }));
     await user.keyboard("{ArrowDown}");
-    expect(categories().getByRole("tab", { name: /Client Side Attacks/ })).toHaveFocus();
-    await user.keyboard("{ArrowUp}");
-    expect(categories().getByRole("tab", { name: /Active Directory/ })).toHaveFocus();
+    expect(tree().getByRole("treeitem", { name: "Aardvark roasting" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    const second = leaves()[1]!;
+    expect(second).toHaveFocus();
+    expect(second).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("heading", { name: second.getAttribute("title")! })).toBeInTheDocument();
     await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("region", { name: "Reading" }).contains(document.activeElement)).toBe(true);
+    await user.keyboard("{ArrowLeft}");
+    expect(second).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(category(/^Active Directory/)).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(category(/^Active Directory/)).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{ArrowDown}");
+    expect(category(/^Client Side Attacks/)).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(category(/^Active Directory/)).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(category(/^Active Directory/)).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{ArrowRight}");
+    expect(leaves()[0]).toHaveFocus();
+    expect(await screen.findByRole("heading", { name: "Aardvark roasting" })).toBeInTheDocument();
+  });
+
+  it("in a search, ↓ from the field walks the hits and ↑ from the first goes back", async () => {
+    const user = userEvent.setup();
+    mount();
+    await screen.findByRole("heading", { name: "Aardvark roasting" });
+    const box = screen.getByRole("textbox", { name: "Search the Arsenal" });
+    await user.type(box, "zz");
+    await user.keyboard("{ArrowDown}");
     const list = screen.getByRole("listbox", { name: "Arsenal results" });
     expect(list).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(within(list).getAllByRole("option")[1]).toHaveAttribute("aria-selected", "true");
-    expect(list).toHaveFocus();
-    await user.keyboard("{ArrowRight}");
-    expect(screen.getByRole("region", { name: "Reading" }).contains(document.activeElement)).toBe(true);
-    await user.keyboard("{ArrowLeft}");
-    expect(list).toHaveFocus();
-    await user.keyboard("{ArrowLeft}");
-    expect(categories().getByRole("tab", { name: /Active Directory/ })).toHaveFocus();
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(box).toHaveFocus();
   });
 
-  it("while searching, arrows walk the tabs from the focused one; Home and End jump", async () => {
+  it("On this card lists the card's commands, numbered, and Also in Raven last; a click goes to the command", async () => {
+    const ALSO = cmd("kerb-also", { title: "Zz also roast", tool: "zz", template: "zz", goals: ["g-kerb"] });
+    setImported({ commands: [KERBRUTE_RAVEN, NXC_RAVEN, { ...FM_CMD_IN_CARD, goals: ["g-kerb"] }, SOCKS, ALSO], cards: [KERB_CARD, CARD_B] });
     const user = userEvent.setup();
     mount();
     await screen.findByRole("heading", { name: "Aardvark roasting" });
-    await user.type(screen.getByRole("textbox", { name: "Search the Arsenal" }), "zz");
-    const tabs = categories().getAllByRole("tab");
-    tabs[0]!.focus();
-    await user.keyboard("{ArrowDown}");
-    expect(tabs[1]).toHaveFocus();
-    await user.keyboard("{ArrowDown}");
-    expect(tabs[2]).toHaveFocus();
-    await user.keyboard("{End}");
-    expect(tabs[tabs.length - 1]).toHaveFocus();
-    await user.keyboard("{Home}");
-    expect(tabs[0]).toHaveFocus();
-  });
-
-  it("below 1100px ← from the list focuses the Category select", async () => {
-    const user = userEvent.setup();
-    mount();
-    await screen.findByRole("heading", { name: "Aardvark roasting" });
-    screen.getByRole("tablist", { name: "Categories" }).style.display = "none";
-    await user.click(screen.getByRole("option", { name: /Aardvark roasting/ }));
-    await user.keyboard("{ArrowLeft}");
-    expect(screen.getByRole("combobox", { name: "Category" })).toHaveFocus();
+    const aside = within(screen.getByRole("complementary", { name: "Outline" }));
+    const outline = within(aside.getByRole("navigation", { name: "On this card" }));
+    expect(outline.getAllByRole("button").map((b) => b.textContent)).toEqual(["1GetUserSPNs", "Also in Raven"]);
+    expect(screen.getByText("1 command")).toBeInTheDocument();
+    // The drawer's strip of block names is gone from the card.
+    expect(screen.getAllByRole("navigation", { name: "On this card" }).every((n) => n.closest("[data-arsenal-browse]") !== null && !n.closest("article"))).toBe(true);
+    await user.click(outline.getByRole("button", { name: /GetUserSPNs/ }));
+    expect(document.activeElement?.id).toBe("block-kerb-fm");
   });
 
   it("the transfer generator is a link to Payloads", async () => {
@@ -301,7 +330,7 @@ describe("three-pane browse", () => {
     mount();
     await user.type(await screen.findByRole("textbox", { name: "Search the Arsenal" }), "transfer a file");
     await user.keyboard("{ArrowDown}");
-    // Selected, pane 3 points to Payloads; the generator itself is no longer rendered here.
+    // Selected, the card column points to Payloads; the generator itself is not rendered here.
     const link = await screen.findByRole("link", { name: /Open in Payloads/ });
     expect(link).toHaveAttribute("href", "/payloads?generator=transfer");
     expect(screen.queryByRole("region", { name: "Transfer a file" })).not.toBeInTheDocument();

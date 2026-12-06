@@ -383,41 +383,32 @@ export const SCREENS: Screen[] = [
       await page.locator("input[aria-label='Search the Arsenal']").fill("smb");
     },
   },
-  { id: "arsenal-browse", path: "/arsenal", ready: "nav[aria-label='Categories']" },
+  { id: "arsenal-browse", path: "/arsenal", ready: "role=tree[name='Categories']" },
   {
     id: "arsenal-browse-search", path: "/arsenal", ready: "role=listbox",
     setup: async (page) => { await page.locator("input[aria-label='Search the Arsenal']").fill("lateral movement"); },
   },
   {
-    id: "arsenal-card-long", path: "/arsenal", ready: "nav[aria-label='On this card'] button[aria-current='location']",
+    id: "arsenal-card-long", path: "/arsenal", ready: "role=article[name='Windows PrivEsc Enumeration']",
     setup: async (page) => {
       await page.locator("input[aria-label='Search the Arsenal']").fill("Windows PrivEsc Enumeration");
       await page.getByRole("option", { name: /Windows PrivEsc Enumeration/ }).first().click();
       await page.getByRole("article", { name: "Windows PrivEsc Enumeration" }).waitFor();
-      // Scroll the reading pane so the "On this card" strip is stuck and has an active entry.
+      // Scroll the card so "On this card" (the aside from 1100px, else the disclosure) follows it past its first entry.
       await page.getByRole("region", { name: "Reading" }).evaluate((el) => { el.scrollTop = el.scrollHeight / 2; });
-      // The strip follows the scroll through an IntersectionObserver: wait until the active entry is no longer the first one.
       await page.waitForFunction(() => {
-        const nav = document.querySelector("nav[aria-label='On this card']");
-        const buttons = [...(nav?.querySelectorAll("button[data-for]") ?? [])];
-        const at = buttons.findIndex((b) => b.getAttribute("aria-current") === "location");
-        return at > 0;
+        const buttons = [...document.querySelectorAll("aside[aria-label='Outline'] nav[aria-label='On this card'] button")];
+        return buttons.findIndex((b) => b.getAttribute("aria-current") === "location") > 0;
       });
     },
   },
   {
     id: "transfer-generator", path: "/arsenal", ready: "role=region[name='Transfer a file']",
     setup: async (page) => {
-      // Below 1100px the category column becomes a select.
-      const side = page.locator("button[data-category]", { hasText: "Shells & transfers" });
-      const select = page.getByRole("combobox", { name: "Category" });
-      await side.or(select).first().waitFor();
-      if (await side.isVisible()) await side.click();
-      else {
-        await select.click();
-        await page.getByRole("option", { name: /Shells & transfers/ }).click();
-      }
-      await page.getByRole("option", { name: /Transfer a file/ }).click();
+      const tree = page.getByRole("tree", { name: "Categories" });
+      const category = tree.getByRole("treeitem", { name: /^Shells & transfers/ });
+      if ((await category.getAttribute("aria-expanded")) !== "true") await category.click();
+      await tree.getByRole("treeitem", { name: /^Transfer a file/ }).click();
       await page.getByRole("button", { name: /^Fill for host/ }).click();
       await page.getByRole("listbox", { name: "Fill for host" }).getByRole("option").nth(1).click();
     },
@@ -661,6 +652,14 @@ const HOUR = 60 * 60_000;
 const TIMEBOX = ".status-bar >> role=group[name='Timebox']";
 /** The chrome bar, ready once the Engagement picker shows its value. */
 const chromeReady = (page: Page) => page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+
+/** In the Arsenal's library tree: PrivEsc Linux open, its Sudo rights card on screen (the synthetic library's). */
+async function openSudoRights(page: Page) {
+  const tree = page.getByRole("tree", { name: "Categories" });
+  const category = tree.getByRole("treeitem", { name: /^PrivEsc Linux/ });
+  if ((await category.getAttribute("aria-expanded")) !== "true") await category.click();
+  await tree.getByRole("treeitem", { name: "Sudo rights" }).click();
+}
 
 /** Opens the terminal panel and runs `nmap` in the audit session, which Capture files: its marks and its toast show. */
 async function captureNmap(page: Page) {
@@ -968,7 +967,27 @@ export const WORKSPACE_SCREENS: Screen[] = [
   },
   { id: "workspace-network-empty", path: workspace(`${E}/s/network?audit=empty`), ready: "text=Your first foothold records your first hop.", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-notes-tab", path: workspace(`${E}/notes/${AUDIT_IDS.webHost}`), ready: "role=region[name=/^Notes: /]", widths: [1100, 1440], setup: chromeReady },
-  { id: "workspace-arsenal-tab", path: workspace(`${E}/arsenal`), ready: "role=main[name='Arsenal']", widths: [1100, 1440], setup: chromeReady },
+  {
+    // The Arsenal tab as on the Arsenal artboard (design spec §5.4), with synthetic cards: A from a host page opens it
+    // with that host as Target, on PrivEsc Linux › Sudo rights.
+    id: "workspace-arsenal-tab", path: `${workspace(H)}&library=synthetic`, ready: "role=article[name='Sudo rights']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("a");
+      await openSudoRights(page);
+    },
+  },
+  {
+    // A search turns the library tree into the hit list (design spec §5.4).
+    id: "workspace-arsenal-search", path: `${workspace(H)}&library=synthetic`, ready: "role=listbox[name='Arsenal results']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("a");
+      await page.locator("input[aria-label='Search the Arsenal']").fill("sudo");
+    },
+  },
   { id: "workspace-manual-tab", path: workspace(`${E}${MANUAL_LONG}`), ready: `${NOTE_PANE} article[aria-label='Zz Status Codes'] table`, widths: [1100, 1440], setup: chromeReady },
   {
     // The Manual tab as on the Manual artboard (design spec §5.3): M from a host page opens it with that host as Target,
