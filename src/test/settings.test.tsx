@@ -53,9 +53,19 @@ describe("settings", () => {
     expect(await screen.findByText("Couldn't load the licences")).toBeInTheDocument();
   });
 
-  it("the report text note says new reports copy it and started ones keep theirs (RAV-32)", async () => {
+  it("the report text note says new reports copy it and started ones keep theirs, first in the panel (RAV-32, §6.2)", async () => {
     mount();
-    expect(await screen.findByText("Raven copies these into each new report. Changing them here doesn't change reports you've already started.")).toHaveClass("settings-page__note");
+    const note = await screen.findByText("Raven copies these into each new report. Changing them here doesn't change reports you've already started.");
+    expect(note).toHaveClass("settings-page__note");
+    expect(note.parentElement!.firstElementChild).toBe(note);
+    expect(note.closest("section")).toHaveAttribute("id", "settings-report");
+  });
+
+  it("panels run Attacker, Security, Backups, CVE lookup, Report details, Field Manual, About (§6.2)", async () => {
+    mount();
+    await screen.findByRole("heading", { name: "CVE lookup" });
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(titles).toEqual(["Attacker", "Security", "Backups", "CVE lookup", "Report details", "Field Manual", "About"]);
   });
 
   describe("disk encryption (RAV-118)", () => {
@@ -132,6 +142,27 @@ describe("settings", () => {
     expect(within(security).queryByRole("switch")).toBeNull();
     const backups = screen.getByRole("heading", { name: "Backups" }).closest("section")!;
     expect(within(backups).getByLabelText("Backups to keep")).toHaveValue(14);
+    expect(
+      within(backups).getByText("Raven backs up daily when you unlock, and before a migration or a restore. Past this many, the oldest go."),
+    ).toHaveClass("settings-page__note");
+  });
+
+  it("saves Backups to keep from the Backups panel", async () => {
+    const user = userEvent.setup();
+    m.settingsUpdate.mockResolvedValue({ autoLockMinutes: 30, backupRetention: 20, machines: [], attackerIp: "", listenerPort: "", kaliUser: "kali", windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: false, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [] });
+    mount();
+    const input = await screen.findByLabelText("Backups to keep");
+    await user.clear(input);
+    await user.type(input, "20");
+    await user.tab();
+    expect(m.settingsUpdate).toHaveBeenCalledWith({ backupRetention: 20 });
+  });
+
+  it("says No backups yet when there are none, with no empty list", async () => {
+    m.backupsList.mockResolvedValue([]);
+    mount();
+    expect(await screen.findByText("No backups yet")).toBeInTheDocument();
+    expect(screen.queryByRole("list")).toBeNull();
   });
 
   it("saves auto-lock minutes on blur", async () => {
@@ -161,17 +192,22 @@ describe("settings", () => {
     expect(m.settingsUpdate).toHaveBeenCalledTimes(1);
   });
 
-  it("NVD API key: shows set / not set, saves from the password field and never displays the key", async () => {
+  it("NVD API key: the head chip says whether one is stored, saves from the password field and never displays the key", async () => {
     const user = userEvent.setup();
     m.settingsUpdate.mockResolvedValue({ autoLockMinutes: 30, backupRetention: 14, machines: ["Kali (VM)", "Docker build", "Mac"], attackerIp: "", listenerPort: "", kaliUser: "kali", windowsToolsDir: "~/tools/windows", linuxToolsDir: "~/tools/linux", fieldManualPath: "~/fm", nvdKeySet: true, reportName: "", reportEmail: "", reportOsid: "", reportMethodology: "", reportIntroduction: "", reportGuidesHidden: [] });
     mount();
     const input = await screen.findByLabelText("NVD API key");
     expect(input).toHaveAttribute("type", "password");
-    expect(screen.getByText("Not set")).toBeInTheDocument();
+    expect(input).toHaveAttribute("placeholder", "Paste your key");
+    const head = screen.getByRole("heading", { name: "CVE lookup" }).closest("header")!;
+    expect(within(head).getByText("No key")).toHaveAttribute("data-variant", "default");
+    expect(screen.getByRole("button", { name: "Save key" })).toBeDisabled();
     await user.type(input, "0f1e2d3c-key{Enter}");
     expect(m.settingsUpdate).toHaveBeenCalledWith({ nvdApiKey: "0f1e2d3c-key" });
-    expect(await screen.findByText("Set")).toBeInTheDocument();
+    expect(await within(head).findByText("Key set")).toHaveAttribute("data-variant", "accent");
     expect(input).toHaveValue("");
+    expect(input).toHaveAttribute("placeholder", "Paste a new key to replace it");
+    expect(screen.queryByDisplayValue("0f1e2d3c-key")).toBeNull();
     // Clearing sends an empty string.
     await user.click(screen.getByRole("button", { name: "Clear key" }));
     expect(m.settingsUpdate).toHaveBeenLastCalledWith({ nvdApiKey: "" });
@@ -249,8 +285,10 @@ describe("settings", () => {
     const user = userEvent.setup();
     m.settingsUpdate.mockRejectedValue(new RavenError("validation", "Must be an IPv4 address", "attackerIp"));
     mount();
-    expect(await screen.findByText("Filled into checklist commands as LHOST and LPORT")).toBeInTheDocument();
+    const note = await screen.findByText("Filled into checklist commands as LHOST and LPORT");
     const input = await screen.findByLabelText("Your IP (tun0)");
+    // On the IP and port's row, to the port's right.
+    expect(note.parentElement).toContainElement(input);
     await user.type(input, "not-an-ip");
     await user.tab();
     expect(m.settingsUpdate).toHaveBeenCalledWith({ attackerIp: "not-an-ip" });

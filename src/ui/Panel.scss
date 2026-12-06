@@ -19,6 +19,13 @@
     margin-bottom: var(--space-sm);
   }
 
+  .panel__title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    min-width: 0;
+  }
+
   .panel__actions {
     display: flex;
     align-items: center;
