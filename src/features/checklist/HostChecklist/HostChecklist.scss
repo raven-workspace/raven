@@ -66,8 +66,11 @@
     color: var(--muted-2);
   }
 
-  // Arrived from / Via / Save hop.
+  // Arrived from / Via / Save hop. It is the `hop` container: in a narrow work column (the workspace host page at the
+  // 1100px window, design §2.2 and Spec 1 §1.7) Save hop wraps under the fields, so Via keeps room to type in.
   .host-checklist__hop {
+    container-type: inline-size;
+    container-name: hop;
     display: grid;
     gap: var(--space-xs);
   }
@@ -77,6 +80,16 @@
     grid-template-columns: 192px minmax(0, 1fr) auto;
     align-items: flex-end;
     gap: var(--space-sm);
+  }
+
+  @container hop (max-width: 30rem) {
+    .host-checklist__hop-row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+
+      > .button {
+        justify-self: start;
+      }
+    }
   }
 
   .host-checklist__hop-field {
