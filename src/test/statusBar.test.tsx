@@ -5,8 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DROP, StatusBar } from "../features/workspace/StatusBar/StatusBar";
-import { dueIn, REPORT_DROP } from "../features/workspace/StatusBar/ReportCells";
-import { type ReportCells, usePublishReportCells, useReportCellsStore } from "../features/workspace/StatusBar/useReportCells";
+import { dueIn, REPORT_DROP } from "../features/workspace/ReportCells/ReportCells";
+import { type ReportCells, usePublishReportCells, useReportCellsStore } from "../features/workspace/useReportCells";
 import { ringLabel } from "../features/workspace/TimeboxCell/TimeboxCell";
 import { api } from "../lib/api";
 import { setOs } from "../lib/shortcuts";
@@ -292,6 +292,17 @@ describe("on the Report tab", () => {
     expect(within(b).getByRole("button", { name: "Notifications" })).toBeInTheDocument();
   });
 
+  it("the cells are never announced: the countdown and counts sit outside the bar's live region", async () => {
+    renderWith(<Report c={cells()} />);
+    const b = await screen.findByRole("status", { name: "Engagement status" });
+    const group = await within(b).findByRole("group", { name: "Report status" });
+    // The nearest aria-live setting wins: "off" on the group silences everything in it.
+    expect(group).toHaveAttribute("aria-live", "off");
+    for (const el of [within(group).getByRole("group", { name: /^Due in/ }), within(group).getByRole("button", { name: /^To do/ })]) {
+      expect(el.closest("[aria-live]")).toBe(group);
+    }
+  });
+
   it("any other tab brings the engagement cells back", async () => {
     const { swap } = renderWith(<Report c={cells()} />);
     const b = await screen.findByRole("status", { name: "Engagement status" });
@@ -308,8 +319,8 @@ describe("on the Report tab", () => {
     const todo = await screen.findByRole("button", { name: "To do 8" });
     expect(todo).not.toHaveAttribute("aria-expanded");
     expect(todo).not.toHaveAttribute("title");
-    expect(todo).toHaveClass("status-bar__todo");
-    expect(within(todo).getByText("8")).toHaveClass("status-cell__value--warn");
+    expect(todo).toHaveClass("report-cells__todo");
+    expect(within(todo).getByText("8")).toHaveClass("report-cells__count--todo");
     await userEvent.click(todo);
     expect(onTodo).toHaveBeenCalledTimes(1);
   });
@@ -317,7 +328,7 @@ describe("on the Report tab", () => {
   it("To do's count is amber only above 0", async () => {
     renderWith(<Report c={cells({ todo: 0 })} />);
     const todo = await screen.findByRole("button", { name: "To do 0" });
-    expect(within(todo).getByText("0")).not.toHaveClass("status-cell__value--warn");
+    expect(within(todo).getByText("0")).not.toHaveClass("report-cells__count--todo");
   });
 
   it("the file name is amber while the OSID is invalid, and Due in while overdue", async () => {

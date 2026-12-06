@@ -41,29 +41,3 @@
     color: var(--muted-2);
   }
 }
-
-// The report's To do (design §1.5, §5.7): a 28px button padded past its text, borderless and transparent, that moves
-// focus to the open tab's To do list.
-@layer features {
-  .status-bar__todo {
-    display: grid;
-    grid-auto-flow: column;
-    align-items: center;
-    gap: var(--space-sm);
-    height: 1.75rem;
-    padding: 0 var(--space-sm);
-    margin: 0 calc(var(--space-sm) * -1);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background-color: transparent;
-    color: inherit;
-    font: inherit;
-    cursor: default;
-
-    @media (hover: hover) {
-      &:hover {
-        background-color: var(--surface-hi);
-      }
-    }
-  }
-}

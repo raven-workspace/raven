@@ -11,8 +11,8 @@ import { LhostCell } from "../LhostCell/LhostCell";
 import { NotificationsBell, NotificationsLayer, NotificationsRoot } from "../Notifications/Notifications";
 import { useListenerCount } from "../queries";
 import { TimeboxCell } from "../TimeboxCell/TimeboxCell";
-import { REPORT_LAST_DROP, ReportCells } from "./ReportCells";
-import { useReportCellsStore } from "./useReportCells";
+import { REPORT_LAST_DROP, ReportCells } from "../ReportCells/ReportCells";
+import { useReportCells } from "../useReportCells";
 import "../../engagements/StatusStrip/StatusStrip.scss";
 import "./StatusBar.scss";
 
@@ -51,17 +51,14 @@ function Bar({ engagement: e }: { engagement: Engagement }) {
   const threads = useThreadCounts(e.id).total;
   const cleanup = useCleanupCounts().data?.[e.id] ?? 0;
   const listeners = useListenerCount(e.id);
-  const published = useReportCellsStore((s) => s.published);
-  const report = published?.engagementId === e.id ? published : null;
+  const report = useReportCells(e.id);
   const { outer, inner } = useFitStrip(report ? REPORT_LAST_DROP : LAST_DROP);
   const scored = hasFlags(e.kind);
   return (
     <NotificationsRoot>
       <div ref={outer} role="status" aria-label="Engagement status" className="status-bar">
         {report ? (
-          <div ref={inner} role="group" aria-label="Report status" className="status-bar__cells">
-            <ReportCells cells={report.cells} now={now} onTodo={report.onTodo} />
-          </div>
+          <ReportCells report={report} now={now} innerRef={inner} className="status-bar__cells" />
         ) : (
           <div ref={inner} className="status-bar__cells">
             <LhostCell />

@@ -19,7 +19,7 @@ import { Sidebar } from "../Sidebar/Sidebar";
 import { StatusStrip } from "../StatusStrip/StatusStrip";
 import { SECTIONS, SectionView, sectionPath, type SectionId } from "../sections/sections";
 import { engagementKey, engagementsKey } from "../queries";
-import { ReportCellsStrip } from "../../workspace/StatusBar/ReportCells";
+import { ReportCellsStrip } from "../../workspace/ReportCellsStrip/ReportCellsStrip";
 import "./EngagementShell.scss";
 
 /**

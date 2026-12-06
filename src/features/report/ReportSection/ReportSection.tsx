@@ -60,7 +60,7 @@ import { ExportButton } from "../ExportButton/ExportButton";
 import { EvidenceDrawer, EvidenceRail } from "../EvidenceRail/EvidenceRail";
 import { GuideMarkers } from "../editor/GuideMarkers/GuideMarkers";
 import { ReportDetails } from "../ReportDetails/ReportDetails";
-import { usePublishReportCells } from "../../workspace/StatusBar/useReportCells";
+import { usePublishReportCells } from "../../workspace/useReportCells";
 import { focusReportTab, PartTabs, ReportTabs, reportTabDomId, type TabItem } from "../ReportTabs/ReportTabs";
 import { ExpectedFlags, focusChecklist, ReportChecklist, type CheckAction } from "../ReportChecklist/ReportChecklist";
 import {

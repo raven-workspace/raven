@@ -13,7 +13,7 @@ export interface ReportCells {
   todo: number;
 }
 
-interface Published {
+export interface PublishedReportCells {
   engagementId: string;
   cells: ReportCells;
   /** Moves focus to the open tab's To do list, at the top of the evidence column. Never opens a panel. */
@@ -21,7 +21,12 @@ interface Published {
 }
 
 /** The report's cells, while a report is mounted: null otherwise, and the bar shows the engagement's cells. */
-export const useReportCellsStore = create<{ published: Published | null }>(() => ({ published: null }));
+export const useReportCellsStore = create<{ published: PublishedReportCells | null }>(() => ({ published: null }));
+
+/** The report's cells for this engagement while its Report tab is in front, or null: the one lookup every reader uses. */
+export function useReportCells(engagementId: string): PublishedReportCells | null {
+  return useReportCellsStore((s) => (s.published?.engagementId === engagementId ? s.published : null));
+}
 
 /**
  * Puts the report's cells in the status bar for as long as the caller is mounted (the Report tab is in front, since

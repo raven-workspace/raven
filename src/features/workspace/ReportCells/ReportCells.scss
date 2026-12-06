@@ -1,0 +1,37 @@
+@use "@/styles/abstracts" as *;
+
+// The report's To do (design §1.5, §5.7): a 28px button padded past its text, borderless and transparent, that moves
+// focus to the open tab's To do list. Its count is code --fg, amber above 0.
+@layer features {
+  .report-cells__todo {
+    display: grid;
+    grid-auto-flow: column;
+    align-items: center;
+    gap: var(--space-sm);
+    height: 1.75rem;
+    padding: 0 var(--space-sm);
+    margin: 0 calc(var(--space-sm) * -1);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: default;
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: var(--surface-hi);
+      }
+    }
+  }
+
+  .report-cells__count {
+    @include mono;
+    @include type(meta);
+    color: var(--fg);
+  }
+
+  .report-cells__count--todo {
+    color: var(--warn);
+  }
+}
