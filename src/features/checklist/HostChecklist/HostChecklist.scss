@@ -67,7 +67,8 @@
   }
 
   // Arrived from / Via / Save hop. It is the `hop` container: in a narrow work column (the workspace host page at the
-  // 1100px window, design §2.2 and Spec 1 §1.7) Save hop wraps under the fields, so Via keeps room to type in.
+  // 1100px window, design §2.2 and Spec 1 §1.7) the two fields split the row and Save hop wraps under them, so Via keeps
+  // room to type in; from 30rem all three sit on one row.
   .host-checklist__hop {
     container-type: inline-size;
     container-name: hop;
@@ -77,17 +78,21 @@
 
   .host-checklist__hop-row {
     display: grid;
-    grid-template-columns: 192px minmax(0, 1fr) auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: flex-end;
     gap: var(--space-sm);
+
+    > .button {
+      justify-self: start;
+    }
   }
 
-  @container hop (max-width: 30rem) {
+  @container hop (min-width: 30rem) {
     .host-checklist__hop-row {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: 192px minmax(0, 1fr) auto;
 
       > .button {
-        justify-self: start;
+        justify-self: stretch;
       }
     }
   }
