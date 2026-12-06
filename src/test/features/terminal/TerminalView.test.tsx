@@ -684,6 +684,16 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     expect(marked()).toEqual([3, 4, 6]);
   });
 
+  it("marks nothing once the scrollback has trimmed the command's first row: its lines can't be placed", async () => {
+    await live();
+    finish(7, runs(2, 6));
+    // xterm.js trims the row its 133;C was drawn on while the command is being filed.
+    const start = terms[0].markers.find((m) => m.line === 2)!;
+    start.isDisposed = true;
+    record(7, "filed", "s1", [1, 3]);
+    expect(marked()).toEqual([]);
+  });
+
   it("a filed command that filed nothing from its output has no marks", async () => {
     await live();
     finish(7, runs(1, 3));

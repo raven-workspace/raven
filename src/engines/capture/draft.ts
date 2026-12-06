@@ -141,20 +141,27 @@ function scanFor(output: string, target: HostRef, domain: string): CaptureDraft[
   return { hostId: target.id, ports: toScanPorts(result.ports, result.format), os: detectOsFromScan(result, output.trim())?.os ?? null };
 }
 
-/** Whether a line names `port`: nmap's port row, a gnmap host line, rustscan's `Open ip:port`, or an XML `<port>`. */
-function namesPort(line: string, port: number, protocol: string): boolean {
-  return (
-    new RegExp(`^\\s*${port}/${protocol}\\s+open`, 'i').test(line) ||
-    new RegExp(`(?:^|[\\s,])${port}/open(?:\\|filtered)?/${protocol}/`, 'i').test(line) ||
-    (protocol === 'tcp' && new RegExp(`\\bOpen\\s+\\S+:${port}\\b`).test(line)) ||
-    new RegExp(`<port\\s[^>]*protocol="${protocol}"[^>]*portid="${port}"`, 'i').test(line)
-  );
-}
+/**
+ * The ways a scan's output names a port, most telling first: nmap's port row, an XML `<port>`, a gnmap host line,
+ * rustscan's `Open ip:port`, and rustscan's `[22,80]` list. `ip` is the scanned host's, which a rustscan line names.
+ */
+const PORT_FORMS: ((line: string, port: number, protocol: string, ip: string | null) => boolean)[] = [
+  (line, port, protocol) => new RegExp(`^\\s*${port}/${protocol}\\s+open`, 'i').test(line),
+  (line, port, protocol) => new RegExp(`<port\\s[^>]*protocol="${protocol}"[^>]*portid="${port}"`, 'i').test(line),
+  (line, port, protocol) => new RegExp(`(?:^|[\\s,])${port}/open(?:\\|filtered)?/${protocol}/`, 'i').test(line),
+  (line, port, protocol, ip) => {
+    const named = protocol === 'tcp' ? new RegExp(`\\bOpen\\s+(\\S+):${port}\\b`).exec(line)?.[1] : undefined;
+    return named !== undefined && (!ip || named === ip);
+  },
+  (line, port, protocol) => protocol === 'tcp' && new RegExp(`\\[[\\d,\\s]*\\b${port}\\b[\\d,\\s]*\\]`).test(line),
+];
 
 /**
- * The lines of a scan's output (0-based) that the scan of `target` filed its services from (RAV-140): the lines naming
- * one of `ports`. In a scan of several hosts only `target`'s section counts, and a scan whose hosts can't be told
- * apart by section (Nmap XML, a gnmap line per host) counts only lines that name `target`'s IP or none.
+ * The lines of a scan's output (0-based) that the scan of `target` filed its services from (RAV-140): for each of
+ * `ports`, the line naming it in the most telling form (nmap's row over rustscan's `Open` line for the same port, so a
+ * `rustscan -- -sV` run marks each service once). In a scan of several hosts only `target`'s section counts; a
+ * rustscan line counts only for `target`'s IP, a gnmap line only when it names it, and an XML port line, which names
+ * no host, not at all when the XML holds several.
  */
 export function scanPortLines(
   output: string,
@@ -175,17 +182,23 @@ export function scanPortLines(
     from = headers[i]!;
     to = headers[i + 1] ?? lines.length;
   }
-  // Several hosts' gnmap lines or XML <host>s: a gnmap line counts only for `target`'s IP, an XML port line never.
   const several = (output.match(/<host[\s>]/g) ?? []).length > 1 || (output.match(/^Host:\s/gm) ?? []).length > 1;
-  const out: number[] = [];
-  for (let at = from; at < to; at++) {
-    const line = lines[at]!;
-    if (!ports.some((p) => namesPort(line, p.port, p.protocol))) continue;
-    if (several && /<port\s/.test(line)) continue;
-    if (several && /^Host:\s/.test(line) && /^Host:\s+(\S+)/.exec(line)?.[1] !== target.ip) continue;
-    out.push(at);
+  const counts = (line: string) =>
+    !(several && /<port\s/.test(line)) && !(several && /^Host:\s/.test(line) && /^Host:\s+(\S+)/.exec(line)?.[1] !== target.ip);
+  const out = new Set<number>();
+  for (const p of ports) {
+    for (const form of PORT_FORMS) {
+      let found = -1;
+      for (let at = from; at < to && found < 0; at++) {
+        if (form(lines[at]!, p.port, p.protocol, target.ip) && counts(lines[at]!)) found = at;
+      }
+      if (found >= 0) {
+        out.add(found);
+        break;
+      }
+    }
   }
-  return out;
+  return [...out].sort((a, b) => a - b);
 }
 
 export function buildDraft(input: DraftInput): CaptureDraft {

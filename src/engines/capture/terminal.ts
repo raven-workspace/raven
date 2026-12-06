@@ -63,20 +63,28 @@ export function promptShell(prompt: string): string | undefined {
   return detected && detected.shell.includes('@') ? detected.shell : undefined;
 }
 
-/** A finished command as the command block a Log entry stores: its line, its output, and the shell its prompt names. */
+/** What Rust's captured output is as a Log entry's output starts: newlines as `\n`, the blank lines it began with
+ *  dropped, and how many were. `terminalBlock` and `printedLines` share it, so a mark can't drift a line from the
+ *  text the interpreters read. */
+function withoutLeadingBlanks(printed: string): { text: string; dropped: number } {
+  const text = printed.replace(/\r\n?/g, '\n');
+  const lead = /^(?:[ \t]*\n)+/.exec(text)?.[0] ?? '';
+  return { text: text.slice(lead.length), dropped: lead.split('\n').length - 1 };
+}
+
 /**
  * A captured command's output lines (`terminalBlock`'s, 0-based) as lines of what it printed, which the pane drew from
  * its output start: `terminalBlock` drops the blank lines it began with (RAV-140).
  */
 export function printedLines(printed: string, lines: readonly number[]): number[] {
-  const lead = /^(?:[ \t]*\n)+/.exec(printed.replace(/\r\n?/g, '\n'))?.[0] ?? '';
-  const dropped = lead.split('\n').length - 1;
+  const { dropped } = withoutLeadingBlanks(printed);
   return lines.map((l) => l + dropped);
 }
 
+/** A finished command as the command block a Log entry stores: its line, its output, and the shell its prompt names. */
 export function terminalBlock(command: { prompt: string; command: string; output: string }): CommandBlock {
   const shell = promptShell(command.prompt);
-  const output = command.output.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+  const output = withoutLeadingBlanks(command.output).text.trimEnd();
   return { command: command.command.trim(), output, ...(shell ? { shell } : {}) };
 }
 

@@ -56,10 +56,12 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
   const letGo = (place: MarkerPlace) => place.marker.dispose();
 
   /** Marks the rows of the block's output lines `lines` (0-based, as Rust's text counts them: a soft-wrapped line is
-   *  one line, and each of its rows is marked). */
+   *  one line, and each of its rows is marked). Lines are counted from the block's first row, so once the scrollback
+   *  has trimmed that row (the output outgrew it, or a trim came while the command was being filed) no line can be
+   *  placed, and none is marked rather than the wrong ones. */
   const draw = (block: Block<MarkerPlace>, lines: readonly number[]): IDisposable[] => {
     const rows = blockRows(block);
-    if (!rows || lines.length === 0) return [];
+    if (!rows || lines.length === 0 || !block.start || block.start.line < 0) return [];
     const wanted = new Set(lines);
     const buffer = term.buffer.active;
     const cursorLine = buffer.baseY + buffer.cursorY;

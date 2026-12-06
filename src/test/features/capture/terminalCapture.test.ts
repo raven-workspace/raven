@@ -141,6 +141,13 @@ describe("Capture", () => {
     expect((await fake.logList(eng.id))[0]!.observations).toBe(OUTPUT_CUT_SHORT);
   });
 
+  it("marks no line of a scan whose output was cut short: its lines no longer start at the pane's first output row", async () => {
+    const { session } = await seed();
+    const [event] = await run(session.id, { command: "nmap -p- $RHOST", output: NMAP, outputCutShort: true });
+    expect(event).toMatchObject({ outcome: "filed", lines: [] });
+    expect(event!.outcome === "filed" && event!.summary?.counts.join(" ")).toMatch(/3 services/);
+  });
+
   it("files each engagement's commands in their own engagement, oldest first", async () => {
     const { eng, session } = await seed();
     const other = await fake.engagementCreate({ name: "Other lab", kind: "lab" });

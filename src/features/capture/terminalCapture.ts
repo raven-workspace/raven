@@ -160,7 +160,7 @@ export async function fileCaptured(
           });
       const proof = proofOf(entry.hostIds);
       return {
-        outcome: "filed", entryId: entry.id, hostIds: entry.hostIds, summary, lines: printedLines(command.output, lines), error: null,
+        outcome: "filed", entryId: entry.id, hostIds: entry.hostIds, summary, lines: markedLines(command, lines), error: null,
         ...(proof ? { proof } : {}),
       };
     } catch (e) {
@@ -173,7 +173,7 @@ export async function fileCaptured(
         const hostIds = saved?.hostIds ?? edits.hostIds;
         const proof = proofOf(hostIds);
         return {
-          outcome: "filed", entryId: e.entryId, hostIds, summary: e.summary, lines: printedLines(command.output, e.lines), error: e.message,
+          outcome: "filed", entryId: e.entryId, hostIds, summary: e.summary, lines: markedLines(command, e.lines), error: e.message,
           ...(proof ? { proof } : {}),
         };
       }
@@ -184,6 +184,15 @@ export async function fileCaptured(
     const error = RavenError.from(e);
     return { outcome: "failed", code: error.code, error: error.message };
   }
+}
+
+/**
+ * The lines of what a command printed that the pane marks, from the lines of its Log entry's output that something was
+ * filed from. None when its output was cut short: Rust's text then starts after the pane's first output row, so its
+ * line numbers would mark the wrong rows.
+ */
+function markedLines(command: CapturedCommand, lines: readonly number[]): number[] {
+  return command.outputCutShort ? [] : printedLines(command.output, lines);
 }
 
 /** A shot once taken, or null when there was none or it failed (reported). */
