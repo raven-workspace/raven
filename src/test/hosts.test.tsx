@@ -192,6 +192,7 @@ describe("hosts", () => {
       host({ id: "h1", name: "dc01", ip: "10.10.10.5", adSetEffective: true }),
       host({ id: "h2", name: "web07", ip: "10.10.10.6" }),
     ];
+    m.servicesList.mockResolvedValue([]);
     m.hostUpdate.mockImplementation(async (id, input) => {
       const next = { ...hosts.find((h) => h.id === id)!, name: input.name, adSet: input.adSet ?? null };
       hosts = hosts.map((h) => (h.id === id ? next : h));
@@ -208,7 +209,7 @@ describe("hosts", () => {
     // Automatic is the starting choice for a host with no stored value, and it saves null.
     let { dialog, group } = await openDialog();
     expect(within(group).getByRole("radio", { name: "Automatic" })).toHaveAttribute("aria-checked", "true");
-    expect(within(dialog).getByText("(auto: DC detected)")).toBeInTheDocument();
+    expect(group).toHaveAccessibleDescription("Automatic: on, domain controller ports open");
     const saveAs = async (n: number, choice: string | null, expected: boolean | null) => {
       if (choice) await user.click(within(group).getByRole("radio", { name: choice }));
       await user.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -221,9 +222,80 @@ describe("hosts", () => {
     await saveAs(2, "Off", false);
     ({ dialog, group } = await openDialog());
     await saveAs(3, "On", true);
-    // A host stored as on opens on On, and Automatic resets it to null.
+    // A host stored as on opens on On, says what its ports would make it, and Automatic resets it to null.
     ({ dialog, group } = await openDialog());
     expect(within(group).getByRole("radio", { name: "On" })).toHaveAttribute("aria-checked", "true");
+    await vi.waitFor(() => expect(group).toHaveAccessibleDescription("Automatic: off, no domain controller ports open"));
     await saveAs(4, "Automatic", null);
+  });
+
+  it("a host stored On states no Automatic verdict until its services load", async () => {
+    const user = userEvent.setup();
+    const exam: Engagement = { ...E1, kind: "exam-sim" };
+    m.engagementsList.mockResolvedValue([exam]);
+    m.engagementGet.mockResolvedValue(exam);
+    hosts = [host({ id: "h1", name: "dc01", ip: "10.10.10.5", adSet: true, adSetEffective: true })];
+    let load!: (services: Awaited<ReturnType<typeof api.servicesList>>) => void;
+    m.servicesList.mockReturnValue(new Promise((resolve) => (load = resolve)));
+    mount("/e/e1/h/h1");
+    const header = await screen.findByRole("region", { name: "Host" });
+    await user.click(within(header).getByRole("button", { name: "Edit host" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit host" });
+    const group = within(dialog).getByRole("radiogroup", { name: "Part of the AD set" });
+    expect(group).toHaveAccessibleDescription("");
+    expect(within(dialog).queryByText(/^Automatic:/)).not.toBeInTheDocument();
+    const svc = (port: number) => ({
+      id: `s${port}`, hostId: "h1", port, protocol: "tcp" as const, state: "open", nmapService: null, nmapVersion: null,
+      confirmedProduct: null, confirmedVersion: null, confirmedEntryId: null, verdict: null, createdAt: 1, updatedAt: 1,
+    });
+    load([svc(88), svc(389)]);
+    await vi.waitFor(() => expect(group).toHaveAccessibleDescription("Automatic: on, domain controller ports open"));
+  });
+
+  it("a new exam-sim host says what Automatic will do; arrows move the choice and wrap", async () => {
+    const user = userEvent.setup();
+    const exam: Engagement = { ...E1, kind: "exam-sim" };
+    m.engagementsList.mockResolvedValue([exam]);
+    m.engagementGet.mockResolvedValue(exam);
+    m.hostCreate.mockImplementation(async (_e, input) => host({ id: "h9", name: input.name }));
+    mount();
+    await user.click(await screen.findByRole("button", { name: "Add host" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add host" });
+    const group = await within(dialog).findByRole("radiogroup", { name: "Part of the AD set" });
+    expect(group).toHaveAccessibleDescription("Automatic turns it on when 88 and 389 are open, as on a domain controller");
+    const radio = (name: string) => within(group).getByRole("radio", { name });
+    // One tab stop: the chosen option.
+    expect(radio("Automatic")).toHaveAttribute("tabindex", "0");
+    expect(radio("On")).toHaveAttribute("tabindex", "-1");
+    radio("Automatic").focus();
+    await user.keyboard("{ArrowRight}");
+    expect(radio("On")).toHaveFocus();
+    expect(radio("On")).toHaveAttribute("aria-checked", "true");
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    expect(radio("Automatic")).toHaveAttribute("aria-checked", "true");
+    await user.keyboard("{ArrowLeft}");
+    expect(radio("Off")).toHaveFocus();
+    expect(radio("Off")).toHaveAttribute("aria-checked", "true");
+    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "dc09");
+    await user.click(within(dialog).getByRole("button", { name: "Add host" }));
+    await vi.waitFor(() => expect(m.hostCreate).toHaveBeenCalled());
+    expect(m.hostCreate.mock.calls[0]![1].adSet).toBe(false);
+  });
+
+  it("Dual-homed is a switch with its note, and saves", async () => {
+    const user = userEvent.setup();
+    m.hostCreate.mockImplementation(async (_e, input) => host({ id: "h9", name: input.name }));
+    mount();
+    await user.click(await screen.findByRole("button", { name: "Add host" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add host" });
+    const sw = within(dialog).getByRole("switch", { name: "Dual-homed" });
+    expect(sw).toHaveAccessibleDescription("Reaches another network. Network marks it as needing a tunnel until you add one.");
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    await user.click(sw);
+    expect(sw).toHaveAttribute("aria-checked", "true");
+    await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "gw01");
+    await user.click(within(dialog).getByRole("button", { name: "Add host" }));
+    await vi.waitFor(() => expect(m.hostCreate).toHaveBeenCalled());
+    expect(m.hostCreate.mock.calls[0]![1].dualHomed).toBe(true);
   });
 });
