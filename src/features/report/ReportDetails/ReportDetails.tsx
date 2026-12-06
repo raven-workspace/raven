@@ -122,7 +122,15 @@ export function ReportDetails({
 
   return (
     <div className="report-details" style={COVER_STYLE}>
-      <article ref={coverRef} aria-label="Cover page" className="report-page report-cover">
+      {/* The cover's lengths are the PDF's millimetres and points (off the spacing scale by design), and its fields are
+          the printed lines' 22px, 10 apart, so a 24px target round each still doesn't overlap the next. */}
+      <article
+        ref={coverRef}
+        aria-label="Cover page"
+        className="report-page report-cover"
+        data-audit-allow="off-scale-spacing small-target"
+        data-audit-reason="Design spec §5.7, Details: the cover is laid out as the PDF prints it (22mm and 60mm margins); each field is its printed line, 22 tall, rows 10 apart"
+      >
         <CoverInput
           className="report-cover__title"
           aria-label="Report title"
