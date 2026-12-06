@@ -74,10 +74,9 @@ describe("TestGrid on a host page (design §2.2)", () => {
     expect(heads()[0][0]).toBe("Credential");
   });
 
-  it("without the host row, the services head the columns on one row with the corner, and no row is selectable", () => {
+  it("without the host row, the services head the columns on one row with the corner", () => {
     grid({ creds: [cred({ id: "c1", username: "zoe", domain: "ACME" })], hostHeader: false });
     expect(heads()).toEqual([["Credential", "SMB", "SSH"]]);
     expect(screen.queryByRole("columnheader", { name: /10\.10\.10\.5/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Select / })).toBeNull();
   });
 });

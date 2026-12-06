@@ -227,6 +227,16 @@ describe("facts by phase", () => {
     expect(await summaryOf("Services")).not.toContain("✓");
   });
 
+  it("Host Credentials' test matrix: no host row, and no row selection (design §2.2, docs/specs/credentials.md)", async () => {
+    mount({ creds: [cred("c1", "zoe")] });
+    const matrix = within(await (await group("Host Credentials")).findByRole("table", { name: "Test grid" }));
+    await matrix.findByText(/zoe/);
+    const heads = matrix.getAllByRole("row").slice(0, 1).map((r) => within(r).getAllByRole("columnheader").map((h) => h.textContent));
+    expect(heads[0][0]).toBe("Credential");
+    expect(matrix.getAllByRole("columnheader").filter((h) => h.getAttribute("scope") === "colgroup")).toHaveLength(0);
+    expect(matrix.queryByRole("button", { name: /^Select / })).toBeNull();
+  });
+
   it("an opened group stays open for that host (stored per host, folds only)", async () => {
     const user = userEvent.setup();
     const first = mount({ host: host({ access: "user" }) });
