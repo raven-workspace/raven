@@ -8,6 +8,7 @@ import { entryChanged, EXTRACTION_ALSO, EXTRACTION_FAILED, type Filing, type Ste
 import type { Host } from "../../types/host";
 import type { ExtractionSummary, LogContent, LogEntry, LogKind, NewAttachment } from "../../types/log";
 import type { ResolvedInterpretation } from "../../engines/interpret/resolve";
+import type { SourceLines } from "../../engines/interpret/types";
 import { identityOf, interpretEntry, outputTicks, proveEntry, summarize, type IdentityProved, type Ticked } from "./extraction";
 import { newHostScans } from "./resolve";
 
@@ -80,6 +81,8 @@ export interface SaveCaptureResult {
   entry: LogEntry;
   /** What the save filed from the output; null when nothing in it was parsed (no extraction is stored). */
   summary: ExtractionSummary | null;
+  /** The output lines what it filed was read from (`SourceLines`); none when it filed nothing. */
+  lines: SourceLines;
 }
 
 type Scan = NonNullable<CaptureDraft["scan"]>;
@@ -186,7 +189,7 @@ async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<Sav
       r.parsers.push("paste");
       r.credentials.push(...pastedCredentials(credentials));
     }
-    const proved = await proveEntry(engagementId, entry, r, { hosts, createdHostIds, scans, identity });
+    const proved = await proveEntry(engagementId, entry, r, { hosts, createdHostIds, scans, identity, domain: draftInput?.domain ?? "" });
     if (proved) {
       const filed = await api.extractionFile(engagementId, entry.id, proved.proofs);
       interpreted = true;
@@ -201,7 +204,7 @@ async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<Sav
       }
       const hostName = (id: string | null | undefined) => names.get(id ?? "") ?? "";
       const summary = summarize({ r, plan: proved.plan, filed, identityHostId: identity?.hostId ?? null, hostName, ticked });
-      filing = { summary, ticks: ticked.ticks };
+      filing = { summary, ticks: ticked.ticks, lines: proved.lines };
     } else if (failures.length === 0) {
       // Nothing to file. Not recording it costs only a second run that finds nothing again, so a failure here is no
       // failure of the save; a lock still reaches the vault gate.
@@ -218,7 +221,7 @@ async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<Sav
   }
 
   const { summary } = await entryChanged({ qc, engagementId, change: { change: "saved", entry, filing, failures, source, unfinished: !interpreted && retryable } });
-  return { entry, summary };
+  return { entry, summary, lines: filing?.lines ?? [] };
 }
 
 /**

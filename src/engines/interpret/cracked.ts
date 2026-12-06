@@ -1,3 +1,4 @@
+import { joinLines } from './lines'
 import type { FoundCrack, Parser } from './types'
 
 // hashcat `hash:plain` lines. Kerberos hashes can hold ':' themselves (SPN port, asrep user@realm:checksum), so each is matched by shape.
@@ -31,42 +32,44 @@ const JOHN_NOISE = /^(\d+g\s|Use the |Session |Proceeding |Warning|Almost done|N
 
 function parseHashcat(lines: string[], isHashcat: boolean): FoundCrack[] {
   const out: FoundCrack[] = []
-  for (const line of lines) {
+  for (const [at, line] of lines.entries()) {
     const m =
       KRB5TGS.exec(line) ?? KRB5ASREP.exec(line) ?? DCC2.exec(line) ?? NETNTLMV2.exec(line) ?? NETNTLMV1.exec(line) ??
       (isHashcat ? HEX_DIGEST.exec(line) : null)
-    if (m) out.push({ hash: m[1], plaintext: m[2] })
+    if (m) out.push({ hash: m[1], plaintext: m[2], lines: [at] })
   }
   return out
 }
 
 function parseJohnShow(lines: string[], showCommand: boolean): FoundCrack[] {
   const footer = lines.findIndex((l) => JOHN_FOOTER.test(l))
-  let block: string[]
+  // The lines read, each with its number in the output.
+  let block: [number, string][]
+  const numbered = [...lines.entries()]
   if (footer >= 0) {
     if (Number(JOHN_FOOTER.exec(lines[footer])![1]) === 0) return []
     let end = footer
     while (end > 0 && lines[end - 1].trim() === '') end--
     let start = end
     while (start > 0 && lines[start - 1].trim() !== '') start--
-    block = lines.slice(start, end)
+    block = numbered.slice(start, end)
   } else if (showCommand) {
-    block = lines.filter((l) => l.trim() !== '' && !JOHN_NOISE.test(l))
+    block = numbered.filter(([, l]) => l.trim() !== '' && !JOHN_NOISE.test(l))
   } else return []
   const out: FoundCrack[] = []
-  for (const line of block) {
+  for (const [at, line] of block) {
     const pw = PWDUMP.exec(line)
-    if (pw) { out.push({ hash: '', plaintext: pw[2], username: pw[1] }); continue }
+    if (pw) { out.push({ hash: '', plaintext: pw[2], username: pw[1], lines: [at] }); continue }
     const tail = HASH_TAILS.map((re) => re.exec(line)).find((m) => m)
-    if (tail) { out.push({ hash: '', plaintext: tail[2], username: tail[1] }); continue }
+    if (tail) { out.push({ hash: '', plaintext: tail[2], username: tail[1], lines: [at] }); continue }
     const pd = PASSWD.exec(line)
-    if (pd) { out.push({ hash: '', plaintext: pd[2], username: pd[1] }); continue }
+    if (pd) { out.push({ hash: '', plaintext: pd[2], username: pd[1], lines: [at] }); continue }
     const parts = line.split(':')
     if (parts.length < 2 || !parts[0]) continue
     // Container formats (zip, rar) print `file:password:path:...`: the password is the second field, and a ':' inside
     // it is inherently ambiguous (cut there, known limit). Otherwise the line is `user:password`, colons and all.
     const plaintext = CONTAINER_FILE.test(parts[0]) ? parts[1] : parts.slice(1).join(':')
-    out.push({ hash: '', plaintext, username: parts[0] })
+    out.push({ hash: '', plaintext, username: parts[0], lines: [at] })
   }
   return out
 }
@@ -75,10 +78,10 @@ function parseJohnLive(lines: string[]): FoundCrack[] {
   const start = lines.findIndex((l) => JOHN_LIVE_MARKER.test(l))
   if (start < 0) return []
   const out: FoundCrack[] = []
-  for (const line of lines.slice(start + 1)) {
+  for (const [at, line] of [...lines.entries()].slice(start + 1)) {
     if (JOHN_NOISE.test(line)) continue
     const m = /^(\S.*?)\s+\((.+)\)\s*$/.exec(line)
-    if (m) out.push({ hash: '', plaintext: m[1], username: m[2] })
+    if (m) out.push({ hash: '', plaintext: m[1], username: m[2], lines: [at] })
   }
   return out
 }
@@ -91,13 +94,14 @@ function extract(command: string, output: string): FoundCrack[] {
     ...parseJohnShow(lines, showCommand),
     ...parseJohnLive(lines),
   ]
-  const seen = new Set<string>()
-  return found.filter((c) => {
+  // A repeat adds its lines to the first.
+  const seen = new Map<string, FoundCrack>()
+  for (const c of found) {
     const k = [c.hash, (c.username ?? '').toLowerCase(), c.plaintext].join('\u0000')
-    if (seen.has(k)) return false
-    seen.add(k)
-    return true
-  })
+    const first = seen.get(k)
+    seen.set(k, first ? { ...first, lines: joinLines(first.lines, c.lines) } : c)
+  }
+  return [...seen.values()]
 }
 
 export const cracked: Parser = {

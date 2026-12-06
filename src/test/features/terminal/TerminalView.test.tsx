@@ -53,8 +53,16 @@ const h = vi.hoisted(() => {
       },
     };
     bufferChanged: (() => void)[] = [];
+    /** Rows soft-wrapped from the row above. */
+    wrapped = new Set<number>();
     buffer = {
-      active: { type: "normal", cursorX: 0, cursorY: 0, baseY: 0 },
+      active: {
+        type: "normal",
+        cursorX: 0,
+        cursorY: 0,
+        baseY: 0,
+        getLine: (y: number) => ({ isWrapped: this.wrapped.has(y) }),
+      },
       onBufferChange: (f: () => void) => {
         this.bufferChanged.push(f);
         return { dispose: () => void (this.bufferChanged = this.bufferChanged.filter((g) => g !== f)) };
@@ -614,12 +622,17 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
       };
       for (const f of h.finished) f(event);
     });
-  /** Capture filed or skipped command `commandId`, as the drain records it. */
-  const record = (commandId: number, outcome: "filed" | "skipped" | "off" = "filed", sessionId = "s1") => {
+  /** Every line of a command's output: a filed command whose every line something was filed from. */
+  const EVERY_LINE = Array.from({ length: 64 }, (_, i) => i);
+  /** Capture filed or skipped command `commandId`, as the drain records it; filed, from its output lines `lines`. */
+  const record = (commandId: number, outcome: "filed" | "skipped" | "off" = "filed", sessionId = "s1", lines = EVERY_LINE) => {
     const base = { commandId, sessionId, engagementId: "e1" };
     const event: CaptureEvent =
       outcome === "filed"
-        ? { ...base, outcome, entryId: `l${commandId}`, hostIds: ["h1"], summary: { wins: [], counts: ["3 services updated on zzweb01"], ticks: [] }, error: null }
+        ? {
+            ...base, outcome, entryId: `l${commandId}`, hostIds: ["h1"], summary: { wins: [], counts: ["3 services updated on zzweb01"], ticks: [] },
+            lines, error: null,
+          }
         : { ...base, outcome: "skipped", reason: outcome === "off" ? "off" : "housekeeping" };
     act(() => useCaptureStore.getState().record(event));
   };
@@ -649,16 +662,44 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     return { start, end };
   }
 
-  it("marks each output row of a command Capture filed, and floats no notice over the output (design spec §2.3)", async () => {
+  it("marks only the output lines Capture filed something from, and floats no notice over the output (design spec §2.3)", async () => {
     await live();
-    const shown = runs(3, 5);
+    // nmap's output on rows 3 to 9: "Starting Nmap", the report line, the PORT header, three port lines, "Nmap done".
+    const shown = runs(3, 9);
     finish(7, shown);
     expect(marked()).toEqual([]);
-    record(7);
-    expect(marked()).toEqual([3, 4, 5]);
+    record(7, "filed", "s1", [3, 4, 5]);
+    expect(marked()).toEqual([6, 7, 8]);
     // Its notice is a toast above the status bar's Bell (§1.5, cell 10), not in the pane.
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("marks every row of a filed line that soft-wraps, and counts the line once", async () => {
+    await live();
+    // Output on rows 2 to 6: line 0 on row 2, line 1 wrapped over rows 3 and 4, line 2 on row 5, line 3 on row 6.
+    terms[0].wrapped = new Set([4]);
+    finish(7, runs(2, 6));
+    record(7, "filed", "s1", [1, 3]);
+    expect(marked()).toEqual([3, 4, 6]);
+  });
+
+  it("marks nothing once the scrollback has trimmed the command's first row: its lines can't be placed", async () => {
+    await live();
+    finish(7, runs(2, 6));
+    // xterm.js trims the row its 133;C was drawn on while the command is being filed.
+    const start = terms[0].markers.find((m) => m.line === 2)!;
+    start.isDisposed = true;
+    record(7, "filed", "s1", [1, 3]);
+    expect(marked()).toEqual([]);
+  });
+
+  it("a filed command that filed nothing from its output has no marks", async () => {
+    await live();
+    finish(7, runs(1, 3));
+    record(7, "filed", "s1", []);
+    expect(marked()).toEqual([]);
+    expect(useCaptureStore.getState().events.at(-1)?.outcome).toBe("filed");
   });
 
   it("pairs a command whose finish arrives before its bytes", async () => {

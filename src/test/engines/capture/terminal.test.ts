@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { withRhost } from '../../../engines/attribution';
-import { buildDraft, captureSkip, HOUSEKEEPING_COMMANDS, promptShell, terminalBlock, terminalDraft } from '../../../engines/capture';
+import { buildDraft, captureSkip, HOUSEKEEPING_COMMANDS, printedLines, promptShell, terminalBlock, terminalDraft } from '../../../engines/capture';
 import { TEST_LIBRARY } from '../../support/library';
 
 const forge = { id: 'h1', name: 'forge', ip: '192.0.2.20', column: 'information-gathering' as const };
@@ -50,6 +50,15 @@ describe('a finished command as a block', () => {
     expect(promptShell('bash-5.1$ ')).toBeUndefined();
     expect(promptShell('❯ ')).toBeUndefined();
     expect(promptShell('')).toBeUndefined();
+  });
+
+  it("printedLines numbers a Log entry's output lines as printed, after the blank lines terminalBlock drops (RAV-140)", () => {
+    const printed = '\r\n  \r\n\t\nPORT STATE\r\n22/tcp open\r\n';
+    const block = terminalBlock({ prompt: '', command: 'nmap', output: printed });
+    expect(block.output.split('\n')[1]).toBe('22/tcp open');
+    expect(printedLines(printed, [1])).toEqual([4]);
+    expect(printed.replace(/\r\n/g, '\n').split('\n')[4]).toBe('22/tcp open');
+    expect(printedLines('22/tcp open', [0])).toEqual([0]);
   });
 
   it('drops the blank line before the output and the space after it', () => {

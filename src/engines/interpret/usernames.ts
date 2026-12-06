@@ -23,14 +23,16 @@ export const usernames: Parser = {
     const found: FoundUsername[] = []
     const cmdIp = IPV4.exec(i.command)?.[0]
     const cmdHost: HostRef = cmdIp ? { ip: cmdIp } : { ranOn: true }
+    let at = 0
     const add = (username: string, domain: string | null, host: HostRef, source: string) => {
       // Machine accounts have nothing to spray; groups never reach here.
       if (username.endsWith('$')) return
-      found.push({ username, domain, host, source })
+      found.push({ username, domain, host, source, lines: [at] })
     }
     let nxcDomain: string | null = null
     let inUsers = false
-    for (const line of i.output.split('\n')) {
+    for (const [n, line] of i.output.split('\n').entries()) {
+      at = n
       const nxc = NXC_LINE.exec(line)
       const rest = nxc ? nxc[2] : null
       if (rest !== null) {

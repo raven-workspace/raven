@@ -3,6 +3,7 @@ import {
   captureSkip,
   findFlagInPaste,
   missingIp,
+  printedLines,
   proofIp,
   terminalBlock,
   terminalDraft,
@@ -45,14 +46,16 @@ export interface FiledProof {
 
 /** What became of one finished command. */
 export type CaptureOutcome =
-  /** Filed as `entryId`. `summary` is what its output filed (null: nothing); `error` a step after the save that
-   *  failed (the entry stays, as a log entry tab save's would); `proof` set when it is a flag saved with its pane's
-   *  screenshot. */
+  /** Filed as `entryId`. `summary` is what its output filed (null: nothing), and `lines` the lines of its output
+   *  (0-based, as printed) that was read from, which the pane marks (design spec §2.3); `error` a step after the save
+   *  that failed (the entry stays, as a log entry tab save's would); `proof` set when it is a flag saved with its
+   *  pane's screenshot. */
   | {
       outcome: "filed";
       entryId: string;
       hostIds: string[];
       summary: ExtractionSummary | null;
+      lines: number[];
       error: string | null;
       proof?: FiledProof;
     }
@@ -90,7 +93,8 @@ export async function fileCaptured(
     if (already && (await api.logInterpreted(already.id))) {
       const extraction = await api.extractionGet(already.id);
       const summary = extraction && !extraction.undoneAt ? extraction.summary : null;
-      return { outcome: "filed", entryId: already.id, hostIds: already.hostIds, summary, error: null };
+      // Filed before a reload: which lines its interpreters read isn't kept, and the pane's redraw carries no marks.
+      return { outcome: "filed", entryId: already.id, hostIds: already.hostIds, summary, lines: [], error: null };
     }
     const engagement = await api.engagementGet(command.engagementId);
     // A saved entry is finished whatever the setting is now: Capture was on, and the skip list passed it, when it saved.
@@ -142,7 +146,7 @@ export async function fileCaptured(
       content: draft.content,
     };
     try {
-      const { entry, summary } = already
+      const { entry, summary, lines } = already
         ? await finishCapture(qc, { engagementId: engagement.id, entry: already, draft, draftInput, hosts })
         : await saveCapture(qc, {
             engagementId: engagement.id,
@@ -155,7 +159,10 @@ export async function fileCaptured(
             captureKey: command.key,
           });
       const proof = proofOf(entry.hostIds);
-      return { outcome: "filed", entryId: entry.id, hostIds: entry.hostIds, summary, error: null, ...(proof ? { proof } : {}) };
+      return {
+        outcome: "filed", entryId: entry.id, hostIds: entry.hostIds, summary, lines: markedLines(command, lines), error: null,
+        ...(proof ? { proof } : {}),
+      };
     } catch (e) {
       if (e instanceof EntryChangeError) {
         // Saved, but its interpreters didn't finish, and a retry could finish them: the command waits, and the next
@@ -165,7 +172,10 @@ export async function fileCaptured(
         const saved = await api.logList(engagement.id).then((log) => log.find((x) => x.id === e.entryId)).catch(() => undefined);
         const hostIds = saved?.hostIds ?? edits.hostIds;
         const proof = proofOf(hostIds);
-        return { outcome: "filed", entryId: e.entryId, hostIds, summary: e.summary, error: e.message, ...(proof ? { proof } : {}) };
+        return {
+          outcome: "filed", entryId: e.entryId, hostIds, summary: e.summary, lines: markedLines(command, e.lines), error: e.message,
+          ...(proof ? { proof } : {}),
+        };
       }
       throw e;
     }
@@ -174,6 +184,15 @@ export async function fileCaptured(
     const error = RavenError.from(e);
     return { outcome: "failed", code: error.code, error: error.message };
   }
+}
+
+/**
+ * The lines of what a command printed that the pane marks, from the lines of its Log entry's output that something was
+ * filed from. None when its output was cut short: Rust's text then starts after the pane's first output row, so its
+ * line numbers would mark the wrong rows.
+ */
+function markedLines(command: CapturedCommand, lines: readonly number[]): number[] {
+  return command.outputCutShort ? [] : printedLines(command.output, lines);
 }
 
 /** A shot once taken, or null when there was none or it failed (reported). */

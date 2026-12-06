@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildDraft, detectKind, httpParts, httpTitle, noteTitle, proofShotFlag, screenshotFileName, commandTitle, flagTitle } from '../../../engines/capture';
+import { buildDraft, detectKind, scanPortLines, httpParts, httpTitle, noteTitle, proofShotFlag, screenshotFileName, commandTitle, flagTitle } from '../../../engines/capture';
 import { libraryCommand, TEST_LIBRARY } from '../../support/library';
 
 const srv11 = { id: 'h1', name: 'Srv11', ip: '10.10.61.143', column: 'information-gathering' as const };
@@ -303,5 +303,64 @@ describe('proof pastes and chained commands', () => {
 
   it('cat of another file followed by a hash stays a command', () => {
     expect(detectKind('cat /etc/hash.txt\n22222222222222222222222222222222', false, TEST_LIBRARY)).toBe('command');
+  });
+});
+
+describe('scanPortLines (RAV-140)', () => {
+  it('marks each filed port once: with rustscan -- -sV, the nmap row over the Open line', () => {
+    const out = [
+      'Open 10.10.11.42:22',
+      'Open 10.10.11.42:80',
+      'Nmap scan report for 10.10.11.42',
+      'PORT   STATE SERVICE VERSION',
+      '22/tcp open  ssh     OpenSSH 8.2p1',
+      '80/tcp open  http    Apache httpd 2.4.41',
+    ].join('\n');
+    expect(scanPortLines(out, [{ port: 22, protocol: 'tcp' }, { port: 80, protocol: 'tcp' }], { id: 'h1', name: 'forge', ip: '10.10.11.42' }, '')).toEqual([4, 5]);
+  });
+
+  it('a bare port list (raw-ports) files no scan, so it has no services to mark', () => {
+    expect(buildDraft({ ...base, text: 'kali@kali:~$ nc -zv 10.10.61.143 1-1000\nopen ports: 21, 22, 80' }).scan).toBeNull();
+  });
+
+  const target = { id: 'h1', name: 'forge', ip: '10.10.11.42' };
+  const ports = [{ port: 22, protocol: 'tcp' as const }, { port: 80, protocol: 'tcp' as const }];
+
+  it("is the port lines of the filed ports, not nmap's chatter, its header or a port it didn't file", () => {
+    const out = [
+      'Starting Nmap 7.94SVN ( https://nmap.org )',
+      'Nmap scan report for 10.10.11.42',
+      'PORT   STATE    SERVICE VERSION',
+      '21/tcp filtered ftp',
+      '22/tcp open     ssh     OpenSSH 8.2p1',
+      '80/tcp open     http    Apache httpd 2.4.41',
+      'Nmap done: 1 IP address (1 host up) scanned in 41.20 seconds',
+    ].join('\n');
+    expect(scanPortLines(out, ports, target, '')).toEqual([4, 5]);
+  });
+
+  it("in a scan of several hosts, only the target's section", () => {
+    const out = [
+      'Nmap scan report for 10.10.11.41',
+      '22/tcp open ssh',
+      'Nmap scan report for forge.corp.lan (10.10.11.42)',
+      '22/tcp open ssh',
+      '80/tcp open http',
+    ].join('\n');
+    expect(scanPortLines(out, ports, target, 'corp.lan')).toEqual([3, 4]);
+    expect(scanPortLines(out, ports, { ...target, ip: '10.10.11.99', name: 'gone' }, '')).toEqual([]);
+  });
+
+  it("rustscan's Open lines for the target's IP only, its port list, and a gnmap host line", () => {
+    expect(scanPortLines('Open 10.10.11.42:22\nOpen 10.10.11.42:80\n[~] done', ports, target, '')).toEqual([0, 1]);
+    // A sweep: nothing was filed from .41's line.
+    expect(scanPortLines('Open 10.10.11.41:22\nOpen 10.10.11.42:22\nOpen 10.10.11.42:80', ports, target, '')).toEqual([1, 2]);
+    // The ports rustscan read from its list: the one line they were read from.
+    expect(scanPortLines('[~] Starting\n10.10.11.42 -> [22,80]', ports, target, '')).toEqual([1]);
+    const gnmap = [
+      'Host: 10.10.11.41 ()\tPorts: 22/open/tcp//ssh///',
+      'Host: 10.10.11.42 ()\tPorts: 22/open/tcp//ssh///, 80/open/tcp//http///',
+    ].join('\n');
+    expect(scanPortLines(gnmap, ports, target, '')).toEqual([1]);
   });
 });

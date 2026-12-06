@@ -22,6 +22,15 @@ describe('PEAS', () => {
     expect(r.ticks).toContainEqual({ host: ranOn, goalId: 'h-pe-lin-auto', parser: 'peas' })
   })
 
+  it('each vector names the output line it was read from, wherever its section is (RAV-140)', () => {
+    const r = interpret({ command: LIN_CMD, output: linpeasPlain })
+    const lines = linpeasPlain.split('\n')
+    const line = (title: string) => r.vectors.find((v) => v.title === title)!.lines!.map((n) => lines[n]!.trim())
+    expect(line('SUID /usr/bin/find (abusable)')).toEqual([expect.stringMatching(/^-rws.*\/usr\/bin\/find/)])
+    expect(line('sudo /usr/bin/vim as ALL (abusable)')).toEqual([expect.stringContaining('/usr/bin/vim')])
+    expect(line('Capability cap_setuid on /usr/bin/python3.10 (abusable)')).toEqual([expect.stringMatching(/^\/usr\/bin\/python3\.10 .*cap_setuid/)])
+  })
+
   it('ANSI linPEAS files the red-on-yellow lines', () => {
     const r = interpret({ command: LIN_CMD, output: linpeasAnsi })
     expect(titles(r.vectors).filter((t) => t.startsWith('PEAS: '))).toEqual([

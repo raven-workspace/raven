@@ -22,7 +22,7 @@ describe('SUID', () => {
 
   it("find with SUID gives 'SUID /usr/bin/find (abusable)'", () => {
     const r = interpret({ command: SUID_CMD, output: suidFind })
-    expect(r.vectors).toEqual([{ host: ranOn, title: 'SUID /usr/bin/find (abusable)' }])
+    expect(r.vectors).toEqual([{ host: ranOn, title: 'SUID /usr/bin/find (abusable)', lines: [0] }])
     expect(suidVectors(suidFind)).toEqual(['SUID /usr/bin/find (abusable)'])
   })
 
@@ -107,7 +107,8 @@ describe('cron', () => {
   it('with a world-writable ls -l line it files the vector', () => {
     const out = `${pspy}\n-rwxrwxrw- 1 root root 50 Jan  1  2026 ${script}\n`
     const r = interpret({ command: './pspy64', output: out })
-    expect(r.vectors).toEqual([{ host: ranOn, title: `Writable root cron script ${script}` }])
+    // Both pspy lines that show root running it, and the ls -l line that shows anyone can write it.
+    expect(r.vectors).toEqual([{ host: ranOn, title: `Writable root cron script ${script}`, lines: [4, 5, 9] }])
   })
 
   it('a script only the owner can write files nothing', () => {

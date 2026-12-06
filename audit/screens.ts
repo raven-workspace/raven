@@ -1024,8 +1024,9 @@ export const WORKSPACE_SCREENS: Screen[] = [
     },
   },
   // Capture's feedback (design §2.3, RAV-130): `nmap` in the audit session prints a canned scan of the web host, which
-  // Capture files, so its output rows carry the 2px accent mark, and its notice toasts above the status bar's Bell
-  // (§1.5, cell 10; RAV-217), held under the pointer so it outlasts its 5s. Artboard: First-version.
+  // Capture files, so its open port lines, the services it filed, carry the 2px accent mark (RAV-140), and its notice
+  // toasts above the status bar's Bell (§1.5, cell 10; RAV-217), held under the pointer so it outlasts its 5s.
+  // Artboard: First-version.
   {
     id: "workspace-terminal-captured", path: workspace(H), ready: ".notice-toast", widths: [1100, 1440],
     setup: async (page) => {

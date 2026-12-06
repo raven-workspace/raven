@@ -22,6 +22,7 @@ export const nxcResults: Parser = {
         service: r.protocol,
         result: r.result,
         authMode,
+        lines: [r.index],
       }
     })
     const ticks: FoundTick[] = [...new Set(rows.map((r) => r.ip))].map((ip) => ({

@@ -115,8 +115,9 @@ function shellPrompt(term: Terminal, ms: number): Promise<void> {
  * When a call finds the session gone (`not_found`, say it was closed elsewhere), the pane ends: a line in the warning
  * amber under the output says so, and what is typed after that is dropped. The tab stays, and nothing is retried.
  *
- * Capture's mark is drawn here (design spec §2.3, RAV-130): a 2px accent bar beside each output row of a command
- * Capture filed (`trackCaptureMarks`). A skipped command, or one finished with Capture off, has none. Its notice is a
+ * Capture's mark is drawn here (design spec §2.3, RAV-130, RAV-140): a 2px accent bar beside each output line of a
+ * command Capture filed that an interpreter filed a fact from (`trackCaptureMarks`). A skipped command, one finished
+ * with Capture off, or one that filed nothing has none. Its notice is a
  * toast above the status bar's Bell (§1.5, cell 10), so nothing floats over the output.
  *
  * Keys are routed by `paneKeyRoute` (FR-18, design spec §3.2): Raven's chords pass to the window, ⌘C/⌘V (Ctrl+Shift+C/V
