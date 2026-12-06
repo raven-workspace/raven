@@ -1,6 +1,6 @@
 # Raven: built-in terminal and the IDE relayout (v1)
 
-> **In progress** (written 2026-11-26). This spec records the decisions and reasoning for v1 of the terminal and the layout built around it. It is frozen once v1 ships. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **In progress, kept current** (written 2026-11-26; last brought up to date 2026-11-26). This spec records the decisions and reasoning for v1 of the terminal and the layout built around it, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 Date: 2026-11-26.
 Linear: the Terminal Emulator project (RAV-69 to RAV-90), with its foundations in Raven Workspace CE (RAV-65 to RAV-68).

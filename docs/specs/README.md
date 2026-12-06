@@ -1,6 +1,8 @@
 # Design specs
 
-Each spec records what a feature round set out to build and why, in the words of the decisions made at the time. They're frozen: once a round ships, its spec isn't updated, and each one says so at the top. The code is the truth for current behaviour, `PRODUCT.md` describes what Raven does today, and `DESIGN.md` holds the visual rules; where a spec and the app differ, the app wins. Read a spec when you need the reasoning behind something, or before changing a feature it covers.
+Each spec records what a feature round set out to build and why, and it also describes what the app does now. Specs are kept current: when a merge changes behaviour a spec describes, the spec is updated through an owner-approved issue, and the line at its top says when it was last brought up to date. `PRODUCT.md` describes what Raven does today, `DESIGN.md` holds the visual rules, and the code and the merged PRs are the source of truth; a spec that disagrees with them is out of date, not a reason to change the app. Not every spec has been checked against the app since they stopped being frozen (2026-12-06): one whose date is older than a merge that touched its feature may still lag, and a fix goes through its own issue. Read a spec when you need the reasoning behind something, or before changing a feature it covers.
+
+Specs and the other docs change only when the owner approves it, through the issue being worked on or an issue of their own; see `AGENTS.md`. An agent whose change makes a spec wrong says so in its PR instead of editing the spec.
 
 Code comments cite specs by name and section, for example `(interpreters-and-payloads spec §3.2)`. Bare section numbers in `src/engines/report/` and `src/features/report/` (`§10.1`, `§5.7`) refer to `reports.md`, except mentions of the OffSec sample report's §4.1.
 
@@ -22,7 +24,7 @@ For workspace UI and behaviour, the design hand-off in [`docs/design/workspace-i
 | [manual.md](manual.md) | The Manual: the Field Manual's reference notes as a full-screen reader | Shipped |
 | [manual-reading.md](manual-reading.md) | The Manual's reading round: type, spacing, output blocks | Shipped |
 | [prelab-batch.md](prelab-batch.md) | Fixes batched before the first lab session | Shipped |
-| [network.md](network.md) | The Network section: tunnels, hops and the attack-path tree | Shipped |
+| [network.md](network.md) | The Network section: tunnels, hops, segments and the attack-path map | Shipped |
 | [reports.md](reports.md) | The Report: OffSec's grading rules, the smart draft, the editor, checks, and export | Shipped (PDF/.7z export: RAV-28, docs/adr/0002; screenshots on findings: RAV-26) |
 | [terminal.md](terminal.md) | The built-in terminal (v1): sessions, Capture, history, security, Linux, and the IDE relayout around it | In progress (RAV-65 to RAV-90; docs/adr/0003) |
 

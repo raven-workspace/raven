@@ -1,6 +1,6 @@
 # Raven: host page redesign and in-place findings
 
-> **Frozen record, shipped** (written 2026-11-06). This spec records the decisions and reasoning at the time. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **Kept current** (written 2026-11-06; last brought up to date 2026-11-06). This spec records why the feature was built this way, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 Date: 2026-11-06.
 Branch: `ux-fixes-round-1`. Product record: `PRODUCT.md`. Audit triage: `docs/superpowers/audits/2026-11-06-visual-audit-triage.md`.

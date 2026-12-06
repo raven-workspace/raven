@@ -1,6 +1,6 @@
 # Raven: Network section (tunnels and hops) — design
 
-> **Frozen record, shipped** (written 2026-11-11). This spec records the decisions and reasoning at the time. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **Kept current** (written 2026-11-11; last brought up to date 2026-12-06). This spec records why the feature was built this way, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 Shaped 2026-11-11 with the owner (impeccable `shape`). Confirmed.
 
@@ -19,21 +19,27 @@ The owner, mid-engagement, often in a time-limited exam, with ADHD/autism: an or
 
 ## Section
 
-- New sidebar section **Network**, between Findings and Engagement checklist. Number keys: Board 1 · Log 2 · Credentials 3 · Findings 4 · **Network 5** · Engagement checklist 6 · Report 7.
-- The Tunnels and Hops panels leave the Engagement checklist. The Lateral movement goals (pivot setup commands per dual-homed host) stay there; a one-line link points to Network.
+- **Network** is a rail item and one of the engagement's six sections, between Findings and Engagement checklist: Board 1 · Log 2 · Credentials 3 · Findings 4 · **Network 5** · Engagement checklist 6. It opens as an editor tab, like every rail item.
+- The Tunnels and Hops panels left the Engagement checklist. The Lateral movement goals (pivot setup commands per dual-homed host) stay there; a one-line link points to Network.
 
-## The path view
+## The map
 
-- Reads left to right. **Kali** is the root. Hosts sit in columns by hop depth.
-- **Hops** are the edges, labelled with `via` (creds, exploit, share…). Clicking an edge edits the hop; deletion lives in that dialog.
-- **Tunnels** are badges on their pivot host: kind, subnets, up/down (down in warn), callback IP. Clicking a badge edits the tunnel; deletion lives in that dialog.
-- **Unreached hosts** sit in a dimmed "Not reached" tray.
+The first version drew the attack path as a tree, Kali at the root and hosts in columns by hop depth, with unreached hosts in a "Not reached" tray. It became one map of every host in its subnet (design hand-off §5.2), so the path and the network's shape read together.
+
+- **Zones.** Every host sits in its subnet's zone: the tunnel subnet that holds its IP (the narrowest, then the oldest tunnel's), else its IP's /24. Every tunnel subnet is a zone even before any host is in it. Kali sits left of the zones. The zones run left to right in the order they were first reached, a tunnel's zone after its pivot's.
+- **Inside a zone,** reached hosts sit in columns by hop depth. A host with no hop yet sits in the next free cell, saying "No hop yet" with **Add hop**.
+- **Hops** are the edges, and each node says how it was reached (`via` creds, exploit, share…) as a button that edits the hop; deletion lives in that dialog. A host placed without a hop says "not recorded", with a dashed edge.
+- **Tunnels** are chips on their pivot host (kind, first subnet, up or down; down in warn) and edges into the zone they reach. Clicking a chip edits the tunnel; deletion lives in that dialog. A tunnel that's up carries a moving dot along its edge, except with reduced motion.
 - **Dual-homed hosts with no tunnel through them** carry a "Needs tunnel" marker that opens Add tunnel prefilled with that host.
-- Clicking a host name opens the host page.
+- Hovering a node lights its way back to Kali and fades the other edges. Clicking a host name opens the host page.
+- **Segments.** Subnets are grouped into Public, DMZ and Internal boxes, in that order, with a legend. A subnet outside the private and special ranges is Public without asking. DMZ and Internal are set from the subnet's menu (which also renames it), from labels in the engagement's scope (`10.0.10.0/24 # internal`, written once when the engagement is saved), or by accepting a suggestion. A single host can be set to a segment of its own and leaves its subnet's box for that one.
+- **Segment suggestions.** No address says whether a private subnet is DMZ or Internal, so Raven only suggests them, from the attack path: a subnet that answers only through a pivot is suggested Internal, and the pivot that is its only way in, reachable from Kali and dual-homed into it, is suggested DMZ on its own. A suggestion shows as "Suggested: <segment>" with a short reason (its tooltip lists the evidence), **Accept** and **Dismiss**. Dismissing keeps the subnet or host out of every segment until one is set by hand.
+- **Published address.** A host can have a published (NAT) address, shown faintly after its IP. Nothing in the app sets it yet.
+- **Pan and zoom.** The map pans and zooms, as Figma and FigJam do: dragging empty map, Space + drag, two-finger scroll or the wheel, and the arrow keys while the map has focus pan it; pinch and ⌘ + scroll zoom around the pointer, and the zoom buttons, ⌘= and ⌘− step from 25% to 200% (⌘0 for 100%, ⇧1 to fit). The first open fits the map (never past 100%); after that the view is kept per engagement. The map never switches to a list: narrow panes pan.
 - Header actions: Add hop, Add tunnel. Hops are still also created from the foothold tick on the host checklist.
 - **Empty:** Kali alone plus "Your first foothold records your first hop."
-- **Ranges:** exam ≈ 6 hosts; PEN-200 challenge labs 15–20 hosts and 2–3 tunnels. Must read well at window widths 1,000–1,400 px (owner's WKWebView). When the tree does not fit, the same data shows as an indented ordered list.
-- **Anti-goals:** pan/zoom, a network-diagram-tool look, any new dependency.
+- **Ranges:** exam ≈ 6 hosts; PEN-200 challenge labs 15–20 hosts and 2–3 tunnels.
+- **Anti-goals:** a network-diagram-tool look, any new dependency.
 
 ## Dual-homed nudge: detect, then ask
 
