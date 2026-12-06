@@ -89,8 +89,22 @@ impl Scan {
 pub struct CloseOutPlan {
     /// `None` when there is nothing to offer: no session ever stored a folder, it's gone from disk, or it's empty.
     pub folder: Option<FolderContents>,
-    /// The engagement's open terminal sessions. While there are any, the move is refused.
-    pub open_sessions: usize,
+    /// The engagement's open terminal sessions, oldest first. While there are any, the move is refused.
+    pub open_sessions: Vec<OpenSession>,
+}
+
+/// One of the engagement's open terminal sessions, as the close-out prompt lists it (RAV-238): what its terminal tab
+/// is called, and whether a command is running in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenSession {
+    pub id: String,
+    /// The host it is pinned to; `None` for the engagement alone.
+    pub host_name: Option<String>,
+    /// The shell, as a path.
+    pub shell: String,
+    /// How long the command its shell is running has run, in seconds; `None` at a prompt.
+    pub running_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -208,7 +222,7 @@ impl CloseOuts {
 }
 
 /// What archiving `engagement_id` would offer, with the folder read from disk now.
-pub fn plan(conn: &Connection, home: &Path, engagement_id: &str, open_sessions: usize) -> AppResult<CloseOutPlan> {
+pub fn plan(conn: &Connection, home: &Path, engagement_id: &str, open_sessions: Vec<OpenSession>) -> AppResult<CloseOutPlan> {
     let folder = match engagements::stored_folder(conn, engagement_id)? {
         Some(folder) if folder.is_dir() => folder,
         _ => return Ok(CloseOutPlan { folder: None, open_sessions }),
@@ -247,9 +261,13 @@ fn close_out_with(
     before_verify: &mut dyn FnMut(&Connection) -> AppResult<()>,
 ) -> AppResult<CloseOutResult> {
     if open_sessions > 0 {
-        let sessions = if open_sessions == 1 { "session".to_string() } else { format!("{open_sessions} sessions") };
+        let sessions = if open_sessions == 1 {
+            "open terminal session".to_string()
+        } else {
+            format!("{open_sessions} open terminal sessions")
+        };
         return Err(AppError::Conflict(format!(
-            "Close this engagement's open terminal {sessions} first: Raven won't move files a running tool may still be writing."
+            "Close the engagement's {sessions} first: Raven won't move files a running tool may still be writing."
         )));
     }
     let Some(folder) = engagements::stored_folder(conn, engagement_id)?.filter(|f| f.is_dir()) else {
@@ -627,9 +645,14 @@ mod tests {
     fn the_plan_counts_what_moves_and_lists_what_wont() {
         let (c, root, home) = (conn(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let (id, folder) = engagement_with_folder(&c, root.path());
-        let p = plan(&c, home.path(), &id, 2).unwrap();
+        let sessions = vec![
+            OpenSession { id: "s1".into(), host_name: None, shell: "/bin/zsh".into(), running_secs: None },
+            OpenSession { id: "s2".into(), host_name: Some("forge".into()), shell: "/bin/zsh".into(), running_secs: Some(4320) },
+        ];
+        let p = plan(&c, home.path(), &id, sessions.clone()).unwrap();
+        assert_eq!(p.open_sessions, sessions, "the sessions as given, in order");
         let f = p.folder.unwrap();
-        assert_eq!((f.files, f.bytes, f.large, p.open_sessions), (3, 16 + (CHUNK_BYTES * 2 + 5) as u64, false, 2));
+        assert_eq!((f.files, f.bytes, f.large), (3, 16 + (CHUNK_BYTES * 2 + 5) as u64, false));
         assert_eq!(f.path, folder.to_string_lossy());
         assert!(f.skipped.is_empty() && f.already_stored.is_empty());
     }
@@ -640,12 +663,12 @@ mod tests {
         let input: EngagementInput =
             serde_json::from_value(serde_json::json!({ "name": "Empty", "kind": "lab", "scopeCidrs": [] })).unwrap();
         let id = create(&c, input).unwrap().id;
-        assert_eq!(plan(&c, home.path(), &id, 0).unwrap().folder, None, "no session ever stored one");
+        assert_eq!(plan(&c, home.path(), &id, vec![]).unwrap().folder, None, "no session ever stored one");
         let (folder, _) = engagements::folder(&c, root.path(), &id).unwrap();
         fs::create_dir_all(folder.join("empty/dirs")).unwrap();
-        assert_eq!(plan(&c, home.path(), &id, 0).unwrap().folder, None, "only empty folders");
+        assert_eq!(plan(&c, home.path(), &id, vec![]).unwrap().folder, None, "only empty folders");
         fs::remove_dir_all(&folder).unwrap();
-        assert_eq!(plan(&c, home.path(), &id, 0).unwrap().folder, None, "gone from disk");
+        assert_eq!(plan(&c, home.path(), &id, vec![]).unwrap().folder, None, "gone from disk");
     }
 
     #[test]
@@ -718,7 +741,7 @@ mod tests {
         let (c, root) = (conn(), tempfile::tempdir().unwrap());
         let (id, folder) = engagement_with_folder(&c, root.path());
         let r = close_out(&c, &id, 1);
-        assert!(matches!(&r, Err(AppError::Conflict(m)) if m.contains("Close this engagement's open terminal session first")), "{r:?}");
+        assert!(matches!(&r, Err(AppError::Conflict(m)) if m.contains("Close the engagement's open terminal session first")), "{r:?}");
         assert_eq!(stored_count(&c), (0, 0));
         assert!(folder.join("nmap.txt").exists());
         assert_eq!(engagements::get(&c, &id).unwrap().status, "active");
@@ -730,7 +753,7 @@ mod tests {
         let (id, folder) = engagement_with_folder(&c, root.path());
         let big = File::create(folder.join("memory.dmp")).unwrap();
         big.set_len(MAX_FILE_BYTES + 1).unwrap();
-        let p = plan(&c, home.path(), &id, 0).unwrap().folder.unwrap();
+        let p = plan(&c, home.path(), &id, vec![]).unwrap().folder.unwrap();
         assert_eq!(p.files, 3);
         assert_eq!(p.skipped, vec![Skipped { path: "memory.dmp".into(), size: MAX_FILE_BYTES + 1, reason: SkipReason::TooLarge }]);
         // Move and delete moves the rest; the owner chose to let the big one go with the folder.
@@ -749,7 +772,7 @@ mod tests {
         let (again, _) = engagements::folder(&c, root.path(), &id).unwrap();
         assert_eq!(again, folder);
         fs::write(folder.join("nmap.txt"), b"newer").unwrap();
-        assert_eq!(plan(&c, home.path(), &id, 0).unwrap().folder.unwrap().already_stored, vec!["nmap.txt".to_string()]);
+        assert_eq!(plan(&c, home.path(), &id, vec![]).unwrap().folder.unwrap().already_stored, vec!["nmap.txt".to_string()]);
         assert!(matches!(close_out(&c, &id, 0), Err(AppError::Conflict(_))));
         assert_eq!(stored_count(&c).0, 3);
         assert_eq!(fs::read(folder.join("nmap.txt")).unwrap(), b"newer");

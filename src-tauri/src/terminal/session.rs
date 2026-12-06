@@ -168,6 +168,10 @@ impl SessionId {
     fn new() -> Self {
         SessionId(uuid::Uuid::new_v4().to_string())
     }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 impl From<String> for SessionId {
@@ -299,6 +303,8 @@ struct Session {
     secret: SessionSecret,
     /// Counts what is typed into its shell (`SessionThread::typing`).
     typing: Arc<Typing>,
+    /// `SessionThread::running_since`, for `list_with_state`.
+    running_since: RunningSince,
     /// What its screen's allocator holds: it reads 0 once the screen is dropped.
     memory: Arc<Mutex<Arc<MemoryUse>>>,
     /// Closes once the session thread has stopped and dropped its screen.
@@ -321,6 +327,9 @@ fn wait_done(done: &Receiver<()>, until: Instant) {
 }
 
 type Sessions = Arc<Mutex<HashMap<SessionId, Session>>>;
+
+/// When the command its shell is running started, from its signed `133;C`; `None` at a prompt.
+type RunningSince = Arc<Mutex<Option<Instant>>>;
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -401,8 +410,10 @@ impl SessionManager {
         let memory: Arc<Mutex<Arc<MemoryUse>>> = Arc::default();
         let kept_secret = secret.clone();
         let typing = Arc::new(Typing::default());
+        let running_since = RunningSince::default();
         {
             let typing = Arc::clone(&typing);
+            let running_since = Arc::clone(&running_since);
             let info = info.clone();
             let sessions = Arc::clone(&self.sessions);
             let history = Arc::clone(&self.history);
@@ -438,6 +449,7 @@ impl SessionManager {
                         marks,
                         filter: OutputFilter::new(),
                         typing,
+                        running_since,
                         read_typed: Typed::default(),
                         sink: Some(sink),
                         stream: None,
@@ -525,6 +537,7 @@ impl SessionManager {
                 seq: self.next_seq.fetch_add(1, Ordering::Relaxed),
                 secret: kept_secret,
                 typing,
+                running_since,
                 memory,
                 done,
             },
@@ -534,15 +547,21 @@ impl SessionManager {
 
     /// The engagement's open sessions, oldest first.
     pub fn list(&self, engagement_id: &str) -> Vec<SessionInfo> {
+        self.list_with_state(engagement_id).into_iter().map(|(info, _)| info).collect()
+    }
+
+    /// The engagement's open sessions, oldest first, each with how long the command its shell is running has run:
+    /// `None` when it waits at a prompt, or its shell sends no signed marks to tell.
+    pub fn list_with_state(&self, engagement_id: &str) -> Vec<(SessionInfo, Option<Duration>)> {
         let sessions = locked(&self.sessions);
-        let mut list: Vec<(u64, SessionInfo)> = sessions
+        let mut list: Vec<(u64, SessionInfo, Option<Duration>)> = sessions
             .values()
             .filter(|session| session.info.engagement_id == engagement_id)
-            .map(|session| (session.seq, session.info.clone()))
+            .map(|session| (session.seq, session.info.clone(), locked(&session.running_since).map(|at| at.elapsed())))
             .collect();
         drop(sessions);
-        list.sort_by_key(|(seq, _)| *seq);
-        list.into_iter().map(|(_, info)| info).collect()
+        list.sort_by_key(|(seq, _, _)| *seq);
+        list.into_iter().map(|(_, info, running)| (info, running)).collect()
     }
 
     /// Send the session's output to `sink` from now on, starting with a redraw of everything Rust holds. The
@@ -760,6 +779,10 @@ struct SessionThread {
     /// What has been typed into the shell: what lets a caught shell's prompt end a command, and tells a reprinted
     /// prompt from a typed-ahead command's (`Nested`).
     typing: Arc<Typing>,
+    /// When the command signed marks started began: set by its `133;C`, cleared by its `133;D` or the next `133;A`.
+    /// Read by the close-out prompt (RAV-238), which lists a session as running or idle. Unlike `open.output`, a wipe
+    /// or a screen too broken to pin keeps it, since the command still runs.
+    running_since: RunningSince,
     /// What had been typed into the shell when the output being fed was read from the PTY: keys typed after it, while
     /// this thread was slow to get to it, came after everything in it.
     read_typed: Typed,
@@ -968,6 +991,11 @@ impl SessionThread {
 
     /// `shown` is where the mark ends in the attached renderer's output, as (attach, offset).
     fn on_mark(&mut self, mark: SignedMark, shown: Option<(u64, u64)>) {
+        match mark.kind {
+            SignedMarkKind::OutputStart { .. } => *locked(&self.running_since) = Some(Instant::now()),
+            SignedMarkKind::PromptStart | SignedMarkKind::CommandEnd { .. } => *locked(&self.running_since) = None,
+            SignedMarkKind::InputStart => {}
+        }
         // Positions only fail on a screen too broken to read; then the command is lost, never misread.
         let Ok(at) = self.screen.cursor() else {
             self.open = OpenCommand::default();

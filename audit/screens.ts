@@ -285,8 +285,9 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    // An open session of the engagement (the fake reads `?sessions=1`) blocks Move and delete.
-    id: "engagement-close-out-session", path: `${E}?sessions=1`,
+    // Two open sessions of the engagement (the fake reads `?sessions=2`), one idle and one running, block Move and
+    // delete and are listed under the sentence, as the Archive-closeout artboard draws them (design spec §4.9, RAV-238).
+    id: "engagement-close-out-session", path: `${E}?sessions=2`,
     ready: "role=dialog[name^='Archive '] >> role=status",
     setup: async (page) => {
       await page.getByRole("button", { name: "Archive", exact: true }).click();

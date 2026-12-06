@@ -12,7 +12,7 @@ import type { Api } from "../lib/api";
 import type { ChecklistItem, EntryTick, EntryTicks } from "../types/checklist";
 import type { AttemptService, Credential, CredentialInput, TriedPair, Username, UsernameInput } from "../types/credentials";
 import type { GoalRef } from "../engines/checklist";
-import type { EngagementInput, SkippedFile, StoredFile } from "../types/engagement";
+import type { EngagementInput, OpenSession, SkippedFile, StoredFile } from "../types/engagement";
 import { BOARD_COLUMNS, type Host, type HostInput } from "../types/host";
 import type { NvdRecord } from "../types/findings";
 import { RavenError } from "../types/errors";
@@ -106,10 +106,20 @@ const folderFiles = new Map<string, FolderFile[]>();
 const storedFiles = new Map<string, StoredFile[]>();
 /** Engagements whose stored folder a close-out deleted, until a session makes it again. */
 const closedOut = new Set<string>();
-/** The audit's stand-in for a running session (`?sessions=1`), since the fake terminal starts with none. */
-const fakeOpenSessions = (engagementId: string) => {
+/** Stand-ins for `?sessions=N`, as the Archive-closeout artboard draws them: one idle, one running a long command. */
+const STAND_IN_SESSIONS: OpenSession[] = [
+  { id: "term-standin-1", hostName: null, shell: "/bin/zsh", runningSecs: null },
+  { id: "term-standin-2", hostName: "dc01", shell: "/bin/zsh", runningSecs: 72 * 60 + 5 },
+];
+/** The engagement's open sessions: the fake terminal's, idle, and the audit's stand-ins (`?sessions=N`), since the
+ * fake terminal starts with none. */
+const fakeOpenSessions = (engagementId: string): OpenSession[] => {
   const asked = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("sessions");
-  return fakeTerminal.list(engagementId).length + (asked ? Number(asked) : 0);
+  const standIns = Array.from({ length: asked ? Number(asked) : 0 }, (_, i) =>
+    STAND_IN_SESSIONS[i] ?? { id: `term-standin-${i + 1}`, hostName: null, shell: "/bin/zsh", runningSecs: null },
+  );
+  const open = fakeTerminal.list(engagementId).map((s) => ({ id: s.id, hostName: s.hostName, shell: s.shell, runningSecs: null }));
+  return [...open, ...standIns];
 };
 
 /** engagement_files.rs `scan`: what would move, and what won't. */
@@ -999,11 +1009,11 @@ const base = {
   },
   engagementCloseOut: async (id: string) => {
     engagementMustExist(id);
-    const sessions = fakeOpenSessions(id);
+    const sessions = fakeOpenSessions(id).length;
     if (sessions > 0) {
       throw new RavenError(
         "conflict",
-        `Close this engagement's open terminal ${sessions === 1 ? "session" : `${sessions} sessions`} first: Raven won't move files a running tool may still be writing.`,
+        `Close the engagement's ${sessions === 1 ? "open terminal session" : `${sessions} open terminal sessions`} first: Raven won't move files a running tool may still be writing.`,
       );
     }
     if (!folders.has(id)) throw new RavenError("conflict", "This engagement has no engagement folder to move.");

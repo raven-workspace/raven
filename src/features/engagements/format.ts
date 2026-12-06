@@ -20,6 +20,17 @@ export function formatDuration(minutes: number): string {
   return `${h}h ${m}m`;
 }
 
+/**
+ * An open terminal session's state, as the close-out prompt lists it (design spec §4.9): "idle" at a prompt, or how
+ * long its command has run: "running, 45s", "running, 12m", "running, 1h 12m".
+ */
+export function sessionState(runningSecs: number | null): string {
+  if (runningSecs === null) return "idle";
+  if (runningSecs < 60) return `running, ${runningSecs}s`;
+  const minutes = Math.floor(runningSecs / 60);
+  return `running, ${minutes < 60 ? `${minutes}m` : formatDuration(minutes)}`;
+}
+
 /** Remaining time of a timebox: "14h 10m left", "Time's up" or "Not started". */
 export function timeLeft(timeboxStart: number | null, timeboxMinutes: number, now: number): string {
   if (timeboxStart === null || now < timeboxStart) return "Not started";
