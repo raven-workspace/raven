@@ -9,7 +9,7 @@ import { ChipPicker } from "../../arsenal/ChipPicker/ChipPicker";
 import { useEngagement, useEngagements } from "../../engagements/queries";
 import { sectionPath } from "../../engagements/sections/sections";
 import { useHosts } from "../../hosts/queries";
-import { usePaletteStore } from "../../palette/usePaletteStore";
+import { PALETTE_PLACEHOLDER, usePaletteStore } from "../../palette/usePaletteStore";
 import { useTargetStore } from "../useTargetStore";
 import "./ChromeBar.scss";
 
@@ -96,7 +96,7 @@ export function ChromeBar() {
         onClick={() => usePaletteStore.getState().open()}
       >
         <MagnifyingGlass size={16} aria-hidden className="chrome-bar__search-icon" />
-        <span className="chrome-bar__search-text">Search hosts, notes and commands</span>
+        <span className="chrome-bar__search-text">{PALETTE_PLACEHOLDER}</span>
         <Kbd aria-hidden="true"><KeyText keys={SHORTCUTS.search} /></Kbd>
       </button>
       <div data-tauri-drag-region className="chrome-bar__actions">

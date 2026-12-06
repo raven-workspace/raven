@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { ListMagnifyingGlass, TreeView, type Icon } from "@phosphor-icons/react";
+import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -111,7 +113,7 @@ describe("workspace shell", () => {
     expect([...container.querySelectorAll("[data-slot]")].map((el) => el.getAttribute("data-slot"))).toEqual(["rail"]);
     expect(container.querySelector(".workspace-shell")).toHaveClass("workspace-shell--framed");
     expect(container.querySelector(".workspace-shell")).not.toHaveClass("workspace-shell--status");
-    expect(screen.getByRole("button", { name: "Search hosts, notes and commands" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Search commands, cards, this engagement, the Manual" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Engagement(:|$)/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Target/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Build report" })).toBeNull();
@@ -133,7 +135,7 @@ describe("workspace shell", () => {
 
   it("search opens the ⌘K palette", async () => {
     renderAt("/e/e1");
-    const search = screen.getByRole("button", { name: "Search hosts, notes and commands" });
+    const search = screen.getByRole("button", { name: "Search commands, cards, this engagement, the Manual" });
     expect(search).toHaveAttribute("aria-keyshortcuts", "Meta+K");
     await userEvent.click(search);
     expect(usePaletteStore.getState().isOpen).toBe(true);
@@ -193,6 +195,21 @@ describe("workspace shell", () => {
 describe("the rail (design §1.2)", () => {
   const rail = () => screen.getByRole("navigation", { name: "Workspace" });
   const where = () => screen.getByTestId("where").textContent;
+
+  it("draws Explorer as a tree and Findings as a searched list, 16px (design §1.2)", () => {
+    renderAt("/e/e1");
+    const drawn = (label: string) => within(rail()).getByRole("button", { name: label }).querySelector("svg")!;
+    const phosphor = (icon: Icon) => {
+      const { container, unmount } = render(createElement(icon, { size: 16 }));
+      const html = container.querySelector("svg")!.innerHTML;
+      unmount();
+      return html;
+    };
+    for (const [label, icon] of [["Explorer", TreeView], ["Findings", ListMagnifyingGlass]] as const) {
+      expect(drawn(label).innerHTML, label).toBe(phosphor(icon));
+      expect(drawn(label), label).toHaveAttribute("width", "16");
+    }
+  });
 
   it("lists the views in order, then the app group, each named with its key", () => {
     renderAt("/e/e1");

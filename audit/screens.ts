@@ -723,7 +723,7 @@ function logEntryScreen(name: string, terminal: boolean, ready: string, fill: (p
  * visual.spec only: audit:pixel compares the old shell, which must not move while the new one is built.
  */
 export const WORKSPACE_SCREENS: Screen[] = [
-  { id: "workspace-dashboard", path: workspace("/"), ready: ".chrome-bar >> role=button[name='Search hosts, notes and commands']", widths: [1100, 1440] },
+  { id: "workspace-dashboard", path: workspace("/"), ready: ".chrome-bar >> role=button[name='Search commands, cards, this engagement, the Manual']", widths: [1100, 1440] },
   {
     // An active card hovered: its actions button shows at the end of the name row (design §4.4).
     id: "workspace-dashboard-card-hover", path: workspace("/"), ready: "role=region[name='Active'] >> role=button[name^='Actions for']",

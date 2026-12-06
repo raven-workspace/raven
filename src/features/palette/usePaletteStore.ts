@@ -1,5 +1,8 @@
 import { create } from "zustand";
 
+/** The palette's placeholder, which the chrome bar's search field also shows so the two say the same (design §1.3). */
+export const PALETTE_PLACEHOLDER = "Search commands, cards, this engagement, the Manual";
+
 interface PaletteState {
   isOpen: boolean;
   /** A host chosen by the opener; otherwise the palette follows the host in the route. */

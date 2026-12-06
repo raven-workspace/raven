@@ -63,7 +63,7 @@ async function openTab(hostId: string, generator = "shell") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await screen.findByRole("button", { name: "Search hosts, notes and commands" });
+  await screen.findByRole("button", { name: "Search commands, cards, this engagement, the Manual" });
   await screen.findByRole("tab", { name: "Next" });
   act(() => void nav.to(`/e/e1/payloads?generator=${generator}`));
   return within(await screen.findByRole("main", { name: "Payloads" }));

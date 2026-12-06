@@ -1,17 +1,17 @@
 import {
   BookOpenText,
-  Files,
-  Flag,
   Gear,
   Kanban,
   Key,
   ListBullets,
   ListChecks,
+  ListMagnifyingGlass,
   NotePencil,
   Package,
   ShareNetwork,
   Stack,
   TerminalWindow,
+  TreeView,
   type Icon,
 } from "@phosphor-icons/react";
 import { Link, useNavigate } from "react-router";
@@ -35,7 +35,7 @@ const SECTION_ICONS: Record<RailSection, Icon> = {
   board: Kanban,
   log: ListBullets,
   credentials: Key,
-  findings: Flag,
+  findings: ListMagnifyingGlass,
   network: ShareNetwork,
   checklist: ListChecks,
 };
@@ -159,7 +159,7 @@ export function Rail({ engagementId }: { engagementId?: string }) {
         <Slot
           view="explorer"
           current={current}
-          icon={Files}
+          icon={TreeView}
           label="Explorer"
           keys={SHORTCUTS.toggleSidebar}
           expanded={explorerOpen}
