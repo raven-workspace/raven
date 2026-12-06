@@ -611,6 +611,89 @@ describe("Report details", () => {
     render(<ReportDetails report={report} engagement={{ id: "eng", kind: "exam-sim" } as Engagement} hosts={[]} includedHostIds={[]} onSave={vi.fn()} />);
     for (const label of ["Your name", "Email", "OSID", "Report title"]) expect(screen.getByLabelText(label)).toHaveAttribute("maxLength", "2000");
   });
+
+  // The cover, edited where it prints (design spec §5.7, Details).
+  const details = async (patch: Partial<Report> = {}, kind: Engagement["kind"] = "exam-sim", extra: Record<string, unknown> = {}) => {
+    const { ReportDetails } = await import("../features/report/ReportDetails/ReportDetails");
+    const report = { id: "r1", engagementId: "eng", candidateName: "Sam Rivera", email: "", osid: "OS-48213", title: "OSCP Exam Report", meta: {}, ...patch } as unknown as Report;
+    const onSave = vi.fn();
+    const hosts = [{ id: "h1", name: "garnet", ip: "10.10.30.31" }] as Host[];
+    const view = render(<ReportDetails report={report} engagement={{ id: "eng", kind } as Engagement} hosts={hosts} includedHostIds={[]} onSave={onSave} {...extra} />);
+    return { onSave, ...view };
+  };
+
+  it("lays the details out as the cover prints them: the title, then Candidate, OSID, Email and Date", async () => {
+    await details();
+    const cover = screen.getByRole("article", { name: "Cover page" });
+    expect(within(cover).getAllByRole("textbox").map((i) => i.getAttribute("aria-label"))).toEqual(["Report title", "Your name", "OSID", "Email", "Report date"]);
+    expect([...cover.querySelectorAll(".report-cover__label")].map((l) => l.textContent)).toEqual(["Candidate", "OSID", "Email", "Date"]);
+    expect(screen.getByLabelText("Report title")).toHaveValue("OSCP Exam Report");
+  });
+
+  it("an empty detail says what to add and is invalid; a filled one isn't", async () => {
+    await details();
+    expect(screen.getByLabelText("Email")).toHaveAttribute("placeholder", "Add your email");
+    expect(screen.getByLabelText("Email")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Your name")).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("keeps develop's OSID message under a wrong OSID", async () => {
+    await details({ osid: "48213" });
+    const osid = screen.getByLabelText("OSID");
+    expect(osid).toHaveAttribute("aria-invalid", "true");
+    expect(osid).toHaveAccessibleDescription("OSIDs look like OS-12345");
+  });
+
+  it("shows the report date as it prints, and today when none is set", async () => {
+    const { unmount } = await details({ meta: { reportDate: "2026-12-02" } } as Partial<Report>);
+    expect(screen.getByLabelText("Report date")).toHaveValue("2 December 2026");
+    unmount();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 6, 12));
+    await details();
+    expect(screen.getByLabelText("Report date")).toHaveValue("6 December 2026");
+    vi.useRealTimers();
+  });
+
+  it("saves a date typed as it prints as the ISO date, and saves nothing when the shown day is left alone", async () => {
+    const { onSave } = await details();
+    const date = screen.getByLabelText("Report date");
+    fireEvent.blur(date);
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.change(date, { target: { value: "3 December 2026" } });
+    fireEvent.blur(date);
+    expect(onSave).toHaveBeenCalledWith({ meta: { reportDate: "2026-12-03" } });
+  });
+
+  it("has no Exam date, and nothing under the cover outside a lab", async () => {
+    await details();
+    expect(screen.queryByLabelText("Exam date")).toBeNull();
+    expect(screen.queryByText("Not on the cover")).toBeNull();
+  });
+
+  it("puts a lab's fields that don't print under the cover", async () => {
+    await details({}, "lab");
+    const extra = screen.getByRole("region", { name: "Not printed" });
+    expect(within(extra).getByText("Not on the cover")).toBeInTheDocument();
+    expect(within(extra).getByLabelText("Exam ended at")).toHaveAccessibleDescription("The report is due 24 hours later.");
+    expect(within(extra).getByRole("group", { name: "Hosts in this report" })).toBeInTheDocument();
+    expect(within(extra).queryByLabelText("Exam date")).toBeNull();
+  });
+
+  it("a To do check focuses the field it concerns: the first empty detail, or the OSID", async () => {
+    const onFocused = vi.fn();
+    const { unmount } = await details({}, "exam-sim", { focus: "details", onFocused });
+    expect(screen.getByLabelText("Email")).toHaveFocus();
+    expect(onFocused).toHaveBeenCalled();
+    unmount();
+    await details({ osid: "48213" }, "exam-sim", { focus: "osid", onFocused });
+    expect(screen.getByLabelText("OSID")).toHaveFocus();
+  });
+
+  it("the details check focuses the empty Email, not a wrong OSID before it", async () => {
+    await details({ osid: "48213" }, "exam-sim", { focus: "details", onFocused: vi.fn() });
+    expect(screen.getByLabelText("Email")).toHaveFocus();
+  });
 });
 
 describe("Formatting bar on a narrow pane", () => {

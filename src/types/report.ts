@@ -16,7 +16,8 @@ export interface ReportMeta {
   /** Per host id. */
   expectedFlags?: Record<string, FlagKind[]>;
   examEndAt?: number;
-  examDate?: string;
+  /** The cover's Date; with none set the export prints the day it runs. (An `examDate` key older reports stored is left
+   *  in place, never read or written: nothing printed it. Owner, 2026-12-02, RAV-257.) */
   reportDate?: string;
   /** Report-level check ids the owner dismissed from To do (a false positive): not counted, listed as dismissed. */
   dismissedChecks?: string[];

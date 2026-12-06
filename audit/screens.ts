@@ -522,7 +522,7 @@ export const SCREENS: Screen[] = [
   },
   { id: "manual-empty", path: "/manual?audit=empty", ready: "text=Import your Field Manual to fill the Manual" },
   // The Report on the mock exam: the report exists with no sections, so opening it drafts every page.
-  { id: "report-details", path: REPORT, ready: "role=heading[name='Report details']", setup: openReportItem("Report details") },
+  { id: "report-details", path: REPORT, ready: "role=article[name='Cover page']", setup: openReportItem("Report details") },
   { id: "report-target", path: REPORT, ready: GARNET_HEADING, setup: openReportItem("garnet") },
   {
     // The page as a US Letter sheet (design spec §5.7, Page), as the Report artboard draws it: the sidebar closed, so the

@@ -165,7 +165,7 @@ New checks (6.5), soft: a service with no result ("not tested") and a finding wi
 
 ### 5.5 Report-level sections
 
-- **Report details:** candidate name, email, OSID; report title; exam date and report date. Name and email default from Settings (a new "Report details" group; OSID too), and are editable per report.
+- **Report details:** candidate name, email, OSID; report title; report date. (The exam date was dropped on 2026-12-02, RAV-257: nothing printed it.) Name and email default from Settings (a new "Report details" group; OSID too), and are editable per report.
 - **1 OffSec Certified Professional Exam Report:** 1.1 Introduction, 1.2 Objective and 1.3 Requirements, filled from one Settings default (empty until the owner pastes their wording once; a line reading Introduction, Objective or Requirements starts that part, and text before any such line is the introduction). A part with no text is an empty slot. Raven writes none of it.
 - **2 High-Level Summary:** the four prose slots in the course's order, as labelled empty placeholders only: what the engagement was; hardening observed (things done well); vulnerabilities and trends; wrap-up. The rail surfaces "blocked by a control" attempts for the "done well" slot. Then **2.1 Recommendations**, an empty prose slot. There is no generated table here: the scope is in 3.1 and each exploited system is told in its own target section.
 - **Testing considerations:** one prose slot for anything that affected testing (course §5.2.4), placeholder naming positive, neutral and negative outcomes (e.g. VPN drops, machine reverts, time). It is kept because the course asks for it, but it is exported only when the owner wrote something.

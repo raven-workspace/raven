@@ -59,7 +59,7 @@ import { AddEvidenceButton } from "../AddEvidenceButton/AddEvidenceButton";
 import { ExportButton } from "../ExportButton/ExportButton";
 import { EvidenceDrawer, EvidenceRail } from "../EvidenceRail/EvidenceRail";
 import { GuideMarkers } from "../editor/GuideMarkers/GuideMarkers";
-import { ReportDetails } from "../ReportDetails/ReportDetails";
+import { ReportDetails, type DetailsFocus } from "../ReportDetails/ReportDetails";
 import { usePublishReportCells } from "../../workspace/useReportCells";
 import { focusReportTab, PartTabs, ReportTabs, reportTabDomId, type TabItem } from "../ReportTabs/ReportTabs";
 import { ExpectedFlags, focusChecklist, ReportChecklist, type CheckAction } from "../ReportChecklist/ReportChecklist";
@@ -604,6 +604,9 @@ function ReportBody({
   };
   // Front matter and Closing reopen on the part last shown in them.
   const lastPart = useRef<Partial<Record<string, string>>>({});
+  /** A To do check picked for the cover: the field it concerns takes focus once the cover is open. */
+  const [detailsFocus, setDetailsFocus] = useState<DetailsFocus | null>(null);
+  const clearDetailsFocus = useCallback(() => setDetailsFocus(null), []);
   const openItem = (id: string) => {
     const group = groupOf(entries.find((e) => e.section.id === id));
     if (group === FRONT_TAB || group === CLOSING_TAB) lastPart.current[group] = id;
@@ -808,6 +811,8 @@ function ReportBody({
     const partSection = part ? frontParts.find((e) => e.section.kind === part) : undefined;
     if (partSection) {
       openItem(partSection.section.id);
+      // On the cover, the field the check concerns takes focus.
+      if (part === "details") setDetailsFocus(check.id as DetailsFocus);
       return;
     }
     const editor = pageEditor;
@@ -1141,6 +1146,8 @@ function ReportBody({
                 hosts={data.hosts}
                 includedHostIds={includedHostIds}
                 onSave={saveReport}
+                focus={detailsFocus}
+                onFocused={clearDetailsFocus}
               />
             ) : openSection && contextValue ? (
               flattenFailed ? null : hasCurrentPage(openSection) ? (
