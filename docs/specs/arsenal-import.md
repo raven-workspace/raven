@@ -1,6 +1,6 @@
 # Raven: Arsenal, ⌘K and the Field Manual import (phase 2, project 2a)
 
-> **Frozen record, shipped** (written 2026-11-05, last revised 2026-11-07). This spec records the decisions and reasoning at the time. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **Kept current** (written 2026-11-05; last brought up to date 2026-11-07). This spec records why the feature was built this way, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 **Date:** 2026-11-05
 **Builds on:** `2026-11-03-raven-desktop-design.md` §10 phase 2, and `2026-11-05-raven-pen200-restructure-design.md` (project 1, merged).

@@ -1,6 +1,6 @@
 # Raven: output interpreters and Payloads (phase 2, project 2b)
 
-> **Frozen record, shipped** (written 2026-11-07, last revised 2026-11-09). This spec records the decisions and reasoning at the time. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **Kept current** (written 2026-11-07; last brought up to date 2026-12-06). This spec records why the feature was built this way, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 Date: 2026-11-07. Branch `interpreters-payloads`.
 
@@ -46,7 +46,7 @@ Both halves will be tested in the PEN-200 labs straight after this round.
 
 **Non-goals**
 - New interpreters beyond the list in §3.
-- Network calls. Everything is offline, built from bundled lists (GTFOBins data included).
+- Network calls. Everything is offline, built from bundled lists (Raven's own privesc binary list included).
 - Report generation (phase 3).
 
 **Anti-goals.** Doing any of these makes the round a failure even if it technically works:
@@ -71,7 +71,7 @@ Both halves will be tested in the PEN-200 labs straight after this round.
   | Cracked output | upgrades an existing hash credential to its password |
   | Username lists | usernames |
   | PEAS findings | only PEAS's red-on-yellow ("95% a privesc vector") findings become privesc vectors |
-  | SUID, `sudo -l` and capability binaries | a privesc vector only when the binary has a GTFOBins entry for that mechanism |
+  | SUID, `sudo -l` and capability binaries | a privesc vector only when Raven's binary list has an entry for that mechanism |
   | Everything else | stays in the raw log only |
 
 - **Failed attempts never create a credential.** They are recorded in the test matrix as Failed for that user, service and host, so they aren't sprayed again, and they appear in the summary as a count only.
@@ -115,9 +115,9 @@ Both halves will be tested in the PEN-200 labs straight after this round.
 | Tool | Files |
 |---|---|
 | linPEAS / winPEAS | only red-on-yellow findings (ANSI colour codes when present, otherwise the PEAS text markers for 95% findings; builder confirms against fixtures) |
-| SUID `find` output | binaries with a GTFOBins SUID entry |
-| `sudo -l` | entries whose binary has a GTFOBins sudo entry, plus `NOPASSWD` and `(ALL : ALL) ALL` cases |
-| `getcap` | `cap_setuid`/`cap_dac_read_search` etc. on binaries with a GTFOBins capabilities entry |
+| SUID `find` output | binaries Raven's list can abuse from a SUID bit (stock SUID binaries such as `passwd` skipped) |
+| `sudo -l` | entries whose binary Raven's list can abuse under sudo, plus `NOPASSWD` and `(ALL : ALL) ALL` cases |
+| `getcap` | `cap_setuid`/`cap_dac_read_search` etc. on binaries Raven's list says can use that capability |
 | cron (`/etc/crontab`, `crontab -l`, pspy `CMD: UID=0`) | root jobs running a script the current user can write, only when the output proves it is writable; otherwise nothing |
 | `whoami /priv` | already parsed (SeImpersonate etc.); keep |
 
@@ -136,7 +136,7 @@ Every parser is tested against **real output taken from the sources above**, ano
 
 Real data never enters the repo (PRODUCT.md). Each parser also needs negative fixtures that must file nothing:
 - PEAS's non-highlighted findings;
-- a SUID binary with no GTFOBins entry;
+- a SUID binary with no entry in Raven's list;
 - a failed nxc line.
 
 ## 4. Payloads surface
@@ -248,8 +248,7 @@ Payload content (templates, wrapping rules, explanations and the SQL walkthrough
 
 - **Stack:** Tauri 2, React 19, TypeScript, Tailwind 4 and zustand. The UI uses CSS grid first.
 - **Data safety:** any schema change (for example, extraction provenance for Undo) needs a migration, and a backup is taken before migrating. Stored data is real lab data.
-- **Offline:** GTFOBins data is bundled as a static list (binary → mechanisms: suid, sudo, capabilities), with its source and date recorded.
-  - Since RAV-330 the bundled list is Raven's own (`src/engines/interpret/privescBinaries.ts`), built from man pages and upstream docs; no GTFOBins data ships.
+- **Offline:** the privesc binary list is Raven's own (`src/engines/interpret/privescBinaries.ts`), written from each tool's man page and upstream docs. Each entry records what the binary can do (run code, start a program, run a shell command, read or write a file) and the documented feature that does it; whether that makes SUID, sudo or a file capability a vector follows from those abilities. No GTFOBins data ships.
 - **Exam rules:** No payload is banned; Metasploit (Meterpreter) is limited to one machine, tracked by the Metasploit lock. msfvenom and multi/handler with raw shells are unrestricted.
 - **Audit:** `npm run audit:visual` must cover the drawer and the Workbench (layout, focus and no sideways scroll at 900, 1100, 1280 and 1440 wide), plus regression tests for the save summary.
 
@@ -259,7 +258,7 @@ Payload content (templates, wrapping rules, explanations and the SQL walkthrough
 - Extraction applies automatically, with a summary and Undo; the pre-save chips go away.
 - Failed attempts go to the test matrix and never become credentials.
 - The summary shows for 5 seconds, can be closed early, and is kept on the log entry.
-- PEAS and privesc filing means signal over noise: red-on-yellow findings and GTFOBins matches only.
+- PEAS and privesc filing means signal over noise: red-on-yellow findings and matches in Raven's binary list only.
 - Auto-ticks come from parsed output.
 - Payloads is its own surface, with an Arsenal-style drawer and a Workbench full-screen view, and opens on the best-fit payload.
 - Generator use is led by reverse shells and file transfers.

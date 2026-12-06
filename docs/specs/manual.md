@@ -1,6 +1,6 @@
 # Raven: the Manual (Field Manual reference notes)
 
-> **Frozen record, shipped** (written 2026-11-09). This spec records the decisions and reasoning at the time. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **Kept current** (written 2026-11-09; last brought up to date 2026-11-09). This spec records why the feature was built this way, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 Date: 2026-11-09. Part 2 of the owner's personal hacking knowledge base in Raven; part 1 was the Arsenal (cards). Decision mock: [fm-notes-home.html](https://github.com/raven-workspace/raven/blob/b78787e7b42921c700972ef82817a3474aab4a9f/docs/specs/mocks/fm-notes-home.html) (option B chosen).
 

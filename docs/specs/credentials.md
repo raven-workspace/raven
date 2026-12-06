@@ -1,6 +1,6 @@
 # Raven: Credentials page, matrix with a credential dock
 
-> **Frozen record, shipped** (written 2026-11-08, last revised 2026-11-09). This spec records the decisions and reasoning at the time. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **Kept current** (written 2026-11-08; last brought up to date 2026-11-09). This spec records why the feature was built this way, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 Date: 2026-11-08. Branch: `credentials-dock` (from `main` after PR #12). Binding conventions: **`DESIGN.md`**. This round changes presentation only. No data, engine or migration changes.
 

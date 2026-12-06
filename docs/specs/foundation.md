@@ -1,6 +1,6 @@
 # Raven (desktop): design
 
-> **Frozen record, shipped** (written 2026-11-03, last revised 2026-11-27: Linux is now a target, RAV-67). This spec records the decisions and reasoning at the time. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **Kept current** (written 2026-11-03; last brought up to date 2026-12-06). This spec records why the feature was built this way, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 Date: 2026-11-03.
 
@@ -290,7 +290,7 @@ Each phase gets its own plan and must leave a usable app.
    - quick guides: TTY stabilization and file transfers;
    - everything filled from the current engagement and host, including tunnel-aware LHOST;
    - `⌘K` search across commands, generators, notes, and the current engagement's log, notes and credentials;
-   - **output interpreters:** pasted SUID lists, `sudo -l`, `getcap`, cron, `whoami /priv`, and the key linpeas/winPEAS sections are scanned for anomalies (e.g. a non-standard SUID like `backupd`, GTFOBins coverage). Results appear as observation suggestions the user accepts or dismisses. Everything is offline, from built-in lists.
+   - **output interpreters:** pasted SUID lists, `sudo -l`, `getcap`, cron, `whoami /priv`, and the key linpeas/winPEAS sections are scanned for anomalies (e.g. a non-standard SUID like `backupd`, or a binary Raven's privesc list can abuse). Results appear as observation suggestions the user accepts or dismisses. Everything is offline, from built-in lists.
 3. **Reporting** (outline).
    - Raven generates a draft in the layout of the OSCP report template the user likes: <https://github.com/clibetoe/pentest-report-templates/blob/master/templates/oscp/oscp-report-template.pdf>.
      - High-level summary with the exploited-systems table;

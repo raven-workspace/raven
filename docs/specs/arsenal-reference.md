@@ -1,6 +1,6 @@
 # Raven: the Arsenal as a command reference
 
-> **Frozen record, shipped** (written 2026-11-07). This spec records the decisions and reasoning at the time. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **Kept current** (written 2026-11-07; last brought up to date 2026-11-07). This spec records why the feature was built this way, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 Date: 2026-11-07.
 Branch: `arsenal-reference`. Product record: `PRODUCT.md`.

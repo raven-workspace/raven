@@ -50,6 +50,7 @@ The checklist (what they've done, what their options are next) and the host fact
 |---|---|
 | `L` | log entry tab (anything from outside the terminal) |
 | ⌘⇧C | Session Capture on or off |
+| ⌘⇧S | Screenshot pane: saves the focused terminal pane as a Log entry, with Edit and Undo (Ctrl+Alt+S on Linux; strikethrough in the report editor) |
 | `N` | field notes |
 | ⌘K | search |
 | `A` | Arsenal tab |
@@ -62,7 +63,7 @@ The checklist (what they've done, what their options are next) and the host fact
 ## Capabilities and Constraints
 
 **Engagements**
-- **Dashboard (home).** Active engagements are large cards. Each card shows:
+- **Dashboard (home).** The active engagement with the latest activity sits in a Resume box at the top. It shows the name, kind, "Left off on <tab>", last activity, the timebox line and progress, with Resume (↩) and the engagement menu. Below it, the other active engagements are large cards, and the one in Resume isn't repeated there; when Resume holds the only active engagement, Active says "Nothing else active." New engagement is a ghost button while Resume shows, and the primary one otherwise. Each card shows:
   - kind (exam sim / lab / client);
   - the timebox or dates;
   - "Rooted x/y · flags a/b", or findings by severity for clients;
@@ -71,7 +72,7 @@ The checklist (what they've done, what their options are next) and the host fact
   Past engagements sit in a searchable table. Engagements are created, archived and deleted (with confirmation).
 - **Engagement view.** A rail at the left holds the views: Explorer and Terminals, then the six sections (Board, Log, Credentials, Findings, Network, Engagement checklist; keys 1–6), then Field notes, Arsenal, Payloads and Manual. The Report has no rail item: Build report in the chrome bar opens it. The Explorer is a tree of the engagement: its Log and Notes, then each host (glyph, name, IP and access) holding its own Log, Notes and Findings. Everything opens as an editor tab above the terminal. The status bar along the bottom shows LHOST, listeners, rooted/flags, the Metasploit lock, open threads, cleanup, the timebox and notifications.
 - **Board.** A kanban of the PEN-200 stages: Information gathering, Vulnerability detection, Initial foothold, Privilege escalation, Post-exploitation, Reporting. Hosts move automatically from checklist progress and can be placed by hand. Lateral movement is engagement-level, not a column.
-- **Network.** The attack path as one map that pans and zooms: Kali, then every host in its subnet's zone, the zones left to right in the order they were reached and the hosts inside each in columns by hop depth, each node saying how it was reached and carrying its tunnels. A host with no hop yet sits in its zone with "Add hop". Hops and tunnels are added and edited here, and subnets can be grouped into Public, DMZ and Internal segments. The map never switches to a list: narrow panes pan.
+- **Network.** The attack path as one map that pans and zooms: Kali, then every host in its subnet's zone, the zones left to right in the order they were reached and the hosts inside each in columns by hop depth, each node saying how it was reached and carrying its tunnels. A host with no hop yet sits in its zone with "Add hop". Hops and tunnels are added and edited here, and subnets can be grouped into Public, DMZ and Internal segments. Raven suggests DMZ and Internal segments from the attack path, each with Accept and Dismiss. A host can have a published address, shown faintly after its IP. The map never switches to a list: narrow panes pan.
 
 **Hosts**
 - **Host view.** A header with the name, IP, OS, access, stage and open threads.

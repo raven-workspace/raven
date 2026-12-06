@@ -1,6 +1,6 @@
 # Raven Reports: design
 
-> **Frozen record, shipped** (written 2026-11-11, last revised 2026-11-13). Everything here is built. The PDF and .7z export shipped with RAV-28 as Typst compiled in the app (docs/adr/0002); screenshots directly on findings, requested after this was written, shipped with RAV-26. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **Kept current** (written 2026-11-11; last brought up to date 2026-11-13). Everything here is built. The PDF and .7z export shipped with RAV-28 as Typst compiled in the app (docs/adr/0002); screenshots directly on findings, requested after this was written, shipped with RAV-26. This spec records why the feature was built this way, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 Date: 2026-11-11. Branch: `feat/reports`.
 
