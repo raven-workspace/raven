@@ -44,8 +44,10 @@
 
   // The Board scrolls sideways when its lanes are wider than the editor. As a grid, the main keeps its 24 padding at the
   // far end of the scroll (a block box drops it in WebKit), and the board fills its height.
+  // contain: a trackpad swipe past the last lane stays in the editor, never a WebView back/forward swipe.
   .engagement-shell__main--board {
     display: grid;
+    overscroll-behavior-x: contain;
   }
 
   // Not found, loading and error states.
