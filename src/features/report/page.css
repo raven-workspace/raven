@@ -10,6 +10,9 @@
   --page-rule: #d6d3cb;
   --page-amber-ink: #7a5414;
   --page-amber-line: #b3802a;
+  /* An empty cover detail: what to add, on a warm amber tint (design spec §5.7, Details). */
+  --page-missing: #f3e2bf;
+  --page-missing-ink: #8a5a00;
   /* Highlight and find matches: a warm tint that prints as a light grey. */
   --page-mark: #ece3b8;
   /* Code tokens: ink tones only (house style), strings and values a step lighter. */
@@ -702,4 +705,127 @@
 .report-page .ProseMirror-selectednode .report-resize-handle,
 .report-page .report-resizable[data-resizing] .report-resize-handle {
   opacity: 1;
+}
+
+/* ---------------------------------------------------------------- The cover (design spec §5.7, Details)
+   Front matter's Details part: the PDF's front page, edited where it prints. A whole US Letter page 16 under the part
+   row, laid out from the export's own lengths (COVER_STYLE, from coverGeometry in typst.ts): the space over the title,
+   the title, a rule with its gaps, then the details in the printed label column. No footer, no page number. */
+.report-page.report-cover {
+  align-content: start;
+  min-height: var(--cover-height);
+  margin-top: 16px;
+  padding: calc(var(--sheet-margin-top) + var(--cover-top)) var(--sheet-margin-x) var(--sheet-margin-bottom);
+}
+
+.report-cover__rule {
+  height: 1px;
+  margin: var(--cover-rule-above) 0 var(--cover-rule-below);
+  background: var(--page-rule);
+}
+
+.report-cover__details {
+  display: grid;
+  grid-template-columns: var(--cover-label) minmax(0, 1fr);
+  align-items: center;
+  row-gap: var(--cover-row-gap);
+}
+
+.report-cover__label {
+  grid-column: 1;
+  color: var(--page-muted);
+}
+
+.report-cover__details > .report-cover__field {
+  grid-column: 2;
+}
+
+/* A value: a field that looks like the printed text. Sized to its text (16ch at least) by a hidden copy of it in the
+   same grid cell; padded 0 4 and pulled 4 out, so its text lines up with the printed text. */
+.report-cover__field {
+  display: inline-grid;
+  justify-self: start;
+  min-width: 16ch;
+  max-width: calc(100% + 8px);
+  margin: 0 -4px;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.report-cover__field::after,
+.report-cover__input {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  padding: 0 4px;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.report-cover__field::after {
+  content: attr(data-text);
+  visibility: hidden;
+  height: 0;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.report-cover__input {
+  width: 100%;
+  min-width: 0;
+  height: 22px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--page-ink);
+  outline: 0;
+}
+
+.report-cover__input::placeholder {
+  color: var(--page-muted);
+  opacity: 1;
+}
+
+.report-cover__input:hover {
+  background: var(--page-code-bg);
+}
+
+/* Focus: a 2px ink outline 1 out (the accent can't be seen on paper). */
+.report-cover__input:focus-visible {
+  outline: 2px solid var(--page-ink);
+  outline-offset: 1px;
+}
+
+/* An empty detail shows what to add. */
+.report-cover__input[aria-invalid="true"]:placeholder-shown {
+  background: var(--page-missing);
+}
+
+.report-cover__input[aria-invalid="true"]:placeholder-shown::placeholder {
+  color: var(--page-missing-ink);
+}
+
+/* The title at 26pt (36/44, 600). */
+.report-cover__field.report-cover__title {
+  font-size: var(--cover-title);
+  line-height: 44px;
+  font-weight: 600;
+}
+
+.report-cover__title .report-cover__input {
+  height: 44px;
+}
+
+.report-cover__field.report-cover__field--mono {
+  font-family: var(--page-mono);
+  font-size: 13px;
+  font-variant-ligatures: none;
+}
+
+/* Develop's OSID message, under the OSID in the value column. */
+.report-cover__error {
+  grid-column: 2;
+  margin: 0;
+  color: var(--page-amber-ink);
+  font-size: 13px;
+  line-height: 18px;
 }

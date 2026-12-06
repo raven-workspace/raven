@@ -1,17 +1,29 @@
 @use "@/styles/abstracts/index" as *;
 
 @layer features {
-  // The "Report details" page: the cover's facts in an Ink form.
+  // Front matter's Details part: the cover sheet (page.css), then what doesn't print, on the pane's black. The cover's
+  // lengths (COVER_STYLE) are set here, so the section under it can take the sheet's width.
   .report-details {
     display: grid;
     align-content: start;
-    gap: var(--space-xl);
-    padding: var(--space-xl);
+
+    // The cover sits 16 under the part row: pulled up through the pane's top padding, as the formatting bar is.
+    &:first-child {
+      margin-top: calc(var(--space-xl) * -1);
+    }
   }
 
-  .report-details__title {
-    @include type(title);
-    color: var(--fg);
+  // "Not on the cover": 24 under the sheet, a 1px --line, 24 above the label, as wide as the sheet.
+  .report-details__extra {
+    display: grid;
+    justify-self: center;
+    gap: var(--space-md);
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--sheet-width);
+    margin-top: var(--space-xl);
+    padding: var(--space-xl) 0 var(--space-sm);
+    border-top: 1px solid var(--line);
   }
 
   .report-details__fields {

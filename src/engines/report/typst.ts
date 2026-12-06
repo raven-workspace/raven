@@ -132,7 +132,14 @@ export function pageTypst(doc: ReportNode, opts: TypstOptions): string {
  * points. The template below is set from these, and the editor draws its sheet from them (`sheetGeometry`), so a line
  * on screen breaks about where it will on paper.
  */
-export const PAGE = { paper: "us-letter", widthIn: 8.5, marginXMm: 22, marginTopMm: 22, marginBottomMm: 24, bodyPt: 10 } as const;
+export const PAGE = { paper: "us-letter", widthIn: 8.5, heightIn: 11, marginXMm: 22, marginTopMm: 22, marginBottomMm: 24, bodyPt: 10 } as const;
+
+/**
+ * The front page (the cover) as the template prints it: the space over the title, the title's size, the gaps above and
+ * below the rule, the label column and the gap between detail rows. The editor draws its cover from these too
+ * (`coverGeometry`), so the cover on screen is laid out as it prints.
+ */
+export const COVER = { topMm: 60, titlePt: 26, ruleAbovePt: 10, ruleBelowPt: 8, labelMm: 34, rowGapPt: 7 } as const;
 
 const PT_PER_IN = 72;
 const MM_PER_IN = 25.4;
@@ -161,11 +168,44 @@ const DRAWN_BOTTOM_PX = 94;
  * and top margins and a 683px measure, the printed line length.
  */
 export function sheetGeometry(): SheetGeometry {
-  const pxPerPt = EDITOR_BODY_PX / PAGE.bodyPt;
-  const mm = (value: number) => Math.round((value / MM_PER_IN) * PT_PER_IN * pxPerPt);
+  const { pxPerPt, mm } = scale();
   const width = Math.round(PAGE.widthIn * PT_PER_IN * pxPerPt);
   const marginX = mm(PAGE.marginXMm);
   return { width, marginX, marginTop: mm(PAGE.marginTopMm), marginBottom: DRAWN_BOTTOM_PX, measure: width - 2 * marginX };
+}
+
+/** The editor's scale: px per printed point, and a length in millimetres in whole px. */
+function scale() {
+  const pxPerPt = EDITOR_BODY_PX / PAGE.bodyPt;
+  return { pxPerPt, mm: (value: number) => Math.round((value / MM_PER_IN) * PT_PER_IN * pxPerPt) };
+}
+
+/** The editor's cover in whole px (design spec §5.7, Details): the front page as it prints, at the sheet's scale. */
+export interface CoverGeometry {
+  /** The whole US Letter page: the cover is never shorter. */
+  height: number;
+  /** The space between the top margin and the title. */
+  top: number;
+  title: number;
+  ruleAbove: number;
+  ruleBelow: number;
+  label: number;
+  rowGap: number;
+}
+
+/** At 1.4px a point: a 1109-tall page, 238 over the title, the title at 36, 14 and 11 round the rule, a 135 label column, rows 10 apart. */
+export function coverGeometry(): CoverGeometry {
+  const { pxPerPt, mm } = scale();
+  const pt = (value: number) => Math.round(value * pxPerPt);
+  return {
+    height: Math.round(PAGE.heightIn * PT_PER_IN * pxPerPt),
+    top: mm(COVER.topMm),
+    title: pt(COVER.titlePt),
+    ruleAbove: pt(COVER.ruleAbovePt),
+    ruleBelow: pt(COVER.ruleBelowPt),
+    label: mm(COVER.labelMm),
+    rowGap: pt(COVER.rowGapPt),
+  };
 }
 
 /**
@@ -283,12 +323,12 @@ export function reportTypst(front: ExportFront, pages: ExportPage[], printable: 
     EXPORT_TEMPLATE,
     // The front page: no footer, the title over a rule, the candidate's details.
     `#page(footer: none)[
-  #v(60mm)
-  #text(size: 26pt, weight: 600)[#${typstString(front.title.trim() || "Exam Report")}]
-  #v(10pt)
+  #v(${COVER.topMm}mm)
+  #text(size: ${COVER.titlePt}pt, weight: 600)[#${typstString(front.title.trim() || "Exam Report")}]
+  #v(${COVER.ruleAbovePt}pt)
   #line(length: 100%, stroke: 0.5pt + rule)
-  #v(8pt)
-  #grid(columns: (34mm, 1fr), row-gutter: 7pt,
+  #v(${COVER.ruleBelowPt}pt)
+  #grid(columns: (${COVER.labelMm}mm, 1fr), row-gutter: ${COVER.rowGapPt}pt,
 ${details.map(([k, v]) => `    text(fill: muted)[#${typstString(k)}], [#${typstString(v)}],`).join("\n")}
   )
 ]`,
