@@ -39,10 +39,17 @@
     min-width: 20rem;
   }
 
-  // As wide as the longest option, so a host's full name shows (the Target picker's button shows its short name).
+  // As wide as the longest option, so a host's full name shows (the Target picker's button shows its short name), and
+  // lifted off the window with the panel shadow (design §6.5).
   .chip-picker__list--fit {
     width: max-content;
     max-width: 32rem;
+    box-shadow: var(--shadow-panel);
+  }
+
+  // While the Target picker's list is open its trigger reads as hovered: --surface-hi (the value is already --fg).
+  .chip-picker--fit .picker-trigger[aria-expanded="true"] {
+    background-color: var(--surface-hi);
   }
 
   // The active option (pointer or arrow keys) has the accent wash and the 2px accent bar.
@@ -64,8 +71,46 @@
     }
   }
 
+  // A check column (16) for the current value, the name, the IP 16 clear of the name so IPs line up (design §6.5). The
+  // highlight is the one selected-row style; the current value keeps its Check wherever the highlight is.
+  .chip-picker__list--check .chip-picker__option {
+    grid-template-columns: 1rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-sm);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    white-space: nowrap;
+
+    &[aria-selected="true"] {
+      background-color: var(--surface-hi);
+      color: var(--fg);
+    }
+
+    .chip-picker__detail {
+      padding-left: var(--space-lg);
+      @include mono;
+    }
+  }
+
+  .chip-picker__check {
+    display: grid;
+    place-items: center;
+    color: var(--accent);
+  }
+
   .chip-picker__name {
     @include truncate;
+  }
+
+  // The short name stays whole; the rest of the name follows in --muted and is what truncates.
+  .chip-picker__name--split {
+    display: grid;
+    grid-template-columns: max-content minmax(0, auto);
+  }
+
+  .chip-picker__tail {
+    min-width: 0;
+    @include truncate;
+    color: var(--muted);
   }
 
   .chip-picker__detail {

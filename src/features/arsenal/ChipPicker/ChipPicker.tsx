@@ -1,3 +1,4 @@
+import { Check } from "@phosphor-icons/react";
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, Ref } from "react";
 import { PickerTrigger } from "../../../ui/index";
@@ -11,6 +12,13 @@ export interface ChipOption {
   id: string | null;
   /** Typeahead matches the start of this. */
   name: string;
+  /**
+   * The rest of a long name after `name`, in --muted (a host's domain after its short name): it is what truncates, so
+   * `name` stays whole.
+   */
+  tail?: string;
+  /** The row's tooltip (a host's full name). */
+  tooltip?: string;
   /** Right-hand muted cell. */
   detail?: string;
   /** A second right-hand muted cell. */
@@ -27,7 +35,7 @@ const TYPEAHEAD_MS = 700;
  * (`data-flash`). In the open list the pointer moves the highlight like the arrow keys (a popup, not a pane). Until
  * the user moves it, the highlight follows `value`, so data that loads while the list is open lands on its row.
  */
-export function ChipPicker({ options, value, onPick, onMousePick, repick, label, listLabel, title, align = "end", wide, fit, prefix, shown, warn, ref }: {
+export function ChipPicker({ options, value, onPick, onMousePick, repick, label, listLabel, title, align = "end", wide, fit, check, prefix, shown, warn, ref }: {
   options: ChipOption[]; value: string | null; onPick: (id: string | null) => void;
   /** Picking the option already chosen still calls `onPick` (without the flash), for a pick that also acts. */
   repick?: boolean;
@@ -39,8 +47,16 @@ export function ChipPicker({ options, value, onPick, onMousePick, repick, label,
   align?: "start" | "end";
   /** A wider list (20rem), for options with two detail cells. */
   wide?: boolean;
-  /** The list as wide as its longest option (up to 32rem), so a name the trigger shortens shows in full (Target). */
+  /**
+   * The list as wide as its longest option (up to 32rem), so a name the trigger shortens shows in full, with the panel
+   * shadow; the trigger reads --surface-hi while it is open (the Target picker, design §6.5).
+   */
   fit?: boolean;
+  /**
+   * A 16px check column: `value`'s row keeps an accent Check while the highlight moves, and the highlight is the one
+   * selected-row style (--surface-hi, --fg, a 2px accent bar) rather than the accent wash (the Target picker, §6.5).
+   */
+  check?: boolean;
   /** The trigger's small prefix ("Host"). */
   prefix: string;
   /** The value the trigger shows; unset shows an amber "Pick one". */
@@ -153,7 +169,7 @@ export function ChipPicker({ options, value, onPick, onMousePick, repick, label,
   };
 
   return (
-    <div className="chip-picker">
+    <div className={cx("chip-picker", fit && "chip-picker--fit")}>
       <PickerTrigger
         ref={buttonRef}
         prefix={prefix}
@@ -175,7 +191,13 @@ export function ChipPicker({ options, value, onPick, onMousePick, repick, label,
           id={listId}
           role="listbox"
           aria-label={listLabel}
-          className={cx("chip-picker__list", `chip-picker__list--${side}`, wide && "chip-picker__list--wide", fit && "chip-picker__list--fit")}
+          className={cx(
+            "chip-picker__list",
+            `chip-picker__list--${side}`,
+            wide && "chip-picker__list--wide",
+            fit && "chip-picker__list--fit",
+            check && "chip-picker__list--check",
+          )}
         >
           {options.map((o, i) => (
             <li
@@ -188,10 +210,22 @@ export function ChipPicker({ options, value, onPick, onMousePick, repick, label,
               onClick={() => pick(i, true)}
               onMouseMove={() => setMoved(i)}
               className="chip-picker__option"
+              {...(check && o.id === value ? { "aria-current": "true" as const } : {})}
+              {...(o.tooltip ? { title: o.tooltip } : {})}
             >
-              <span className="chip-picker__name">{o.name}</span>
+              {check && (
+                <span className="chip-picker__check">{o.id === value && <Check size={14} aria-hidden />}</span>
+              )}
+              {o.tail ? (
+                <span className="chip-picker__name chip-picker__name--split">
+                  <span className="chip-picker__short">{o.name}</span>
+                  <span className="chip-picker__tail">{o.tail}</span>
+                </span>
+              ) : (
+                <span className="chip-picker__name">{o.name}</span>
+              )}
               <span className="chip-picker__detail">{o.detail ?? ""}</span>
-              <span className="chip-picker__detail">{o.detail2 ?? ""}</span>
+              {!check && <span className="chip-picker__detail">{o.detail2 ?? ""}</span>}
             </li>
           ))}
         </ul>

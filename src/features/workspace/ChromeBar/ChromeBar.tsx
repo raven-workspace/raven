@@ -1,7 +1,8 @@
 import { MagnifyingGlass } from "@phosphor-icons/react";
 import { useMatch, useNavigate } from "react-router";
 import { cx } from "../../../lib/cx";
-import { shortHostLabel } from "../../../lib/hostName";
+import { shortHostLabel, shortHostName } from "../../../lib/hostName";
+import type { Host } from "../../../types/host";
 import { hasNativeTitleBar } from "../../../lib/platform";
 import { ariaKeys, SHORTCUTS } from "../../../lib/shortcuts";
 import { Button, Kbd, KeyText } from "../../../ui/index";
@@ -37,9 +38,26 @@ function EngagementPicker({ engagementId }: { engagementId: string }) {
 }
 
 /**
+ * A host's row in the Target list (design §6.5): its full name, split so the short name stays whole and the rest of the
+ * FQDN is what truncates, the full name as the tooltip, and its IP.
+ */
+function hostOption(h: Host) {
+  const short = shortHostName(h.name);
+  const tail = h.name.startsWith(short) ? h.name.slice(short.length) : "";
+  return {
+    id: h.id,
+    name: tail ? short : h.name,
+    ...(tail ? { tail } : {}),
+    ...(h.name ? { tooltip: h.name } : {}),
+    ...(h.ip ? { detail: h.ip } : {}),
+  };
+}
+
+/**
  * The Target picker: the host in view, kept on pages with no host. The button names it by its short name, as the
- * Explorer does; the list gives each host's full name, with its IP. Picking a host makes it Target (so the Explorer
- * selects it) and opens its page, even when it already is Target and a page with no host is in view.
+ * Explorer does; the list gives each host's full name, with its IP, and checks the current Target. Picking a host makes
+ * it Target (so the Explorer selects it) and opens its page, even when it already is Target and a page with no host is
+ * in view.
  */
 function TargetPicker({ engagementId }: { engagementId: string }) {
   const navigate = useNavigate();
@@ -56,7 +74,8 @@ function TargetPicker({ engagementId }: { engagementId: string }) {
       title="Pick the target host"
       align="start"
       fit
-      options={hosts.map((h) => ({ id: h.id, name: h.name, ...(h.ip ? { detail: h.ip } : {}) }))}
+      check
+      options={hosts.map(hostOption)}
       value={target?.id ?? null}
       repick
       onPick={(id) => {
