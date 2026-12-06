@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { interpret } from '../../../engines/interpret'
 import { capVectors, sudoVectors, suidVectors } from '../../../engines/interpret/privescLinux'
-import { abilities, listedBinaries } from '../../../engines/interpret/privescBinaries'
 import suidFind from '../../fixtures/interpret/suid-find.txt?raw'
 import sudoL from '../../fixtures/interpret/sudo-l.txt?raw'
 import getcap from '../../fixtures/interpret/getcap.txt?raw'
@@ -128,11 +127,10 @@ describe('cron', () => {
 })
 
 describe("Raven's binary list", () => {
-  it('a binary that only runs commands through the shell is root under sudo but not from SUID', () => {
+  it('a binary that runs commands through the shell files for sudo and SUID', () => {
     const rule = 'User zoe may run the following commands on web01:\n    (root) NOPASSWD: /usr/bin/less\n'
     expect(sudoVectors(rule)).toEqual(['sudo /usr/bin/less as root (abusable)'])
-    expect(suidVectors('/usr/bin/screen\n/usr/bin/less\n')).toEqual(['SUID /usr/bin/less (abusable)'])
-    expect(suidVectors('/usr/bin/screen\n/usr/bin/apt-get\n')).toEqual([])
+    expect(suidVectors('/usr/bin/apt-get\n')).toEqual(['SUID /usr/bin/apt-get (abusable)'])
   })
 
   it('a capability files only when the binary can use it', () => {
@@ -144,10 +142,20 @@ describe("Raven's binary list", () => {
     ])
   })
 
-  it('leaves out binaries that are SUID on a stock install', () => {
-    const stock = ['passwd', 'su', 'sudo', 'sudoedit', 'mount', 'umount', 'chsh', 'chfn', 'newgrp', 'gpasswd', 'pkexec',
-      'fusermount', 'fusermount3', 'ssh-keysign', 'ping', 'snap-confine', 'Xorg.wrap', 'polkit-agent-helper-1']
-    expect(listedBinaries().filter((b) => stock.includes(b))).toEqual([])
-    expect(abilities('/snap/core20/1405/usr/bin/mount')).toEqual([])
+  it('a stock SUID bit files nothing, wherever the binary lives, but sudo on it does', () => {
+    const stock = ['/usr/bin/su', '/usr/bin/mount', '/snap/core20/1405/usr/bin/mount', '/snap/core20/1405/usr/bin/su',
+      '/snap/core20/1405/usr/bin/sudo', '/usr/bin/at', '/usr/bin/screen', '/usr/libexec/polkit-agent-helper-1']
+    expect(suidVectors(stock.join('\n'))).toEqual([])
+    const rule = (r: string) => `User zoe may run the following commands on web01:\n    ${r}\n`
+    expect(sudoVectors(rule('(root) NOPASSWD: /usr/bin/su'))).toEqual(['sudo /usr/bin/su as root (abusable)'])
+    expect(sudoVectors(rule('(root) NOPASSWD: /usr/bin/mount *'))).toEqual(['sudo /usr/bin/mount as root (abusable)'])
+    expect(sudoVectors(rule('(root) NOPASSWD: /usr/bin/pkexec'))).toEqual(['sudo /usr/bin/pkexec as root (abusable)'])
   })
+
+  it('vim, capsh and openssl can use cap_setuid themselves', () => {
+    expect(capVectors('/usr/bin/vim cap_setuid=ep\n')).toEqual(['Capability cap_setuid on /usr/bin/vim (abusable)'])
+    expect(capVectors('/usr/sbin/capsh cap_setuid=ep\n')).toEqual(['Capability cap_setuid on /usr/sbin/capsh (abusable)'])
+    expect(capVectors('/usr/bin/openssl cap_setuid=ep\n')).toEqual(['Capability cap_setuid on /usr/bin/openssl (abusable)'])
+  })
+
 })

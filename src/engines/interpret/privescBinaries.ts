@@ -9,19 +9,29 @@
  *   itself (interpreters, a debugger, a tool that loads a shared library).
  * - **shell**: starts a program the caller names without a shell in between, or is a shell with a
  *   privileged mode (`-p`), so a shell it starts keeps a SUID effective UID.
- * - **command**: runs a command line through `/bin/sh -c` or `$SHELL`. bash and dash reset the
- *   effective UID to the real one when they differ, so this is root under sudo but not from a SUID bit.
+ * - **command**: runs a command line through `/bin/sh -c` or `$SHELL`. Root under sudo. From a SUID
+ *   bit it is root where that shell keeps the effective UID: dash before 0.5.11 (Debian 10, Ubuntu
+ *   20.04 and older) and busybox ash do, bash and newer dash reset it to the real UID. Raven can't
+ *   tell which shell the target has, so `command` counts for SUID.
  * - **read**: prints or copies the contents of a file the caller names.
  * - **write**: writes, copies over or changes the mode of a file the caller names.
  *
  * Under sudo the binary runs with real and effective UID 0, so any ability is root. A SUID binary
- * runs with only the effective UID 0, so every ability but `command` is. A file capability is
+ * runs with only the effective UID 0; every ability counts (see `command`). A file capability is
  * only as strong as what the binary can do with it: `cap_setuid` and `cap_sys_admin` need `code`,
  * and `cap_dac_read_search` needs `code` or `read`.
  *
- * Binaries that are SUID on a stock install (mount, su, sudo, passwd and the like) are left out:
- * their stock SUID bit is not a finding, and linPEAS lists them under snap paths too.
+ * Binaries that are SUID on a stock install (mount, su, sudo, passwd and the like) stay on the list
+ * for sudo; the SUID check skips them by name (`STOCK_SUID`), since their stock SUID bit is not a
+ * finding and linPEAS lists them under snap paths too.
  */
+
+/** Names that are SUID on a stock install: a SUID bit on them is not a finding, wherever they live. */
+export const STOCK_SUID: ReadonlySet<string> = new Set([
+  'passwd', 'su', 'sudo', 'sudoedit', 'mount', 'umount', 'chsh', 'chfn', 'newgrp', 'gpasswd', 'pkexec',
+  'fusermount', 'fusermount3', 'ssh-keysign', 'dbus-daemon-launch-helper', 'polkit-agent-helper-1',
+  'snap-confine', 'Xorg.wrap', 'at', 'screen',
+])
 
 export type Ability = 'code' | 'shell' | 'command' | 'read' | 'write'
 type Entry = Partial<Record<Ability, string>>
@@ -38,12 +48,13 @@ export type Mechanism = 'suid' | 'sudo' | DangerousCap
 
 const BY_MECHANISM: Record<Mechanism, readonly Ability[]> = {
   sudo: ['code', 'shell', 'command', 'read', 'write'],
-  suid: ['code', 'shell', 'read', 'write'],
+  suid: ['code', 'shell', 'command', 'read', 'write'],
   ...DANGEROUS_CAPS,
 }
 
 // Shared entries for binaries that are one program under several names.
 const VIM: Entry = {
+  code: 'vim(1), :help python3: :py3 runs Python inside vim (builds with +python3)',
   command: 'vim(1): :!{cmd} runs a command through the shell',
   read: 'vim(1): opens or :r reads any file',
   write: 'vim(1): :w {file} writes the buffer to any file',
@@ -77,6 +88,14 @@ const BINARIES: Record<string, Entry> = {
   },
   'ssh-keygen': { code: 'ssh-keygen(1): -D loads the PKCS#11 shared library named' },
 
+  // Stock SUID binaries: listed for sudo; the SUID check skips them by name.
+  su: { shell: 'su(1): starts a shell as the target user, root by default' },
+  sudo: { shell: 'sudo(8): runs the command given as the target user' },
+  pkexec: { shell: 'pkexec(1): runs the program given as root by default' },
+  mount: { write: 'mount(8): --bind mounts any file over any other' },
+  passwd: { write: 'passwd(1): sets the password of the user named' },
+  gpasswd: { write: 'gpasswd(1): -a adds a user to the group named' },
+
   // Shells with a privileged mode.
   bash: { shell: 'bash(1): -p privileged mode keeps the effective UID' },
   sh: { shell: 'sh(1): -p privileged mode keeps the effective UID (dash and bash)' },
@@ -109,7 +128,10 @@ const BINARIES: Record<string, Entry> = {
   flock: { shell: 'flock(1): without -c, runs the command and arguments given directly' },
   watch: { shell: 'watch(1): -x passes the command to exec(2) instead of sh -c' },
   'run-parts': { shell: 'run-parts(8): runs every executable in the directory given' },
-  capsh: { shell: 'capsh(1): -- runs /bin/bash with the arguments that follow' },
+  capsh: {
+    code: 'capsh(1): --uid= and --gid= call setuid(2) and setgid(2) themselves',
+    shell: 'capsh(1): -- runs /bin/bash with the arguments that follow',
+  },
   find: { shell: 'find(1): -exec runs the program given directly' },
   xargs: {
     shell: 'xargs(1): runs the command given directly',
@@ -278,7 +300,11 @@ const BINARIES: Record<string, Entry> = {
   chown: { write: 'chown(1): changes the owner of any file' },
   curl: { read: 'curl(1): file:// URLs read any file', write: 'curl(1): -o writes any file' },
   wget: { read: 'wget(1): --post-file sends any file', write: 'wget(1): -O writes any file' },
-  openssl: { read: 'openssl-enc(1): -in reads any file', write: 'openssl-enc(1): -out writes any file' },
+  openssl: {
+    code: 'openssl(1): -engine loads the shared library named (builds with engine support)',
+    read: 'openssl-enc(1): -in reads any file',
+    write: 'openssl-enc(1): -out writes any file',
+  },
 }
 
 const basename = (p: string): string => p.slice(p.lastIndexOf('/') + 1)
@@ -296,6 +322,3 @@ export function abusable(path: string, via: Mechanism): boolean {
   const held = abilities(path)
   return BY_MECHANISM[via].some((a) => held.includes(a))
 }
-
-/** Every binary on the list, for tests. */
-export const listedBinaries = (): string[] => Object.keys(BINARIES)

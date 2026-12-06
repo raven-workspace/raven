@@ -1,14 +1,7 @@
-import { abusable, DANGEROUS_CAPS, type DangerousCap } from './privescBinaries'
+import { abusable, DANGEROUS_CAPS, STOCK_SUID, type DangerousCap } from './privescBinaries'
 import type { FoundVector, HostRef, Parser } from './types'
 
 const RAN_ON: HostRef = { ranOn: true }
-
-const STANDARD_SUID = new Set([
-  ...['passwd', 'su', 'sudo', 'mount', 'umount', 'chsh', 'chfn', 'newgrp', 'gpasswd', 'pkexec', 'fusermount', 'fusermount3']
-    .map((b) => `/usr/bin/${b}`),
-  '/usr/lib/openssh/ssh-keysign',
-  '/usr/lib/dbus-1.0/dbus-daemon-launch-helper',
-])
 
 const uniq = (xs: string[]): string[] => [...new Set(xs)]
 
@@ -17,7 +10,7 @@ export function suidVectors(text: string): string[] {
   const titles: string[] = []
   for (const raw of text.split('\n')) {
     const path = raw.trim()
-    if (!/^\/\S+$/.test(path) || STANDARD_SUID.has(path)) continue
+    if (!/^\/\S+$/.test(path) || STOCK_SUID.has(path.slice(path.lastIndexOf('/') + 1))) continue
     if (abusable(path, 'suid')) titles.push(`SUID ${path} (abusable)`)
   }
   return uniq(titles)
