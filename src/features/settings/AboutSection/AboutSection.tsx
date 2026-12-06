@@ -19,7 +19,7 @@ export function AboutSection() {
       }
     >
       <p className="about-section__text">
-        Raven Workspace Community Edition is free software under the GNU AGPL-3.0. It is built with open source software,
+        Raven Workspace Community Edition is source-available under PolyForm Shield 1.0.0. It is built with open source software,
         each part under its own licence. Open source licences lists them all, and the same list comes with the app as
         THIRD_PARTY_NOTICES.
       </p>

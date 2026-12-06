@@ -1,6 +1,6 @@
 # Raven Individual Contributor Licence Agreement
 
-Version 1.0
+Version 1.1
 
 Thank you for contributing to Raven Workspace ("Raven"). This agreement sets out the rights you give in your contributions. It protects you, the people who use Raven, and Keegan Techentin, who owns and maintains Raven ("the Maintainer").
 
@@ -18,7 +18,7 @@ You accept this agreement by posting the sentence given by the CLA check on a pu
 
 You grant the Maintainer, and anyone who receives software from the Maintainer, a worldwide, non-exclusive, no-charge, royalty-free, perpetual and irrevocable copyright licence to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense and distribute your Contributions and such derivative works.
 
-This includes the right to license your Contributions, as part of Raven or on their own, under any terms the Maintainer chooses, open source or proprietary, including the GNU Affero General Public License and commercial editions of Raven.
+This includes the right to license your Contributions, as part of Raven or on their own, under any terms the Maintainer chooses, open source or proprietary, including PolyForm Shield and commercial editions of Raven.
 
 ## 3. Patent licence
 

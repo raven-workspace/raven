@@ -116,4 +116,4 @@ docs/
 
 ## Licence
 
-Raven Workspace Community Edition is licensed under the [GNU AGPL-3.0](LICENSE) (`AGPL-3.0-only`). Copyright (C) 2026 Keegan Techentin. Trademark and third-party notices are in [`NOTICE`](NOTICE), and the licences of every dependency Raven ships are in [`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES), which the app also shows under Settings, About. Before contributing, read [Licence and ownership](CONTRIBUTING.md#licence-and-ownership).
+Raven Workspace Community Edition is source-available under [PolyForm Shield 1.0.0](LICENSE) (`PolyForm-Shield-1.0.0`). You can use it for anything, including professional and paid work, except providing a product that competes with Raven. Copyright (C) 2026 Keegan Techentin. Trademark and third-party notices are in [`NOTICE`](NOTICE), and the licences of every dependency Raven ships are in [`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES), which the app also shows under Settings, About. Before contributing, read [Licence and ownership](CONTRIBUTING.md#licence-and-ownership).

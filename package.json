@@ -1,7 +1,7 @@
 {
   "name": "raven",
   "private": true,
-  "license": "AGPL-3.0-only",
+  "license": "PolyForm-Shield-1.0.0",
   "author": "Keegan Techentin",
   "version": "0.1.0",
   "type": "module",
