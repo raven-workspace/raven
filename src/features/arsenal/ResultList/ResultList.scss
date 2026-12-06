@@ -1,7 +1,7 @@
 @use "@/styles/abstracts/index" as *;
 
-// The Arsenal drawer's and ⌘K's results: groups of option rows. The selected row (aria-selected) has the accent wash
-// and the 2px accent bar; hover only tints the others.
+// The Arsenal drawer's and ⌘K's results: groups of option rows. The selected row (aria-selected) is the app's one
+// selected-row style: --surface-hi, --fg, a 2px accent bar at the left edge, radius 0 6 6 0. Hover only tints the others.
 @layer features {
   .result-list {
     display: grid;
@@ -38,8 +38,7 @@
   .result-list__lead-code {
     min-width: 0;
     @include truncate;
-    @include mono;
-    @include type(body);
+    @include type(code);
     color: var(--fg);
   }
 
@@ -62,9 +61,9 @@
     cursor: default;
 
     &[aria-selected="true"] {
-      background-color: var(--accent);
-      background-color: color-mix(in oklab, var(--accent) 10%, transparent);
-      color: var(--accent);
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      background-color: var(--surface-hi);
+      color: var(--fg);
       box-shadow: inset 2px 0 0 var(--accent);
     }
 
@@ -85,6 +84,10 @@
   .result-list__title {
     min-width: 0;
     @include truncate;
+  }
+
+  .result-list__title--mono {
+    @include type(code);
   }
 
   .result-list__tag {

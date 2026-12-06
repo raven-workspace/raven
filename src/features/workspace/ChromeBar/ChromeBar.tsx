@@ -108,15 +108,17 @@ export function ChromeBar() {
           </>
         )}
       </div>
+      {/* A click or ⌘K turns the field into the palette, which drops from it (design §1.3, §6.3). */}
       <button
         type="button"
+        data-palette-anchor=""
         className="chrome-bar__search"
         aria-keyshortcuts={ariaKeys(SHORTCUTS.search)}
         onClick={() => usePaletteStore.getState().open()}
       >
         <MagnifyingGlass size={16} aria-hidden className="chrome-bar__search-icon" />
         <span className="chrome-bar__search-text">{PALETTE_PLACEHOLDER}</span>
-        <Kbd aria-hidden="true"><KeyText keys={SHORTCUTS.search} /></Kbd>
+        <Kbd variant="inline" aria-hidden="true"><KeyText keys={SHORTCUTS.search} /></Kbd>
       </button>
       <div data-tauri-drag-region className="chrome-bar__actions">
         {engagementId && (

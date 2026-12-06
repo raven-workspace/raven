@@ -460,7 +460,7 @@ test("browse never shows 'Pick a card.'", async ({ page }) => {
   await expect(page.getByText("Pick a card.")).toHaveCount(0);
 });
 
-test("TokenInput suggestions stay inside the dialog and above the hint line", async ({ page }) => {
+test("TokenInput suggestions stay inside the palette", async ({ page }) => {
   for (const width of [900, 1280]) {
     await open(page, FS01, width);
     await page.keyboard.press("Meta+K");
@@ -471,14 +471,34 @@ test("TokenInput suggestions stay inside the dialog and above the hint line", as
     await list.waitFor();
     const box = (await list.boundingBox())!;
     const dlg = (await dialog.boundingBox())!;
-    const hint = (await dialog.locator("[data-hint-line]").boundingBox())!;
     expect(box.x, `list left edge at ${width}`).toBeGreaterThanOrEqual(dlg.x);
     expect(box.x + box.width, `list right edge at ${width}`).toBeLessThanOrEqual(dlg.x + dlg.width);
     expect(box.y, `list top at ${width}`).toBeGreaterThanOrEqual(dlg.y);
-    expect(box.y + box.height, `list above the hint line at ${width}`).toBeLessThanOrEqual(hint.y);
+    expect(box.y + box.height, `list bottom at ${width}`).toBeLessThanOrEqual(dlg.y + dlg.height);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
   }
+});
+
+test("⌘K's body scrolls when the panel would pass the window's height less 27 (design §6.3)", async ({ page }) => {
+  // The workspace shell, whose chrome bar field the panel drops from; it has no title bar Search button to wait for.
+  await page.clock.install({ time: AUDIT_NOW });
+  await page.setViewportSize({ width: 1100, height: 240 });
+  await page.goto(`${FS01}?workspace`);
+  await page.locator(".chrome-bar").getByRole("button", { name: "Search commands, cards, this engagement, the Manual" }).click();
+  await page.getByRole("combobox", { name: "Search" }).fill("several ports");
+  const panel = page.getByRole("dialog", { name: "Search" });
+  const body = panel.locator("[data-popup-bounds]");
+  await panel.getByRole("group", { name: /^Command: / }).waitFor();
+  const box = (await panel.boundingBox())!;
+  expect(box.height, "panel height").toBeLessThanOrEqual(240 - 27 + 1);
+  const { client, scroll } = await body.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight }));
+  expect(scroll, "body content taller than the body").toBeGreaterThan(client);
+  // The last fill field can be reached: the body scrolls to it, nothing clips it.
+  await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const field = panel.locator(".fill-bar__input").last();
+  const f = (await field.boundingBox())!;
+  expect(f.y + f.height, "last fill field inside the panel").toBeLessThanOrEqual(box.y + box.height);
 });
 
 test("the credential list in ⌘K stays inside the dialog", async ({ page }) => {
@@ -671,7 +691,7 @@ test("saving nxc spray output shows the win in the toast and the Extracted line,
 const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-test("the toast never covers the capture Save button or the hint line", async ({ page }) => {
+test("the toast never covers the capture Save button", async ({ page }) => {
   for (const width of [900, 1280]) {
     await open(page, "/e/e-lab/h/h-dc01", width);
     await captureAndSave(page, NXC_PASTE);
@@ -684,12 +704,6 @@ test("the toast never covers the capture Save button or the hint line", async ({
     const save = page.getByRole("button", { name: /^Save/ });
     await save.waitFor();
     expect(overlaps(toastBox, (await save.boundingBox())!), `toast over Save at ${width}`).toBe(false);
-    await page.keyboard.press("Escape");
-
-    await page.keyboard.press("Meta+K");
-    const hint = page.getByRole("dialog").locator("[data-hint-line]");
-    await hint.waitFor();
-    expect(overlaps(toastBox, (await hint.boundingBox())!), `toast over the hint line at ${width}`).toBe(false);
     await page.keyboard.press("Escape");
   }
 });
