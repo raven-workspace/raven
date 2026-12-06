@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type InputHTMLAttributes } from "react";
-import { isValidOsid, printedDate, type ReportMeta } from "../../../engines/report/index";
+import { isValidOsid, printedDate, storedDate, type ReportMeta } from "../../../engines/report/index";
 import { cx } from "../../../lib/cx";
 import type { Engagement } from "../../../types/engagement";
 import type { Host } from "../../../types/host";
@@ -15,19 +15,6 @@ const MAX_FIELD = 2000;
 
 /** What a To do check asks the cover to focus: the first empty detail, the OSID, or a lab's host list. */
 export type DetailsFocus = "details" | "osid" | "no-targets";
-
-const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
-
-/** A date as typed on the cover, stored as ISO when it reads as one ("2 December 2026", "2026-12-02"), else as typed. */
-export function storedDate(value: string): string | undefined {
-  const v = value.trim();
-  if (v === "") return undefined;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
-  const m = /^(\d{1,2})\s+([a-z]+)\s+(\d{4})$/i.exec(v);
-  const month = m ? MONTHS.indexOf(m[2].toLowerCase()) : -1;
-  if (!m || month < 0 || Number(m[1]) < 1 || Number(m[1]) > 31) return v;
-  return `${m[3]}-${String(month + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
-}
 
 /** Today as the export prints it when the report has no date of its own. */
 const today = () => {
@@ -84,6 +71,15 @@ export function ReportDetails({
   const coverRef = useRef<HTMLElement>(null);
   const hostsRef = useRef<HTMLFieldSetElement>(null);
 
+  /** The details check is about an empty detail: the first one in the cover's order, never a filled but wrong OSID. */
+  const firstMissing = (
+    [
+      ["Your name", name],
+      ["OSID", osid],
+      ["Email", email],
+    ] as const
+  ).find(([, v]) => v.trim() === "")?.[0];
+
   useEffect(() => {
     if (!focus) return;
     const cover = coverRef.current;
@@ -92,9 +88,11 @@ export function ReportDetails({
         ? cover?.querySelector<HTMLInputElement>("input[aria-label='OSID']")
         : focus === "no-targets"
           ? hostsRef.current?.querySelector<HTMLInputElement>("input")
-          : cover?.querySelector<HTMLInputElement>("input[aria-invalid='true']");
+          : cover?.querySelector<HTMLInputElement>(`input[aria-label='${firstMissing}']`);
     target?.focus();
     onFocused?.();
+    // Only a new request focuses: typing doesn't re-run it, since onFocused clears the request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus, onFocused]);
 
   const saveText = (key: "candidateName" | "email" | "osid" | "title", value: string) => {

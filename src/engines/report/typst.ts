@@ -291,12 +291,25 @@ export interface ExportSource {
 }
 
 /** A report date as the front page prints it: "2026-11-06" → "6 November 2026"; anything else as written. */
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
 export function printedDate(value: string | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value?.trim() ?? "");
   if (!m) return value?.trim() ?? "";
-  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  const month = months[Number(m[2]) - 1];
+  const month = MONTHS[Number(m[2]) - 1];
   return month ? `${Number(m[3])} ${month} ${m[1]}` : value!.trim();
+}
+
+/** A date as typed on the cover, stored as ISO when it reads as one ("2 December 2026", "2026-12-02"), else as typed
+ *  (printedDate prints it as written); empty is none. */
+export function storedDate(value: string): string | undefined {
+  const v = value.trim();
+  if (v === "") return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const m = /^(\d{1,2})\s+([a-z]+)\s+(\d{4})$/i.exec(v);
+  const month = m ? MONTHS.findIndex((name) => name.toLowerCase() === m[2].toLowerCase()) : -1;
+  if (!m || month < 0 || Number(m[1]) < 1 || Number(m[1]) > 31) return v;
+  return `${m[3]}-${String(month + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
 }
 
 /**

@@ -689,11 +689,16 @@ describe("Report details", () => {
     await details({ osid: "48213" }, "exam-sim", { focus: "osid", onFocused });
     expect(screen.getByLabelText("OSID")).toHaveFocus();
   });
+
+  it("the details check focuses the empty Email, not a wrong OSID before it", async () => {
+    await details({ osid: "48213" }, "exam-sim", { focus: "details", onFocused: vi.fn() });
+    expect(screen.getByLabelText("Email")).toHaveFocus();
+  });
 });
 
 describe("storedDate", () => {
   it("stores a date as it prints, or ISO, as ISO; anything else as typed; empty as none", async () => {
-    const { storedDate } = await import("../features/report/ReportDetails/ReportDetails");
+    const { storedDate } = await import("../engines/report");
     expect(storedDate("2 December 2026")).toBe("2026-12-02");
     expect(storedDate(" 14 march 2027 ")).toBe("2027-03-14");
     expect(storedDate("2026-12-02")).toBe("2026-12-02");
