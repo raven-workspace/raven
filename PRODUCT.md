@@ -93,7 +93,7 @@ The checklist (what they've done, what their options are next) and the host fact
 - **Log.** The engagement-wide story, filterable by host, kind and machine.
 - **What Save files (binding).** Saving an output, whether Session Capture filed it or it was pasted, runs Raven's interpreters over it:
   - The raw output is always saved to the log, unchanged.
-  - Only proven information is filed. A successful login becomes a credential with its access, and dumps (secretsdump, mimikatz, lsassy) become credentials and hashes. Cracked output upgrades an existing hash to its password, and username lists become usernames. Only PEAS's red-on-yellow findings become privesc vectors, and SUID, `sudo -l` and capability binaries only when GTFOBins has an entry for that mechanism. Everything else stays in the raw log.
+  - Only proven information is filed. A successful login becomes a credential with its access, and dumps (secretsdump, mimikatz, lsassy) become credentials and hashes. Cracked output upgrades an existing hash to its password, and username lists become usernames. Only PEAS's red-on-yellow findings become privesc vectors, and SUID, `sudo -l` and capability binaries only when Raven's own binary list has an entry for that mechanism. Everything else stays in the raw log.
   - A failed attempt never creates a credential. It's marked Failed in the test matrix, or kept as a tried pair (username plus secret) when the secret isn't stored, so it isn't sprayed again. A later proven success turns a tried pair into a real credential.
   - An IP that isn't a host yet becomes one when the output proves something real on it (a login, a dump, an open port); a failed-only IP never does.
   - The save summary lists what was filed, ticked and created.

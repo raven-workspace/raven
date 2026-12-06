@@ -1,4 +1,4 @@
-import { GTFOBINS, type GtfoMechanism } from './gtfobins'
+import { abusable, DANGEROUS_CAPS, type DangerousCap } from './privescBinaries'
 import type { FoundVector, HostRef, Parser } from './types'
 
 const RAN_ON: HostRef = { ranOn: true }
@@ -10,17 +10,6 @@ const STANDARD_SUID = new Set([
   '/usr/lib/dbus-1.0/dbus-daemon-launch-helper',
 ])
 
-const basename = (p: string): string => p.slice(p.lastIndexOf('/') + 1)
-
-/** True when GTFOBins lists the binary for the mechanism; versioned names (python3, perl5.28.1) fall back to the base name. */
-function listed(path: string, mech: GtfoMechanism): boolean {
-  const name = basename(path)
-  const entry = Object.hasOwn(GTFOBINS, name)
-    ? GTFOBINS[name]
-    : GTFOBINS[/^([A-Za-z][A-Za-z_-]*?)[\d.]+$/.exec(name)?.[1] ?? '']
-  return entry?.includes(mech) ?? false
-}
-
 const uniq = (xs: string[]): string[] => [...new Set(xs)]
 
 /** `find / -perm -u=s` output: one absolute path per line. */
@@ -29,7 +18,7 @@ export function suidVectors(text: string): string[] {
   for (const raw of text.split('\n')) {
     const path = raw.trim()
     if (!/^\/\S+$/.test(path) || STANDARD_SUID.has(path)) continue
-    if (listed(path, 'suid') || listed(path, 'limited-suid')) titles.push(`SUID ${path} (GTFOBins)`)
+    if (abusable(path, 'suid')) titles.push(`SUID ${path} (abusable)`)
   }
   return uniq(titles)
 }
@@ -48,7 +37,7 @@ export function sudoVectors(text: string): string[] {
     const runas = rule[1].split(':')[0].trim()
     for (const part of rule[2].split(',')) {
       const nopasswd = /\bNOPASSWD:/.test(part)
-      if (/\bNOEXEC:/.test(part)) continue // NOEXEC blocks the shell escapes GTFOBins relies on
+      if (/\bNOEXEC:/.test(part)) continue // NOEXEC stops the binary from starting other programs
       const cmd = part.trim().replace(SUDO_TAGS, '').trim()
       if (cmd === 'ALL') {
         if (runas === 'ALL') titles.push(`sudo: full root (ALL : ALL)${nopasswd ? ' NOPASSWD' : ''}`)
@@ -57,15 +46,14 @@ export function sudoVectors(text: string): string[] {
       }
       // Fixed arguments pin the command (e.g. `crontab -l`); a `*` wildcard leaves room to inject.
       const [path, ...args] = cmd.split(/\s+/)
-      if (!/^\/\S+$/.test(path) || !listed(path, 'sudo')) continue
+      if (!/^\/\S+$/.test(path) || !abusable(path, 'sudo')) continue
       if (args.length > 0 && !args.includes('*')) continue
-      titles.push(`sudo ${path} as ${runas} (GTFOBins)`)
+      titles.push(`sudo ${path} as ${runas} (abusable)`)
     }
   }
   return uniq(titles)
 }
 
-const DANGEROUS_CAPS = ['cap_setuid', 'cap_dac_read_search', 'cap_sys_admin']
 // getcap -r: "/usr/bin/perl cap_setuid=ep" (libcap 2.4x+) or "/usr/bin/perl = cap_setuid+ep" (older)
 const CAP_LINE = /^(\/\S+)\s+(?:=\s*)?(cap_\S+)$/
 
@@ -74,10 +62,10 @@ export function capVectors(text: string): string[] {
   const titles: string[] = []
   for (const line of text.split('\n')) {
     const m = CAP_LINE.exec(line.trim())
-    if (!m || !listed(m[1], 'capabilities')) continue
+    if (!m) continue
     const held: string[] = m[2].toLowerCase().match(/cap_[a-z_]+/g) ?? []
-    for (const cap of DANGEROUS_CAPS) {
-      if (held.includes(cap)) titles.push(`Capability ${cap} on ${m[1]} (GTFOBins)`)
+    for (const cap of Object.keys(DANGEROUS_CAPS) as DangerousCap[]) {
+      if (held.includes(cap) && abusable(m[1], cap)) titles.push(`Capability ${cap} on ${m[1]} (abusable)`)
     }
   }
   return uniq(titles)

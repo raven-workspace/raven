@@ -10,13 +10,13 @@ const WIN_CMD = 'C:\\Windows\\Temp\\winPEASx64.exe'
 const titles = (vs: { title: string }[]) => vs.map((v) => v.title)
 
 describe('PEAS', () => {
-  it('plain linPEAS files only GTFOBins-backed vectors', () => {
+  it("plain linPEAS files only vectors on Raven's binary list", () => {
     const r = interpret({ command: LIN_CMD, output: linpeasPlain })
     expect(r.parsers).toContain('peas')
     expect([...titles(r.vectors)].sort()).toEqual([
-      'Capability cap_setuid on /usr/bin/python3.10 (GTFOBins)',
-      'SUID /usr/bin/find (GTFOBins)',
-      'sudo /usr/bin/vim as ALL (GTFOBins)',
+      'Capability cap_setuid on /usr/bin/python3.10 (abusable)',
+      'SUID /usr/bin/find (abusable)',
+      'sudo /usr/bin/vim as ALL (abusable)',
     ])
     expect(r.vectors.every((v) => 'ranOn' in v.host)).toBe(true)
     expect(r.ticks).toContainEqual({ host: ranOn, goalId: 'h-pe-lin-auto', parser: 'peas' })
@@ -82,10 +82,10 @@ describe('PEAS', () => {
     expect(titles(r.vectors)).toContain('SeImpersonatePrivilege abuse')
   })
 
-  it('coloured linPEAS files a GTFOBins SUID printed without red-on-yellow', () => {
+  it('coloured linPEAS files a listed SUID binary printed without red-on-yellow', () => {
     const coloured = linpeasPlain.replace(/^(-rwsr-xr-x .* \/usr\/bin\/find)$/m, '\x1b[1;31m$1\x1b[0m')
     const r = interpret({ command: LIN_CMD, output: coloured })
-    expect(titles(r.vectors)).toContain('SUID /usr/bin/find (GTFOBins)')
+    expect(titles(r.vectors)).toContain('SUID /usr/bin/find (abusable)')
     expect(titles(r.vectors).some((t) => t.startsWith('PEAS: '))).toBe(false)
   })
 
