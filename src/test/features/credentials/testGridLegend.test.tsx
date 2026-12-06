@@ -63,3 +63,20 @@ describe("TestGrid legend lists only the states the grid shows", () => {
     expect(legend().getByText("Not applicable")).toBeInTheDocument();
   });
 });
+
+describe("TestGrid on a host page (design §2.2)", () => {
+  const heads = () => [...screen.getByRole("table", { name: "Test grid" }).querySelectorAll("thead tr")].map((tr) =>
+    [...tr.querySelectorAll("th")].map((th) => th.textContent));
+
+  it("the Credentials page names each host over its services", () => {
+    grid({ creds: [cred({ id: "c1", username: "zoe", domain: "ACME" })] });
+    expect(heads()).toHaveLength(2);
+    expect(heads()[0][0]).toBe("Credential");
+  });
+
+  it("without the host row, the services head the columns on one row with the corner", () => {
+    grid({ creds: [cred({ id: "c1", username: "zoe", domain: "ACME" })], hostHeader: false });
+    expect(heads()).toEqual([["Credential", "SMB", "SSH"]]);
+    expect(screen.queryByRole("columnheader", { name: /10\.10\.10\.5/ })).toBeNull();
+  });
+});

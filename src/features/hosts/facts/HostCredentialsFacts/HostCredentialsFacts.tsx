@@ -43,8 +43,8 @@ export function hostCredentialCounts(host: Host, services: Service[], creds: Cre
 }
 
 /**
- * One host's credentials: every recorded result with its proof, its column of the test matrix (what's untried here)
- * and access without a secret. The full matrix stays in the engagement's Credentials section.
+ * One host's credentials: every recorded result with its proof, its columns of the test matrix (what's untried here,
+ * without the host row: the page names the host) and access without a secret. The full matrix stays in the engagement's Credentials section.
  */
 export function HostCredentialsFacts({ engagementId: eid, host, open, onToggle, onOpenEntry }: {
   engagementId: string;
@@ -89,7 +89,7 @@ export function HostCredentialsFacts({ engagementId: eid, host, open, onToggle, 
             titles={new Map(logQ.data!.map((e) => [e.id, e.title]))}
             onOpenEntry={onOpenEntry}
           />
-          <TestGrid eid={eid} hosts={hosts} creds={shown.creds} attempts={shown.attempts} servicesByHost={servicesByHost} />
+          <TestGrid eid={eid} hosts={hosts} creds={shown.creds} attempts={shown.attempts} servicesByHost={servicesByHost} hostHeader={false} />
           <HostAccess eid={eid} host={host} usernames={usersQ.data!} grants={grantsQ.data!.filter((g) => g.hostId === host.id)} />
         </div>
       )}
