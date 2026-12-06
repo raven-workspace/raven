@@ -1,11 +1,10 @@
-import * as RD from "@radix-ui/react-dialog";
 import { MagnifyingGlass } from "@phosphor-icons/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { credLabel } from "../../../engines/credentials/labels";
 import { useLibrary, useToolkit } from "../../../engines/library/store";
 import { reportError } from "../../../lib/lockSignal";
-import { Kbd } from "../../../ui/index";
+import { Dialog, Kbd } from "../../../ui/index";
 import { copyKey } from "../../commands/copyCommand";
 import { copyTo, useCommandCopy } from "../../commands/useCommandCopy";
 import { useArsenalStore } from "../../arsenal/useArsenalStore";
@@ -377,25 +376,17 @@ export function Palette() {
     : undefined;
 
   return (
-    <RD.Root open={isOpen} onOpenChange={(o) => !o && close()}>
-      <RD.Portal>
-        <RD.Overlay className="raven-overlay palette-overlay" />
-        <RD.Content
-          aria-describedby={undefined}
-          className={cx("raven-dialog palette", anchor ? "palette--dropped" : "palette--centred")}
-          style={place}
-          // The search field takes focus itself (PaletteBody), never Radix's first tabbable.
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          onCloseAutoFocus={(e) => {
-            if (usePaletteStore.getState().handOff) e.preventDefault();
-          }}
-        >
-          {/* No header: the field says what it is and Esc closes. The title only names the dialog. */}
-          <RD.Title hidden>Search</RD.Title>
-          {/* Radix mounts it on open and unmounts it once its close animation ends, so the whole panel fades out. */}
-          <PaletteBody engagementId={engagementId} hostId={hostId} remembered={scope.remembered} onClose={close} />
-        </RD.Content>
-      </RD.Portal>
-    </RD.Root>
+    <Dialog
+      bare open={isOpen} onOpenChange={(o) => !o && close()} title="Search"
+      className={cx("palette", anchor ? "palette--dropped" : "palette--centred")}
+      {...(place ? { style: place } : {})}
+      onCloseAutoFocus={(e) => {
+        if (usePaletteStore.getState().handOff) e.preventDefault();
+      }}
+    >
+      {/* No header: the field says what it is and Esc closes. Always rendered: the dialog mounts it on open and
+          unmounts it once its close animation ends, so the whole panel fades out. */}
+      <PaletteBody engagementId={engagementId} hostId={hostId} remembered={scope.remembered} onClose={close} />
+    </Dialog>
   );
 }

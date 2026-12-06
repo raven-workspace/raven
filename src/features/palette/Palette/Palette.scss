@@ -1,28 +1,21 @@
 @use "@/styles/abstracts/index" as *;
 
-// ⌘K (design §6.3): a panel that drops from the chrome bar's search field. The field becomes its first row; under it
+// ⌘K (design §6.3): a bare Dialog (its overlay is the window behind at 80%) that drops from the chrome bar's search field. The field becomes its first row; under it
 // the body holds the fill chips, the results and the filled command. No header, no hint line. Motion is global.css's
 // (.raven-overlay, .raven-dialog).
 @layer features {
-  // The window behind, at 80%, as a dialog's.
-  .palette-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-dialog);
-    background-color: var(--bg);
-    background-color: color-mix(in oklab, var(--bg) 80%, transparent);
-  }
-
   .palette {
     position: fixed;
     z-index: var(--z-dialog);
     display: grid;
+    // One row the panel can shrink into, so past the window's height the body scrolls rather than being clipped.
+    grid-template-rows: minmax(0, 1fr);
     max-height: calc(100vh - 27px);
     overflow: hidden;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
     background-color: var(--surface);
-    box-shadow: 0 16px 48px rgb(0 0 0 / 60%);
+    box-shadow: var(--shadow-panel);
     color: var(--fg-2);
   }
 
@@ -79,6 +72,8 @@
   // Past the window's height the body scrolls.
   .palette__body {
     display: grid;
+    // Each part keeps its own height (the results their 44vh at most), so the body scrolls rather than squeezing them.
+    grid-auto-rows: max-content;
     align-content: start;
     gap: var(--space-md);
     min-height: 0;
@@ -117,8 +112,26 @@
     color: var(--warn);
   }
 
-  // The fill fields' inputs are 28 tall here (the Arsenal's are 32).
+  // The selected result: the app's one selected-row style (--surface-hi, --fg, a 2px accent bar, radius 0 6 6 0), in
+  // place of the list's accent wash.
+  .palette .result-list__row[aria-selected="true"] {
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background-color: var(--surface-hi);
+    color: var(--fg);
+  }
+
+  // A fill field's name in mono, as the token reads in the command.
+  .palette .fill-bar__field > span:first-child {
+    @include mono;
+  }
+
+  .palette .fill-bar__by-name {
+    font-family: var(--font-ui);
+  }
+
+  // The fill fields' inputs are 28 tall here, 10 in at the sides, as the artboards draw them (the Arsenal's are 32).
   .palette .fill-bar__input {
     height: 28px;
+    padding-inline: 10px;
   }
 }

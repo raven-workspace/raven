@@ -480,6 +480,27 @@ test("TokenInput suggestions stay inside the palette", async ({ page }) => {
   }
 });
 
+test("⌘K's body scrolls when the panel would pass the window's height less 27 (design §6.3)", async ({ page }) => {
+  // The workspace shell, whose chrome bar field the panel drops from; it has no title bar Search button to wait for.
+  await page.clock.install({ time: AUDIT_NOW });
+  await page.setViewportSize({ width: 1100, height: 240 });
+  await page.goto(`${FS01}?workspace`);
+  await page.locator(".chrome-bar").getByRole("button", { name: "Search commands, cards, this engagement, the Manual" }).click();
+  await page.getByRole("combobox", { name: "Search" }).fill("several ports");
+  const panel = page.getByRole("dialog", { name: "Search" });
+  const body = panel.locator("[data-popup-bounds]");
+  await panel.getByRole("group", { name: /^Command: / }).waitFor();
+  const box = (await panel.boundingBox())!;
+  expect(box.height, "panel height").toBeLessThanOrEqual(240 - 27 + 1);
+  const { client, scroll } = await body.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight }));
+  expect(scroll, "body content taller than the body").toBeGreaterThan(client);
+  // The last fill field can be reached: the body scrolls to it, nothing clips it.
+  await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  const field = panel.locator(".fill-bar__input").last();
+  const f = (await field.boundingBox())!;
+  expect(f.y + f.height, "last fill field inside the panel").toBeLessThanOrEqual(box.y + box.height);
+});
+
 test("the credential list in ⌘K stays inside the dialog", async ({ page }) => {
   for (const width of [900, 1280]) {
     await open(page, FS01, width);
