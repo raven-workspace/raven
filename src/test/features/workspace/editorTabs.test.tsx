@@ -66,7 +66,7 @@ async function mount(path: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await screen.findByRole("button", { name: "Search hosts, notes and commands" });
+  await screen.findByRole("button", { name: "Search commands, cards, this engagement, the Manual" });
 }
 
 const go = (to: string) => act(() => void nav.to(to));
@@ -278,7 +278,7 @@ describe("drawers become tabs", () => {
   it("at home A, P and M open nothing: the Engagements view stays (owner, 2026-12-02; design §4.1)", async () => {
     const user = userEvent.setup();
     await mount("/");
-    await screen.findByRole("button", { name: "Search hosts, notes and commands" });
+    await screen.findByRole("button", { name: "Search commands, cards, this engagement, the Manual" });
     for (const key of ["a", "p", "m"]) await user.keyboard(key);
     expect(nav.path).toBe("/");
     expect(screen.queryByRole("main", { name: "Arsenal" })).toBeNull();

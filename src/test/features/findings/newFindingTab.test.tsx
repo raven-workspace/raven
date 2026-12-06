@@ -61,7 +61,7 @@ async function mount(path: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await screen.findByRole("button", { name: "Search hosts, notes and commands" });
+  await screen.findByRole("button", { name: "Search commands, cards, this engagement, the Manual" });
 }
 
 const tablist = () => screen.findByRole("tablist", { name: "Open editors" });

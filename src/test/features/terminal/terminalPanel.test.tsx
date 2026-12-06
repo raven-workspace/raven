@@ -160,7 +160,7 @@ async function mount(path: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await screen.findByRole("button", { name: "Search hosts, notes and commands" });
+  await screen.findByRole("button", { name: "Search commands, cards, this engagement, the Manual" });
 }
 
 const go = (to: string) => act(() => void nav.to(to));
@@ -563,7 +563,7 @@ describe("terminal panel (design spec §2.3)", () => {
     await waitFor(() => expect(m.logCreate).toHaveBeenCalledTimes(1));
     // The shell never sees it.
     expect(h.terms[0]!.typed).toEqual([]);
-    act(() => screen.getByRole("button", { name: "Search hosts, notes and commands" }).focus());
+    act(() => screen.getByRole("button", { name: "Search commands, cards, this engagement, the Manual" }).focus());
     await user.keyboard("{Meta>}{Shift>}s{/Shift}{/Meta}");
     await waitFor(() => expect(m.logCreate).toHaveBeenCalledTimes(2));
     act(() => useTerminalPanelStore.getState().hide());

@@ -24,7 +24,7 @@ import { usePayloadsStore } from "../../payloads/usePayloadsStore";
 import { useManualNotes } from "../../manual/useManualNotes";
 import { manualSearchPath } from "../../manual/searchPath";
 import { capGroups, searchPalette, withoutSecrets, type EngagementItem, type PaletteActionId, type PaletteResult } from "../search";
-import { usePaletteStore } from "../usePaletteStore";
+import { PALETTE_PLACEHOLDER, usePaletteStore } from "../usePaletteStore";
 import type { SuggestContext } from "../suggest";
 import { RavenError } from "../../../types/errors";
 import "./Palette.scss";
@@ -288,7 +288,7 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
           aria-expanded="true"
           aria-controls="palette-results"
           aria-activedescendant={current ? `palette-${current.type}-${current.id}` : undefined}
-          placeholder="Search commands, cards, this engagement, the Manual"
+          placeholder={PALETTE_PLACEHOLDER}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
