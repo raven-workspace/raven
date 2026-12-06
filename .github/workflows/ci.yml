@@ -1,38 +1,48 @@
-# Builds and tests Raven on every pull request: the five checks from CONTRIBUTING's "Before you
-# open a PR" (typecheck, lint, npm test, cargo test and a Tauri app build), plus the licence check.
-# Pushes to develop and manual runs also package the Linux .deb files. All jobs run at once.
+# Builds and tests Raven: typecheck, lint, the frontend build, npm test, cargo test, a Tauri app
+# build and the licence check. What runs depends on the event, to keep Actions minutes down
+# (RAV-339): the repo is private, and a macOS minute costs ten Linux minutes.
+#
+#                     frontend   Rust, Linux     Rust, macOS   licences   Linux .deb
+#   pull request      always     Rust paths*     -             Rust paths*  -
+#   push to develop   -          Rust paths*     -             -            -
+#   nightly           -          if develop changed in the last day        (all of it)
+#   manual run        everything, from any branch (Actions > CI > Run workflow)
+#
+#   * src-tauri/, package.json, package-lock.json, scripts/, third-party/, THIRD_PARTY_NOTICES
+#     and this file. The `changes` job decides, from the PR's files or the pushed range.
 #
 # - The frontend checks run once, on Linux amd64. Vitest runs in Node and jsdom, and nothing in
-#   src/ depends on the OS or the CPU, so other targets would repeat the same run. npm test is
-#   split into shards to keep the wait short.
-# - The Rust checks run on each platform Raven ships for (docs/specs/terminal.md §3): macOS arm64,
-#   Linux amd64 and Linux arm64. The Tauri build also runs the frontend build there, so a Vite,
-#   Sass or esbuild binary that fails on one platform still shows up. On a PR it is a debug build
-#   everywhere. On a push to develop or a manual run (Actions > CI > Run workflow, from any branch),
-#   Linux makes a release build instead, packaged and uploaded as the run's .deb artifacts
-#   (raven-deb-amd64, raven-deb-arm64). PRs skip it: the release link (LTO, one codegen unit) takes
-#   about 6 minutes on one core, and a tester installs from develop.
+#   src/ depends on the OS or the CPU. npm test is split into shards to keep the wait short; the
+#   first shard also runs lint and `npm run build` (tsc and vite build), so a PR that skips the
+#   Rust jobs still proves the bundle builds. A push to develop doesn't repeat them: the PR ran
+#   them against the same merge.
+# - The Rust checks run on each platform Raven ships for (docs/specs/terminal.md §3): Linux amd64
+#   and Linux arm64 on PRs and pushes, and macOS arm64 only nightly and on manual runs, since
+#   agents and the owner run cargo test on a Mac before pushing. On a PR, the Tauri build is a
+#   debug build. Nightly and manual runs make Linux release builds instead, packaged and uploaded
+#   as the run's .deb artifacts (raven-deb-amd64, raven-deb-arm64), kept 14 days.
 # - cargo test runs with the `terminal` feature, so each platform also installs Zig and builds
 #   libghostty-vt, cached per Ghostty commit. The app build and the .deb leave the feature off,
 #   as plain `tauri dev` does, until the terminal ships (RAV-90).
 # - cargo test includes the emulator check (src-tauri/tests/emulator_corpus.rs, RAV-72): each
 #   recording in src-tauri/tests/emulator-corpus/ is played through libghostty-vt and through a
 #   headless xterm.js in Node, and any row that differs fails the job.
-#
-# - The licence check runs once, on Linux amd64: `npm run notices -- --check` regenerates
-#   THIRD_PARTY_NOTICES for every shipped target and fails if a dependency's licence is missing or
-#   not on the allow-list (src-tauri/about.toml), or if the committed file is out of date. The app
-#   bundle on every platform ships that committed file (tauri.conf.json, bundle.resources).
+# - The licence check: `npm run notices -- --check` regenerates THIRD_PARTY_NOTICES for every
+#   shipped target and fails if a dependency's licence is missing or not on the allow-list
+#   (src-tauri/about.toml), or if the committed file is out of date. Only a lockfile or the
+#   notices inputs can change its answer, so it runs with the Rust jobs. The app bundle on every
+#   platform ships that committed file (tauri.conf.json, bundle.resources).
 #
 # A failing check fails its job, and so the PR. Within a job, later checks still run, so one red
-# run shows every failure at once.
+# run shows every failure at once. Branch protection requires only `cla` and `slop-stop`, so a
+# skipped job never blocks a merge.
 #
-# The Rust cache is saved only by runs on develop. A PR can restore its base branch's caches but
-# not another PR's, so the push run after each merge keeps every PR's first run warm, and PRs
-# don't fill the repo's 10 GB cache quota with copies of their own.
+# The Rust cache is saved only by runs on develop (push, nightly, manual). A PR can restore its
+# base branch's caches but not another PR's, so the push run after a Rust merge keeps the next
+# PR's first run warm, and PRs don't fill the repo's 10 GB cache quota with copies of their own.
 #
-# A new push to a PR cancels the PR's older run. Push and manual runs each get their own group and
-# always finish, so every merge to develop gets its .deb and saves its cache.
+# A new push to a PR cancels the PR's older run. Other runs each get their own group and always
+# finish, so every Rust merge to develop saves its cache.
 name: CI
 
 on:
@@ -40,6 +50,9 @@ on:
     branches: [develop, main]
   push:
     branches: [develop]
+  schedule:
+    # Nightly, on the default branch (develop). Does nothing if develop didn't change that day.
+    - cron: '0 8 * * *'
   workflow_dispatch:
 
 permissions:
@@ -50,32 +63,70 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  typecheck-and-lint:
-    name: Typecheck and lint
+  changes:
+    name: Changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.decide.outputs.rust }}
+      full: ${{ steps.decide.outputs.full }}
+      rust-matrix: ${{ steps.decide.outputs.rust-matrix }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Decide what to run
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        # rust: run the Linux Rust jobs and the licence check. full: also macOS and the .debs.
+        run: |
+          set -euo pipefail
+          rust_paths='^(src-tauri/|package\.json$|package-lock\.json$|scripts/|third-party/|THIRD_PARTY_NOTICES$|\.github/workflows/ci\.yml$)'
+          rust=false full=false
+          case "$EVENT" in
+            pull_request)
+              files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" -q '.[].filename')
+              grep -qE "$rust_paths" <<< "$files" && rust=true ;;
+            push)
+              if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+                rust=true
+              else
+                # The compare API lists at most 300 files: past that, assume Rust changed.
+                files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" -q '.files[].filename')
+                if [ "$(wc -l <<< "$files")" -ge 300 ] || grep -qE "$rust_paths" <<< "$files"; then
+                  rust=true
+                fi
+              fi ;;
+            schedule)
+              last=$(gh api "repos/$REPO/commits/$SHA" -q '.commit.committer.date')
+              echo "develop last changed $last"
+              if [ "$(date -d "$last" +%s)" -gt "$(date -d '25 hours ago' +%s)" ]; then
+                rust=true full=true
+              fi ;;
+            *) rust=true full=true ;;
+          esac
+          linux='{"name":"Linux amd64","runner":"ubuntu-24.04"},{"name":"Linux arm64","runner":"ubuntu-24.04-arm"}'
+          if [ "$full" = true ]; then
+            matrix="[{\"name\":\"macOS arm64\",\"runner\":\"macos-15\"},$linux]"
+          else
+            matrix="[$linux]"
+          fi
+          echo "rust=$rust full=$full"
+          {
+            echo "rust=$rust"
+            echo "full=$full"
+            echo "rust-matrix=$matrix"
+          } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install npm dependencies
-        id: npm-ci
-        run: npm ci
-
-      - name: Typecheck
-        if: ${{ !cancelled() && steps.npm-ci.outcome == 'success' }}
-        run: npm run typecheck
-
-      - name: Lint
-        if: ${{ !cancelled() && steps.npm-ci.outcome == 'success' }}
-        run: npm run lint
-
-  npm-test:
-    name: npm test (${{ matrix.shard }}/3)
+  frontend:
+    name: Frontend (${{ matrix.shard }}/3)
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -91,27 +142,36 @@ jobs:
           cache: npm
 
       - name: Install npm dependencies
+        id: npm-ci
         run: npm ci
 
       - name: npm test
+        if: ${{ !cancelled() && steps.npm-ci.outcome == 'success' }}
         # A longer timeout than the local 5s: the .tsx tests are slow, not stuck, on a busy runner.
         run: npm test -- --shard=${{ matrix.shard }}/3 --testTimeout=15000
 
+      # On one shard only, sharing its npm ci: these don't split.
+      - name: Typecheck and build
+        if: ${{ !cancelled() && steps.npm-ci.outcome == 'success' && matrix.shard == 1 }}
+        # tsc -b and vite build: the bundle the Tauri build embeds.
+        run: npm run build
+
+      - name: Lint
+        if: ${{ !cancelled() && steps.npm-ci.outcome == 'success' && matrix.shard == 1 }}
+        run: npm run lint
+
   rust:
     name: ${{ matrix.name }}
+    needs: changes
+    if: ${{ needs.changes.outputs.rust == 'true' }}
     runs-on: ${{ matrix.runner }}
-    # The Linux release build (LTO, one codegen unit) on develop is the long pole.
+    # The Linux release build (LTO, one codegen unit) on nightly and manual runs is the long pole.
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: macOS arm64
-            runner: macos-15
-          - name: Linux amd64
-            runner: ubuntu-24.04
-          - name: Linux arm64
-            runner: ubuntu-24.04-arm
+        # Linux amd64 and arm64, plus macOS arm64 on nightly and manual runs (the changes job).
+        include: ${{ fromJSON(needs.changes.outputs.rust-matrix) }}
     env:
       # File and line numbers in backtraces, without full debug info: faster links, smaller cache.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -323,14 +383,15 @@ jobs:
           ${{ !cancelled() && steps.npm-ci.outcome == 'success' &&
               (runner.os == 'macOS' || github.event_name == 'pull_request') }}
         # A debug build with the frontend embedded, as a release build would have it, reusing the
-        # dependencies cargo test just compiled. On Linux, only on PRs: the .deb step replaces it.
+        # dependencies cargo test just compiled. On Linux, only on PRs: the .deb step replaces it
+        # on nightly and manual runs, and a push to develop runs cargo test only, for the cache.
         run: npx tauri build --debug --no-bundle -- --locked
 
       - name: Build the .deb
         id: deb
         if: >-
           ${{ !cancelled() && steps.npm-ci.outcome == 'success' &&
-              runner.os == 'Linux' && github.event_name != 'pull_request' }}
+              runner.os == 'Linux' && needs.changes.outputs.full == 'true' }}
         # A release build, packaged as the .deb a tester installs: release so it opens the release
         # vault (raven/, not raven-dev/). tauri.linux.conf.json bundles only the .deb.
         run: npx tauri build -- --locked
@@ -342,6 +403,7 @@ jobs:
           name: raven-deb-${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
           path: src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
+          retention-days: 14
 
       - name: Show free disk space
         # The headroom left after the builds, to catch the next squeeze before it fails the job.
@@ -350,6 +412,9 @@ jobs:
 
   licences:
     name: Licences
+    needs: changes
+    # Not on a push: the PR ran it against the same lockfiles.
+    if: ${{ needs.changes.outputs.rust == 'true' && github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
