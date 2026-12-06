@@ -1,4 +1,4 @@
-import { ArrowsIn, ArrowsOut, Camera, Plus, Terminal, X } from "@phosphor-icons/react";
+import { ArrowsIn, ArrowsOut, Camera, CaretUp, Minus, Plus, Terminal, X } from "@phosphor-icons/react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useEffect,
@@ -7,7 +7,14 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
-import { activeSession, PANEL_HEIGHT, PANEL_HEIGHT_STEP, pinMismatch, sessionLabel } from "../../../engines/terminal/panel";
+import {
+  activeSession,
+  PANEL_HEADER_HEIGHT,
+  PANEL_HEIGHT,
+  PANEL_HEIGHT_STEP,
+  pinMismatch,
+  sessionLabel,
+} from "../../../engines/terminal/panel";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { Button, Collapse, IconButton, Toggle } from "../../../ui/index";
@@ -92,11 +99,18 @@ function usePanelKeys(
  * engagement's own setting; Clear terminal history on lock lives in Settings › Security (§6.2). Split pane shows another session beside the main pane (`SplitPane`); the pane that
  * last had focus is the store's `focused`, which ^` focuses and Screenshot and Send to terminal act on. Screenshot
  * (the Camera, or ⌘⇧S) saves that pane as a screenshot log entry on the Target host (`screenshotPane`).
+ *
+ * Minimize (design spec §2.3, Minimized) collapses the panel to its header, per engagement: the tabs and actions stay,
+ * the panes go (their sessions run on, as when hidden), and the editor takes the height. Restore, a click on any
+ * terminal tab, or dragging the top edge up brings it back to the height it had. Anything that focuses a pane restores
+ * it first, since a pane can't take keystrokes out of view.
  */
 export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const shown = useTerminalPanelStore((s) => s.shown);
   const height = useTerminalPanelStore((s) => s.height);
   const maximized = useTerminalPanelStore((s) => s.maximized);
+  // Maximized wins while it lasts; leaving full goes back to minimized.
+  const minimized = useTerminalPanelStore((s) => !s.maximized && s.minimized[engagementId] === true);
   const focusRequest = useTerminalPanelStore((s) => s.focusRequest);
   const splitWidth = useTerminalPanelStore((s) => s.splitWidth);
   const { sessions, selected, split, focused, loaded, error } = useEngagementSessions(engagementId);
@@ -148,33 +162,46 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
   }, [shown, empty, engagementId]);
 
   // Focus the focused pane when asked (showing the panel, ^` from the page, a new session, a split), once it is there.
+  // A request made while minimized restores the panel first; the pane mounts, and this runs again to focus it. Only a
+  // request made since the panel mounted, and not yet served, restores it.
   const focusedFor = useRef(0);
+  const restoredFor = useRef(focusRequest);
   useEffect(() => {
-    if (!shown || focusRequest === focusedFor.current || !selected) return;
+    if (!shown || focusRequest === focusedFor.current) return;
+    if (minimized) {
+      if (focusRequest === restoredFor.current) return;
+      restoredFor.current = focusRequest;
+      useTerminalPanelStore.getState().restore(engagementId);
+      return;
+    }
+    restoredFor.current = focusRequest;
+    if (!selected) return;
     focusedFor.current = focusRequest;
     if (!panelRef.current?.contains(document.activeElement) && document.activeElement instanceof HTMLElement) {
       returnTo.current = document.activeElement;
     }
     (focused === "split" && split ? splitViewRef : viewRef).current?.focus();
-  }, [shown, focusRequest, selected, split, focused]);
+  }, [shown, minimized, focusRequest, selected, split, focused, engagementId]);
 
   // Send to terminal (design spec §2.2): the text goes to the pane that shows its session, once that pane is there.
   // The store's `show` has already asked for that pane to be focused.
   const send = useTerminalPanelStore((s) => s.send);
   useEffect(() => {
-    if (!send || send.engagementId !== engagementId || !shown) return;
+    if (!send || send.engagementId !== engagementId || !shown || minimized) return;
     const pane = send.sessionId === selected ? viewRef : send.sessionId === split ? splitViewRef : null;
     // Its tab closed before it got here: the text has nowhere to go.
     if (!pane) return useTerminalPanelStore.getState().sent(send);
     if (!pane.current) return;
     pane.current.paste(send.text, { waitForShell: send.waitForShell });
     useTerminalPanelStore.getState().sent(send);
-  }, [send, engagementId, shown, selected, split]);
+  }, [send, engagementId, shown, minimized, selected, split]);
 
   const onFocus = (e: React.FocusEvent<HTMLElement>) => {
     const from = e.relatedTarget;
     if (from instanceof HTMLElement && !e.currentTarget.contains(from)) returnTo.current = from;
   };
+
+  const restore = () => useTerminalPanelStore.getState().restore(engagementId);
 
   // The selected tab is the active pane's session (the split pane's while it is active): selecting never swaps panes.
   const active = activeSession({ selected, split, focused });
@@ -190,6 +217,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
     const next = sessions[Math.max(0, Math.min(sessions.length - 1, to))];
     if (!next) return;
     useTerminalPanelStore.getState().select(engagementId, next.id);
+    restore();
     requestAnimationFrame(() => document.getElementById(terminalTabId(next.id))?.focus());
   };
 
@@ -209,20 +237,26 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
         id={TERMINAL_PANEL_ID}
         aria-label="Terminal"
         data-maximized={maximized ? "true" : "false"}
+        data-minimized={minimized ? "true" : "false"}
         className="terminal-panel"
         style={{ "--terminal-h": `${height}px` } as CSSProperties}
         onFocus={onFocus}
       >
         {!maximized && (
           // The top edge: drag it, or ↑ and ↓ while it has focus, to set the panel's height between 200 and 520.
+          // Minimized, it sits on the header: moved up, it restores the panel at the height it is moved to.
           <ResizeEdge
             edge="top"
             label="Resize terminal"
-            value={height}
-            min={PANEL_HEIGHT.min}
+            value={minimized ? PANEL_HEADER_HEIGHT : height}
+            min={minimized ? PANEL_HEADER_HEIGHT : PANEL_HEIGHT.min}
             max={PANEL_HEIGHT.max}
             step={PANEL_HEIGHT_STEP}
-            onResize={(to) => useTerminalPanelStore.getState().setHeight(to)}
+            onResize={(to) => {
+              if (minimized && to <= PANEL_HEADER_HEIGHT) return;
+              restore();
+              useTerminalPanelStore.getState().setHeight(to);
+            }}
             className="terminal-panel__edge"
           />
         )}
@@ -242,7 +276,10 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
                     aria-controls={s.id === split ? SPLIT_PANE_ID : MAIN_PANE_ID}
                     tabIndex={on ? 0 : -1}
                     title={label}
-                    onClick={() => on || useTerminalPanelStore.getState().select(engagementId, s.id)}
+                    onClick={() => {
+                      if (!on) useTerminalPanelStore.getState().select(engagementId, s.id);
+                      restore();
+                    }}
                     className="terminal-panel__label"
                   >
                     <Terminal size={16} aria-hidden />
@@ -277,12 +314,23 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
             >
               Capture to engagement
             </Toggle>
-            <IconButton icon={Camera} label="Screenshot pane" shortcut={SHORTCUTS.screenshotPane} disabled={!current} onClick={screenshot} />
+            <IconButton
+              icon={Camera}
+              label="Screenshot pane"
+              shortcut={SHORTCUTS.screenshotPane}
+              disabled={!current || minimized}
+              onClick={screenshot}
+            />
             <SplitMenu
               sessions={sessions}
               selected={selected}
               split={split}
               onPick={(id) => void useTerminalPanelStore.getState().split(engagementId, id, targetOf(engagementId))}
+            />
+            <IconButton
+              icon={minimized ? CaretUp : Minus}
+              label={minimized ? "Restore terminal" : "Minimize terminal"}
+              onClick={() => (minimized ? restore() : useTerminalPanelStore.getState().minimize(engagementId))}
             />
             <IconButton
               icon={maximized ? ArrowsIn : ArrowsOut}
@@ -293,43 +341,46 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
             <IconButton icon={X} label="Hide terminal" shortcut={SHORTCUTS.toggleTerminal} onClick={() => useTerminalPanelStore.getState().hide()} />
           </div>
         </div>
-        <div
-          ref={bodyRef}
-          data-split={splitSession ? "true" : "false"}
-          className="terminal-panel__body"
-          style={{ "--split-w": `${splitWidth}px` } as CSSProperties}
-        >
+        {/* Minimized, the panes go; their sessions run on, and reattach when the panel is restored. */}
+        {!minimized && (
           <div
-            id={MAIN_PANE_ID}
-            role="tabpanel"
-            aria-labelledby={current ? terminalTabId(current.id) : undefined}
-            aria-label={current ? undefined : "Terminal"}
-            className="terminal-panel__pane"
-            onFocus={() => useTerminalPanelStore.getState().setFocused(engagementId, "main")}
+            ref={bodyRef}
+            data-split={splitSession ? "true" : "false"}
+            className="terminal-panel__body"
+            style={{ "--split-w": `${splitWidth}px` } as CSSProperties}
           >
-            {current && <TerminalView key={current.id} ref={viewRef} sessionId={current.id} className="terminal-panel__view" />}
-            {mismatch && (
-              // The selected session's $RHOST isn't Target (RAV-138): Target has no session to select, or it changed
-              // while this one stayed (a command still running). Its pin never changes; the action opens one for Target.
-              <div className="terminal-panel__mismatch">
-                <p role="status" className="terminal-panel__mismatch-text">
-                  Pinned to {mismatch.pinned} · Target is {mismatch.target}
+            <div
+              id={MAIN_PANE_ID}
+              role="tabpanel"
+              aria-labelledby={current ? terminalTabId(current.id) : undefined}
+              aria-label={current ? undefined : "Terminal"}
+              className="terminal-panel__pane"
+              onFocus={() => useTerminalPanelStore.getState().setFocused(engagementId, "main")}
+            >
+              {current && <TerminalView key={current.id} ref={viewRef} sessionId={current.id} className="terminal-panel__view" />}
+              {mismatch && (
+                // The selected session's $RHOST isn't Target (RAV-138): Target has no session to select, or it changed
+                // while this one stayed (a command still running). Its pin never changes; the action opens one for Target.
+                <div className="terminal-panel__mismatch">
+                  <p role="status" className="terminal-panel__mismatch-text">
+                    Pinned to {mismatch.pinned} · Target is {mismatch.target}
+                  </p>
+                  <Button size="sm" onClick={() => void openTerminal(engagementId)}>
+                    New terminal for {mismatch.target}
+                  </Button>
+                </div>
+              )}
+              {error && (
+                <p role="alert" className="terminal-panel__error">
+                  {error}
                 </p>
-                <Button size="sm" onClick={() => void openTerminal(engagementId)}>
-                  New terminal for {mismatch.target}
-                </Button>
-              </div>
-            )}
-            {error && (
-              <p role="alert" className="terminal-panel__error">
-                {error}
-              </p>
+              )}
+            </div>
+            {splitSession && (
+              <SplitPane engagementId={engagementId} session={splitSession} width={splitWidth} room={bodyRef} viewRef={splitViewRef} />
             )}
           </div>
-          {splitSession && (
-            <SplitPane engagementId={engagementId} session={splitSession} width={splitWidth} room={bodyRef} viewRef={splitViewRef} />
-          )}
-        </div>
+        )}
       </section>
     </Collapse>
   );

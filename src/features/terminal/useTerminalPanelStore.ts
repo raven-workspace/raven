@@ -20,6 +20,8 @@ import { useTargetStore } from "../workspace/useTargetStore";
 export const PANEL_SHOWN_KEY = "raven.terminal.shown";
 export const PANEL_HEIGHT_KEY = "raven.terminal.height";
 export const SPLIT_WIDTH_KEY = "raven.terminal.splitWidth";
+/** The engagements whose panel is minimized, as a JSON list of ids. */
+export const PANEL_MINIMIZED_KEY = "raven.terminal.minimized";
 /** The panel's section: `hide` reads from it whether focus was inside. */
 export const TERMINAL_PANEL_ID = "terminal-panel";
 /** The split pane: `closeSplit` reads from it whether focus was inside. */
@@ -80,6 +82,17 @@ export interface SendRequest {
   waitForShell: boolean;
 }
 
+/** The engagements whose panel was minimized when the app last ran. Anything unreadable is none. */
+function storedMinimized(): Record<string, true> {
+  try {
+    const ids: unknown = JSON.parse(stored(PANEL_MINIMIZED_KEY) ?? "[]");
+    if (!Array.isArray(ids)) return {};
+    return Object.fromEntries(ids.filter((id): id is string => typeof id === "string").map((id) => [id, true as const]));
+  } catch {
+    return {};
+  }
+}
+
 const EMPTY: EngagementSessions = { sessions: [], selected: null, split: null, focused: "main", loaded: false, error: null };
 
 interface TerminalPanelState {
@@ -91,6 +104,12 @@ interface TerminalPanelState {
   splitWidth: number;
   /** Whether the panel fills the editor area, the editor's tabs and page hidden under it. */
   maximized: boolean;
+  /**
+   * The engagements whose panel is minimized to its header (design spec §2.3, Minimized): the tabs and actions stay, the
+   * panes go, and the editor takes the height. Kept per engagement and across runs. `height` is untouched, so Restore
+   * brings back the height the panel had. Maximized wins while it lasts; leaving it goes back to minimized.
+   */
+  minimized: Record<string, true>;
   /** Each engagement's sessions, by engagement id: only ids and the session's own labels, in memory. */
   byEngagement: Record<string, EngagementSessions>;
   /** Text waiting for its pane to paste it; the panel takes it and clears it. */
@@ -108,6 +127,10 @@ interface TerminalPanelState {
   /** Set the split pane's width; `room` is the panel's width, so the main pane keeps its 480. */
   setSplitWidth: (width: number, room?: number) => void;
   toggleMaximized: () => void;
+  /** Minimize the engagement's panel to its header; from maximized, it leaves full first. Its sessions run on. */
+  minimize: (engagementId: string) => void;
+  /** Bring the engagement's minimized panel back to the height it had. */
+  restore: (engagementId: string) => void;
   /** Ask the panel to focus its focused pane (the main pane, or the split pane if it last had focus). */
   requestFocus: () => void;
   /** Read the engagement's open sessions from Rust, once; later calls wait on the first. */
@@ -217,6 +240,7 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
     height: clampPanelHeight(Number(stored(PANEL_HEIGHT_KEY) ?? PANEL_HEIGHT.default)),
     splitWidth: clampSplitWidth(Number(stored(SPLIT_WIDTH_KEY) ?? SPLIT_WIDTH.default)),
     maximized: false,
+    minimized: storedMinimized(),
     byEngagement: {},
     send: null,
     focusRequest: 0,
@@ -244,6 +268,18 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
       set({ splitWidth: next });
     },
     toggleMaximized: () => set((s) => ({ maximized: !s.maximized })),
+    minimize: (engagementId) => {
+      const minimized: Record<string, true> = { ...get().minimized, [engagementId]: true };
+      store(PANEL_MINIMIZED_KEY, JSON.stringify(Object.keys(minimized)));
+      set({ minimized, maximized: false });
+    },
+    restore: (engagementId) => {
+      if (!get().minimized[engagementId]) return;
+      const minimized = { ...get().minimized };
+      delete minimized[engagementId];
+      store(PANEL_MINIMIZED_KEY, JSON.stringify(Object.keys(minimized)));
+      set({ minimized });
+    },
     requestFocus: () => set((s) => ({ focusRequest: s.focusRequest + 1 })),
 
     load: (engagementId) => {

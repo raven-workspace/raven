@@ -1,6 +1,9 @@
 /** The terminal panel's height (design spec §2.3): 360 by default, dragged between 200 and 520. */
 export const PANEL_HEIGHT = { default: 360, min: 200, max: 520 } as const;
 
+/** The panel's header, all a minimized panel keeps (design spec §2.3, Minimized). */
+export const PANEL_HEADER_HEIGHT = 36;
+
 /** How far one arrow key moves the panel's top edge. */
 export const PANEL_HEIGHT_STEP = 16;
 

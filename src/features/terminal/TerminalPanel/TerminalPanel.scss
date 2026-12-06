@@ -2,7 +2,7 @@
 
 // The terminal panel (design spec §2.3): a 36px header of terminal tabs and actions over the main pane, under a top
 // hairline. Its height is the owner's (--terminal-h, set on the section), 360 by default; maximized, it fills the
-// editor area instead.
+// editor area instead, and minimized it is just the header.
 @layer features {
   // Collapse's wrapper: the slot's one row, so a maximized panel can fill it.
   .terminal-panel__collapse {
@@ -24,6 +24,12 @@
 
     &[data-maximized="true"] {
       height: 100%;
+    }
+
+    // Minimized (§2.3): the header alone, and the editor takes the rest.
+    &[data-minimized="true"] {
+      grid-template-rows: 36px;
+      height: auto;
     }
   }
 
@@ -51,6 +57,11 @@
     min-width: 0;
     padding-right: var(--space-sm);
     border-bottom: 1px solid var(--line);
+
+    // Minimized, the panel's top edge is its only line: the header drops its hairline.
+    .terminal-panel[data-minimized="true"] > & {
+      border-bottom: 0;
+    }
   }
 
   // The tabs, then New terminal. Past the panel's width the row scrolls sideways rather than squeezing labels.
@@ -141,6 +152,11 @@
     left: var(--space-sm);
     height: 2px;
     background-color: var(--accent);
+
+    // With no hairline under it, the underline sits on the panel's bottom edge.
+    .terminal-panel[data-minimized="true"] & {
+      bottom: 0;
+    }
   }
 
   .terminal-panel__actions {
