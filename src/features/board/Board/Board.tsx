@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useParams } from "react-router";
 import { BOARD_COLUMNS, type BoardColumn, type Host } from "../../../types/host";
 import { Button, EmptyState, labelClass, queryState } from "../../../ui/index";
@@ -9,20 +9,13 @@ import { useHostMutations, useHosts } from "../../hosts/queries";
 import { BoardCard } from "../BoardCard/BoardCard";
 import "./Board.scss";
 import { useEngagement } from "../../engagements/queries";
-
-/**
- * A break point for the one lane title word longer than a narrow lane ("Vulnerabil-ity"); the section's aria-label
- * keeps the real name. "Post-exploitation" breaks at its own hyphen. Hyphenation is manual: WebKit's automatic
- * hyphens split titles that fit on two lines ("Gath-ering", "Escala-tion").
- */
-function softHyphenate(label: string): string {
-  return label.replace("Vulnerability", "Vulnerabil\u00ADity");
-}
+import { useFindings } from "../../findings/queries";
 
 export function Board() {
   const { id = "" } = useParams();
   const hosts = useHosts(id);
   const msfHostId = useEngagement(id).data?.msfHostId ?? null;
+  const findings = useFindings(id).data;
   const { move } = useHostMutations(id);
   const [over, setOver] = useState<BoardColumn | null>(null);
   const [adding, setAdding] = useState(false);
@@ -30,7 +23,15 @@ export function Board() {
   const refocus = useRef<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
-  // A moved card remounts in its new column; give it focus back.
+  // Findings per host, for the count in each card's foot.
+  const findingCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const f of findings ?? []) for (const h of f.hostIds) counts.set(h, (counts.get(h) ?? 0) + 1);
+    return counts;
+  }, [findings]);
+
+  // A moved card remounts in its new column; give it focus back, and scroll its lane into view when the lanes are
+  // wider than the editor (design §2.6).
   useEffect(() => {
     const hostId = refocus.current;
     if (!hostId) return;
@@ -38,7 +39,9 @@ export function Board() {
       `[data-host-id="${hostId}"]`,
     );
     if (el) {
-      el.focus();
+      el.focus({ preventScroll: true });
+      el.closest("section")?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+      el.scrollIntoView?.({ inline: "nearest", block: "nearest" });
       refocus.current = null;
     }
   }, [hosts.data]);
@@ -91,20 +94,21 @@ export function Board() {
   return (
     <div
       className="board"
-      style={{ gridTemplateRows: moveError ? "auto minmax(0, 1fr)" : "minmax(0, 1fr)" }}
+      style={{ gridTemplateRows: moveError ? "auto 1fr" : "1fr" }}
     >
       {moveError && (
         <p role="alert" className="board__error">
           {moveError}
         </p>
       )}
-      {/* Lanes share two rows (DESIGN.md Layout rule 5): every header sits in row 1, so a title that wraps makes
-          the whole header row taller and every lane's first card still starts on the same line. */}
+      {/* Lanes share two rows (DESIGN.md Layout rule 5), so every lane's first card starts on the same line. A lane never
+          squeezes below 232px, which fits "Vulnerability detection" and its count on one line: narrower than six of
+          those, the editor scrolls sideways (design §2.6). */}
       <div
         ref={root}
         className="board__lanes"
         style={{
-          gridTemplateColumns: `repeat(${BOARD_COLUMNS.length}, minmax(0, 1fr))`,
+          gridTemplateColumns: `repeat(${BOARD_COLUMNS.length}, minmax(232px, 1fr))`,
           gridTemplateRows: "auto 1fr",
         }}
       >
@@ -129,17 +133,15 @@ export function Board() {
               // A filled surface, not an outline; the drop target (data-over) gets the edge.
               className="board__lane"
             >
-              {/* Narrow lanes (under 144px inside, i.e. below about 1200px wide) put the count under the title, so
-                  "Vulnerability" never collides with it; wider lanes keep it beside. The shared row absorbs both. */}
               <header className="board__lane-header">
                 <div className="board__lane-heading">
-                  <span lang="en" className={cx(labelClass, "board__lane-title")}>{softHyphenate(COLUMN_LABELS[col])}</span>
+                  <span lang="en" className={cx(labelClass, "board__lane-title")}>{COLUMN_LABELS[col]}</span>
                   <span className={cx("board__count", !cards.length && "board__count--empty")}>{cards.length}</span>
                 </div>
               </header>
               <div data-lane-body className="board__lane-body">
                 {cards.map((h) => (
-                  <BoardCard key={h.id} host={h} onShift={shift} msf={h.id === msfHostId} />
+                  <BoardCard key={h.id} host={h} onShift={shift} msf={h.id === msfHostId} findings={findingCounts.get(h.id)} />
                 ))}
               </div>
             </section>

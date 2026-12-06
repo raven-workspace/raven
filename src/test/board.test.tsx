@@ -107,6 +107,7 @@ beforeEach(() => {
   m.engagementGet.mockResolvedValue(E1);
   m.hostsList.mockImplementation(async () => hosts);
   m.engagementsProgress.mockResolvedValue({});
+  m.findingsList.mockResolvedValue([]);
   m.hostMove.mockImplementation(async (id, col) => {
     hosts = hosts.map((h) => (h.id === id ? { ...h, boardColumn: col } : h));
     return hosts.find((h) => h.id === id)!;
@@ -232,7 +233,8 @@ describe("board", () => {
     mount();
     await ready();
     const grid = column("Reporting").parentElement!;
-    expect(grid.style.gridTemplateColumns).toBe("repeat(6, minmax(0, 1fr))");
+    // A lane never squeezes below 232px; narrower than six of those, the editor scrolls sideways (design §2.6).
+    expect(grid.style.gridTemplateColumns).toBe("repeat(6, minmax(232px, 1fr))");
     expect(grid.querySelectorAll(":scope > section")).toHaveLength(6);
   });
 
@@ -251,6 +253,66 @@ describe("board", () => {
     }
     // An empty lane still has its body in the second row.
     expect(column("Post-exploitation").querySelector("[data-lane-body]")).not.toBeNull();
+  });
+
+  it("every card has a head, an IP and a foot; the chip sits in the head, the OS row always shows", async () => {
+    mount();
+    await ready();
+    const dc01 = within(column("Vulnerability detection")).getByRole("link", { name: /dc01/ });
+    const [head, ip, foot] = [...dc01.children];
+    expect(head).toHaveClass("board-card__head");
+    expect(within(head as HTMLElement).getByText("user")).toHaveClass("chip--sm");
+    expect(ip).toHaveClass("board-card__ip");
+    expect(foot).toHaveClass("board-card__foot");
+    expect(within(foot as HTMLElement).getByText("Windows")).toBeInTheDocument();
+    // No OS set: the foot still shows, with "OS unknown".
+    const mystery = within(column("Information gathering")).getByRole("link", { name: /mystery/ });
+    expect(within(mystery).getByText("OS unknown")).toBeInTheDocument();
+    expect(mystery.querySelector(".board-card__foot")).not.toBeNull();
+  });
+
+  it("the full name is the card name's title, never shortened to its first label", async () => {
+    const long = "sql-reporting-prod-replica-02.corp.northwind-traders.local";
+    hosts = [...hosts, host({ id: "h4", name: long, ip: "10.10.11.75" })];
+    mount();
+    await ready();
+    const name = within(column("Information gathering")).getByText(long);
+    expect(name).toHaveAttribute("title", long);
+    expect(name).toHaveClass("board-card__name");
+  });
+
+  it("a host with findings shows the count in its foot", async () => {
+    const finding = (id: string, hostIds: string[]) =>
+      ({ id, engagementId: "e1", title: id, hostIds }) as unknown as Awaited<ReturnType<typeof api.findingsList>>[number];
+    m.findingsList.mockResolvedValue([finding("f1", ["h1", "h2"]), finding("f2", ["h1"])]);
+    mount();
+    await ready();
+    const dc01 = within(column("Vulnerability detection")).getByRole("link", { name: /dc01/ });
+    expect(await within(dc01).findByTitle("2 findings")).toHaveTextContent("2");
+    expect(within(dc01).getByText("2 findings")).toHaveClass("board-card__vh");
+    const web07 = within(column("Reporting")).getByRole("link", { name: /web07/ });
+    expect(within(web07).getByTitle("1 finding")).toBeInTheDocument();
+    const mystery = within(column("Information gathering")).getByRole("link", { name: /mystery/ });
+    expect(mystery.querySelector(".board-card__findings")).toBeNull();
+  });
+
+  it("moving a card with ] scrolls its new lane into view", async () => {
+    const user = userEvent.setup();
+    const scrolled: Element[] = [];
+    const proto = HTMLElement.prototype as { scrollIntoView?: (arg?: ScrollIntoViewOptions) => void };
+    const before = proto.scrollIntoView;
+    proto.scrollIntoView = function (this: Element, arg?: ScrollIntoViewOptions) {
+      if (arg?.inline === "nearest") scrolled.push(this);
+    };
+    try {
+      mount();
+      await ready();
+      within(column("Vulnerability detection")).getByRole("link", { name: /dc01/ }).focus();
+      await user.keyboard("]");
+      await vi.waitFor(() => expect(scrolled).toContain(column("Initial foothold")));
+    } finally {
+      proto.scrollIntoView = before;
+    }
   });
 
   it("empty board offers add host", async () => {
