@@ -19,6 +19,7 @@ import { Sidebar } from "../Sidebar/Sidebar";
 import { StatusStrip } from "../StatusStrip/StatusStrip";
 import { SECTIONS, SectionView, sectionPath, type SectionId } from "../sections/sections";
 import { engagementKey, engagementsKey } from "../queries";
+import { ReportCellsStrip } from "../../workspace/ReportCellsStrip/ReportCellsStrip";
 import "./EngagementShell.scss";
 
 /**
@@ -35,10 +36,10 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
   const openLogEntry = useLogEntryStore((s) => s.openLogEntry);
   // Arsenal, Manual and Payloads as editor tabs (workspace shell): full pages with their own landmark and layout.
   const reference = [useMatch("/e/:id/arsenal"), useMatch("/e/:id/payloads"), useMatch("/e/:id/manual/*")].some((m) => m !== null);
-  // Pages whose panes scroll on their own and run flush to the terminal (design §5.1, and the log's entries, §2.7):
-  // padding 24 24 0.
+  // Pages whose panes scroll on their own and run flush to the terminal (design §5.1, the log's entries, §2.7, and the
+  // host page's facts and work tab, §2.2): padding 24 24 0.
   const flush =
-    [useMatch("/e/:id/f/:findingId"), useMatch("/e/:id/new-finding/*"), useMatch("/e/:id/log/:hostId")].some((m) => m !== null) ||
+    [useMatch("/e/:id/f/:findingId"), useMatch("/e/:id/new-finding/*"), useMatch("/e/:id/log/:hostId"), useMatch("/e/:id/h/:hostId")].some((m) => m !== null) ||
     section === "findings" ||
     section === "log";
   const query = useQuery({
@@ -93,11 +94,13 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
   }
   if (!query.data) return <div className="engagement-shell__state">{queryState([query], "this engagement")}</div>;
   const e = query.data;
-  // The Report section has its own strip (file name, due in, gaps) in this one's place: never two strips stacked.
-  const strip = section !== "report";
+  // On the Report the report's cells (file name, due in, gaps) stand in this strip's place: never two strips stacked.
+  const report = section === "report";
+  const strip = !report;
   // The network map runs flush to the frame and the terminal (design §5.2): no page padding.
   const padded = strip && section !== "network";
-  const bars = (hostId ? 0 : 1) + (strip ? 1 : 0);
+  // The header (not on a host page) and a strip.
+  const bars = hostId ? 1 : 2;
   const panels = (
     <>
       <LogEntrySheet engagement={e} />
@@ -121,8 +124,8 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
       {/* On a host page the host is the subject: no engagement header; the strip carries the engagement's name. */}
       <div className={cx("engagement-shell__column", bars === 2 && "engagement-shell__column--two-bars")}>
         {!hostId && <EngagementHeader engagement={e} />}
-        {strip && <StatusStrip engagement={e} named={!!hostId} />}
-        {/* The Report lays out its own panes and strip edge to edge. */}
+        {report ? <ReportCellsStrip engagementId={e.id} /> : <StatusStrip engagement={e} named={!!hostId} />}
+        {/* The Report lays out its own panes edge to edge. */}
         <main className={cx("engagement-shell__main", padded && "engagement-shell__main--padded", board && "engagement-shell__main--board")}>
           <Outlet />
         </main>

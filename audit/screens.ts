@@ -95,7 +95,7 @@ export const openReportItem = (label: string) => async (page: Page) => {
     await page.getByRole("tablist", { name: "Front matter parts" }).getByRole("tab", { name: "Details", exact: true }).click();
   } else await reportTab(page, label).click();
 };
-/** The open tab's checks: the report checklist at the top of the evidence column, reached by the status strip's To do (which
+/** The open tab's checks: the report checklist at the top of the evidence column, reached by the status bar's To do (which
  *  opens the column first under 1200px). */
 export const reportChecks = async (page: Page) => {
   await page.getByRole("group", { name: "Report status" }).getByRole("button", { name: /^To do \d+$/ }).click();
@@ -746,6 +746,16 @@ export const WORKSPACE_SCREENS: Screen[] = [
     },
   },
   { id: "workspace-board", path: workspace(E), ready: "section[aria-label='Information gathering']", widths: [1100, 1440], setup: chromeReady },
+  // The Report in front (artboard Report): the status bar's cells are the report's (design §1.5, §5.7), one status row.
+  {
+    id: "workspace-report", path: workspace(REPORT), ready: ".status-bar >> role=group[name='Report status'] >> role=button[name^='To do']",
+    widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await openReportItem("garnet")(page);
+      await page.locator(GARNET_HEADING).waitFor();
+    },
+  },
   // A full lane with a long host name (design §2.6): the name ends in an ellipsis on one line, every card the same height.
   {
     id: "workspace-board-sweep", path: workspace(`/e/${AUDIT_IDS.boardEngagement}`), ready: "section[aria-label='Information gathering']",
@@ -780,8 +790,6 @@ export const WORKSPACE_SCREENS: Screen[] = [
     id: "workspace-host-windows", path: workspace(`/e/${AUDIT_IDS.findingsListEngagement}/h/${AUDIT_IDS.windowsHost}`),
     ready: "role=region[name='Who am I']", widths: [1100, 1440], setup: chromeReady,
   },
-  // The work tab row with the Log tab's own control (Order) beside Stuck?, at the 1100 work column's width.
-  { id: "workspace-host-log", path: workspace(H), ready: "role=tab[name='Log'][selected]", widths: [1100, 1440], setup: async (page) => { await chromeReady(page); await tab("Log")(page); } },
   // The engagement's log and a host's own log tab (design §2.7, artboards Log and Log-host): Host, Kind, Ran on on the
   // first; the host's tab has no Host filter, leaves the host's name off its rows and selects its Log row in the Explorer.
   { id: "workspace-log", path: workspace(`${E}/s/log`), ready: "role=tab[name='Log'][selected]", widths: [1100, 1440], setup: chromeReady },
@@ -798,9 +806,14 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.getByRole("region", { name: "Entries" }).getByRole("button", { name: /SMB share listing on dc01/ }).click();
     },
   },
+  // The work tabs (design §2.2): Full checklist, every stage, and Stuck?, the stuck view's content in the column.
   {
-    id: "workspace-host-full-checklist", path: workspace(H), ready: "role=button[name='Full checklist'][expanded]", widths: [1100, 1440],
-    setup: async (page) => { await chromeReady(page); await page.getByRole("button", { name: "Full checklist" }).click(); },
+    id: "workspace-host-full-checklist", path: workspace(H), ready: "role=tab[name='Full checklist'][selected]", widths: [1100, 1440],
+    setup: async (page) => { await chromeReady(page); await tab("Full checklist")(page); },
+  },
+  {
+    id: "workspace-host-stuck", path: workspace(H), ready: "role=tabpanel[name='Stuck?'] >> text=After a foothold", widths: [1100, 1440],
+    setup: async (page) => { await chromeReady(page); await tab("Stuck?")(page); },
   },
   {
     // The Explorer's tree with the host in view open on its Log, Notes and Findings, as on the Host View (design §1.4).

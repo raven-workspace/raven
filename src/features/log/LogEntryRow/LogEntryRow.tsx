@@ -43,26 +43,27 @@ interface LogEntryRowProps {
   /** In pick mode, the entry's place in the steps (1-based), once it is one. */
   stepNumber?: number;
   /**
-   * Arrived at from a screenshot notice's Edit (design spec §2.3): the row scrolls into view, open, with its edit open
-   * and focus in Caption.
+   * Arrived at from elsewhere, the row scrolls into view, open. From a screenshot notice's Edit (design spec §2.3,
+   * `edit`) its edit opens too, with focus in Caption; from the host page (`open`, design §2.2) it only opens.
    */
-  editOnArrival?: boolean;
-  /** Called once the row has taken `editOnArrival`, so its owner can drop it: a later remount opens no edit. */
+  arrival?: "edit" | "open";
+  /** Called once the row has taken `arrival`, so its owner can drop it: a later remount opens nothing. */
   onArrived?: () => void;
 }
 
-export function LogEntryRow({ entry, hosts, defaultOpen = false, currentHostId, onPick, stepNumber, editOnArrival = false, onArrived }: LogEntryRowProps) {
-  const [open, setOpen] = useState(defaultOpen || editOnArrival);
+export function LogEntryRow({ entry, hosts, defaultOpen = false, currentHostId, onPick, stepNumber, arrival, onArrived }: LogEntryRowProps) {
+  const editOnArrival = arrival === "edit";
+  const [open, setOpen] = useState(defaultOpen || arrival !== undefined);
   const [editing, setEditing] = useState(editOnArrival);
   // Only the edit it arrived with starts in Caption; the Edit button's start in Title.
   const [captionFirst, setCaptionFirst] = useState(editOnArrival);
   const rowRef = useRef<HTMLLIElement>(null);
-  // The arrival is taken once: the owner drops it, so `editOnArrival` only ever goes from true to false.
+  // The arrival is taken once: the owner drops it, so `arrival` only ever goes from set to unset.
   useEffect(() => {
-    if (!editOnArrival) return;
+    if (!arrival) return;
     rowRef.current?.scrollIntoView?.({ block: "nearest" });
     onArrived?.();
-  }, [editOnArrival, onArrived]);
+  }, [arrival, onArrived]);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string>();
   const { remove } = useLogMutations(entry.engagementId);

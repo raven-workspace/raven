@@ -1,0 +1,26 @@
+@use "@/styles/abstracts" as *;
+
+// The report's cells in the engagement shell's strip row (the sidebar layout): the engagement strip's height, rule
+// and type. Cells marked data-drop hide one step at a time when it runs out of room (useFitStrip).
+@layer features {
+  .report-cells-strip {
+    height: 2.25rem;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-bottom: 1px solid var(--line);
+    padding-inline: var(--space-xl);
+    @include type(meta);
+    color: var(--muted-2);
+  }
+
+  .report-cells-strip__cells {
+    display: grid;
+    height: 100%;
+    grid-auto-columns: max-content;
+    grid-auto-flow: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--space-xl);
+    white-space: nowrap;
+  }
+}

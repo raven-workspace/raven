@@ -18,21 +18,33 @@ import { byOrder, useLogOrder } from "../../log/useLogOrder";
 import { useArsenalStore } from "../../arsenal/useArsenalStore";
 import { usePayloadsStore } from "../../payloads/usePayloadsStore";
 import { useNotesStore } from "../../notes/useNotesStore";
-import { StuckView } from "../../stuck/StuckView/StuckView";
+import { StuckContent, StuckView } from "../../stuck/StuckView/StuckView";
+import { openInLog as openInHostLog } from "../../log/editInLog";
 import { FactsColumn } from "../facts/FactsColumn/FactsColumn";
 import { HostHeader } from "../HostHeader/HostHeader";
-import { FullChecklistButton, FullChecklistToggle } from "../NextTab/NextTab";
+import { FullChecklistToggle } from "../NextTab/NextTab";
 import { HostChecklist } from "../../checklist/HostChecklist/HostChecklist";
 import { useHosts } from "../queries";
 import { anyDrawerOpen } from "../../drawers";
 import "./HostView.scss";
 
-const TABS = [
-  { id: "next", label: "Next", code: "Digit1" },
-  { id: "log", label: "Log", code: "Digit2" },
-  { id: "findings", label: "Findings", code: "Digit3" },
+/** The engagement shell's work tabs. */
+const SHELL_TABS = [
+  { id: "next", label: "Next", code: "Digit1", key: "⌥1" },
+  { id: "log", label: "Log", code: "Digit2", key: "⌥2" },
+  { id: "findings", label: "Findings", code: "Digit3", key: "⌥3" },
 ] as const;
-type TabId = (typeof TABS)[number]["id"];
+/**
+ * The workspace shell's work tabs (design §2.2), all about what to do next on this host: Log and Findings have their own
+ * places there (the host's "Log: forge" tab, the Explorer's Findings folder). Stuck? also opens with H, the key its
+ * tooltip names, as the artboard draws it.
+ */
+const WORK_TABS = [
+  { id: "next", label: "Next", code: "Digit1", key: "⌥1" },
+  { id: "full", label: "Full checklist", code: "Digit2", key: "⌥2" },
+  { id: "stuck", label: "Stuck?", code: "Digit3", key: "H" },
+] as const;
+type TabId = (typeof SHELL_TABS)[number]["id"] | (typeof WORK_TABS)[number]["id"];
 
 const HINTS: Hint[] = [
   { keys: "J", label: "next step", priority: 1 },
@@ -79,12 +91,18 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
   const navigate = useNavigate();
   // A Stuck check line arrives with the goal to open; the state is cleared below so back/forward does not repeat it.
   const arrivedGoal = (location.state as { goalId?: string } | null)?.goalId;
-  const [tab, setTab] = useState<TabId>("next");
+  const tabs = workspace ? WORK_TABS : SHELL_TABS;
+  // A goal asked for (a Stuck check line) opens in the full checklist: the workspace shell's Full checklist tab.
+  const [tab, setTab] = useState<TabId>(workspace && arrivedGoal !== undefined ? "full" : "next");
   const [order, setOrder] = useLogOrder("oldest", true);
   const [openEntry, setOpenEntry] = useState<string>();
   const [focusGoal, setFocusGoal] = useState<{ id: string; n: number } | undefined>(arrivedGoal ? { id: arrivedGoal, n: 1 } : undefined);
-  // A goal asked for (a Stuck check line) opens in the full checklist.
-  const [fullChecklist, setFullChecklist] = useState(arrivedGoal !== undefined);
+  // The engagement shell's Full checklist toggle on its Next tab. In the workspace shell the full checklist is a tab.
+  const [fullToggle, setFullToggle] = useState(!workspace && arrivedGoal !== undefined);
+  const fullChecklist = workspace ? tab === "full" : fullToggle;
+  const setFullChecklist = (full: boolean) => (workspace ? setTab(full ? "full" : "next") : setFullToggle(full));
+  /** The checklist is on screen: the Next tab, or the workspace shell's Full checklist. */
+  const checklistTab = tab === "next" || tab === "full";
   useEffect(() => {
     if (arrivedGoal) void navigate(location.pathname, { replace: true, state: null });
   }, [arrivedGoal, location.pathname, navigate]);
@@ -103,7 +121,17 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
   useEffect(() => useNotesStore.subscribe((s) => { if (s.open) setStuckOpen(false); }), []);
   useEffect(() => useArsenalStore.subscribe((s) => { if (s.open) setStuckOpen(false); }), []);
   useEffect(() => usePayloadsStore.subscribe((s) => { if (s.open) setStuckOpen(false); }), []);
+  const selectTab = (id: TabId) => {
+    setTab(id);
+    setFocusGoal(undefined);
+  };
   const toggleStuck = () => {
+    // The workspace shell's Stuck? is a work tab: H selects it, and closes the split (the finding draft stays).
+    if (workspace) {
+      setSplit(null);
+      selectTab("stuck");
+      return;
+    }
     // The stuck view replaces the split; the finding draft stays.
     if (split) {
       setSplit(null);
@@ -140,14 +168,14 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
   // ⌥1–3 pick the tabs. Matched by physical key: on a Mac, ⌥1 types "¡".
   useKeydown((e) => {
     if (split || !e.altKey || e.metaKey || e.ctrlKey || e.defaultPrevented || isTypingTarget(e.target) || isDialogOpen()) return;
-    const t = TABS.find((x) => x.code === e.code);
+    const t = tabs.find((x) => x.code === e.code);
     if (!t) return;
     e.preventDefault();
     setTab(t.id);
     setFocusGoal(undefined);
   });
   // J: a jump asked for (`n` counts the presses); it runs after the render that shows the Next tab, and widens to the
-  // full checklist when the current stage has nothing open.
+  // full checklist (in the workspace shell, its tab) when the current stage has nothing open.
   const [jump, setJump] = useState(0);
   const widened = useRef(false);
   const [jumpNote, setJumpNote] = useState<string>();
@@ -166,7 +194,7 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
     setJump((n) => n + 1);
   });
   useEffect(() => {
-    if (jump === 0 || tab !== "next") return;
+    if (jump === 0 || !checklistTab) return;
     // State changes go through a microtask: this effect reacts to the render, it does not feed another one back.
     if (!document.querySelector("[data-checklist-ready]")) {
       queueMicrotask(() => {
@@ -177,17 +205,20 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
       queueMicrotask(() => setJump(0));
     } else if (!fullChecklist) {
       widened.current = true;
-      queueMicrotask(() => setFullChecklist(true));
+      queueMicrotask(() => (workspace ? setTab("full") : setFullToggle(true)));
     } else {
       const restore = widened.current;
       widened.current = false;
       queueMicrotask(() => {
         setJump(0);
-        if (restore) setFullChecklist(false);
+        if (restore) {
+          if (workspace) setTab("next");
+          else setFullToggle(false);
+        }
         setJumpNote("Every step is done");
       });
     }
-  }, [jump, tab, fullChecklist]);
+  }, [jump, checklistTab, fullChecklist, workspace]);
   useEffect(() => {
     if (!jumpNote) return;
     const t = setTimeout(() => setJumpNote(undefined), 4000);
@@ -195,11 +226,13 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
   }, [jumpNote]);
   const [rootRef, width] = useWidth();
   const stacked = !workspace && width !== undefined && width < TWO_COLUMNS_PX;
-  const selectTab = (id: TabId) => {
-    setTab(id);
-    setFocusGoal(undefined);
-  };
+  // An entry the facts or the checklist link to: on the Log tab, or in the workspace shell the host's own log tab.
   const openInLog = (id: string) => {
+    if (workspace) {
+      const to = openInHostLog(engagementId, hostId, id);
+      void navigate(to.to, { state: to.state });
+      return;
+    }
     setOpenEntry(id);
     setTab("log");
   };
@@ -235,6 +268,8 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
       ) : (
         <div className="host-view__body">
           <div className={cx("host-view__facts", SCROLL_PANE)}>{facts}</div>
+          {/* The workspace shell's divider, the body's full height: the work tabs and the facts' labels read as two. */}
+          {workspace && <div aria-hidden className="host-view__divider" />}
           <Tabs
             value={tab}
             onValueChange={(v) => selectTab(v as TabId)}
@@ -242,40 +277,34 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
           >
             <div className="host-view__tab-bar">
               <TabsList aria-label="Host work">
-                {TABS.map((t, i) => (
-                  <Tooltip key={t.id} content={<span>{t.label}<span className="tooltip__key">⌥{i + 1}</span></span>}>
+                {tabs.map((t) => (
+                  <Tooltip key={t.id} content={<span>{t.label}<span className="tooltip__key">{t.key}</span></span>}>
                     <TabsTrigger value={t.id} onClick={() => selectTab(t.id)}>
                       {t.label}
                     </TabsTrigger>
                   </Tooltip>
                 ))}
               </TabsList>
-              {/* The tab's own control, then Stuck?: the work column's way out when the next steps run dry. */}
-              <div className="host-view__tab-controls">
-                {tab === "log" && <OrderButton order={order} onChange={setOrder} />}
-                {tab === "next" && (
-                  <div className="host-view__next-controls">
-                    {jumpNote && <span role="status" className="host-view__note">{jumpNote}</span>}
-                    {workspace ? (
-                      <FullChecklistButton full={fullChecklist} onChange={setFullChecklist} />
-                    ) : (
+              {workspace ? (
+                // No controls at the right (design §2.2): only J's note, while it shows.
+                jumpNote && <span role="status" className="host-view__note">{jumpNote}</span>
+              ) : (
+                // The tab's own control, then Stuck?: the work column's way out when the next steps run dry.
+                <div className="host-view__tab-controls">
+                  {tab === "log" && <OrderButton order={order} onChange={setOrder} />}
+                  {tab === "next" && (
+                    <div className="host-view__next-controls">
+                      {jumpNote && <span role="status" className="host-view__note">{jumpNote}</span>}
                       <FullChecklistToggle full={fullChecklist} onChange={setFullChecklist} />
-                    )}
-                  </div>
-                )}
-                {workspace ? (
-                  // The key is in the tooltip: the row must fit the work column at 1100px (design §2.2, Spec 1 §1.7).
-                  <Tooltip content={<span>Stuck?<span className="tooltip__key">H</span></span>}>
-                    <Button size="sm" onClick={toggleStuck}>Stuck?</Button>
-                  </Tooltip>
-                ) : (
+                    </div>
+                  )}
                   <Button size="sm" onClick={toggleStuck}>
                     Stuck? <Kbd variant="inline" aria-hidden>H</Kbd>
                   </Button>
-                )}
-              </div>
+                </div>
+              )}
             </div>
-            <TabsContent value={tab} aria-label={TABS.find((t) => t.id === tab)!.label} className={cx("host-view__panel", SCROLL_PANE)}>
+            <TabsContent value={tab} aria-label={tabs.find((t) => t.id === tab)?.label} className={cx("host-view__panel", SCROLL_PANE)}>
               {tab === "log" ? (
                 !log.data ? (
                   queryState([log], "the log") ?? <LoadingState label="the log" />
@@ -286,9 +315,21 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
                     <LogDays entries={entries} row={(e) => <LogEntryRow key={e.id} entry={e} hosts={hosts.data} currentHostId={hostId} defaultOpen={e.id === openEntry} />} />
                   </div>
                 )
-              ) : tab === "next" ? (
+              ) : checklistTab ? (
                 // The next steps: the current stage's open steps, or with the full checklist every stage, done ones included.
                 <HostChecklist engagementId={engagementId} host={host} scope={fullChecklist ? "all" : "next"} onShowFull={() => setFullChecklist(true)} focusGoal={focusGoal} onOpenEntry={openInLog} />
+              ) : tab === "stuck" ? (
+                // The stuck view's content, in the column (design §2.2); a step a check names opens in Full checklist.
+                <div className="host-view__stuck">
+                  <StuckContent
+                    engagementId={engagementId}
+                    host={host}
+                    onOpenGoal={(id) => {
+                      setTab("full");
+                      setFocusGoal((f) => ({ id, n: (f?.n ?? 0) + 1 }));
+                    }}
+                  />
+                </div>
               ) : (
                 <HostFindings engagementId={engagementId} host={host} onOpenEntry={openInLog} onOpenFinding={openFinding} />
               )}
@@ -296,18 +337,21 @@ export function HostView({ engagementId, hostId, workspace = WORKSPACE_SHELL }: 
           </Tabs>
         </div>
       )}
-      <StuckView
-        engagementId={engagementId}
-        host={host}
-        open={stuckOpen}
-        onClose={() => setStuckOpen(false)}
-        onOpenGoal={(id) => {
-          setTab("next");
-          setFullChecklist(true);
-          setFocusGoal((f) => ({ id, n: (f?.n ?? 0) + 1 }));
-          setStuckOpen(false);
-        }}
-      />
+      {/* The engagement shell's stuck view: a slide-over at the right edge. */}
+      {!workspace && (
+        <StuckView
+          engagementId={engagementId}
+          host={host}
+          open={stuckOpen}
+          onClose={() => setStuckOpen(false)}
+          onOpenGoal={(id) => {
+            setTab("next");
+            setFullChecklist(true);
+            setFocusGoal((f) => ({ id, n: (f?.n ?? 0) + 1 }));
+            setStuckOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }
