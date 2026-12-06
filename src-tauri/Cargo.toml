@@ -3,7 +3,7 @@ name = "raven"
 version = "0.1.0"
 description = "Raven"
 authors = ["Keegan Techentin"]
-license = "AGPL-3.0-only"
+license = "PolyForm-Shield-1.0.0"
 publish = false
 edition = "2024"
 # libghostty-vt's `allocator_api` feature, which Raven's terminal allocator is built on (src/terminal/memory.rs).

@@ -295,8 +295,8 @@ function render(texts, built, crates, npm) {
   const parts = [
     heading('Third-party notices for Raven Workspace Community Edition'),
     [
-      'Raven is free software under the GNU Affero General Public License, version 3 only',
-      '(AGPL-3.0-only). It is built with the open source software below, each part under its own',
+      'Raven is source-available under PolyForm Shield 1.0.0 (PolyForm-Shield-1.0.0). It is built',
+      'with the open source software below, each part under its own',
       'licence. Each entry names its licence and points to the full text, numbered, at the end.',
       '',
       'Generated from Cargo.lock, package-lock.json and third-party/built-in.json by',

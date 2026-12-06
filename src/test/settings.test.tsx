@@ -36,7 +36,7 @@ describe("settings", () => {
     m.thirdPartyNotices.mockResolvedValue("Third-party notices for Raven Workspace Community Edition\n\nportable-pty 0.9.0");
     mount();
     const about = (await screen.findByRole("heading", { name: "About" })).closest("section")!;
-    expect(within(about).getByText(/free software under the GNU AGPL-3.0/)).toBeInTheDocument();
+    expect(within(about).getByText(/source-available under PolyForm Shield 1\.0\.0/)).toBeInTheDocument();
     expect(m.thirdPartyNotices).not.toHaveBeenCalled();
     await user.click(within(about).getByRole("button", { name: "Open source licences" }));
     const dialog = await screen.findByRole("dialog", { name: "Open source licences" });
