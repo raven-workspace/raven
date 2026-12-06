@@ -119,6 +119,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The amd64 image leaves too little free disk for the restored Rust cache plus the test
+      # binaries cargo test links, and the job died with "No space left on device" (RAV-332). These
+      # preinstalled SDKs are never used here. The arm64 and macOS runners have room to spare.
+      - name: Free disk space
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: |
+          df -h /
+          start=$SECONDS
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL
+          echo "freed in $((SECONDS - start))s"
+          df -h /
+
       - name: Name the apt cache
         if: runner.os == 'Linux'
         id: apt-cache-key
@@ -329,6 +342,11 @@ jobs:
           name: raven-deb-${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
           path: src-tauri/target/release/bundle/deb/*.deb
           if-no-files-found: error
+
+      - name: Show free disk space
+        # The headroom left after the builds, to catch the next squeeze before it fails the job.
+        if: ${{ !cancelled() && runner.os == 'Linux' && runner.arch == 'X64' }}
+        run: df -h /
 
   licences:
     name: Licences
