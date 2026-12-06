@@ -2088,3 +2088,44 @@ fn a_late_wipe_is_queued_once_and_a_pane_reattached_after_it_keeps_its_output() 
     wait_output(&pane, "later-6");
     r.manager.close(&session.id).unwrap();
 }
+
+/// The close-out prompt lists a session as running while its command runs and idle at a prompt (RAV-238).
+fn a_session_says_whether_a_command_is_running(r: &Rig) {
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    let state = || {
+        let list = r.manager.list_with_state("e1");
+        assert_eq!(list.len(), 1);
+        list[0].1
+    };
+    assert_eq!(state(), None, "idle at its first prompt");
+    r.run(&session, "until [ -e go ]; do sleep 0.05; done; echo done-running");
+    let start = Instant::now();
+    while state().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(15), "never seen running");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(state().is_some_and(|ran| ran >= Duration::from_secs(1)), "counts from when it started");
+    std::fs::write(r.folder.join("go"), "").unwrap();
+    r.wait_for(&session, "the command's end", |text| text.contains("\ndone-running\n"));
+    r.wait_prompt(&session);
+    let start = Instant::now();
+    while state().is_some() {
+        assert!(start.elapsed() < Duration::from_secs(15), "still running after its prompt came back");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    r.manager.close(&session.id).unwrap();
+}
+
+#[test]
+fn zsh_a_session_says_whether_a_command_is_running() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    a_session_says_whether_a_command_is_running(&r);
+}
+
+#[test]
+fn bash_a_session_says_whether_a_command_is_running() {
+    let r = rig("bash", &[(".bash_profile", "export PS1='test$ '\n")]);
+    a_session_says_whether_a_command_is_running(&r);
+}

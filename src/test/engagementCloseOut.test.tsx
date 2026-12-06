@@ -1,13 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LARGE_NOTE, SESSIONS_NOTE } from "../features/engagements/CloseOutDialog/CloseOutDialog";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LARGE_NOTE, SESSION_POLL_MS, SESSIONS_NOTE } from "../features/engagements/CloseOutDialog/CloseOutDialog";
 import { EngagementHeader } from "../features/engagements/EngagementHeader/EngagementHeader";
 import { StoredFiles } from "../features/engagements/StoredFiles/StoredFiles";
-import { formatSize } from "../features/engagements/format";
+import { formatSize, sessionState } from "../features/engagements/format";
 import { api } from "../lib/api";
-import type { CloseOutFolder, CloseOutPlan, Engagement, StoredFile } from "../types/engagement";
+import type { CloseOutFolder, CloseOutPlan, Engagement, OpenSession, StoredFile } from "../types/engagement";
 import { RavenError } from "../types/errors";
 
 vi.mock("../lib/api");
@@ -23,7 +23,9 @@ const FOLDER: CloseOutFolder = {
   path: "/Users/op/Raven.noindex/forge", display: "~/Raven.noindex/forge", files: 6, bytes: 3 * 1024 * 1024 + 300 * 1024,
   large: false, skipped: [], alreadyStored: [],
 };
-const plan = (folder: Partial<CloseOutFolder> | null, openSessions = 0): CloseOutPlan => ({
+const ZSH: OpenSession = { id: "s1", hostName: null, shell: "/bin/zsh", runningSecs: null };
+const RESPONDER: OpenSession = { id: "s2", hostName: "dc01", shell: "/bin/zsh", runningSecs: 72 * 60 + 5 };
+const plan = (folder: Partial<CloseOutFolder> | null, openSessions: OpenSession[] = []): CloseOutPlan => ({
   folder: folder && { ...FOLDER, ...folder }, openSessions,
 });
 
@@ -38,6 +40,10 @@ function mount(e: Engagement = ENGAGEMENT) {
 async function archive(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Archive" }));
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -90,17 +96,46 @@ describe("engagement close-out (RAV-119)", () => {
     expect(m.engagementCloseOut).not.toHaveBeenCalled();
   });
 
-  it("an open session blocks Move and delete until it's closed", async () => {
+  it("lists the open sessions that block Move and delete, by name and state, after What won't move", async () => {
     const user = userEvent.setup();
-    m.engagementCloseOutPlan.mockResolvedValueOnce(plan({}, 1)).mockResolvedValue(plan({}, 0));
+    m.engagementCloseOutPlan.mockResolvedValue(
+      plan({ skipped: [{ path: "captures/smb.pcap", size: 256 * 1024 * 1024, reason: "tooLarge" }] }, [ZSH, RESPONDER]),
+    );
     mount();
     await archive(user);
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("status")).toHaveTextContent(`Close this engagement's open terminal session first. ${SESSIONS_NOTE}`);
+    const status = within(dialog).getByRole("status");
+    expect(status).toHaveTextContent(`Close the engagement's 2 open terminal sessions first. ${SESSIONS_NOTE}`);
+    const rows = within(within(status).getByRole("list", { name: "Open sessions" })).getAllByRole("listitem");
+    expect(rows.map((r) => r.textContent)).toEqual(["zshidle", "dc01running, 1h 12m"]);
+    // The last block of the body, after What won't move.
+    const skipped = within(dialog).getByRole("region", { name: "Won't be moved" });
+    expect(skipped.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "Move and delete" })).toBeDisabled();
+  });
+
+  it("an open session blocks Move and delete until it's closed", async () => {
+    // The 2s polls run on fake time, so the test never waits on the clock (real time still moves for user events).
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    m.engagementCloseOutPlan
+      .mockResolvedValueOnce(plan({}, [ZSH, RESPONDER]))
+      .mockResolvedValueOnce(plan({}, [RESPONDER]))
+      .mockResolvedValue(plan({}));
+    mount();
+    await archive(user);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(2);
+    // Looked at again 2 seconds on: one closed, one left, and the sentence counts it.
+    await act(() => vi.advanceTimersByTimeAsync(SESSION_POLL_MS));
+    await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent(`Close the engagement's open terminal session first. ${SESSIONS_NOTE}`));
+    expect(within(dialog).getAllByRole("listitem").map((r) => r.textContent)).toEqual(["dc01running, 1h 12m"]);
     expect(within(dialog).getByRole("button", { name: "Move and delete" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "Keep the folder" })).toBeEnabled();
     // The prompt looks again while a session is open; once it's closed, the move is offered.
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Move and delete" })).toBeEnabled(), { timeout: 4000 });
+    await act(() => vi.advanceTimersByTimeAsync(SESSION_POLL_MS));
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Move and delete" })).toBeEnabled());
+    expect(m.engagementCloseOutPlan).toHaveBeenCalledTimes(3);
     expect(within(dialog).queryByRole("status")).not.toBeInTheDocument();
   });
 
@@ -239,6 +274,14 @@ describe("stored files (RAV-119)", () => {
     m.engagementFilesExport.mockRejectedValue(new RavenError("conflict", "/Users/op/Desktop/linpeas.txt already exists, so nothing was exported."));
     await user.click(within(group).getByRole("button", { name: "Export loot/linpeas.txt" }));
     expect(await within(group).findByRole("alert")).toHaveTextContent("already exists, so nothing was exported.");
+  });
+});
+
+describe("sessionState", () => {
+  it("reads idle at a prompt, or how long the command has run", () => {
+    expect([null, 0, 45, 60, 12 * 60 + 59, 3600, 72 * 60 + 5].map(sessionState)).toEqual([
+      "idle", "running, 0s", "running, 45s", "running, 1m", "running, 12m", "running, 1h 0m", "running, 1h 12m",
+    ]);
   });
 });
 

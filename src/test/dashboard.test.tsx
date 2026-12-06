@@ -466,7 +466,7 @@ describe("engagement shell", () => {
       return list.find((e) => e.id === id)!;
     });
     // No engagement folder with files in it: Archive asks nothing (RAV-119).
-    m.engagementCloseOutPlan.mockResolvedValue({ folder: null, openSessions: 0 });
+    m.engagementCloseOutPlan.mockResolvedValue({ folder: null, openSessions: [] });
     mount("/e/e1");
     await user.click(await screen.findByRole("button", { name: "Archive" }));
     await waitFor(() => expect(m.engagementSetStatus).toHaveBeenCalledWith("e1", "archived"));

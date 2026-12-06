@@ -86,8 +86,19 @@ export interface CloseOutFolder {
 export interface CloseOutPlan {
   /** Null when there's nothing to offer: no folder yet, gone from disk, or empty. Archiving then just archives. */
   folder: CloseOutFolder | null;
-  /** The engagement's open terminal sessions; while there are any, the move is refused. */
-  openSessions: number;
+  /** The engagement's open terminal sessions, oldest first; while there are any, the move is refused. */
+  openSessions: OpenSession[];
+}
+
+/** Mirrors the Rust `OpenSession` (RAV-238): one of the engagement's open terminal sessions, as close-out lists it. */
+export interface OpenSession {
+  id: string;
+  /** The host it is pinned to; null for the engagement alone. */
+  hostName: string | null;
+  /** The shell, as a path. */
+  shell: string;
+  /** How long the command its shell is running has run, in seconds; null at a prompt. */
+  runningSecs: number | null;
 }
 
 /** Mirrors the Rust `CloseOutResult`. */
