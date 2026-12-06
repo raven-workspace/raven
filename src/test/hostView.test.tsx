@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, useLocation } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { useLogEntryStore } from "../features/capture/useLogEntryStore";
 import { HostView } from "../features/hosts/HostView/HostView";
+import { usePageShortcutsStore } from "../ui/pageShortcuts";
 import { api } from "../lib/api";
 import { makeQueryClient } from "../lib/queryClient";
 import type { Engagement } from "../types/engagement";
@@ -36,6 +37,10 @@ const entry = (id: string, title: string, at: number, hostIds: string[]): LogEnt
   returnedNothing: false, private: false, content: { kind: "note", text: "body" }, at, createdAt: at, updatedAt: at,
 });
 
+function Arrived() {
+  const l = useLocation();
+  return <span data-testid="arrived">{`${l.pathname} ${JSON.stringify(l.state)}`}</span>;
+}
 function Where() {
   return <span data-testid="where">{useLocation().pathname}</span>;
 }
@@ -81,6 +86,7 @@ beforeEach(() => {
   m.accessGrantsList.mockResolvedValue([]);
   m.credAttemptsList.mockResolvedValue([]);
   m.notesList.mockResolvedValue([]);
+  m.notesGet.mockImplementation(async (_e, hostId) => ({ ownerId: hostId ?? "e1", engagementId: "e1", hostId, body: "", private: false, updatedAt: 0 }));
 });
 
 async function openLog(user: ReturnType<typeof userEvent.setup>) {
@@ -330,7 +336,7 @@ describe("host view in the workspace shell (design §2.2)", () => {
     expect(root).toHaveAttribute("data-host-layout", "columns");
     expect(root).toHaveClass("host-view--workspace");
     const scss = readFileSync("src/features/hosts/HostView/HostView.scss", "utf8");
-    expect(scss).toMatch(/\.host-view--workspace \{\s*\.host-view__body \{\s*grid-template-columns: minmax\(16rem, 1fr\) minmax\(0, 1\.4fr\);/);
+    expect(scss).toMatch(/\.host-view--workspace \{\s*\.host-view__body \{\s*grid-template-columns: minmax\(16rem, 1fr\) 1px minmax\(0, 1\.4fr\);/);
   });
 
   it("puts the header on one row; the engagement shell keeps two", async () => {
@@ -349,31 +355,119 @@ describe("host view in the workspace shell (design §2.2)", () => {
     expect(await screen.findByRole("region", { name: "Facts" })).toHaveClass("facts-column--workspace");
   });
 
-  it("Full checklist is a small button that toggles the full checklist", async () => {
+  it("has the work tabs Next, Full checklist and Stuck?, and no buttons beside them (RAV-224)", async () => {
+    mountHostView(true);
+    const list = await screen.findByRole("tablist", { name: "Host work" });
+    expect(within(list).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Next", "Full checklist", "Stuck?"]);
+    expect(screen.getByRole("tab", { name: "Next" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab", { name: "Log" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Findings" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Full checklist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Stuck\?/ })).toBeNull();
+  });
+
+  it.each([
+    ["Next", "⌥1"],
+    ["Full checklist", "⌥2"],
+    ["Stuck?", "H"],
+  ])("the %s tab names its key, %s, in its tooltip", async (name, key) => {
+    mountHostView(true);
+    const t = await screen.findByRole("tab", { name });
+    act(() => t.focus());
+    const tip = await screen.findByRole("tooltip");
+    expect(tip).toHaveTextContent(new RegExp(`^${name.replace("?", "\\?")}`));
+    expect(within(tip).getByText(key)).toHaveClass("tooltip__key");
+  });
+
+  it("⌥2 selects Full checklist, every stage; ⌥3 Stuck?; ⌥1 Next", async () => {
     const user = userEvent.setup();
     mountHostView(true);
-    const full = await screen.findByRole("button", { name: "Full checklist" });
-    expect(full).toHaveClass("button", "button--sm");
-    expect(full).toHaveAttribute("aria-expanded", "false");
-    await user.click(full);
-    expect(full).toHaveAttribute("aria-expanded", "true");
-  });
-
-  it("Stuck? names its H key in a tooltip, not inline, so the row fits at 1100px", async () => {
-    mountHostView(true);
     await screen.findByRole("tab", { name: "Next" });
-    const stuck = screen.getByRole("button", { name: "Stuck?" });
-    expect(stuck).toHaveTextContent(/^Stuck\?$/);
-    act(() => stuck.focus());
-    const tip = await screen.findByRole("tooltip");
-    expect(within(tip).getByText("H")).toHaveClass("tooltip__key");
+    await user.keyboard("{Alt>}2{/Alt}");
+    expect(screen.getByRole("tab", { name: "Full checklist" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("tabpanel", { name: "Full checklist" })).toBeInTheDocument();
+    await user.keyboard("{Alt>}3{/Alt}");
+    expect(screen.getByRole("tab", { name: "Stuck?" })).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{Alt>}1{/Alt}");
+    expect(screen.getByRole("tab", { name: "Next" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("H still opens Stuck", async () => {
+  it("H selects Stuck?, its content in the column, not a drawer at the right edge", async () => {
     const user = userEvent.setup();
     mountHostView(true);
     await screen.findByRole("tab", { name: "Next" });
     await user.keyboard("h");
-    expect(await screen.findByRole("complementary", { name: /^Stuck on/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Stuck?" })).toHaveAttribute("aria-selected", "true");
+    const panel = screen.getByRole("tabpanel", { name: "Stuck?" });
+    expect(await within(panel).findByText("After a foothold")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: /^Stuck on/ })).toBeNull();
+    // Pressed again, H stays on Stuck?: it picks the tab, as ⌥3 does.
+    await user.keyboard("h");
+    expect(screen.getByRole("tab", { name: "Stuck?" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("a step Stuck? names opens in Full checklist", async () => {
+    const user = userEvent.setup();
+    m.hostsList.mockResolvedValue([{ ...H1, access: "none", os: "linux", boardColumn: "information-gathering" }]);
+    m.checklistList.mockResolvedValue([{ ownerId: "h1", goalId: "h-foot-arrived", status: "na", notes: null, completedAt: null, auto: false, autoFrom: null, evidence: [], updatedAt: 1 }]);
+    mountHostView(true);
+    await screen.findByRole("tab", { name: "Next" });
+    await user.keyboard("h");
+    const skipped = await screen.findByRole("region", { name: "Skipped steps" });
+    await user.click(within(skipped).getByRole("button"));
+    expect(screen.getByRole("tab", { name: "Full checklist" })).toHaveAttribute("aria-selected", "true");
+    const row = await waitFor(() => document.querySelector<HTMLElement>('li[data-goal-id="h-foot-arrived"]')!);
+    expect(within(row).getByRole("button", { name: /^Collapse/ })).toBeInTheDocument();
+  });
+
+  it("a goal asked for on arrival (a Stuck check line) opens in Full checklist", async () => {
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <MemoryRouter initialEntries={[{ pathname: "/e/e1/h/h1", state: { goalId: "h-foot-arrived" } }]}>
+          <HostView engagementId="e1" hostId="h1" workspace />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("tab", { name: "Full checklist" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("lists ⌥1–3 for the work tabs and H for Stuck? in the Shortcuts popover", async () => {
+    mountHostView(true);
+    await screen.findByRole("tab", { name: "Next" });
+    const hints = usePageShortcutsStore.getState().page?.hints ?? [];
+    expect(hints).toEqual(expect.arrayContaining([
+      expect.objectContaining({ keys: "⌥1–3", label: "tabs" }),
+      expect.objectContaining({ keys: "H", label: "stuck" }),
+    ]));
+  });
+
+  it("lays the body out as facts, a 1px divider, then work, each column with 24 at its foot (design §2.2)", async () => {
+    mountHostView(true);
+    await screen.findByRole("region", { name: "Facts" });
+    expect(document.querySelector(".host-view__body > .host-view__divider")).toHaveAttribute("aria-hidden");
+    const scss = readFileSync("src/features/hosts/HostView/HostView.scss", "utf8");
+    expect(scss).toMatch(/grid-template-columns: minmax\(16rem, 1fr\) 1px minmax\(0, 1\.4fr\);/);
+    expect(scss).toMatch(/\.host-view__divider \{\s*background-color: var\(--line\);/);
+    expect(scss).toMatch(/\.host-view__facts \{\s*max-height: none;\s*padding-bottom: var\(--space-xl\);/);
+    expect(scss).toMatch(/\.host-view__panel \{\s*border-top: 0;\s*padding-top: var\(--space-lg\);\s*padding-bottom: var\(--space-xl\);/);
+  });
+
+  it("an entry the facts link to opens in the host's own log tab, open (design §2.2, §2.7)", async () => {
+    const user = userEvent.setup();
+    const OUT = "2: eth0: <BROADCAST,UP> mtu 1500\n    inet 10.10.10.5/24 brd 10.10.10.255 scope global eth0\n3: eth1: <BROADCAST,UP> mtu 1500\n    inet 172.16.5.10/24 brd 172.16.5.255 scope global eth1";
+    m.logList.mockResolvedValue([{ ...entry("ipa", "ip a on dc01", T, ["h1"]), kind: "command", content: { kind: "command", blocks: [{ command: "ip a", output: OUT }] } }]);
+    m.interfaceDismissalsList.mockResolvedValue([]);
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <MemoryRouter initialEntries={["/e/e1/h/h1"]}>
+          <Routes>
+            <Route path="/e/:id/h/:hostId" element={<HostView engagementId="e1" hostId="h1" workspace />} />
+            <Route path="/e/:id/log/:hostId" element={<Arrived />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "172.16.5.0/24" }));
+    expect(await screen.findByTestId("arrived")).toHaveTextContent('/e/e1/log/h1 {"openEntry":"ipa"}');
   });
 });

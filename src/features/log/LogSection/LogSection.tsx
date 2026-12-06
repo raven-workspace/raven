@@ -43,17 +43,18 @@ export function LogSection({ hostId }: { hostId?: string } = {}) {
   const [kind, setKind] = useState("all");
   const [ranOn, setRanOn] = useState("all");
   const [order, setOrder] = useLogOrder("newest");
-  // A screenshot notice's Edit: the entry shows whatever the Kind and Ran on filters were, and its row opens with its
-  // edit open (a new key each time, so a row already on screen opens too). The state is cleared so back and forward
-  // don't repeat it.
+  // A screenshot notice's Edit, or an entry opened from the host page: the entry shows whatever the Kind and Ran on
+  // filters were, and its row opens, with its edit open for Edit (a new key each time, so a row already on screen opens
+  // too). The state is cleared so back and forward don't repeat it.
   const location = useLocation();
   const navigate = useNavigate();
-  const arrived = (location.state as EditArrival | null)?.editEntry;
-  // `taken` once the row has opened its edit, so the row remounting later (a filter hiding and showing it, or it moving
-  // to another day) opens nothing again.
-  const [edit, setEdit] = useState<{ id: string; key: string; taken: boolean } | null>(null);
+  const arrival = location.state as EditArrival | null;
+  const arrived = arrival?.editEntry ?? arrival?.openEntry;
+  // `taken` once the row has opened, so the row remounting later (a filter hiding and showing it, or it moving to
+  // another day) opens nothing again.
+  const [edit, setEdit] = useState<{ id: string; key: string; mode: "edit" | "open"; taken: boolean } | null>(null);
   if (arrived && edit?.key !== location.key) {
-    setEdit({ id: arrived, key: location.key, taken: false });
+    setEdit({ id: arrived, key: location.key, mode: arrival?.editEntry ? "edit" : "open", taken: false });
     setKind("all");
     setRanOn("all");
   }
@@ -107,7 +108,7 @@ export function LogSection({ hostId }: { hostId?: string } = {}) {
                 entry={e}
                 hosts={hosts}
                 currentHostId={hostId}
-                editOnArrival={!edit.taken}
+                arrival={edit.taken ? undefined : edit.mode}
                 onArrived={() => setEdit((x) => (x && x.key === edit.key ? { ...x, taken: true } : x))}
               />
             ) : (

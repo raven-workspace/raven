@@ -35,10 +35,10 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
   const openLogEntry = useLogEntryStore((s) => s.openLogEntry);
   // Arsenal, Manual and Payloads as editor tabs (workspace shell): full pages with their own landmark and layout.
   const reference = [useMatch("/e/:id/arsenal"), useMatch("/e/:id/payloads"), useMatch("/e/:id/manual/*")].some((m) => m !== null);
-  // Pages whose panes scroll on their own and run flush to the terminal (design §5.1, and the log's entries, §2.7):
-  // padding 24 24 0.
+  // Pages whose panes scroll on their own and run flush to the terminal (design §5.1, the log's entries, §2.7, and the
+  // host page's facts and work tab, §2.2): padding 24 24 0.
   const flush =
-    [useMatch("/e/:id/f/:findingId"), useMatch("/e/:id/new-finding/*"), useMatch("/e/:id/log/:hostId")].some((m) => m !== null) ||
+    [useMatch("/e/:id/f/:findingId"), useMatch("/e/:id/new-finding/*"), useMatch("/e/:id/log/:hostId"), useMatch("/e/:id/h/:hostId")].some((m) => m !== null) ||
     section === "findings" ||
     section === "log";
   const query = useQuery({
