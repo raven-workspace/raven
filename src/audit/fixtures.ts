@@ -184,7 +184,7 @@ const hosts: Host[] = [
   // (boardManual), so the board's auto-sync leaves the lanes as written.
   ...Array.from({ length: 20 }, (_, i) => {
     const os: Host["os"][] = ["windows", "linux", "other", null];
-    const name = i === 0 ? "file-server-replica-backup-node-03.branch.example.test" : `ws${String(i + 1).padStart(2, "0")}.example.test`;
+    const name = i === 0 ? "sql-reporting-prod-replica-02.corp.northwind-traders.local" : `ws${String(i + 1).padStart(2, "0")}.example.test`;
     return host(`h-board-${i + 1}`, "e-board", name, `203.0.113.${i + 10}`, os[i % 4], { access: i % 5 === 0 ? "user" : "none", boardManual: true });
   }),
   host("h-board-vd", "e-board", "mail.example.test", "203.0.113.40", "windows", { boardColumn: "vulnerability-detection", boardManual: true }),
