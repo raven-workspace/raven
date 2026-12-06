@@ -4,7 +4,7 @@ import { examList } from "../../../engines/exam";
 import { searchArsenal, type ArsenalHit } from "../../../engines/library/arsenalSearch";
 import { allCategories, categoryLabel, categoryOf } from "../../../engines/library/categories";
 import { useLibrary } from "../../../engines/library/store";
-import type { CardMeta } from "../../../engines/library/types";
+import type { CardMeta, LibraryCommand } from "../../../engines/library/types";
 import { cx } from "../../../lib/cx";
 import { shortHostName } from "../../../lib/hostName";
 import { isDialogOpen, isTypingTarget, useEscapeBack, useKeydown } from "../../../lib/keys";
@@ -45,6 +45,14 @@ const hitRow = (hit: ArsenalHit): Row => ({
 const sameHit = (h: ArsenalHit, p: Pick | null): boolean => p !== null && h.type === p.kind && h.id === p.id;
 const hitCategory = (h: ArsenalHit, cards: CardMeta[]): string =>
   h.type === "card" ? h.card.category : h.type === "generator" ? h.category : categoryOf(h.command, cards);
+/**
+ * Where a pick reads outside a search: a card's command has no row of its own in the tree, so it reads in its card, at
+ * that command (as ⌘K opens it). Anything else reads as itself.
+ */
+const inCard = (p: Pick | null, commands: LibraryCommand[]): { pick: Pick | null; blockId: string | null } => {
+  const cardId = p?.kind === "command" ? commands.find((c) => c.id === p.id)?.cardId : undefined;
+  return p && cardId ? { pick: { kind: "card", id: cardId }, blockId: p.id } : { pick: p, blockId: null };
+};
 const SEARCH_ID = "arsenal-search";
 const READING_ID = "arsenal-reading";
 
@@ -87,13 +95,13 @@ export function ArsenalBrowse() {
 
   const [selected, setSelected] = useState<Pick | null>(() => {
     const { cardId, lastRead } = useArsenalStore.getState();
-    return cardId ? { kind: "card", id: cardId } : lastRead;
+    return cardId ? { kind: "card", id: cardId } : inCard(lastRead, lib.commands).pick;
   });
-  // The command the opener named (⌘K on a card's command): read once, as the tab mounts.
+  // The command the opener named (⌘K on a card's command), else the card's command last read: read once, as the tab mounts.
   const [blockId, setBlockId] = useState(() => {
-    const { cardId, blockId: at } = useArsenalStore.getState();
+    const { cardId, blockId: at, lastRead } = useArsenalStore.getState();
     if (at) useArsenalStore.setState({ blockId: null });
-    return cardId ? at : null;
+    return cardId ? at : inCard(lastRead, lib.commands).blockId;
   });
   /** The open category; undefined follows the item on screen. */
   const [openCategory, setOpenCategory] = useState<string | null | undefined>(undefined);
@@ -163,6 +171,12 @@ export function ArsenalBrowse() {
   const clearSearch = () => {
     // The category of what was open stays open in the tree.
     if (open) setOpenCategory(hitCategory(open, lib.cards));
+    // A card's command picked in the search goes on reading in its card, at that command.
+    const at = inCard(selected, lib.commands);
+    if (at.blockId) {
+      setSelected(at.pick);
+      setBlockId(at.blockId);
+    }
     setQuery("");
   };
   // Esc clears a typed search first; registered before the leave-Esc, which then sees it handled.

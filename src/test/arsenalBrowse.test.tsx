@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -146,6 +146,25 @@ describe("the library rail, card column and On this card (design §5.4)", () => 
     expect(document.activeElement?.id).toBe("block-kerb-fm");
     // Read once: the next opening starts at the top of the card.
     expect(useArsenalStore.getState().blockId).toBeNull();
+  });
+
+  it("Esc out of a search on a card's command opens its card at that command, and reopens there", async () => {
+    const WEB_FM = cmd("web-fm", { title: "Zzferox dirs", tool: "zzferox", template: "feroxbuster -u {URL}", source: "field-manual", cardId: "web-card" });
+    setImported({ commands: [KERBRUTE_RAVEN, NXC_RAVEN, FM_CMD_IN_CARD, SOCKS, WEB_FM], cards: [KERB_CARD, CARD_B] });
+    const user = userEvent.setup();
+    const { unmount } = mount();
+    await screen.findByRole("heading", { name: "Aardvark roasting" });
+    await user.type(screen.getByRole("textbox", { name: "Search the Arsenal" }), "zzferox");
+    await user.click(await screen.findByRole("option", { name: /Zzferox dirs/ }));
+    await user.keyboard("{Escape}");
+    // Not the first item of the first category: the command's own card, at the command, its category open.
+    expect(await screen.findByRole("heading", { name: "Zz Web card" })).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement?.id).toBe("block-web-fm"));
+    expect(category(/^Web/)).toHaveAttribute("aria-expanded", "true");
+    unmount();
+    mount();
+    expect(await screen.findByRole("heading", { name: "Zz Web card" })).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement?.id).toBe("block-web-fm"));
   });
 
   it("counts each category's items, has no Stage filter, and keeps one category open", async () => {
