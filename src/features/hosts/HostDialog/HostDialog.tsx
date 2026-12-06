@@ -5,6 +5,7 @@ import { Button, Dialog, Field, Input, SegmentedControl, Select, Switch } from "
 import { useHostMutations } from "../queries";
 import { useEngagement } from "../../engagements/queries";
 import { useServices } from "../../services/queries";
+import { kerberosAndLdapOpen } from "../../../engines/checklist/facts";
 import { ConfirmDelete } from "../../checklist/ConfirmDelete/ConfirmDelete";
 import { RavenError } from "../../../types/errors";
 import { OS_LABELS } from "../columns";
@@ -28,9 +29,13 @@ const AD_CHOICES: { value: AdChoice; label: string }[] = [
 ];
 const AD_VALUE: Record<AdChoice, boolean | null> = { auto: null, on: true, off: false };
 
-/** What Automatic means for this host (design §6.4): the rule for a new host, else what its ports make it. */
-function adAutoNote(isNew: boolean, dcPortsOpen: boolean): string {
+/**
+ * What Automatic means for this host (design §6.4): the rule for a new host, else what its ports make it. Null while
+ * the ports aren't known yet, so the note never states a verdict it can't back.
+ */
+function adAutoNote(isNew: boolean, dcPortsOpen: boolean | null): string | null {
   if (isNew) return "Automatic turns it on when 88 and 389 are open, as on a domain controller";
+  if (dcPortsOpen === null) return null;
   return dcPortsOpen ? "Automatic: on, domain controller ports open" : "Automatic: off, no domain controller ports open";
 }
 
@@ -68,9 +73,7 @@ function HostForm({ engagementId, host, onClose }: { engagementId: string; host?
   // With no stored choice the effective value is the ports' verdict; a stored one hides it, so read the services.
   const services = useServices(host?.id ?? "", examSim && host?.adSet != null);
   const dcPortsOpen =
-    host?.adSet == null
-      ? (host?.adSetEffective ?? false)
-      : [88, 389].every((port) => services.data?.some((s) => s.port === port && s.state === "open"));
+    host?.adSet == null ? (host?.adSetEffective ?? false) : services.isSuccess ? kerberosAndLdapOpen(services.data) : null;
   const adLabelId = useId();
   const adNoteId = useId();
   const [errors, setErrors] = useState<Partial<Record<"name" | "ip" | "form", string>>>({});
