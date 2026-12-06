@@ -19,6 +19,7 @@ import { Sidebar } from "../Sidebar/Sidebar";
 import { StatusStrip } from "../StatusStrip/StatusStrip";
 import { SECTIONS, SectionView, sectionPath, type SectionId } from "../sections/sections";
 import { engagementKey, engagementsKey } from "../queries";
+import { ReportCellsStrip } from "../../workspace/ReportCellsStrip/ReportCellsStrip";
 import "./EngagementShell.scss";
 
 /**
@@ -93,11 +94,13 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
   }
   if (!query.data) return <div className="engagement-shell__state">{queryState([query], "this engagement")}</div>;
   const e = query.data;
-  // The Report section has its own strip (file name, due in, gaps) in this one's place: never two strips stacked.
-  const strip = section !== "report";
+  // On the Report the report's cells (file name, due in, gaps) stand in this strip's place: never two strips stacked.
+  const report = section === "report";
+  const strip = !report;
   // The network map runs flush to the frame and the terminal (design §5.2): no page padding.
   const padded = strip && section !== "network";
-  const bars = (hostId ? 0 : 1) + (strip ? 1 : 0);
+  // The header (not on a host page) and a strip.
+  const bars = hostId ? 1 : 2;
   const panels = (
     <>
       <LogEntrySheet engagement={e} />
@@ -121,8 +124,8 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
       {/* On a host page the host is the subject: no engagement header; the strip carries the engagement's name. */}
       <div className={cx("engagement-shell__column", bars === 2 && "engagement-shell__column--two-bars")}>
         {!hostId && <EngagementHeader engagement={e} />}
-        {strip && <StatusStrip engagement={e} named={!!hostId} />}
-        {/* The Report lays out its own panes and strip edge to edge. */}
+        {report ? <ReportCellsStrip engagementId={e.id} /> : <StatusStrip engagement={e} named={!!hostId} />}
+        {/* The Report lays out its own panes edge to edge. */}
         <main className={cx("engagement-shell__main", padded && "engagement-shell__main--padded", board && "engagement-shell__main--board")}>
           <Outlet />
         </main>

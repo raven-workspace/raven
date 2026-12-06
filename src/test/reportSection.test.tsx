@@ -15,6 +15,7 @@ import { DRAFT_LAYOUT, needsFlatten, PAGE_NODE_TYPES, type ReportNode, type Sect
 import { discardReports, flushReports, queueReportSave } from "../features/report/saveQueue";
 import { ReportTabs, type TabItem } from "../features/report/ReportTabs/ReportTabs";
 import { CheckList, ReportChecklist } from "../features/report/ReportChecklist/ReportChecklist";
+import { StatusBar } from "../features/workspace/StatusBar/StatusBar";
 import { makeQueryClient } from "../lib/queryClient";
 import type { LogContent, LogEntryInput } from "../types/log";
 import { RavenError } from "../types/errors";
@@ -78,6 +79,7 @@ function mount(eid = "e-exam", qc: QueryClient = makeQueryClient()) {
           <Routes>
             <Route path="/e/:id/s/:section" element={<ReportSectionView />} />
           </Routes>
+          <StatusBar engagementId={eid} />
         </MemoryRouter>
       </TooltipProvider>
     </QueryClientProvider>,
@@ -770,7 +772,7 @@ describe("Report view: the result", () => {
   };
   const text = (n: ReportNode): string => (n.text ?? "") + (n.content ?? []).map(text).join("");
 
-  it("has one strip: the report's, in place of the engagement's", async () => {
+  it("has one strip: the report's cells, in place of the engagement's", async () => {
     render(
       <QueryClientProvider client={makeQueryClient()}>
         <MemoryRouter initialEntries={["/e/e-exam/s/report"]}>
@@ -778,7 +780,9 @@ describe("Report view: the result", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(await screen.findByRole("group", { name: "Report status" }, { timeout: 5000 })).toBeInTheDocument();
+    const cells = await screen.findByRole("group", { name: "Report status" }, { timeout: 5000 });
+    await within(cells).findByRole("button", { name: /^To do/ }, { timeout: 5000 });
+    expect(screen.getAllByRole("group", { name: "Report status" })).toHaveLength(1);
     expect(screen.queryByRole("status", { name: "Engagement status" })).toBeNull();
   });
 

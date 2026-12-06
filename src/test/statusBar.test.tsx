@@ -1,9 +1,12 @@
+import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DROP, StatusBar } from "../features/workspace/StatusBar/StatusBar";
+import { dueIn, REPORT_DROP } from "../features/workspace/ReportCells/ReportCells";
+import { type ReportCells, usePublishReportCells, useReportCellsStore } from "../features/workspace/useReportCells";
 import { ringLabel } from "../features/workspace/TimeboxCell/TimeboxCell";
 import { api } from "../lib/api";
 import { setOs } from "../lib/shortcuts";
@@ -59,6 +62,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  useReportCellsStore.setState({ published: null });
   setOs("mac");
   vi.restoreAllMocks();
 });
@@ -244,5 +248,124 @@ describe("the timebox", () => {
     expect(ringLabel("not-started", 0, 1440)).toBe("Not started");
     expect(ringLabel("running", 0.5, 1425)).toBe("50% of 23h 45m used");
     expect(ringLabel("running", 0.5, 60)).toBe("50% of 1 hour used");
+  });
+});
+
+describe("on the Report tab", () => {
+  const cells = (over: Partial<ReportCells> = {}): ReportCells => ({
+    fileName: "OSCP-OS-12345-Exam-Report.pdf", osidValid: true, dueAt: Date.now() + 45 * HOUR + 14 * MIN + 30_000,
+    ready: 0, targets: 4, todo: 8, ...over,
+  });
+  /** Stands in for the report: publishes its cells while mounted, as the Report tab does while in front. */
+  function Report({ c, onTodo = () => {} }: { c: ReportCells; onTodo?: () => void }) {
+    usePublishReportCells("e1", c, onTodo);
+    return null;
+  }
+  function renderWith(report: ReactNode) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = (r: ReactNode) => (
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/e/e1"]}>
+          <StatusBar engagementId="e1" />
+          {r}
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const utils = render(tree(report));
+    return { ...utils, swap: (r: ReactNode) => utils.rerender(tree(r)) };
+  }
+
+  it("the report's cells take the engagement cells' place, in order, and the timebox and Bell stay", async () => {
+    renderWith(<Report c={cells()} />);
+    const b = await screen.findByRole("status", { name: "Engagement status" });
+    const group = await within(b).findByRole("group", { name: "Report status" });
+    expect(within(group).getByRole("group", { name: "Report OSCP-OS-12345-Exam-Report.pdf" })).toBeInTheDocument();
+    expect(within(group).getByRole("group", { name: "Due in 45h 14m" })).toBeInTheDocument();
+    expect(within(group).getByRole("group", { name: "Targets ready 0/4" })).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "To do 8" })).toBeInTheDocument();
+    const text = group.textContent ?? "";
+    const order = ["Report", "Due in", "Targets ready", "To do"].map((t) => text.indexOf(t));
+    expect(order).toEqual([...order].sort((a, z) => a - z));
+    expect(within(b).queryByRole("link", { name: /^LHOST/ })).toBeNull();
+    expect(b).not.toHaveTextContent(/listeners|Rooted|Flags|Cleanup/);
+    await within(b).findByRole("group", { name: "Timebox" });
+    expect(within(b).getByRole("button", { name: "Notifications" })).toBeInTheDocument();
+  });
+
+  it("the cells are never announced: the countdown and counts sit outside the bar's live region", async () => {
+    renderWith(<Report c={cells()} />);
+    const b = await screen.findByRole("status", { name: "Engagement status" });
+    const group = await within(b).findByRole("group", { name: "Report status" });
+    // The nearest aria-live setting wins: "off" on the group silences everything in it.
+    expect(group).toHaveAttribute("aria-live", "off");
+    for (const el of [within(group).getByRole("group", { name: /^Due in/ }), within(group).getByRole("button", { name: /^To do/ })]) {
+      expect(el.closest("[aria-live]")).toBe(group);
+    }
+  });
+
+  it("any other tab brings the engagement cells back", async () => {
+    const { swap } = renderWith(<Report c={cells()} />);
+    const b = await screen.findByRole("status", { name: "Engagement status" });
+    await within(b).findByRole("group", { name: "Report status" });
+    swap(null);
+    await within(b).findByRole("link", { name: "LHOST 192.0.2.10" });
+    expect(within(b).queryByRole("group", { name: "Report status" })).toBeNull();
+    expect(within(b).queryByRole("button", { name: /^To do/ })).toBeNull();
+  });
+
+  it("To do is a plain button: no aria-expanded, no tooltip, and a click runs the report's focus move", async () => {
+    const onTodo = vi.fn();
+    renderWith(<Report c={cells()} onTodo={onTodo} />);
+    const todo = await screen.findByRole("button", { name: "To do 8" });
+    expect(todo).not.toHaveAttribute("aria-expanded");
+    expect(todo).not.toHaveAttribute("title");
+    expect(todo).toHaveClass("report-cells__todo");
+    expect(within(todo).getByText("8")).toHaveClass("report-cells__count--todo");
+    await userEvent.click(todo);
+    expect(onTodo).toHaveBeenCalledTimes(1);
+  });
+
+  it("To do's count is amber only above 0", async () => {
+    renderWith(<Report c={cells({ todo: 0 })} />);
+    const todo = await screen.findByRole("button", { name: "To do 0" });
+    expect(within(todo).getByText("0")).not.toHaveClass("report-cells__count--todo");
+  });
+
+  it("the file name is amber while the OSID is invalid, and Due in while overdue", async () => {
+    renderWith(<Report c={cells({ fileName: "OSCP-OS-XXXXX-Exam-Report.pdf", osidValid: false, dueAt: Date.now() - MIN })} />);
+    const file = await screen.findByRole("group", { name: "Report OSCP-OS-XXXXX-Exam-Report.pdf" });
+    expect(within(file).getByText("OSCP-OS-XXXXX-Exam-Report.pdf")).toHaveClass("status-cell__value--warn");
+    expect(within(screen.getByRole("group", { name: "Due in Overdue" })).getByText("Overdue")).toHaveClass("status-cell__value--warn");
+  });
+
+  it("a lab has no due time: Due in is hidden", async () => {
+    renderWith(<Report c={cells({ dueAt: null })} />);
+    const group = await screen.findByRole("group", { name: "Report status" });
+    expect(within(group).queryByRole("group", { name: /^Due in/ })).toBeNull();
+    expect(within(group).getByRole("group", { name: "Targets ready 0/4" })).toBeInTheDocument();
+  });
+
+  it("drops Targets ready first, then Due in; the file name and To do never drop", async () => {
+    renderWith(<Report c={cells()} />);
+    const group = await screen.findByRole("group", { name: "Report status" });
+    const step = (el: Element | null) => (el?.closest("[data-drop]") as HTMLElement | null)?.dataset.drop;
+    expect(step(within(group).getByRole("group", { name: /^Targets ready/ }))).toBe(String(REPORT_DROP.ready));
+    expect(step(within(group).getByRole("group", { name: /^Due in/ }))).toBe(String(REPORT_DROP.due));
+    expect(REPORT_DROP.due).toBeGreaterThan(REPORT_DROP.ready);
+    expect(step(within(group).getByRole("group", { name: /^Report / }))).toBeUndefined();
+    expect(step(within(group).getByRole("button", { name: /^To do/ }))).toBeUndefined();
+  });
+
+  it("another engagement's report is not shown", async () => {
+    useReportCellsStore.setState({ published: { engagementId: "e2", cells: cells(), onTodo: () => {} } });
+    renderWith(null);
+    const b = await screen.findByRole("status", { name: "Engagement status" });
+    await within(b).findByRole("link", { name: "LHOST 192.0.2.10" });
+    expect(within(b).queryByRole("group", { name: "Report status" })).toBeNull();
+  });
+
+  it("Due in reads hours and minutes left, or Overdue", () => {
+    expect(dueIn(45 * HOUR + 14 * MIN + 1, 0)).toBe("45h 14m");
+    expect(dueIn(0, 0)).toBe("Overdue");
   });
 });
