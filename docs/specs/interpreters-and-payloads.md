@@ -249,6 +249,7 @@ Payload content (templates, wrapping rules, explanations and the SQL walkthrough
 - **Stack:** Tauri 2, React 19, TypeScript, Tailwind 4 and zustand. The UI uses CSS grid first.
 - **Data safety:** any schema change (for example, extraction provenance for Undo) needs a migration, and a backup is taken before migrating. Stored data is real lab data.
 - **Offline:** GTFOBins data is bundled as a static list (binary → mechanisms: suid, sudo, capabilities), with its source and date recorded.
+  - Since RAV-330 the bundled list is Raven's own (`src/engines/interpret/privescBinaries.ts`), built from man pages and upstream docs; no GTFOBins data ships.
 - **Exam rules:** No payload is banned; Metasploit (Meterpreter) is limited to one machine, tracked by the Metasploit lock. msfvenom and multi/handler with raw shells are unrestricted.
 - **Audit:** `npm run audit:visual` must cover the drawer and the Workbench (layout, focus and no sideways scroll at 900, 1100, 1280 and 1440 wide), plus regression tests for the save summary.
 

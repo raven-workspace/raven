@@ -229,8 +229,8 @@ describe("what an output proves", () => {
   it("sudo -l in a shell on another host proves vectors there", async () => {
     const { proved } = await prove([{ command: "sudo -l", output: sudoL, shell: "stan@web01" }], ["hC"]);
     expect(proved!.proofs.vectors).toEqual([
-      { hostId: "hW", title: "sudo /usr/sbin/tcpdump as ALL (GTFOBins)" },
-      { hostId: "hW", title: "sudo /usr/bin/gcc as ALL (GTFOBins)" },
+      { hostId: "hW", title: "sudo /usr/sbin/tcpdump as ALL (abusable)" },
+      { hostId: "hW", title: "sudo /usr/bin/gcc as ALL (abusable)" },
     ]);
   });
 

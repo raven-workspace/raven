@@ -20,13 +20,13 @@ describe('SUID', () => {
     expect(r.ticks).toEqual([{ host: ranOn, goalId: 'h-pe-lin-suid', parser: 'suid' }])
   })
 
-  it("find with SUID gives 'SUID /usr/bin/find (GTFOBins)'", () => {
+  it("find with SUID gives 'SUID /usr/bin/find (abusable)'", () => {
     const r = interpret({ command: SUID_CMD, output: suidFind })
-    expect(r.vectors).toEqual([{ host: ranOn, title: 'SUID /usr/bin/find (GTFOBins)' }])
-    expect(suidVectors(suidFind)).toEqual(['SUID /usr/bin/find (GTFOBins)'])
+    expect(r.vectors).toEqual([{ host: ranOn, title: 'SUID /usr/bin/find (abusable)' }])
+    expect(suidVectors(suidFind)).toEqual(['SUID /usr/bin/find (abusable)'])
   })
 
-  it('a SUID binary without a GTFOBins entry files nothing', () => {
+  it("a SUID binary not on Raven's list files nothing", () => {
     const r = interpret({ command: SUID_CMD, output: '/usr/lib/xorg/Xorg.wrap\n/opt/acme/helper\n' })
     expect(r.vectors).toEqual([])
     expect(r.ticks).toHaveLength(1)
@@ -34,16 +34,16 @@ describe('SUID', () => {
 })
 
 describe('sudo -l', () => {
-  it('lists only GTFOBins binaries and skips rules pinned to arguments', () => {
+  it("lists only binaries on Raven's list and skips rules pinned to arguments", () => {
     const r = interpret({ command: 'sudo -l', output: sudoL })
     expect(r.parsers).toEqual(['sudo'])
-    expect(titles(r.vectors)).toEqual(['sudo /usr/sbin/tcpdump as ALL (GTFOBins)', 'sudo /usr/bin/gcc as ALL (GTFOBins)'])
+    expect(titles(r.vectors)).toEqual(['sudo /usr/sbin/tcpdump as ALL (abusable)', 'sudo /usr/bin/gcc as ALL (abusable)'])
     expect(r.ticks).toEqual([{ host: ranOn, goalId: 'h-pe-lin-sudo', parser: 'sudo' }])
   })
 
-  it('sudo NOPASSWD vim gives the GTFOBins vector', () => {
+  it('sudo NOPASSWD vim gives the sudo vector', () => {
     const out = sudoL.replace(/ {4}\(ALL\) .*/, '    (root) NOPASSWD: /usr/bin/vim')
-    expect(sudoVectors(out)).toEqual(['sudo /usr/bin/vim as root (GTFOBins)'])
+    expect(sudoVectors(out)).toEqual(['sudo /usr/bin/vim as root (abusable)'])
   })
 
   it('(ALL : ALL) ALL gives full root', () => {
@@ -55,8 +55,8 @@ describe('sudo -l', () => {
 
   it('a * argument wildcard leaves room to abuse; fixed arguments do not', () => {
     const rule = (r: string) => `User zoe may run the following commands on web01:\n    ${r}\n`
-    expect(sudoVectors(rule('(root) NOPASSWD: /usr/bin/apt-get *'))).toEqual(['sudo /usr/bin/apt-get as root (GTFOBins)'])
-    expect(sudoVectors(rule('(root) NOPASSWD: /usr/bin/find *'))).toEqual(['sudo /usr/bin/find as root (GTFOBins)'])
+    expect(sudoVectors(rule('(root) NOPASSWD: /usr/bin/apt-get *'))).toEqual(['sudo /usr/bin/apt-get as root (abusable)'])
+    expect(sudoVectors(rule('(root) NOPASSWD: /usr/bin/find *'))).toEqual(['sudo /usr/bin/find as root (abusable)'])
     expect(sudoVectors(rule('(root) /usr/bin/crontab -l'))).toEqual([])
   })
 
@@ -80,15 +80,15 @@ describe('sudo -l', () => {
 describe('getcap', () => {
   it('cap_setuid on python3 gives the capability vector', () => {
     const out = '/usr/bin/python3.8 = cap_setuid+ep\n/usr/bin/ping = cap_net_raw+ep\n'
-    expect(capVectors(out)).toEqual(['Capability cap_setuid on /usr/bin/python3.8 (GTFOBins)'])
-    expect(capVectors('/usr/bin/python3 cap_setuid=ep')).toEqual(['Capability cap_setuid on /usr/bin/python3 (GTFOBins)'])
+    expect(capVectors(out)).toEqual(['Capability cap_setuid on /usr/bin/python3.8 (abusable)'])
+    expect(capVectors('/usr/bin/python3 cap_setuid=ep')).toEqual(['Capability cap_setuid on /usr/bin/python3 (abusable)'])
   })
 
   it('files perl from the fixture and ignores harmless capabilities', () => {
     const r = interpret({ command: '/usr/sbin/getcap -r / 2>/dev/null', output: getcap })
     expect(titles(r.vectors)).toEqual([
-      'Capability cap_setuid on /usr/bin/perl (GTFOBins)',
-      'Capability cap_setuid on /usr/bin/perl5.28.1 (GTFOBins)',
+      'Capability cap_setuid on /usr/bin/perl (abusable)',
+      'Capability cap_setuid on /usr/bin/perl5.28.1 (abusable)',
     ])
     expect(r.ticks).toEqual([{ host: ranOn, goalId: 'h-pe-lin-caps', parser: 'caps' }])
   })
@@ -124,4 +124,38 @@ describe('cron', () => {
     const out = `Jan  1 00:00:01 web01 CRON[1330]: (root) CMD (/bin/bash ${script})\n-rwxrwxrw- 1 root root 50 Jan  1 00:00 ${script}\n`
     expect(titles(interpret({ command: 'grep CRON /var/log/syslog', output: out }).vectors)).toEqual([`Writable root cron script ${script}`])
   })
+})
+
+describe("Raven's binary list", () => {
+  it('a binary that runs commands through the shell files for sudo and SUID', () => {
+    const rule = 'User zoe may run the following commands on web01:\n    (root) NOPASSWD: /usr/bin/less\n'
+    expect(sudoVectors(rule)).toEqual(['sudo /usr/bin/less as root (abusable)'])
+    expect(suidVectors('/usr/bin/apt-get\n')).toEqual(['SUID /usr/bin/apt-get (abusable)'])
+  })
+
+  it('a capability files only when the binary can use it', () => {
+    expect(capVectors('/usr/bin/tar cap_dac_read_search=ep\n')).toEqual(['Capability cap_dac_read_search on /usr/bin/tar (abusable)'])
+    expect(capVectors('/usr/bin/tar cap_setuid=ep\n')).toEqual([])
+    expect(capVectors('/usr/bin/ruby2.7 cap_setuid,cap_sys_admin=ep\n')).toEqual([
+      'Capability cap_setuid on /usr/bin/ruby2.7 (abusable)',
+      'Capability cap_sys_admin on /usr/bin/ruby2.7 (abusable)',
+    ])
+  })
+
+  it('a stock SUID bit files nothing, wherever the binary lives, but sudo on it does', () => {
+    const stock = ['/usr/bin/su', '/usr/bin/mount', '/snap/core20/1405/usr/bin/mount', '/snap/core20/1405/usr/bin/su',
+      '/snap/core20/1405/usr/bin/sudo', '/usr/bin/at', '/usr/bin/screen', '/usr/libexec/polkit-agent-helper-1']
+    expect(suidVectors(stock.join('\n'))).toEqual([])
+    const rule = (r: string) => `User zoe may run the following commands on web01:\n    ${r}\n`
+    expect(sudoVectors(rule('(root) NOPASSWD: /usr/bin/su'))).toEqual(['sudo /usr/bin/su as root (abusable)'])
+    expect(sudoVectors(rule('(root) NOPASSWD: /usr/bin/mount *'))).toEqual(['sudo /usr/bin/mount as root (abusable)'])
+    expect(sudoVectors(rule('(root) NOPASSWD: /usr/bin/pkexec'))).toEqual(['sudo /usr/bin/pkexec as root (abusable)'])
+  })
+
+  it('vim, capsh and openssl can use cap_setuid themselves', () => {
+    expect(capVectors('/usr/bin/vim cap_setuid=ep\n')).toEqual(['Capability cap_setuid on /usr/bin/vim (abusable)'])
+    expect(capVectors('/usr/sbin/capsh cap_setuid=ep\n')).toEqual(['Capability cap_setuid on /usr/sbin/capsh (abusable)'])
+    expect(capVectors('/usr/bin/openssl cap_setuid=ep\n')).toEqual(['Capability cap_setuid on /usr/bin/openssl (abusable)'])
+  })
+
 })
