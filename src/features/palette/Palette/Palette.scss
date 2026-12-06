@@ -112,23 +112,6 @@
     color: var(--warn);
   }
 
-  // The selected result: the app's one selected-row style (--surface-hi, --fg, a 2px accent bar, radius 0 6 6 0), in
-  // place of the list's accent wash.
-  .palette .result-list__row[aria-selected="true"] {
-    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-    background-color: var(--surface-hi);
-    color: var(--fg);
-  }
-
-  // A fill field's name in mono, as the token reads in the command.
-  .palette .fill-bar__field > span:first-child {
-    @include mono;
-  }
-
-  .palette .fill-bar__by-name {
-    font-family: var(--font-ui);
-  }
-
   // The fill fields' inputs are 28 tall here, 10 in at the sides, as the artboards draw them (the Arsenal's are 32).
   .palette .fill-bar__input {
     height: 28px;
