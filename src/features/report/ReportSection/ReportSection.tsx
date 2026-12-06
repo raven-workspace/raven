@@ -60,7 +60,7 @@ import { ExportButton } from "../ExportButton/ExportButton";
 import { EvidenceDrawer, EvidenceRail } from "../EvidenceRail/EvidenceRail";
 import { GuideMarkers } from "../editor/GuideMarkers/GuideMarkers";
 import { ReportDetails } from "../ReportDetails/ReportDetails";
-import { ReportStrip } from "../ReportStrip/ReportStrip";
+import { usePublishReportCells } from "../../workspace/StatusBar/useReportCells";
 import { focusReportTab, PartTabs, ReportTabs, reportTabDomId, type TabItem } from "../ReportTabs/ReportTabs";
 import { ExpectedFlags, focusChecklist, ReportChecklist, type CheckAction } from "../ReportChecklist/ReportChecklist";
 import {
@@ -746,13 +746,26 @@ function ReportBody({
     // Only a new request moves focus, not a resize.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [railFocus]);
-  // The strip's To do and a tab's "N to do" move focus to the open tab's report checklist, at the top of the
+  // The status bar's To do and a tab's "N to do" move focus to the open tab's report checklist, at the top of the
   // evidence column (opened first under 1200px, where it may be closed).
   const toTodo = () => {
     if (narrow) toggleRail(true, "todo");
     else setRailFocusTo("todo");
     setRailFocus((n) => n + 1);
   };
+  // The report's cells in the status bar while this tab is in front (design §1.5, §5.7).
+  usePublishReportCells(
+    data.engagement.id,
+    {
+      fileName: reportFileName(report.osid.trim()),
+      osidValid: isValidOsid(report.osid.trim()),
+      dueAt: reportDueAt(data.engagement, reportMeta),
+      ready: readyCount,
+      targets: targetEntries.length,
+      todo: gaps,
+    },
+    toTodo,
+  );
   usePageShortcuts("Report", narrow ? NARROW_HINTS : HINTS);
   useKeydown((e) => {
     if (!narrow || !isFreeKey(e) || e.shiftKey || e.key.toLowerCase() !== "e") return;
@@ -1079,15 +1092,6 @@ function ReportBody({
 
   return (
     <section ref={sectionRef} aria-label="Report" className="report-section">
-      <ReportStrip
-        fileName={reportFileName(report.osid.trim())}
-        osidValid={isValidOsid(report.osid.trim())}
-        dueAt={reportDueAt(data.engagement, reportMeta)}
-        ready={readyCount}
-        targets={targetEntries.length}
-        todo={gaps}
-        onTodo={toTodo}
-      />
       {entries.length === 0 ? (
         ensureFailed ? (
           <Padded>

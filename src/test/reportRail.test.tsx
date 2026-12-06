@@ -9,6 +9,7 @@ import { api, resetAuditState } from "../audit/fakeApi";
 import { DRAFT_LAYOUT, sourceOf, type ReportNode } from "../engines/report";
 import { RAIL_OPEN_KEY, ReportSectionView } from "../features/report/ReportSection/ReportSection";
 import { useNotesStore } from "../features/notes/useNotesStore";
+import { StatusBar } from "../features/workspace/StatusBar/StatusBar";
 import { makeQueryClient } from "../lib/queryClient";
 import type { LogContent, LogEntryInput } from "../types/log";
 import { TooltipProvider } from "../ui";
@@ -129,6 +130,7 @@ function mount() {
           <Routes>
             <Route path="/e/:id/s/:section" element={<ReportSectionView />} />
           </Routes>
+          <StatusBar engagementId="e-exam" />
         </MemoryRouter>
       </TooltipProvider>
     </QueryClientProvider>,
