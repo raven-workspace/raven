@@ -290,9 +290,9 @@ export interface ExportSource {
   attachmentIds: string[];
 }
 
-/** A report date as the front page prints it: "2026-11-06" → "6 November 2026"; anything else as written. */
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+/** A report date as the front page prints it: "2026-11-06" → "6 November 2026"; anything else as written. */
 export function printedDate(value: string | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value?.trim() ?? "");
   if (!m) return value?.trim() ?? "";

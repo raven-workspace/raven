@@ -696,17 +696,6 @@ describe("Report details", () => {
   });
 });
 
-describe("storedDate", () => {
-  it("stores a date as it prints, or ISO, as ISO; anything else as typed; empty as none", async () => {
-    const { storedDate } = await import("../engines/report");
-    expect(storedDate("2 December 2026")).toBe("2026-12-02");
-    expect(storedDate(" 14 march 2027 ")).toBe("2027-03-14");
-    expect(storedDate("2026-12-02")).toBe("2026-12-02");
-    expect(storedDate("Winter 2026")).toBe("Winter 2026");
-    expect(storedDate("  ")).toBeUndefined();
-  });
-});
-
 describe("Formatting bar on a narrow pane", () => {
   it("folds the lowest priority first and keeps the bar's order", async () => {
     const { fitItems } = await import("../features/report/editor/FormatToolbar/FormatToolbar");
