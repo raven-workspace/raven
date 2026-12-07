@@ -111,14 +111,11 @@ describe("engagementStuck lines", () => {
     expect(done.filter((x) => x.text.includes("AS-REP"))).toEqual([]);
   });
 
-  it("access you have not reviewed", () => {
+  it("unreviewed access is not a lead: New access lists it (design §5.6)", () => {
     const hosts = [host("A", { name: "WEB" })];
     const common = { hosts, byOwner: { A: { ...FOOT_DONE, "h-pe-proof": { status: "done" as const } } }, services: { A: [] }, credentials: [cred()] };
-    const l = run({ ...common, attempts: [attempt({ result: "admin" })] });
-    expect(l).toEqual([{ area: "lateral", subject: "WEB", text: "alice has ssh admin access you have not reviewed", hostId: "A", unreviewedAccess: true }]);
-    expect(run({ ...common, hosts: [host("A", { accessReviewedAt: 99 })], attempts: [attempt({ result: "admin" })] })).toEqual([]);
-    const byName = run({ ...common, credentials: [], usernames: [uname("u1")], attempts: [attempt({ usernameId: "u1", credId: "c9" })] });
-    expect(byName[0]).toMatchObject({ subject: "WEB", text: "u-u1 has ssh valid access you have not reviewed" });
+    expect(run({ ...common, attempts: [attempt({ result: "admin" })] })).toEqual([]);
+    expect(run({ ...common, credentials: [], usernames: [uname("u1")], attempts: [attempt({ usernameId: "u1", credId: "c9" })] })).toEqual([]);
   });
 
   it("dual-homed without a tunnel", () => {
@@ -164,18 +161,13 @@ describe("engagementStuck lines", () => {
     expect(l[0]).toMatchObject({ area: "privesc", hostId: "A" });
   });
 
-  it("an ownerless secret is never sprayed, and an unknown subject is 'a credential'", () => {
+  it("an ownerless secret is never sprayed", () => {
     const hosts = [host("A", { os: "windows", access: "root" })];
     const l = run({
       hosts, byOwner: { A: { "h-pe-proof": { status: "done" } } }, services: { A: [svc("A", 445, "microsoft-ds")] },
       credentials: [cred({ username: "" })], usernames: [uname("u1")],
     });
     expect(l.find((x) => x.text.includes("never sprayed"))).toMatchObject({ subject: "secret with no owner", text: "never sprayed at the usernames" });
-    const flag = run({
-      hosts: [host("A", { name: "WEB", access: "root" })], byOwner: { A: { "h-pe-proof": { status: "done" } } },
-      credentials: [cred({ id: "c9", username: "" })], attempts: [attempt({ credId: "c9" })],
-    });
-    expect(flag[0]).toMatchObject({ subject: "WEB", text: "a credential has ssh valid access you have not reviewed" });
   });
 
   describe("exam bans", () => {

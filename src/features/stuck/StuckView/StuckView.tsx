@@ -272,7 +272,7 @@ const AREAS: { id: StuckLine["area"]; label: string }[] = [
 /**
  * Engagement-wide leads, always open in the Engagement checklist's left column (design spec §5.6, Stuck check): the head
  * with the lead count, then each area's leads. Each line opens its host, or scrolls to its engagement goal. Unreviewed
- * access is left out: New access, right below, lists it with its Reviewed button.
+ * access is not a lead: New access, right below, lists it with its Reviewed button.
  */
 export function EngagementStuckCheck({ engagementId }: { engagementId: string }) {
   const navigate = useNavigate();
@@ -301,7 +301,6 @@ export function EngagementStuckCheck({ engagementId }: { engagementId: string })
     () =>
       loaded && hosts && eng && credentials && attempts && usernames
         ? engagementStuck({ engagement: eng, hosts, servicesByHost, byOwner, credentials, attempts, usernames, tunnels, library: library.commands })
-            .filter((l) => !l.unreviewedAccess)
         : [],
     [loaded, eng, hosts, servicesByHost, byOwner, credentials, attempts, usernames, tunnels, library],
   );

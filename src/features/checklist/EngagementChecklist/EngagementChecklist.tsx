@@ -20,11 +20,11 @@ import { CleanupPanel } from "../../cleanup/CleanupPanel/CleanupPanel";
 import { useCleanup } from "../../cleanup/queries";
 import { EngagementStuckCheck } from "../../stuck/StuckView/StuckView";
 import { useHosts } from "../../hosts/queries";
-import { sectionPath } from "../../engagements/sections/sections";
+import { SECTIONS as ENGAGEMENT_SECTIONS, sectionPath } from "../../engagements/sections/sections";
 import { useCredAttempts, useCredentials } from "../../credentials/queries";
 import { useLog } from "../../log/queries";
 import { jumpBehavior, useOutlineSpy } from "../../manual/ManualOutline/ManualOutline";
-import { OutlineTrack } from "../../manual/OutlineTrack/OutlineTrack";
+import { OutlineItem, OutlineTrack } from "../../manual/OutlineTrack/OutlineTrack";
 import { AccessFlags } from "../AccessFlags/AccessFlags";
 import { CommandsUsePicker } from "../CredentialPicker/CredentialPicker";
 import { newCredLabels, useCredFill } from "../credPick";
@@ -47,9 +47,27 @@ import "./EngagementChecklist.scss";
 
 const EXAM_EMPTY = "Nothing allowed in an exam sim; do it by hand";
 
-/** The sections, in order, with the ids "On this checklist" scrolls to. */
-const SECTION_IDS = { setup: "checklist-setup", ad: "checklist-ad", lateral: "checklist-lateral", cleanup: "checklist-cleanup" } as const;
-const OUTLINE_IDS = Object.values(SECTION_IDS);
+/** The sections, in order: the pane and "On this checklist" both come from this list; `id` is what the outline scrolls to. */
+const SECTIONS = [
+  { key: "setup", id: "checklist-setup", title: "Setup" },
+  { key: "ad", id: "checklist-ad", title: "Active Directory" },
+  { key: "lateral", id: "checklist-lateral", title: "Lateral movement" },
+  { key: "cleanup", id: "checklist-cleanup", title: "Cleanup" },
+] as const;
+type SectionKey = (typeof SECTIONS)[number]["key"];
+const SECTION_IDS = SECTIONS.map((x) => x.id);
+
+/** A section's progress: done of total, or (Cleanup) how many items are still open; undefined while loading. */
+type Progress = { done: number; total: number } | { open: number | undefined };
+/** As the section's head writes it ("9 of 10 done", "1 open") and as the outline does ("9/10", "1 open"). */
+const progressText = (p: Progress, short: boolean): string =>
+  "open" in p ? (p.open === undefined ? "" : `${p.open} open`) : short ? `${p.done}/${p.total}` : `${p.done} of ${p.total} done`;
+
+/**
+ * Network's key (1 to 7, by its place among the sections), for the note that points there. A function: sections.tsx
+ * imports this file, so its list is read at render, not at load.
+ */
+const networkKey = () => ENGAGEMENT_SECTIONS.findIndex((x) => x.id === "network") + 1;
 
 /** One row: a goal, the host it belongs to (a pivot step), and the group heading above it. */
 interface Item { goal: ChecklistGoal; owner?: Host; group?: string }
@@ -115,7 +133,7 @@ export function EngagementChecklist() {
   const loadState = queryState([hostsQ, engagement, servicesQ, settings, log], "the engagement checklist");
   const ready = !loadState && !!hosts && !!eng && !!servicesQ.data;
   // The spy watches the sections once they are on the page.
-  const spy = useOutlineSpy(paneRef, ready ? id : "", ready ? OUTLINE_IDS : []);
+  const spy = useOutlineSpy(paneRef, ready ? id : "", ready ? SECTION_IDS : []);
   if (!ready) return loadState;
 
   const facts = engagementFacts(eng, hosts);
@@ -192,20 +210,47 @@ export function EngagementChecklist() {
     ...hosts.filter((h) => h.dualHomed === true).flatMap((h) => PIVOT_GOALS.map((goal) => ({ goal, owner: h, group: `Behind ${h.name}` }))),
     ...plain(LATERAL_MOVEMENT_GOALS),
   ];
-  const setupN = tally(setup);
-  const adN = tally(playbooks.flatMap((p) => p.items));
   const lateralN = tally(lateral);
-  const cleanupOpen = cleanup?.filter((c) => c.status === "open").length;
-  const cleanupText = cleanupOpen === undefined ? "" : `${cleanupOpen} open`;
+  const progress: Record<SectionKey, Progress> = {
+    setup: tally(setup),
+    ad: tally(playbooks.flatMap((p) => p.items)),
+    lateral: lateralN,
+    cleanup: { open: cleanup?.filter((c) => c.status === "open").length },
+  };
 
   const opens = playbookTriggers({ engagement: eng, hosts, servicesByHost, credentials, attempts, hops });
 
-  const outline = [
-    { title: "Setup", n: `${setupN.done}/${setupN.total}` },
-    { title: "Active Directory", n: `${adN.done}/${adN.total}` },
-    { title: "Lateral movement", n: `${lateralN.done}/${lateralN.total}` },
-    { title: "Cleanup", n: cleanupText },
-  ];
+  const bodies: Record<SectionKey, ReactNode> = {
+    setup: <ul className="engagement-checklist__list">{rows(setup)}</ul>,
+    ad: (
+      <div className="engagement-checklist__playbooks">
+        {playbooks.map((p) => {
+          const n = tally(p.items);
+          return (
+            <PlaybookSection key={p.id} title={p.title} opensWhen={p.opensWhen} defaultOpen={opens[p.id]} progress={`${n.done} of ${n.total}`}>
+              {rows(p.items)}
+            </PlaybookSection>
+          );
+        })}
+      </div>
+    ),
+    lateral: (
+      <PlaybookSection
+        title="Lateral movement"
+        opensWhen="a host is dual-homed, or a credential hasn't been tried everywhere"
+        defaultOpen={opens.lateral}
+        progress={`${lateralN.done} of ${lateralN.total}`}
+      >
+        {rows(
+          lateral,
+          <li className="engagement-checklist__network-note">
+            Tunnels and hops are in <Link to={sectionPath(id, "network")} className="engagement-checklist__network-link">Network</Link> ({networkKey()}).
+          </li>,
+        )}
+      </PlaybookSection>
+    ),
+    cleanup: <CleanupPanel engagementId={id} hosts={hosts} entries={entries} domain={eng.domain} />,
+  };
   const pickEntry = (i: number) => {
     const el = spy.jump(i, jumpBehavior());
     // The section's first control takes the focus, so the keys carry on from where the outline sent them.
@@ -242,60 +287,24 @@ export function EngagementChecklist() {
           </div>
 
           <section ref={paneRef} aria-label="Checklist" tabIndex={-1} className="engagement-checklist__pane">
-            <ChecklistSection id={SECTION_IDS.setup} title="Setup" progress={`${setupN.done} of ${setupN.total} done`}>
-              <ul className="engagement-checklist__list">{rows(setup)}</ul>
-            </ChecklistSection>
-
-            <ChecklistSection id={SECTION_IDS.ad} title="Active Directory" progress={`${adN.done} of ${adN.total} done`}>
-              <div className="engagement-checklist__playbooks">
-                {playbooks.map((p) => {
-                  const n = tally(p.items);
-                  return (
-                    <PlaybookSection key={p.id} title={p.title} opensWhen={p.opensWhen} defaultOpen={opens[p.id]} progress={`${n.done} of ${n.total}`}>
-                      {rows(p.items)}
-                    </PlaybookSection>
-                  );
-                })}
-              </div>
-            </ChecklistSection>
-
-            <ChecklistSection id={SECTION_IDS.lateral} title="Lateral movement" progress={`${lateralN.done} of ${lateralN.total} done`}>
-              <PlaybookSection
-                title="Lateral movement"
-                opensWhen="a host is dual-homed, or a credential hasn't been tried everywhere"
-                defaultOpen={opens.lateral}
-                progress={`${lateralN.done} of ${lateralN.total}`}
-              >
-                {rows(
-                  lateral,
-                  <li className="engagement-checklist__network-note">
-                    Tunnels and hops are in <Link to={sectionPath(id, "network")} className="engagement-checklist__network-link">Network</Link> (5).
-                  </li>,
-                )}
-              </PlaybookSection>
-            </ChecklistSection>
-
-            <ChecklistSection id={SECTION_IDS.cleanup} title="Cleanup" progress={cleanupText}>
-              <CleanupPanel engagementId={id} hosts={hosts} entries={entries} domain={eng.domain} />
-            </ChecklistSection>
+            {SECTIONS.map((x) => (
+              <ChecklistSection key={x.key} id={x.id} title={x.title} progress={progressText(progress[x.key], false)}>
+                {bodies[x.key]}
+              </ChecklistSection>
+            ))}
           </section>
         </div>
 
-        <aside aria-label="Outline" className="engagement-checklist__aside">
+        <aside aria-label="On this checklist" className="engagement-checklist__aside">
           {/* Sticky, so the label never scrolls away. */}
           <h2 data-outline-head="" className={cx(labelClass, "engagement-checklist__aside-head")}>On this checklist</h2>
           <nav aria-label="On this checklist" className="engagement-checklist__aside-nav">
-            <OutlineTrack current={spy.current} entries={OUTLINE_IDS}>
-              {outline.map((o, i) => (
-                <li key={o.title} className="outline-track__item">
-                  <button
-                    type="button" data-index={i} aria-current={i === spy.current ? "location" : undefined} onClick={() => pickEntry(i)}
-                    className="outline-track__entry engagement-checklist__outline-entry"
-                  >
-                    <span className="outline-track__text">{o.title}</span>{" "}
-                    <span className="engagement-checklist__outline-n">{o.n}</span>
-                  </button>
-                </li>
+            <OutlineTrack current={spy.current} entries={SECTIONS}>
+              {SECTIONS.map((x, i) => (
+                <OutlineItem key={x.key} index={i} current={spy.current} onPick={pickEntry} className="engagement-checklist__outline-entry">
+                  <span className="outline-track__text">{x.title}</span>{" "}
+                  <span className="engagement-checklist__outline-n">{progressText(progress[x.key], true)}</span>
+                </OutlineItem>
               ))}
             </OutlineTrack>
           </nav>

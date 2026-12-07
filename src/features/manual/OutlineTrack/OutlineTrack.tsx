@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { cx } from "../../../lib/cx";
 import "./OutlineTrack.scss";
 
 /**
- * An outline's track and bar, shared by the Manual's "On this page" and the Arsenal's "On this card": the entries
- * (`children`, each an `outline-track__item` `<li>` around an `outline-track__entry` button with `data-index`) on a hairline track, and a
+ * An outline's track and bar, shared by the Manual's "On this page", the Arsenal's "On this card" and the Engagement
+ * checklist's "On this checklist": the entries (`children`, each an `OutlineItem`) on a hairline track, and a
  * lime bar that slides to entry `current`. `entries`: what the list shows; a new list places the bar again. `follow`:
  * the list's own scroller (the aside) keeps the current entry in view under its sticky label.
  */
@@ -50,5 +51,24 @@ export function OutlineTrack({ current, entries, follow = false, children }: {
       <span ref={barRef} aria-hidden hidden data-testid="section-indicator" className="outline-track__bar" />
       <ul className="outline-track__list">{children}</ul>
     </div>
+  );
+}
+
+/**
+ * One entry of an outline on the track: a button that reads --fg while it is entry `current`, and calls `onPick` with
+ * its index. `className` sets the entry's own columns and colour.
+ */
+export function OutlineItem({ index, current, onPick, className, children }: {
+  index: number; current: number; onPick: (index: number) => void; className?: string; children: ReactNode;
+}) {
+  return (
+    <li className="outline-track__item">
+      <button
+        type="button" data-index={index} aria-current={index === current ? "location" : undefined} onClick={() => onPick(index)}
+        className={cx("outline-track__entry", className)}
+      >
+        {children}
+      </button>
+    </li>
   );
 }

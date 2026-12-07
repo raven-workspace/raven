@@ -26,16 +26,17 @@
     gap: var(--space-xs);
   }
 
-  // Kind chip, target, the verb, Edit, Delete: one set of tracks for the whole list, so the icons line up.
+  // Kind chip, target, the verb, Edit, Delete: fixed tracks, the same in every list (Suggested, the open rows,
+  // Removed), so the targets and the icons line up across the section.
   .cleanup-panel__list {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr) auto 28px 28px;
+    grid-template-columns: 80px minmax(0, 1fr) 120px 28px 28px;
     column-gap: var(--space-sm);
   }
 
   // A suggestion has no verb column.
   .cleanup-panel__list--suggested {
-    grid-template-columns: max-content minmax(0, 1fr) 28px 28px;
+    grid-template-columns: 80px minmax(0, 1fr) 28px 28px;
   }
 
   .cleanup-panel__empty {
