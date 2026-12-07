@@ -27,13 +27,19 @@ const MIRRORED = [
   "wordBreak",
 ] as const;
 
+/** Where a caret sits inside a textarea's text: from the textarea's border box, as if it weren't scrolled. */
+export interface CaretOffset {
+  left: number;
+  top: number;
+  height: number;
+}
+
 /**
- * Where offset `index` of a textarea's text sits on screen: a zero-width rect one line tall, in viewport coordinates,
- * for anchoring a popover under the caret's line. Measured on an off-screen copy of the textarea that wraps the same
- * way, then moved by the textarea's own scroll. Read live: a popover anchored to it is placed again from it whenever it
- * re-positions (the closing popover does so every frame, so it follows the textarea's scroll).
+ * Where offset `index` of a textarea's text sits, for anchoring a popover under the caret's line. Measured once, on an
+ * off-screen copy of the textarea that wraps the same way: it lays out the text up to the caret, so it is too dear to
+ * run per frame. Valid while the text and the textarea's width stay as they are.
  */
-export function textareaCaretRect(ta: HTMLTextAreaElement, index: number): DOMRect {
+export function textareaCaretOffset(ta: HTMLTextAreaElement, index: number): CaretOffset {
   const style = getComputedStyle(ta);
   const mirror = document.createElement("div");
   for (const p of MIRRORED) mirror.style[p] = style[p];
@@ -46,13 +52,19 @@ export function textareaCaretRect(ta: HTMLTextAreaElement, index: number): DOMRe
   mirror.textContent = ta.value.slice(0, index);
   const marker = document.createElement("span");
   // A zero-width space: the marker takes the line's height without moving the text after it.
-  marker.textContent = "​";
+  marker.textContent = "\u200b";
   mirror.appendChild(marker);
   document.body.appendChild(mirror);
-  const top = marker.offsetTop;
-  const left = marker.offsetLeft;
-  const lineHeight = marker.offsetHeight || parseFloat(style.lineHeight) || 0;
+  const offset = { left: marker.offsetLeft, top: marker.offsetTop, height: marker.offsetHeight || parseFloat(style.lineHeight) || 0 };
   mirror.remove();
+  return offset;
+}
+
+/**
+ * The caret at `offset` on screen: a zero-width rect one line tall, in viewport coordinates, from the textarea's box and
+ * scroll as they are now. Cheap enough to read every frame, so a popover anchored to it follows the textarea's scroll.
+ */
+export function textareaCaretRect(ta: HTMLTextAreaElement, offset: CaretOffset): DOMRect {
   const box = ta.getBoundingClientRect();
-  return new DOMRect(box.left + left - ta.scrollLeft, box.top + top - ta.scrollTop, 0, lineHeight);
+  return new DOMRect(box.left + offset.left - ta.scrollLeft, box.top + offset.top - ta.scrollTop, 0, offset.height);
 }

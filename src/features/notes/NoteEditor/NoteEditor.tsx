@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent
 import { closeThread, openThreads, toggleThreadPrefix, typedClose, withTypedMark } from "../../../engines/notes/threads";
 import { cx } from "../../../lib/cx";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
-import { textareaCaretRect } from "../../../lib/textareaCaret";
+import { textareaCaretOffset, textareaCaretRect } from "../../../lib/textareaCaret";
 import { RavenError } from "../../../types/errors";
 import { ErrorState, Textarea, Toggle, useSurfaceShortcuts, type Hint } from "../../../ui/index";
 import { CloseThreadPopover, type ClosingDone, type ClosingThread } from "../CloseThreadPopover/CloseThreadPopover";
@@ -103,13 +103,15 @@ export function NoteEditor({ target, textRef, className, page }: {
       ta.setSelectionRange(typed.mark + 1, typed.mark + 1);
       return;
     }
-    // ?x opens the popover under the line at the caret, Dead end selected.
+    // ?x opens the popover under the line at the caret, Dead end selected. The caret is measured once: the popover is
+    // re-placed every frame, and only the textarea's box and scroll can change while it is open.
+    const caret = textareaCaretOffset(ta, typed.mark + 2);
     setClosing({
       line: typed.line,
       text: typed.text,
       outcome: "dead",
       // contextElement: the textarea's scroll ancestors move the popover; the popover follows its own scroll too.
-      anchor: { getBoundingClientRect: () => textareaCaretRect(ta, typed.mark + 2), contextElement: ta },
+      anchor: { getBoundingClientRect: () => textareaCaretRect(ta, caret), contextElement: ta },
       from: "typed",
       mark: typed.mark,
     });
