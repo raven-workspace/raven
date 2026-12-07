@@ -79,6 +79,7 @@
     list-style-type: none;
   }
 
+  // Steps split by 1px --line (none above the first). An open step: padding 12 0, its parts 8 apart.
   .sql-panel__step {
     display: grid;
     gap: var(--space-sm);
@@ -89,6 +90,16 @@
   .sql-panel__step-folded {
     padding-block: var(--space-xs);
     border-top: 1px solid var(--line);
+  }
+
+  .sql-panel__step:first-child,
+  .sql-panel__step-folded:first-child {
+    border-top-width: 0;
+  }
+
+  // The step in focus (the first unfinished one until you move): its "found" input has a --line-strong border.
+  .sql-panel__step--current .sql-panel__found input {
+    border-color: var(--line-strong);
   }
 
   .sql-panel__found {
@@ -103,6 +114,7 @@
     color: var(--fg-2);
   }
 
+  // Run commands: a section-label under a 1px --line-2 rule (12 below it), then File path and Shell, then each command.
   .sql-panel__run {
     display: grid;
     gap: var(--space-md);
@@ -110,11 +122,36 @@
     border-top: 1px solid var(--line-2);
   }
 
+  .sql-panel__run-fields {
+    display: grid;
+    gap: var(--space-sm);
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  // A label in meta --fg-2 in a 5rem column, then its control.
   .sql-panel__row {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-columns: 5rem minmax(0, 1fr);
     align-items: center;
     gap: var(--space-sm);
+  }
+
+  .sql-panel__shells {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, max-content));
+    gap: var(--space-sm);
+  }
+
+  .sql-panel__shell {
+    min-width: 0;
+  }
+
+  .sql-panel__shell-text {
+    min-width: 0;
+    @include truncate;
   }
 
   .sql-panel__token {
@@ -124,14 +161,14 @@
 
   .sql-panel__exec {
     display: grid;
-    gap: var(--space-sm);
+    gap: var(--space-md);
     list-style-type: none;
   }
 
   .sql-panel__exec-item {
     display: grid;
     gap: var(--space-sm);
-    padding-bottom: var(--space-sm);
+    padding-top: var(--space-xs);
   }
 
   // One step or run command: its blocks, the copy guard's hold-back line, what each part does, notes.
@@ -154,6 +191,12 @@
   .fold-heading {
     @include type(heading);
     color: var(--fg);
+  }
+
+  // A run command's title: 14/20 600.
+  .fold-heading--minor {
+    @include type(body);
+    font-weight: 600;
   }
 
   .fold-heading__toggle {

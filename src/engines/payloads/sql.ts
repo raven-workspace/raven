@@ -288,6 +288,9 @@ function finalize(raw: string, point: SqlPoint, unresolved: string[]): string {
   return point === "url-param" ? urlEncodeShell(raw, unresolved) : raw;
 }
 
+/** A URL parameter's note: every step and run command carries it; the Workbench shows it once, above step 1. */
+export const SQL_URL_NOTE = "URL-encoded: spaces as +, quotes, ; & > | = / as %XX, so it works pasted into the URL or Burp. The browser does not encode it again.";
+
 /** A custom command that runs netcat (nc, nc64, nc.exe, a full path to one). */
 const NC_CMD = /(?:^|[\\/\s"])nc(?:64)?(?:\.exe)?\s/i;
 
@@ -329,7 +332,7 @@ export function buildSql(stepOrExecId: string, engine: SqlEngine, point: SqlPoin
 
   const notes = [...c.notes];
   if (engine === "mysql" && !session && !core.bare) notes.push("MySQL also accepts # as the comment; send it as %23 in a URL.");
-  if (point === "url-param") notes.push("URL-encoded: spaces as +, quotes, ; & > | = / as %XX, so it works pasted into the URL or Burp. The browser does not encode it again.");
+  if (point === "url-param") notes.push(SQL_URL_NOTE);
   if (point === "form-field") notes.push("Raw text: type it in the field as shown; the browser does the URL-encoding when it submits.");
   if (session) notes.push("Plain statement for impacket-mssqlclient, mysql or psql: no quote break, no trailing comment, no encoding.");
   if (exec) notes.push(`Needs: ${session ? exec.session : exec.explain}`);

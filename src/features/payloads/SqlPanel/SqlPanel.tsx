@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { buildSql, SQL_ENGINES, SQL_EXEC, SQL_STEPS, sqlExecIds, type SqlEngine, type SqlPoint, type SqlValues } from "../../../engines/payloads/sql";
+import { buildSql, SQL_ENGINES, SQL_EXEC, SQL_STEPS, SQL_URL_NOTE, sqlExecIds, type SqlEngine, type SqlPoint, type SqlValues } from "../../../engines/payloads/sql";
 import type { BuiltPayload } from "../../../engines/payloads/types";
 import { copyPlain } from "../../../lib/clipboard";
 import { reportError } from "../../../lib/lockSignal";
+import { cx } from "../../../lib/cx";
 import { ChipSet, CommandBlock, DisclosureCaret, Input, labelClass, Toggle } from "../../../ui/index";
+import { PayloadCommand } from "../PayloadCommand/PayloadCommand";
 import { PayloadParts } from "../PayloadParts/PayloadParts";
 import { sendProps } from "../PayloadView/PayloadView";
 import { ReadItem } from "../ReadItem/ReadItem";
@@ -50,7 +52,10 @@ function tryBuild(id: string, title: string, engine: SqlEngine, point: SqlPoint,
   }
 }
 
-/** One step or exec payload: its text with Copy and Send, the listener if it calls back, what each part does, notes. */
+/**
+ * One step or exec payload: its text with Copy and Send, the listener if it calls back, what each part does, notes. The
+ * URL-encoding note shows once above step 1 (design spec §5.5), so it is not repeated here.
+ */
 function SqlPayload({ title, result, note, onCopy, onSend, parts = true }: {
   title: string; result: ReturnType<typeof tryBuild>;
   /** The guard's note for this payload's blocks (why it held a Copy or Send back), if it holds one. */
@@ -70,10 +75,10 @@ function SqlPayload({ title, result, note, onCopy, onSend, parts = true }: {
     <div className="sql-payload">
       {b.prepare && <CommandBlock text={b.prepare} name={`${title} prepare on Kali`} copyLabel={`Copy ${title} prepare on Kali`} placeholders {...send("prepare", `${title} prepare on Kali`)} />}
       {b.listener && <CommandBlock text={b.listener} name={`${title} listener`} copyLabel={`Copy ${title} listener`} placeholders {...send("listener", `${title} listener`)} />}
-      <CommandBlock text={b.text} name={`${title} payload`} copyLabel={`Copy ${title}`} onCopyAction={() => Promise.resolve(onCopy(b))} placeholders {...send("payload", title)} />
+      <PayloadCommand text={b.text} name={`${title} payload`} copyLabel={`Copy ${title}`} onCopyAction={() => Promise.resolve(onCopy(b))} placeholders {...send("payload", title)} />
       {held && <p role="status" className="sql-payload__armed">{held}</p>}
       {parts && <PayloadParts parts={b.parts} layout="folded" />}
-      {b.notes.map((n) => <p key={n} className="sql-payload__muted">{n}</p>)}
+      {b.notes.filter((n) => n !== SQL_URL_NOTE).map((n) => <p key={n} className="sql-payload__muted">{n}</p>)}
     </div>
   );
 }
@@ -92,7 +97,8 @@ function FoldHeading({ label, level, finished, folded, result, mono, onToggle }:
   label: string; level: "h3" | "h4"; finished: boolean; folded: boolean; result: string; mono: boolean; onToggle: () => void;
 }) {
   const H = level;
-  if (!finished) return <H className="fold-heading">{label}</H>;
+  // A run command's title is a size down from a step's (14/20 600).
+  if (!finished) return <H className={cx("fold-heading", level === "h4" && "fold-heading--minor")}>{label}</H>;
   return (
     <H>
       <button
@@ -393,6 +399,7 @@ export function SqlPanel({ fit, onFocusToken, lhostField, settings = true, parts
         )}
       </div>}
 
+      {point === "url-param" && <p className="sql-panel__hint">{SQL_URL_NOTE}</p>}
       <ol aria-label="SQL steps" className="sql-panel__steps">
         {SQL_STEPS.map((step, i) => {
           const input = STEP_INPUT[step.id];
@@ -414,7 +421,10 @@ export function SqlPanel({ fit, onFocusToken, lhostField, settings = true, parts
           );
           if (folded) return <li key={step.id} data-sql-item={step.id} onFocus={() => setFocusId(step.id)} className="sql-panel__step-folded">{heading}</li>;
           return (
-            <li key={step.id} data-sql-item={step.id} onKeyDown={onKey} onBlur={onLeave(step.id)} onFocus={() => setFocusId(step.id)} className="sql-panel__step">
+            <li
+              key={step.id} data-sql-item={step.id} onKeyDown={onKey} onBlur={onLeave(step.id)} onFocus={() => setFocusId(step.id)}
+              className={cx("sql-panel__step", step.id === inFocus.id && "sql-panel__step--current")}
+            >
               {heading}
               <p className="sql-panel__hint">{step.explain}</p>
               <SqlPayload title={step.title} result={result} note={noteFor(step.id)} parts={!columned} onCopy={(b) => copyItem(step.id, key, b)} onSend={terminal ? (b, block) => send(step.id, key, b, block) : undefined} />
@@ -439,31 +449,36 @@ export function SqlPanel({ fit, onFocusToken, lhostField, settings = true, parts
 
       <section aria-label={`Run commands (${ENGINE_LABEL[engine]})`} className="sql-panel__run">
         <h3 className={labelClass}>Run commands for {ENGINE_LABEL[engine]}</h3>
-        {lhostField && !values.cmd && execIds.some((id) => CALLS_BACK.has(id)) && (
-          <label className="sql-panel__row">
-            <span className="sql-panel__token">LHOST</span>
-            <Input
-              mono aria-label="LHOST" ref={(el) => setInput("lhost", el)} value={fit.lhostInput} placeholder={lhostPlaceholder(fit.settingsLhost)}
-              onChange={(e) => usePayloadsStore.getState().setLhost(e.target.value)}
-            />
-          </label>
-        )}
-        {(engine === "mysql" || engine === "mssql") && (
-          <label className="sql-panel__row">
-            <span className="sql-panel__field-label">File path</span>
-            <Input mono aria-label="File path" ref={(el) => setInput("path", el)} value={values.path ?? ""} placeholder={engine === "mysql" ? "/var/www/html/zz.php" : "C:\\Windows\\win.ini"} onChange={(e) => setValues({ path: e.target.value })} />
-          </label>
-        )}
-        {engine === "mssql" && (
-          <div className="sql-panel__row">
-            <span className="sql-panel__field-label">Shell</span>
-            <div className="sql-panel__choices sql-panel__choices--3">
-              {SHELLS.map((s) => (
-                <Toggle key={s.id} on={(values.shell ?? "ps-b64") === s.id} onChange={() => setValues({ shell: s.id })}>{s.label}</Toggle>
-              ))}
+        <div className="sql-panel__run-fields">
+          {lhostField && !values.cmd && execIds.some((id) => CALLS_BACK.has(id)) && (
+            <label className="sql-panel__row">
+              <span className="sql-panel__token">LHOST</span>
+              <Input
+                mono aria-label="LHOST" ref={(el) => setInput("lhost", el)} value={fit.lhostInput} placeholder={lhostPlaceholder(fit.settingsLhost)}
+                onChange={(e) => usePayloadsStore.getState().setLhost(e.target.value)}
+              />
+            </label>
+          )}
+          {(engine === "mysql" || engine === "mssql") && (
+            <label className="sql-panel__row">
+              <span className="sql-panel__field-label">File path</span>
+              <Input mono aria-label="File path" ref={(el) => setInput("path", el)} value={values.path ?? ""} placeholder={engine === "mysql" ? "/var/www/html/zz.php" : "C:\\Windows\\win.ini"} onChange={(e) => setValues({ path: e.target.value })} />
+            </label>
+          )}
+          {engine === "mssql" && (
+            <div className="sql-panel__row">
+              <span className="sql-panel__field-label">Shell</span>
+              <div className="sql-panel__shells">
+                {SHELLS.map((s) => (
+                  // At 1100 the three share a narrow column: a long label truncates and keeps its title.
+                  <Toggle key={s.id} on={(values.shell ?? "ps-b64") === s.id} onChange={() => setValues({ shell: s.id })} title={s.label} className="sql-panel__shell">
+                    <span className="sql-panel__shell-text">{s.label}</span>
+                  </Toggle>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
         {execIds.length === 0 ? (
           <p className="sql-panel__hint">No OS command or file payloads for {ENGINE_LABEL[engine]} here.</p>
         ) : (
