@@ -48,9 +48,12 @@
     @include type(meta);
   }
 
-  // With no Reason before it, Close ↩ still ends the row.
+  // As drawn: 0 10 padding, meta 500, like the segments. With no Reason before it, it still ends the row.
   .close-thread__submit {
     grid-column: 2;
+    padding-inline: 10px;
+    @include type(meta);
+    font-weight: 500;
   }
 
   .close-thread__private {

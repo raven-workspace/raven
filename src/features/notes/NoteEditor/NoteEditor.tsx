@@ -85,7 +85,10 @@ export function NoteEditor({ target, textRef, className, page }: {
   const onChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
     const ta = e.currentTarget;
     const next = ta.value;
-    const typed = closing ? null : typedClose(body, next);
+    // Only a typed key acts, as VS Code's auto-closing pairs and format-on-type do: a paste or an undo that puts a + or
+    // an x after a "?" stays text.
+    const typedKey = (e.nativeEvent as InputEvent).inputType === "insertText";
+    const typed = closing || !typedKey ? null : typedClose(body, next);
     // Typing in the note while `?x` holds the popover gives up on that close: the note's text, `x` included, wins.
     if (closing?.from === "typed") setClosing(null);
     if (!typed) {
@@ -105,7 +108,8 @@ export function NoteEditor({ target, textRef, className, page }: {
       line: typed.line,
       text: typed.text,
       outcome: "dead",
-      anchor: { getBoundingClientRect: () => textareaCaretRect(ta, typed.mark + 2) },
+      // contextElement: the textarea's scroll ancestors move the popover; the popover follows its own scroll too.
+      anchor: { getBoundingClientRect: () => textareaCaretRect(ta, typed.mark + 2), contextElement: ta },
       from: "typed",
       mark: typed.mark,
     });

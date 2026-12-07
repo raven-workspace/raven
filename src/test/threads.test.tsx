@@ -316,6 +316,22 @@ describe("open threads", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("a paste or an undo that puts + or x after the ? leaves the line as text", async () => {
+    setStored(null, "? a");
+    const user = userEvent.setup();
+    const { ta } = await openPanel(user, "/e/e1");
+    fireEvent.input(ta, { target: { value: "?x a" }, inputType: "insertFromPaste" });
+    expect(ta).toHaveValue("?x a");
+    fireEvent.input(ta, { target: { value: "? a" }, inputType: "deleteContentBackward" });
+    fireEvent.input(ta, { target: { value: "?+ a" }, inputType: "historyUndo" });
+    expect(ta).toHaveValue("?+ a");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The same key typed does act.
+    fireEvent.input(ta, { target: { value: "? a" }, inputType: "deleteContentBackward" });
+    fireEvent.input(ta, { target: { value: "?+ a" }, inputType: "insertText" });
+    expect(ta).toHaveValue("✓ a");
+  });
+
   it("?x opens the popover on Dead end with focus in Reason; ↩ closes the thread and files the reason", async () => {
     setStored("h1", "keep\n? backup.py imports a writable lib", true);
     const user = userEvent.setup();

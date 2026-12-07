@@ -68,8 +68,9 @@ export interface TypedClose {
 }
 
 /**
- * Whether `next` is `prev` with one `+` or `x` typed right after the `?` of an open thread line (`? …` becoming
- * `?+ …` or `?x …`). Anything else (a paste, a deletion, the key elsewhere on the line, a fenced line) is null.
+ * Whether `next` is `prev` with one `+` or `x` inserted right after the `?` of an open thread line (`? …` becoming
+ * `?+ …` or `?x …`). Anything else (several characters, a deletion, the key elsewhere on the line, a fenced line) is
+ * null. It sees only text: the caller checks the change was a typed key, not a paste or an undo.
  */
 export function typedClose(prev: string, next: string): TypedClose | null {
   if (next.length !== prev.length + 1) return null;

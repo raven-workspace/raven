@@ -17,6 +17,8 @@ export type ClosingDone = "closed" | "cancelled" | "dismissed";
 /** Anything the popover can sit under: the Close button, or the caret's line in the note. */
 export interface Measurable {
   getBoundingClientRect(): DOMRect;
+  /** The element a virtual anchor sits in (the note's textarea), so the popover follows when it scrolls. */
+  contextElement?: Element;
 }
 
 export interface ClosingThread {
@@ -60,6 +62,9 @@ export function CloseThreadPopover({
           align="start"
           sideOffset={4}
           collisionPadding={8}
+          // Anchored inside a scrolling textarea, the popover is re-placed every frame: floating-ui watches the scroll
+          // of the anchor's ancestors, never of the textarea itself.
+          updatePositionStrategy={thread?.anchor.contextElement ? "always" : "optimized"}
           aria-label={thread ? `Close thread: ${thread.text}` : undefined}
           // Focus lands in Reason on Dead end; on Panned out, on the chosen segment (Radix's first tab stop).
           onOpenAutoFocus={(e) => {

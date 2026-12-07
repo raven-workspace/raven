@@ -30,7 +30,8 @@ const MIRRORED = [
 /**
  * Where offset `index` of a textarea's text sits on screen: a zero-width rect one line tall, in viewport coordinates,
  * for anchoring a popover under the caret's line. Measured on an off-screen copy of the textarea that wraps the same
- * way, then moved by the textarea's own scroll. Read live, so a popover anchored to it follows the textarea.
+ * way, then moved by the textarea's own scroll. Read live: a popover anchored to it is placed again from it whenever it
+ * re-positions (the closing popover does so every frame, so it follows the textarea's scroll).
  */
 export function textareaCaretRect(ta: HTMLTextAreaElement, index: number): DOMRect {
   const style = getComputedStyle(ta);
