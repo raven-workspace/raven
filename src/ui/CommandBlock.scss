@@ -67,10 +67,13 @@
     mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
   }
 
-  // A long encoded payload (design spec §5.5, Long payloads): 4 lines, the last 24px fading out.
+  // A long encoded payload (design spec §5.5, Long payloads): 4 lines, and once it runs past them the last 24px fade out.
   .command-block__text--clamped {
     max-height: 80px;
     overflow-y: hidden;
+  }
+
+  .command-block__text--faded {
     mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
   }
 

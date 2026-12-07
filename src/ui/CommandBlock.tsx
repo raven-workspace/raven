@@ -60,10 +60,12 @@ export interface CommandBlockProps {
   /** Accessible name of the Send to terminal button when "Send to terminal" alone is ambiguous. */
   sendLabel?: string;
   /**
-   * Shows only the first 4 lines (80px), fading out over the last 24 (design spec §5.5, Long payloads). Only what shows is
-   * shortened: Copy, ⌘C and Send still take the whole text.
+   * Shows only the first 4 lines (80px) (design spec §5.5, Long payloads). Only what shows is shortened: Copy, ⌘C and
+   * Send still take the whole text.
    */
   clamped?: boolean;
+  /** With `clamped`, fades the last 24px out: set it once the text is known to run past the 4 lines. */
+  faded?: boolean;
 }
 
 
@@ -76,7 +78,7 @@ function marks(token: string, re: RegExp | null): { text: string; warn: boolean 
     .filter((m) => m.text !== "");
 }
 
-export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, copyText, copyLabel, onCopyAction, highlight, wrap = true, copyTabIndex, attached, onSend, sendLabel, clamped }: CommandBlockProps) {
+export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, copyText, copyLabel, onCopyAction, highlight, wrap = true, copyTabIndex, attached, onSend, sendLabel, clamped, faded }: CommandBlockProps) {
   const [copied, flashDone] = useFlash(1200);
   const warned = placeholders ? findPlaceholders(text).map((p) => text.slice(p.start, p.end)) : [];
   const pattern = [...new Set([...warned, ...(tokens ?? [])])].sort((a, b) => b.length - a.length).map(escapeRegExp);
@@ -113,7 +115,7 @@ export function CommandBlock({ text, label, name, onCopy, placeholders, tokens, 
         })}
       >
         <pre
-          className={cx("command-block__text", wrap ? "command-block__text--wrap" : "command-block__text--scroll", clamped && "command-block__text--clamped")}
+          className={cx("command-block__text", wrap ? "command-block__text--wrap" : "command-block__text--scroll", clamped && "command-block__text--clamped", clamped && faded && "command-block__text--faded")}
           {...(name ? { role: "group", "aria-label": `Command: ${name}` } : {})}
         >
           <code>
