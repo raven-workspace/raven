@@ -652,6 +652,51 @@ test("jumping to a block from On this card leaves its outline inside the card co
   }
 });
 
+// The Arsenal tab in the workspace (design §5.4, RAV-116): the long library tree and the card column scroll inside their
+// own panes; the window and the frame never do, whether the owner wheels over them, jumps from On this card, or leaves a
+// search for a card's command (which focuses its block).
+test("workspace Arsenal tab: only its panes scroll, never the window or the frame", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/e/e-lab/h/h-web?workspace&library=synthetic");
+  await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press("a");
+  const tree = page.getByRole("tree", { name: "Categories" });
+  const category = tree.getByRole("treeitem", { name: /^PrivEsc Linux/ });
+  if ((await category.getAttribute("aria-expanded")) !== "true") await category.click();
+  await tree.getByRole("treeitem", { name: "Sudo rights" }).click();
+  await page.getByRole("article", { name: "Sudo rights" }).waitFor();
+  const panes = ["arsenal-tree", "arsenal-browse__results", "arsenal-browse__pane", "arsenal-browse__aside"];
+  const still = async (label: string) => {
+    const moved = await page.evaluate((own) => ({
+      window: window.scrollY !== 0 || document.documentElement.scrollHeight > window.innerHeight,
+      others: [document.documentElement, document.body, ...document.querySelectorAll<HTMLElement>("*")]
+        .filter((e) => (e.scrollTop > 0 || e.scrollLeft > 0) && !own.some((c) => e.classList.contains(c)))
+        .map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]}`),
+    }), panes);
+    expect(moved.window, `${label}: the window never scrolls`).toBe(false);
+    expect(moved.others, `${label}: only the Arsenal's panes scroll`).toEqual([]);
+  };
+  await page.mouse.move(450, 600);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 2000);
+  await page.mouse.move(900, 600);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 2000);
+  await page.waitForTimeout(300);
+  await still("wheel over the tree and the card");
+  const outline = page.getByRole("complementary", { name: "Outline" });
+  for (const entry of [/Run it as root/, /Also in Raven/]) {
+    await outline.getByRole("button", { name: entry }).click();
+    await page.waitForTimeout(600);
+    await still(`jump to ${entry.source}`);
+  }
+  await page.getByRole("textbox", { name: "Search the Arsenal" }).fill("getcap");
+  await page.getByRole("option", { name: /Binaries with capabilities/ }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("article", { name: "Capabilities" }).waitFor();
+  await page.waitForTimeout(600);
+  await still("Esc to a card's command");
+});
+
 // ---------------------------------------------------------------- interpreters and the save summary
 
 const NXC_PASTE = [
