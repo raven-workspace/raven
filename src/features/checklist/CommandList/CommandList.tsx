@@ -47,7 +47,10 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
   headingTitles?: boolean;
   /** Why to run a command, by its id: meta --muted under its block. */
   whys?: Readonly<Record<string, string>>;
-  /** A status for the block the shared guard last spoke for ("Copied and logged"), at the right of its title. */
+  /**
+   * A status for the block the shared guard last spoke for ("Copied and logged"), at the right of its title. The guard's
+   * hold-back wins over it; it wins over the guard's confirmation. Null once it no longer describes the block.
+   */
   status?: string | null;
   /**
    * A card's numbered command (design spec §5.4): the number in a 20px gutter before the title, the block and its chips
@@ -127,11 +130,14 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
   return (
     <ul className="command-list">
       {commands.map((c) => {
-        // The block's note: a held-back Send's, else the copy guard's when it belongs here. Both hold-backs warn.
+        // The block's note: a held-back Send's, else the copy guard's hold-back, else the caller's status, else the guard's
+        // confirmation, each when it belongs here. Both hold-backs warn; the caller's status never does.
         const held = heldFor(c);
-        const guarded = guard.forKey === copyKey(guardAs ?? c) && (!guardAs || statusId === c.id) ? (guard.hint ?? guard.confirm) : null;
-        const note = held ?? (guardAs && statusId === c.id && status ? status : guarded);
-        const warn = held !== null || guard.hint !== null || c.unresolved.length > 0;
+        const mine = guard.forKey === copyKey(guardAs ?? c) && (!guardAs || statusId === c.id);
+        const hint = mine ? guard.hint : null;
+        const shown = !!status && !!guardAs && statusId === c.id && held === null && hint === null;
+        const note = held ?? hint ?? (shown ? status : mine ? guard.confirm : null);
+        const warn = !shown && (held !== null || guard.hint !== null || c.unresolved.length > 0);
         return (
           <li
             key={c.id}

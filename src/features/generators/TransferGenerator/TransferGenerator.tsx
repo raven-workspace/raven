@@ -64,8 +64,7 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   /** Start in the File field (off while you move through the Workbench's generator tabs). */
   autoFocus?: boolean;
   /**
-   * The Workbench's Raven's read (design spec §5.5): File, Folder, then LHOST and Port side by side go there, and the
-   * "Transfer a file" title is dropped (the tab says it). The read's OS choice stands in for this one's. Undefined keeps
+   * The Workbench's Raven's read (design spec §5.5): File, Folder, then LHOST and Port side by side go there. The read's OS choice stands in for this one's. Undefined keeps
    * the fields in a row at the top, as the drawer has them.
    */
   fieldsIn?: HTMLElement | null;
@@ -85,6 +84,8 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   const [port, setPort] = useState("9000");
   const [methodId, setMethodId] = useState<string>();
   const [status, setStatus] = useState<string>();
+  /** The exact fetch ⌘↵ last copied and logged (its method and text): "Copied and logged" shows only while it is in view. */
+  const [logged, setLogged] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const uid = useId();
@@ -129,13 +130,17 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   // With a terminal panel, ⌘↵ inside a command block is Send to terminal (the block takes it first); the note says so.
   const terminal = useSendToTerminal() !== null;
   const guard = useCommandCopy({ to: copyTo({ d, host }), focusToken, repeatKey: `${keyLabel(SHORTCUTS.copyAndLog)} or Copy` });
+  // Another method, file, folder, host or LHOST is another fetch: it was never logged.
+
+  const loggedKey = targetCmd ? `${targetCmd.id}|${targetCmd.copied}` : null;
   const logTarget = async () => {
     setStatus(undefined);
+    setLogged(null);
     if (!targetCmd || !guard.canLog) return;
     try {
       const title = `Transfer ${file.trim() || "a file"} with ${targetCmd.title}`;
       if ((await guard.copy(targetCmd, { log: true, logAs: { title } })) !== "copied") return;
-      setStatus(LOGGED);
+      setLogged(`${targetCmd.id}|${targetCmd.copied}`);
     } catch (e) {
       reportError(e);
       setStatus(RavenError.from(e).message);
@@ -147,10 +152,15 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
     void logTarget();
   });
 
-  /** ←/→ move between tabs (wrapping), Home/End jump; the tab list is one Tab stop. */
+  /**
+   * ↓ or → moves to the next method, ↑ or ← to the one before (wrapping), Home/End jump; the list is one Tab stop. ↑↓
+   * as the fit list beside it and a vertical tablist take them; ←→ as develop's chips did.
+   */
   const onTabKey = (e: KeyboardEvent, i: number) => {
     const last = methods.length - 1;
-    const next = e.key === "ArrowRight" ? (i === last ? 0 : i + 1) : e.key === "ArrowLeft" ? (i === 0 ? last : i - 1) : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
+    const fwd = e.key === "ArrowDown" || e.key === "ArrowRight";
+    const back = e.key === "ArrowUp" || e.key === "ArrowLeft";
+    const next = fwd ? (i === last ? 0 : i + 1) : back ? (i === 0 ? last : i - 1) : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
     if (next < 0) return;
     e.preventDefault();
     setMethodId(methods[next]!.id);
@@ -176,7 +186,6 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
 
   return (
     <section aria-label="Transfer a file" className="transfer-generator">
-      {!inRead && <h2 className="transfer-generator__title">Transfer a file</h2>}
       {!inRead && (
         <div className={`transfer-generator__fields transfer-generator__fields--${2 + Number(!contextOs) + Number(usesPort)}`}>
           <label className="transfer-generator__field">
@@ -220,13 +229,13 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
       <div className="transfer-generator__methods">
         <p className="transfer-generator__note">Methods for {os === "windows" ? "Windows" : "Linux"}</p>
         {methods.length > 0 ? (
-          <div role="tablist" aria-label="Methods" className="transfer-generator__box">
+          <div role="tablist" aria-label="Methods" aria-orientation="vertical" className="transfer-generator__box">
             {METHOD_GROUPS.map(({ label, test }) => {
               const group = methods.map((m, i) => ({ m, i })).filter(({ m }) => test(m.group));
               if (group.length === 0) return null;
               return (
                 <Fragment key={label}>
-                  <div role="presentation" className="transfer-generator__group"><span className={labelClass}>{label}</span></div>
+                  <div role="presentation" className="transfer-generator__group"><span id={`${uid}-g${label}`} className={labelClass}>{label}</span></div>
                   {group.map(({ m, i }) => (
                     <button
                       key={m.id}
@@ -240,8 +249,8 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
                       onKeyDown={(e) => onTabKey(e, i)}
                       onClick={() => setMethodId(m.id)}
                       title={m.why ? `${m.label}: ${m.why}` : m.label}
-                      // Named by the method; its why describes it.
-                      aria-labelledby={`${uid}-m${i}`}
+                      // Named by its group and the method ("HTTP iwr"); its why describes it.
+                      aria-labelledby={`${uid}-g${label} ${uid}-m${i}`}
                       {...(m.why ? { "aria-describedby": `${uid}-w${i}` } : {})}
                       className="transfer-generator__method"
                     >
@@ -271,7 +280,7 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
               <h3 title={hostName} className={cx(labelClass, "transfer-generator__half-title")}>{kali.length > 0 ? "2" : "1"}. On {shortName ?? hostName}</h3>
               <CommandList
                 commands={target} hostName={shortName} focusToken={focusToken} guard={guard} {...(targetCmd ? { guardAs: targetCmd } : {})}
-                headingTitles whys={whys} status={status === LOGGED ? status : null}
+                headingTitles whys={whys} status={logged !== null && logged === loggedKey ? LOGGED : null}
               />
               <p className="transfer-generator__note">
                 {terminal && "Outside a command block, "}<Kbd><KeyText keys={SHORTCUTS.copyAndLog} /></Kbd> copies the {host ? shortName : "target"} half and logs it{host ? "" : " (pick a host)"}.
@@ -282,7 +291,7 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
           {target.length === 0 && <p className="transfer-generator__note">Kali only: nothing to run on {shortName ?? hostName}.</p>}
         </>
       )}
-      {status && status !== LOGGED && <p role="status" className="transfer-generator__note">{status}</p>}
+      {status && <p role="status" className="transfer-generator__note">{status}</p>}
     </section>
   );
 }

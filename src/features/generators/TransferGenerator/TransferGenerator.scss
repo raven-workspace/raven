@@ -9,11 +9,6 @@
     gap: var(--space-xl);
   }
 
-  .transfer-generator__title {
-    @include type(heading);
-    color: var(--fg);
-  }
-
   // One max-content track per field (File, OS when Payloads didn't settle it, Folder, Port when the method uses one),
   // then the rest of the row.
   .transfer-generator__fields {
