@@ -11,6 +11,11 @@ export interface TransferMethod {
   kali: LibraryCommand[];
   /** "On <host>": the Target blocks. Empty for a Kali-only group. */
   target: LibraryCommand[];
+  /**
+   * Why to pick it, at the right of its row in the methods list (design spec §5.5, Transfer methods): the fetch command's
+   * `why` (an HTTP method's Target block; another group's first Target block, else its first block).
+   */
+  why?: string;
 }
 
 /** The card each target OS reads (arsenal-import spec §4). */
@@ -28,6 +33,8 @@ const FOLLOW_UP = /^\s*(?:chmod|md5sum|sha1sum|sha256sum)\b/;
 
 /** "Download with certutil" → "certutil". */
 const labelOf = (title: string): string => title.replace(/^(?:Download|Pull|Fetch)\s+(?:with|using|via)\s+/i, '').trim() || title;
+
+const whyOf = (c: LibraryCommand | undefined): { why?: string } => (c?.why ? { why: c.why } : {});
 
 /**
  * The generator's methods for one target OS, read from the transfer card's commands (arsenal-import spec §4):
@@ -52,9 +59,9 @@ export function transferMethods(cards: CardMeta[], library: LibraryCommand[], os
     if (isHttp(group) && fetches.length > 0) {
       // Target blocks that fetch nothing (chmod, a checksum) are the "then" step of every fetch method.
       const then = target.filter((t) => FOLLOW_UP.test(t.template));
-      for (const t of fetches) out.push({ id: `${cardId}:${group}:${t.id}`, label: labelOf(t.title), group, kali, target: [t, ...then] });
+      for (const t of fetches) out.push({ id: `${cardId}:${group}:${t.id}`, label: labelOf(t.title), group, kali, target: [t, ...then], ...whyOf(t) });
     } else {
-      out.push({ id: `${cardId}:${group}`, label: group, group, kali, target });
+      out.push({ id: `${cardId}:${group}`, label: group, group, kali, target, ...whyOf(target[0] ?? kali[0]) });
     }
   }
   return out;

@@ -1,10 +1,12 @@
 @use "@/styles/abstracts/index" as *;
 
-// "Transfer a file": the fields row, the method tabs under their group labels, then the Kali and target halves.
+// "Transfer a file": the fields row (the drawer), the methods list, then the Kali and target halves.
 @layer features {
+  // The methods, then the two halves, 24 apart (design spec §5.5, Transfer steps).
   .transfer-generator {
     display: grid;
-    gap: var(--space-lg);
+    align-content: start;
+    gap: var(--space-xl);
   }
 
   .transfer-generator__title {
@@ -57,31 +59,49 @@
     width: 5rem;
   }
 
+  // "Methods for Windows", then the box (design spec §5.5, Transfer methods): a section-label row per group and a 36 row
+  // per method, as the fit list draws them.
   .transfer-generator__methods {
     display: grid;
     gap: var(--space-sm);
   }
 
-  .transfer-generator__method-group {
+  .transfer-generator__box {
     display: grid;
-    grid-template-columns: 56px minmax(0, 1fr);
-    align-items: baseline;
-    column-gap: var(--space-sm);
+    overflow: hidden;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-sm);
   }
 
-  // The selected method is the accent tint; the others light up on hover.
+  .transfer-generator__group {
+    padding: 10px var(--space-md) var(--space-xs);
+    border-top: 1px solid var(--line);
+
+    &:first-child {
+      border-top-width: 0;
+    }
+  }
+
+  // The picked method is the fit list's picked row: --surface-hi, the 2px accent bar, its name in 500 --accent.
   .transfer-generator__method {
-    padding: var(--space-xs) var(--space-sm);
-    border-radius: var(--radius-sm);
-    @include type(body);
-    color: var(--fg-2);
-    white-space: nowrap;
+    display: grid;
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-lg);
+    min-height: 2.25rem;
+    padding: var(--space-sm) var(--space-md);
+    border-top: 1px solid var(--line);
+    text-align: left;
     cursor: default;
 
+    // The focus ring is drawn inside the box, which clips anything outside it.
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
     &[aria-selected="true"] {
-      background-color: var(--accent);
-      background-color: color-mix(in oklab, var(--accent) 10%, transparent);
-      color: var(--accent);
+      background-color: var(--surface-hi);
+      box-shadow: inset 2px 0 0 var(--accent);
     }
 
     @media (hover: hover) {
@@ -91,27 +111,42 @@
     }
   }
 
+  .transfer-generator__group + .transfer-generator__method {
+    border-top-width: 0;
+  }
+
+  .transfer-generator__method-name {
+    min-width: 0;
+    @include truncate;
+    @include type(body);
+    color: var(--fg);
+
+    .transfer-generator__method[aria-selected="true"] & {
+      font-weight: 500;
+      color: var(--accent);
+    }
+  }
+
+  .transfer-generator__method-why {
+    min-width: 0;
+    @include truncate;
+    @include type(meta);
+    color: var(--muted);
+    text-align: right;
+  }
+
   .transfer-generator__note {
     @include type(meta);
     color: var(--muted);
   }
 
-  .transfer-generator__halves {
-    display: grid;
-    gap: var(--space-lg);
-  }
-
+  // "1. On Kali" and "2. On <host>": a section-label 12 above its commands.
   .transfer-generator__half {
     display: grid;
-    gap: var(--space-sm);
+    gap: var(--space-md);
   }
 
   .transfer-generator__half-title {
-    @include type(body);
-    color: var(--fg-2);
-  }
-
-  .transfer-generator__half-title--truncate {
     @include truncate;
   }
 

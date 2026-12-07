@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useId, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "../../../lib/cx";
 import { examList } from "../../../engines/exam";
@@ -7,7 +7,7 @@ import { useLibrary } from "../../../engines/library/store";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { shortHostName } from "../../../lib/hostName";
 import { reportError } from "../../../lib/lockSignal";
-import { ChipSet, Input, Kbd, Select, labelClass, KeyText } from "../../../ui/index";
+import { Input, Kbd, Select, labelClass, KeyText } from "../../../ui/index";
 import { copyTo, useCommandCopy } from "../../commands/useCommandCopy";
 import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import { CommandList } from "../../checklist/CommandList/CommandList";
@@ -21,11 +21,13 @@ import { keyLabel, matches, SHORTCUTS } from "../../../lib/shortcuts";
 
 type Os = "windows" | "linux";
 const DEFAULT_DIR: Record<Os, string> = { windows: "C:\\Windows\\Temp", linux: "/tmp" };
-/** Method pills sit under two plain labels so no row is a long run of mixed tools. */
+/** The methods list's two groups, each under its own section-label row. */
 const METHOD_GROUPS = [
   { label: "HTTP", test: isHttp },
   { label: "Other", test: (g: string) => !isHttp(g) },
 ];
+/** The status the target half's fetch shows at its right once ⌘↵ has copied and logged it. */
+const LOGGED = "Copied and logged";
 const dirKey = (os: Os) => `raven.transfer.dir.${os}`;
 const readDir = (os: Os): string => {
   try {
@@ -85,6 +87,7 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   const [status, setStatus] = useState<string>();
   const fileRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const uid = useId();
   const [startFocused] = useState(autoFocus);
   // In the Workbench the File field mounts once the read's slot is there.
   useEffect(() => {
@@ -116,6 +119,9 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   const toolsDirs = { windows: d.settings?.windowsToolsDir, linux: d.settings?.linuxToolsDir };
   const kali = method ? fill(method.kali.map((c) => ({ ...c, template: withToolsDirs(c.template, toolsDirs) }))) : [];
   const target = method ? fill(method.target) : [];
+  // Each command's why under its block; the fetch's is already its method's reason in the list, so it is not repeated.
+  const whys: Record<string, string> = {};
+  for (const c of method ? [...method.kali, ...method.target] : []) if (c.why && c.why !== method?.why) whys[c.id] = c.why;
 
   // The target half as one command, a line each, so the cleanup list sees every line; it runs on the target.
   const targetCmd = method && target.length > 0 ? joinCommands(`transfer:${method.id}`, method.label, target) : null;
@@ -129,7 +135,7 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
     try {
       const title = `Transfer ${file.trim() || "a file"} with ${targetCmd.title}`;
       if ((await guard.copy(targetCmd, { log: true, logAs: { title } })) !== "copied") return;
-      setStatus("Copied and logged");
+      setStatus(LOGGED);
     } catch (e) {
       reportError(e);
       setStatus(RavenError.from(e).message);
@@ -212,59 +218,71 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
       )}
 
       <div className="transfer-generator__methods">
-        {METHOD_GROUPS.map(({ label, test }) => {
-          const group = methods.map((m, i) => ({ m, i })).filter(({ m }) => test(m.group));
-          if (group.length === 0) return null;
-          return (
-            <div key={label} className="transfer-generator__method-group">
-              <span className={labelClass}>{label}</span>
-              <ChipSet role="tablist" aria-label={`${label} methods`}>
-                {group.map(({ m, i }) => (
-                  <button
-                    key={m.id}
-                    ref={(el) => {
-                      tabRefs.current[i] = el;
-                    }}
-                    type="button"
-                    role="tab"
-                    aria-selected={m.id === method?.id}
-                    tabIndex={m.id === method?.id ? 0 : -1}
-                    onKeyDown={(e) => onTabKey(e, i)}
-                    onClick={() => setMethodId(m.id)}
-                    className="transfer-generator__method"
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </ChipSet>
-            </div>
-          );
-        })}
+        <p className="transfer-generator__note">Methods for {os === "windows" ? "Windows" : "Linux"}</p>
+        {methods.length > 0 ? (
+          <div role="tablist" aria-label="Methods" className="transfer-generator__box">
+            {METHOD_GROUPS.map(({ label, test }) => {
+              const group = methods.map((m, i) => ({ m, i })).filter(({ m }) => test(m.group));
+              if (group.length === 0) return null;
+              return (
+                <Fragment key={label}>
+                  <div role="presentation" className="transfer-generator__group"><span className={labelClass}>{label}</span></div>
+                  {group.map(({ m, i }) => (
+                    <button
+                      key={m.id}
+                      ref={(el) => {
+                        tabRefs.current[i] = el;
+                      }}
+                      type="button"
+                      role="tab"
+                      aria-selected={m.id === method?.id}
+                      tabIndex={m.id === method?.id ? 0 : -1}
+                      onKeyDown={(e) => onTabKey(e, i)}
+                      onClick={() => setMethodId(m.id)}
+                      title={m.why ? `${m.label}: ${m.why}` : m.label}
+                      // Named by the method; its why describes it.
+                      aria-labelledby={`${uid}-m${i}`}
+                      {...(m.why ? { "aria-describedby": `${uid}-w${i}` } : {})}
+                      className="transfer-generator__method"
+                    >
+                      <span id={`${uid}-m${i}`} className="transfer-generator__method-name">{m.label}</span>
+                      {m.why && <span id={`${uid}-w${i}`} className="transfer-generator__method-why">{m.why}</span>}
+                    </button>
+                  ))}
+                </Fragment>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="transfer-generator__note">No transfer methods are allowed here.</p>
+        )}
       </div>
-      {methods.length === 0 && <p className="transfer-generator__note">No transfer methods are allowed here.</p>}
 
       {method && (
-        <div className="transfer-generator__halves">
+        <>
           {kali.length > 0 && (
             <div className="transfer-generator__half">
-              <h3 className="transfer-generator__half-title">1. On Kali</h3>
-              <CommandList commands={kali} hostName={shortName} focusToken={focusToken} />
+              <h3 className={labelClass}>1. On Kali</h3>
+              <CommandList commands={kali} hostName={shortName} focusToken={focusToken} headingTitles whys={whys} />
             </div>
           )}
           {target.length > 0 && (
             <div className="transfer-generator__half">
-              <h3 title={hostName} className="transfer-generator__half-title transfer-generator__half-title--truncate">{kali.length > 0 ? "2" : "1"}. On {hostName}</h3>
-              <CommandList commands={target} hostName={shortName} focusToken={focusToken} guard={guard} {...(targetCmd ? { guardAs: targetCmd } : {})} />
+              <h3 title={hostName} className={cx(labelClass, "transfer-generator__half-title")}>{kali.length > 0 ? "2" : "1"}. On {shortName ?? hostName}</h3>
+              <CommandList
+                commands={target} hostName={shortName} focusToken={focusToken} guard={guard} {...(targetCmd ? { guardAs: targetCmd } : {})}
+                headingTitles whys={whys} status={status === LOGGED ? status : null}
+              />
               <p className="transfer-generator__note">
-                {terminal && "Outside a command block, "}<Kbd><KeyText keys={SHORTCUTS.copyAndLog} /></Kbd> copies the {host ? hostName : "target"} half and logs it{host ? "" : " (pick a host)"}.
+                {terminal && "Outside a command block, "}<Kbd><KeyText keys={SHORTCUTS.copyAndLog} /></Kbd> copies the {host ? shortName : "target"} half and logs it{host ? "" : " (pick a host)"}.
                 {terminal && " In one, it sends that command to the terminal."}
               </p>
             </div>
           )}
-          {target.length === 0 && <p className="transfer-generator__note">Kali only: nothing to run on {hostName}.</p>}
-        </div>
+          {target.length === 0 && <p className="transfer-generator__note">Kali only: nothing to run on {shortName ?? hostName}.</p>}
+        </>
       )}
-      {status && <p role="status" className="transfer-generator__note">{status}</p>}
+      {status && status !== LOGGED && <p role="status" className="transfer-generator__note">{status}</p>}
     </section>
   );
 }

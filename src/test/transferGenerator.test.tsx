@@ -305,16 +305,20 @@ describe("Transfer a file: layout", () => {
     expect((await g.findByText(/copies the .* half/)).textContent).toMatch(/copies the MS02 half/);
   });
 
-  it("method pills are grouped under HTTP and Other with about 6 per group (the Windows HTTP group has 7)", async () => {
+  it("the methods are one list under \"Methods for Windows\": an HTTP group, then Other, each row with its why", async () => {
     mount("/payloads?generator=transfer");
     const g = within(await methodsRegion());
     await g.findAllByRole("tab");
-    const groups = g.getAllByRole("tablist");
-    expect(groups.map((x) => x.getAttribute("aria-label"))).toEqual(["HTTP methods", "Other methods"]);
-    for (const grp of groups) expect(within(grp).getAllByRole("tab").length).toBeLessThanOrEqual(7);
-    expect(within(groups[0]!).getByRole("tab", { name: "certutil" })).toBeInTheDocument();
-    expect(g.getByText("HTTP")).toBeInTheDocument();
-    expect(g.getByText("Other")).toBeInTheDocument();
+    expect(g.getByText("Methods for Windows")).toBeInTheDocument();
+    const list = g.getByRole("tablist", { name: "Methods" });
+    expect(g.getAllByRole("tablist")).toHaveLength(1);
+    const labels = [...list.querySelectorAll(".section-label, [role='tab']")].map((el) => (el.getAttribute("role") === "tab" ? "tab" : el.textContent));
+    expect(labels[0]).toBe("HTTP");
+    expect(labels.indexOf("Other")).toBeGreaterThan(1);
+    expect(labels.slice(1, labels.indexOf("Other")).every((l) => l === "tab")).toBe(true);
+    const certutil = within(list).getByRole("tab", { name: "certutil" });
+    // The fetch command's why, at the right of the row, describes the tab.
+    expect(certutil).toHaveAccessibleDescription(/\S/);
   });
 });
 
