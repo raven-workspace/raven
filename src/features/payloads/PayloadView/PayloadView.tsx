@@ -4,6 +4,7 @@ import type { BuiltPayload, ListenerId, PayloadDef } from "../../../engines/payl
 import { cx } from "../../../lib/cx";
 import { CommandBlock, Disclosure, Kbd, labelClass } from "../../../ui/index";
 import { ChipPicker } from "../../arsenal/ChipPicker/ChipPicker";
+import { PayloadCommand } from "../PayloadCommand/PayloadCommand";
 import { PayloadParts } from "../PayloadParts/PayloadParts";
 import "./PayloadView.scss";
 
@@ -111,7 +112,7 @@ export function PayloadBlock({
         {/* A key to press (Ctrl-Z) is shown as a key, with no Copy. */}
         {built.def.keypress
           ? <p><Kbd className="payload-block__key">{built.text}</Kbd></p>
-          : <CommandBlock text={built.text} name="Payload" copyLabel="Copy payload" onCopyAction={onCopy} placeholders {...send(onSend, "payload")} />}
+          : <PayloadCommand key={built.def.id} text={built.text} name="Payload" copyLabel="Copy payload" onCopyAction={onCopy} placeholders {...send(onSend, "payload")} />}
         <Note text={note} warn={noteWarn} />
       </section>
     ),
@@ -140,8 +141,10 @@ export function PayloadBlock({
 /** A command block's Send to terminal props for `fn`; none (no Send button) without it. */
 export const sendProps = (fn: (() => void) | undefined, what: string) => (fn ? { onSend: () => fn(), sendLabel: `Send to terminal: ${what}` } : {});
 
+type Require = PayloadDef["requires"][number];
+
 /** What each `requires` entry means for a fit, as the row's reason. */
-const REQUIRE_REASON: Record<PayloadDef["requires"][number], string> = {
+const REQUIRE_REASON: Record<Require, string> = {
   nc: "uses nc",
   "nc-e": "needs nc with -e",
   python3: "uses python3",
@@ -157,16 +160,46 @@ const REQUIRE_REASON: Record<PayloadDef["requires"][number], string> = {
   "served-file": "serves a file from Kali",
 };
 
+/** The same reason said once for every fit, in the Fits line ("all serve a file from Kali"). */
+export const SHARED_REASON: Record<Require, string> = {
+  nc: "all use nc",
+  "nc-e": "all need nc with -e",
+  python3: "all use python3",
+  powershell: "all use PowerShell",
+  bash: "all use bash",
+  php: "all use PHP",
+  perl: "all use perl",
+  socat: "all use socat",
+  curl: "all use curl",
+  wget: "all use wget",
+  awk: "all use awk",
+  busybox: "all use busybox",
+  "served-file": "all serve a file from Kali",
+};
+
+/** What every fit requires: said once in the Fits line, not on each row (design spec §5.5, msfvenom fit reasons). */
+export const sharedRequires = (fits: PayloadDef[]): Require[] =>
+  fits.length < 2 ? [] : fits[0]!.requires.filter((r) => fits.every((f) => f.requires.includes(r)));
+
 const SHAPE_REASON: Record<NonNullable<PayloadDef["shape"]>, string> = { bind: "bind", webshell: "web shell" };
+
+/** The exam's marker on a Meterpreter row: muted, amber only when another host has the Metasploit lock. */
+export type MsfRow = { warn: boolean };
+const MSF_REASON = "uses your one Metasploit host";
 
 /**
  * One row of the fit list: why this payload fits, each reason its own span; "Best fit" on the first of a ranked list.
- * Marks (why it sorted down) come first, in amber; then a bind or web shell says so; then what it requires.
+ * Marks (why it sorted down) come first, in amber; then a bind or web shell says so; then what it requires, less what
+ * every fit requires (the Fits line says that once). In an exam sim a Meterpreter row says it uses your one Metasploit host.
  */
-function FitRow({ def, best, marks, selected, onSelect, id }: {
-  def: PayloadDef; best: boolean; marks: string[]; selected: boolean; onSelect: () => void; id: string;
+function FitRow({ def, best, marks, shared, msf, selected, onSelect, id }: {
+  def: PayloadDef; best: boolean; marks: string[]; shared: Require[]; msf: MsfRow | null; selected: boolean; onSelect: () => void; id: string;
 }) {
-  const reasons = [...(def.shape ? [SHAPE_REASON[def.shape]] : []), ...def.requires.map((r) => REQUIRE_REASON[r])];
+  const reasons = [
+    ...(def.shape ? [SHAPE_REASON[def.shape]] : []),
+    ...def.requires.filter((r) => !shared.includes(r)).map((r) => REQUIRE_REASON[r]),
+    ...(msf ? [MSF_REASON] : []),
+  ];
   const all = [...marks, ...reasons];
   return (
     <div
@@ -176,7 +209,17 @@ function FitRow({ def, best, marks, selected, onSelect, id }: {
       <span data-fit-name="" className="fit-row__name">{def.title}</span>
       <span className="fit-row__reasons" title={all.join(", ")}>
         {best && <span className="fit-row__best">Best fit</span>}
-        {all.map((r, i) => <span key={r} className={cx("fit-row__reason", (best || i > 0) && "fit-row__reason--spaced", i < marks.length && "fit-row__reason--mark")}>{r}</span>)}
+        {all.map((r, i) => (
+          <span
+            key={r}
+            className={cx(
+              "fit-row__reason", (best || i > 0) && "fit-row__reason--spaced",
+              (i < marks.length || (r === MSF_REASON && msf?.warn)) && "fit-row__reason--mark",
+            )}
+          >
+            {r}
+          </span>
+        ))}
       </span>
     </div>
   );
@@ -188,14 +231,18 @@ function FitRow({ def, best, marks, selected, onSelect, id }: {
  * reasons. A click, ↑↓ in the list or ⇥ on the body picks the fit; hover only highlights. Then the picked payload.
  * `ordered` lists steps in order instead of by fit.
  */
-export function PayloadView({ fits, misfits, marks = {}, index, onIndex, ordered, built, fitsLine, ...block }: {
+export function PayloadView({ fits, misfits, marks = {}, shared = [], msfRow, index, onIndex, ordered, built, fitsLine, ...block }: {
   fits: PayloadDef[]; misfits: { def: PayloadDef; reason: string }[];
   /** Why a fit sorted down, by def id (amber in its row); it stays selectable. */
   marks?: Record<string, string[]>;
+  /** What every fit requires, said in the Fits line instead of on each row (msfvenom). */
+  shared?: Require[];
+  /** The exam's Metasploit marker for a row, or null (not an exam sim, or not Meterpreter). */
+  msfRow?: (def: PayloadDef) => MsfRow | null;
   index: number; onIndex: (i: number) => void; ordered?: boolean;
   /** The payload at `index`, built for the current values. */
   built: BuiltPayload | null;
-  /** Why they fit, e.g. "Fits: Windows, Web shell ?cmd=". */
+  /** Why they fit, e.g. "Fits: Windows, Web shell ?cmd="; what every fit shares (`shared`) follows it. */
   fitsLine?: string | null;
 } & Omit<Parameters<typeof PayloadBlock>[0], "built">) {
   const [misfitsOpen, setMisfitsOpen] = useState(false);
@@ -212,7 +259,11 @@ export function PayloadView({ fits, misfits, marks = {}, index, onIndex, ordered
     // Positioned, so the sr-only heading below stays inside whichever pane scrolls this view.
     <div className="payload-view">
       <div className="payload-view__fits">
-        {fitsLine && <p className="payload-view__line">{fitsLine}</p>}
+        {(fitsLine || shared.length > 0) && (
+          <p className="payload-view__line">
+            {fitsLine ?? "Fits: "}{fitsLine && shared.length > 0 && <> · </>}{shared.map((r) => SHARED_REASON[r]).join(", ")}
+          </p>
+        )}
         <div className="payload-view__box">
           {fits.length > 0 ? (
             <div
@@ -221,7 +272,7 @@ export function PayloadView({ fits, misfits, marks = {}, index, onIndex, ordered
               className="payload-view__list"
             >
               {fits.map((d, i) => (
-                <FitRow key={d.id} id={`${listId}-${i}`} def={d} best={!ordered && i === 0} marks={marks[d.id] ?? []} selected={i === index} onSelect={() => onIndex(i)} />
+                <FitRow key={d.id} id={`${listId}-${i}`} def={d} best={!ordered && i === 0} marks={marks[d.id] ?? []} shared={shared} msf={msfRow?.(d) ?? null} selected={i === index} onSelect={() => onIndex(i)} />
               ))}
             </div>
           ) : (

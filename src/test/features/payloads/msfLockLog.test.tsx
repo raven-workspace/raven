@@ -127,3 +127,31 @@ describe("Meterpreter copy and log sets the exam's Metasploit lock", () => {
     expect(second.d.getByText("Metasploit is locked to ws01.example.test")).toHaveClass("payload-block__lock--breach");
   });
 });
+
+describe("msfvenom fit reasons (design spec §5.5)", () => {
+  const reasons = (row: HTMLElement) => [...row.querySelectorAll(".fit-row__reason")].map((r) => r.textContent);
+
+  it("says once in the Fits line what every fit shares; a Meterpreter row says it uses your one Metasploit host", async () => {
+    const { d } = await openOn("h1", MET);
+    expect(d.getByText("Fits: Windows · all serve a file from Kali")).toBeInTheDocument();
+    const rows = within(d.getByRole("listbox", { name: "Fits" })).getAllByRole("option");
+    for (const row of rows) expect(reasons(row)).not.toContain("serves a file from Kali");
+    const met = fitRow(d, MET);
+    expect(reasons(met)).toEqual(["uses your one Metasploit host"]);
+    // Muted while nothing is locked.
+    expect(met.querySelector(".fit-row__reason")).not.toHaveClass("fit-row__reason--mark");
+    expect(reasons(fitRow(d, "Windows x64 exe"))).toEqual([]);
+  });
+
+  it("the marker turns amber when another host has the lock", async () => {
+    engagement = { ...EXAM, msfHostId: "h1" };
+    const { d } = await openOn("h2", MET);
+    expect(fitRow(d, MET).querySelector(".fit-row__reason")).toHaveClass("fit-row__reason--mark");
+  });
+
+  it("outside an exam sim no row carries the marker", async () => {
+    engagement = { ...EXAM, kind: "lab" };
+    const { d } = await openOn("h1", MET);
+    expect(reasons(fitRow(d, MET))).toEqual([]);
+  });
+});

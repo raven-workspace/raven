@@ -17,6 +17,7 @@ import { copyTo, useCommandCopy, type CommandCopy } from "../../commands/useComm
 import { isHostPickKey, type HostChipHandle } from "../../arsenal/HostChip/HostChip";
 import { contextLabel, hasToggles, isRanked, OS_LABEL, showsFilter, usePayloadFit } from "../usePayloadFit";
 import { usePayloadsStore } from "../usePayloadsStore";
+import { sharedRequires } from "../PayloadView/PayloadView";
 import { RavenError } from "../../../types/errors";
 import { anyDrawerOpen } from "../../drawers";
 import { useSendToTerminal } from "../../terminal/sendToTerminal";
@@ -366,9 +367,17 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
     // An upgrade step says which side it runs on: inside the caught shell, or your own terminal.
     : def?.generator === "upgrade" ? (def.keypress ? "Press in your terminal" : def.runsOn === "kali" ? "Run in your terminal" : "Run on the target")
     : pasteContext ? `Paste into ${contextLabel(pasteContext)}` : "";
+  // msfvenom says once what every fit requires ("Fits: Windows · all serve a file from Kali"), not on each row: PayloadView
+  // adds it to the Fits line.
+  const shared = ranked && !ranked.ordered && generator === "msfvenom" ? sharedRequires(ranked.fits) : [];
   const fitsLine = ranked && !ranked.ordered && generator === "shell"
     ? [fit.os && OS_LABEL[fit.os], fit.context && contextLabel(fit.context)].filter(Boolean).join(", ")
-    : null;
+    : ranked && !ranked.ordered && generator === "msfvenom" && fit.os ? OS_LABEL[fit.os] : null;
+  /** In an exam sim, a Meterpreter row says it uses your one Metasploit host: amber only when another host has the lock. */
+  const msfRow = (d: PayloadDef) => {
+    if (!d.meterpreter || fit.engagement.kind !== "exam-sim") return null;
+    return { warn: fit.lockLine(d)?.breach ?? false };
+  };
   const tokens = def ? fieldTokens(def).filter((t) => lhostField || t !== "LHOST") : [];
   const fields = tokens.length > 0 && (
     <div className="payload-fields">
@@ -406,7 +415,7 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
   return {
     blockProps, generator, hostId, setHostId, fit, ranked, index, setIndex, def, built, guard, note, copy, copyListener, onKeyDown,
     // A build memory that failed to load shows here, as a failed copy does.
-    status: status ?? fit.buildsError ?? undefined, psCommand, setPsCommand, pasteLabel, fitsLine, fields, focusToken, hostRef, osRef, contextRef, portRef, psRef, fieldEls,
+    status: status ?? fit.buildsError ?? undefined, psCommand, setPsCommand, pasteLabel, fitsLine, shared, msfRow, fields, focusToken, hostRef, osRef, contextRef, portRef, psRef, fieldEls,
     callbacksRef, filterRef, toolsRef, pickListener,
   };
 }
