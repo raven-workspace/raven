@@ -11,6 +11,7 @@ import { threadCountsMemory } from "../features/notes/useThreadCounts";
 import { api } from "../lib/api";
 import { reportError } from "../lib/lockSignal";
 import { RavenError } from "../types/errors";
+import { usePageShortcutsStore } from "../ui/pageShortcuts";
 import { makeQueryClient } from "../lib/queryClient";
 import type { Engagement } from "../types/engagement";
 import type { Host } from "../types/host";
@@ -160,11 +161,11 @@ describe("open threads", () => {
     const { p } = await openPanel(user, "/e/e1/h/h1");
     await user.click(await within(p).findByRole("button", { name: "Close thread: try the upload form" }));
     const d = await screen.findByRole("dialog");
-    await user.click(within(d).getByRole("button", { name: "Dead end" }));
-    const confirm = within(d).getByRole("button", { name: "Close thread" });
-    expect(confirm).toBeDisabled();
+    await user.click(within(d).getByRole("radio", { name: "Dead end" }));
+    const confirm = within(d).getByRole("button", { name: "Close ↩" });
+    await user.click(confirm);
+    expect(m.noteSave).not.toHaveBeenCalled();
     await user.type(within(d).getByLabelText("Reason"), "filter blocks php");
-    expect(confirm).toBeEnabled();
     await user.click(confirm);
     await vi.waitFor(() =>
       expect(m.ruledOutCreate).toHaveBeenCalledWith({
@@ -182,9 +183,9 @@ describe("open threads", () => {
     const { p } = await openPanel(user, "/e/e1/h/h1");
     await user.click(await within(p).findByRole("button", { name: "Close thread: try the upload form" }));
     const d = await screen.findByRole("dialog");
-    await user.click(within(d).getByRole("button", { name: "Dead end" }));
+    await user.click(within(d).getByRole("radio", { name: "Dead end" }));
     await user.type(within(d).getByLabelText("Reason"), "filter blocks php");
-    await user.click(within(d).getByRole("button", { name: "Close thread" }));
+    await user.click(within(d).getByRole("button", { name: "Close ↩" }));
     const list = await within(p).findByRole("region", { name: "Ruled out" });
     expect(within(list).getByText("try the upload form")).toBeInTheDocument();
     expect(within(list).getByText("filter blocks php")).toBeInTheDocument();
@@ -219,8 +220,8 @@ describe("open threads", () => {
     const { p } = await openPanel(user, "/e/e1");
     await user.click(await within(p).findByRole("button", { name: /Close thread: is smb/ }));
     const d = await screen.findByRole("dialog");
-    await user.click(within(d).getByRole("button", { name: "Panned out" }));
-    await user.click(within(d).getByRole("button", { name: "Close thread" }));
+    await user.click(within(d).getByRole("radio", { name: "Panned out" }));
+    await user.click(within(d).getByRole("button", { name: "Close ↩" }));
     await vi.waitFor(() => expect(m.noteSave).toHaveBeenCalledWith("e1", null, "✓ is smb signing off", false));
     expect(m.ruledOutCreate).not.toHaveBeenCalled();
   });
@@ -232,9 +233,9 @@ describe("open threads", () => {
     const { p } = await openPanel(user, "/e/e1");
     await user.click(await within(p).findByRole("button", { name: /Close thread: dead/ }));
     const d = await screen.findByRole("dialog");
-    await user.click(within(d).getByRole("button", { name: "Dead end" }));
+    await user.click(within(d).getByRole("radio", { name: "Dead end" }));
     await user.type(within(d).getByLabelText("Reason"), "nope");
-    await user.click(within(d).getByRole("button", { name: "Close thread" }));
+    await user.click(within(d).getByRole("button", { name: "Close ↩" }));
     expect(await within(d).findByRole("alert")).toHaveTextContent(/already.*✗.*disk full/s);
     expect(m.noteSave).toHaveBeenCalledWith("e1", null, "✗ dead", false);
   });
@@ -242,7 +243,7 @@ describe("open threads", () => {
   async function openDead(user: ReturnType<typeof userEvent.setup>, p: HTMLElement, name: RegExp) {
     await user.click(await within(p).findByRole("button", { name }));
     const d = await screen.findByRole("dialog");
-    await user.click(within(d).getByRole("button", { name: "Dead end" }));
+    await user.click(within(d).getByRole("radio", { name: "Dead end" }));
     await user.type(within(d).getByLabelText("Reason"), "nope");
     return d;
   }
@@ -253,11 +254,11 @@ describe("open threads", () => {
     const user = userEvent.setup();
     const { p } = await openPanel(user, "/e/e1");
     const d = await openDead(user, p, /Close thread: flaky/);
-    await user.click(within(d).getByRole("button", { name: "Close thread" }));
+    await user.click(within(d).getByRole("button", { name: "Close ↩" }));
     expect(await within(d).findByRole("alert")).toHaveTextContent(/disk busy/);
     expect(m.ruledOutCreate).not.toHaveBeenCalled();
     expect(within(d).getByLabelText("Reason")).toHaveValue("nope");
-    await user.click(within(d).getByRole("button", { name: "Close thread" }));
+    await user.click(within(d).getByRole("button", { name: "Close ↩" }));
     await vi.waitFor(() => expect(m.ruledOutCreate).toHaveBeenCalledTimes(1));
     expect(m.ruledOutCreate).toHaveBeenCalledWith(expect.objectContaining({ text: "flaky", reason: "nope" }));
     expect(m.noteSave).toHaveBeenLastCalledWith("e1", null, "✗ flaky", false);
@@ -273,7 +274,7 @@ describe("open threads", () => {
     const user = userEvent.setup();
     const { p } = await openPanel(user, "/e/e1");
     const d = await openDead(user, p, /Close thread: locked/);
-    await user.click(within(d).getByRole("button", { name: "Close thread" }));
+    await user.click(within(d).getByRole("button", { name: "Close ↩" }));
     await vi.waitFor(() => expect(m.noteSave).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 50));
     expect(m.ruledOutCreate).not.toHaveBeenCalled();
@@ -285,10 +286,136 @@ describe("open threads", () => {
     const { p, ta } = await openPanel(user, "/e/e1");
     const d = await openDead(user, p, /Close thread: moved/);
     fireEvent.change(ta, { target: { value: "no longer a thread" } });
-    await user.click(within(d).getByRole("button", { name: "Close thread" }));
+    await user.click(within(d).getByRole("button", { name: "Close ↩" }));
     expect(await within(d).findByRole("alert")).toHaveTextContent(/That line changed/);
     expect(m.ruledOutCreate).not.toHaveBeenCalled();
     expect(m.noteSave).not.toHaveBeenCalledWith("e1", null, expect.stringContaining("✗"), false);
+  });
+
+  it("?+ right after the ? closes the thread as panned out on the spot, with no popover", async () => {
+    setStored(null, "keep\n? is smb signing off");
+    const user = userEvent.setup();
+    const { ta } = await openPanel(user, "/e/e1");
+    await user.type(ta, "+", { initialSelectionStart: 6, initialSelectionEnd: 6 });
+    expect(ta).toHaveValue("keep\n✓ is smb signing off");
+    // The caret stays where it was before the key, after the mark.
+    expect(ta.selectionStart).toBe(6);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await vi.waitFor(() => expect(m.noteSave).toHaveBeenCalledWith("e1", null, "keep\n✓ is smb signing off", false), { timeout: 2000 });
+    expect(m.ruledOutCreate).not.toHaveBeenCalled();
+  });
+
+  it("+ or x anywhere else on the line is just text", async () => {
+    setStored(null, "? a\nb");
+    const user = userEvent.setup();
+    const { ta } = await openPanel(user, "/e/e1");
+    await user.type(ta, "+", { initialSelectionStart: 3, initialSelectionEnd: 3 });
+    expect(ta).toHaveValue("? a+\nb");
+    await user.type(ta, "x", { initialSelectionStart: 6, initialSelectionEnd: 6 });
+    expect(ta).toHaveValue("? a+\nbx");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("a paste or an undo that puts + or x after the ? leaves the line as text", async () => {
+    setStored(null, "? a");
+    const user = userEvent.setup();
+    const { ta } = await openPanel(user, "/e/e1");
+    fireEvent.input(ta, { target: { value: "?x a" }, inputType: "insertFromPaste" });
+    expect(ta).toHaveValue("?x a");
+    fireEvent.input(ta, { target: { value: "? a" }, inputType: "deleteContentBackward" });
+    fireEvent.input(ta, { target: { value: "?+ a" }, inputType: "historyUndo" });
+    expect(ta).toHaveValue("?+ a");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The same key typed does act.
+    fireEvent.input(ta, { target: { value: "? a" }, inputType: "deleteContentBackward" });
+    fireEvent.input(ta, { target: { value: "?+ a" }, inputType: "insertText" });
+    expect(ta).toHaveValue("✓ a");
+  });
+
+  it("?x opens the popover on Dead end with focus in Reason; ↩ closes the thread and files the reason", async () => {
+    setStored("h1", "keep\n? backup.py imports a writable lib", true);
+    const user = userEvent.setup();
+    const { p, ta } = await openPanel(user, "/e/e1/h/h1");
+    await user.type(ta, "x", { initialSelectionStart: 6, initialSelectionEnd: 6 });
+    const d = await screen.findByRole("dialog", { name: "Close thread: backup.py imports a writable lib" });
+    // The x shows in the note while the popover is open; the note stays on screen around it.
+    expect(ta).toHaveValue("keep\n?x backup.py imports a writable lib");
+    expect(within(d).getByRole("radio", { name: "Dead end" })).toBeChecked();
+    expect(within(d).getByLabelText("Reason")).toHaveFocus();
+    expect(within(d).getByRole("switch", { name: "Private" })).toBeChecked();
+    // Reason is required: Close ↩ with none closes nothing and puts focus back in Reason.
+    await user.click(within(d).getByRole("button", { name: "Close ↩" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(d).getByLabelText("Reason")).toHaveFocus();
+    await user.keyboard("www-data can't write it{Enter}");
+    await vi.waitFor(() =>
+      expect(m.ruledOutCreate).toHaveBeenCalledWith({
+        engagementId: "e1", hostId: "h1", text: "backup.py imports a writable lib", reason: "www-data can't write it", private: true,
+      }),
+    );
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(ta).toHaveValue("keep\n✗ backup.py imports a writable lib");
+    expect(ta).toHaveFocus();
+    expect(ta.selectionStart).toBe(6);
+    expect(m.noteSave).not.toHaveBeenCalledWith("e1", "h1", expect.stringContaining("?x"), expect.anything());
+    expect(p).toBeInTheDocument();
+  });
+
+  it("Esc on ?x's popover only cancels: the line reads ? again, the caret is back after it, the notes stay open", async () => {
+    setStored(null, "keep\n? backup.py");
+    const user = userEvent.setup();
+    const { p, ta } = await openPanel(user, "/e/e1");
+    await user.type(ta, "x", { initialSelectionStart: 6, initialSelectionEnd: 6 });
+    await screen.findByRole("dialog");
+    await user.keyboard("half a reason{Escape}");
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(ta).toHaveValue("keep\n? backup.py");
+    expect(ta).toHaveFocus();
+    expect(ta.selectionStart).toBe(6);
+    expect(p).toBeInTheDocument();
+    await act(() => new Promise((r) => setTimeout(r, 700)));
+    expect(m.noteSave).not.toHaveBeenCalled();
+    expect(m.ruledOutCreate).not.toHaveBeenCalled();
+  });
+
+  it("the Close button opens the popover on Panned out; Esc cancels back onto the button, the notes stay open", async () => {
+    setStored(null, "? is smb signing off");
+    const user = userEvent.setup();
+    const { p } = await openPanel(user, "/e/e1");
+    const close = await within(p).findByRole("button", { name: "Close thread: is smb signing off" });
+    await user.click(close);
+    const d = await screen.findByRole("dialog");
+    expect(within(d).getByRole("radio", { name: "Panned out" })).toBeChecked();
+    // Panned out asks nothing more: no Reason, no Private.
+    expect(within(d).queryByLabelText("Reason")).toBeNull();
+    expect(within(d).queryByRole("switch")).toBeNull();
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(close).toHaveFocus();
+    expect(p).toBeInTheDocument();
+    expect(m.noteSave).not.toHaveBeenCalled();
+  });
+
+  it("↩ on the Panned out segment closes the thread", async () => {
+    setStored(null, "? is smb signing off");
+    const user = userEvent.setup();
+    const { p } = await openPanel(user, "/e/e1");
+    await user.click(await within(p).findByRole("button", { name: "Close thread: is smb signing off" }));
+    const d = await screen.findByRole("dialog");
+    within(d).getByRole("radio", { name: "Panned out" }).focus();
+    await user.keyboard("{Enter}");
+    await vi.waitFor(() => expect(m.noteSave).toHaveBeenCalledWith("e1", null, "✓ is smb signing off", false));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("lists ?+ and ?x in the Shortcuts popover's Notes group while a note is open", async () => {
+    const user = userEvent.setup();
+    await openPanel(user, "/e/e1");
+    const notes = usePageShortcutsStore.getState().surfaces.find((g) => g.title === "Notes");
+    expect(notes?.hints.map((h) => [h.keys, h.label])).toEqual([
+      ["?+", "close thread, panned out"],
+      ["?x", "close thread, dead end"],
+    ]);
   });
 
   it("⌘/ toggles the prefix on the caret line", async () => {

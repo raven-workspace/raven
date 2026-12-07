@@ -1,0 +1,67 @@
+@use "@/styles/abstracts/index" as *;
+
+// The closing popover (design §2.8, drawn in Spec 2 under ?x on the backup.py thread).
+@layer features {
+  // 300 wide, 8 padding, --surface, 1px --line-2, radius 8, --shadow-popover.
+  .close-thread {
+    z-index: var(--z-popover);
+    width: 300px;
+    padding: var(--space-sm);
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius);
+    background-color: var(--surface);
+    box-shadow: var(--shadow-popover);
+  }
+
+  // Rows 8 apart.
+  .close-thread__form {
+    display: grid;
+    gap: var(--space-sm);
+  }
+
+  // Rows 1 and 2: grid minmax(0, 1fr) auto, gap 8.
+  .close-thread__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-sm);
+  }
+
+  // The shared ToggleGroup, its segments padded 0 10 as drawn.
+  .close-thread__outcome {
+    justify-self: start;
+
+    .toggle-group__item {
+      padding-inline: 10px;
+    }
+  }
+
+  .close-thread__esc {
+    @include type(meta);
+    color: var(--faint);
+  }
+
+  // Reason: 28 tall, meta type.
+  .close-thread__reason {
+    height: 1.75rem;
+    padding-inline: var(--space-sm);
+    @include type(meta);
+  }
+
+  // As drawn: 0 10 padding, meta 500, like the segments. With no Reason before it, it still ends the row.
+  .close-thread__submit {
+    grid-column: 2;
+    padding-inline: 10px;
+    @include type(meta);
+    font-weight: 500;
+  }
+
+  .close-thread__private {
+    justify-self: start;
+  }
+
+  .close-thread__error {
+    @include type(meta);
+    color: var(--warn);
+  }
+}

@@ -98,4 +98,32 @@
     color: var(--muted);
     text-wrap: pretty;
   }
+
+  // Small (design §2.8, the closing popover's Private): track 24×14, knob 8 sliding 10, label 6 off in meta --muted.
+  .switch-row--sm {
+    grid-template-columns: 24px minmax(0, 1fr);
+    column-gap: 6px;
+
+    .switch {
+      width: 24px;
+      height: 14px;
+    }
+
+    .switch__knob {
+      width: 8px;
+      height: 8px;
+    }
+
+    .switch[aria-checked="true"] > .switch__knob {
+      transform: translateX(10px);
+    }
+
+    // Meta's 18 line, padded back to the 24 target as the body label is.
+    .switch-row__label {
+      margin-block: -3px;
+      padding-block: 3px;
+      @include type(meta);
+      color: var(--muted);
+    }
+  }
 }

@@ -56,3 +56,40 @@ export function closeThread(body: string, line: number, outcome: "panned" | "dea
     rest.startsWith(PREFIX) ? `${indent}${outcome === "panned" ? "✓" : "✗"} ${rest.slice(PREFIX.length)}` : indent + rest,
   );
 }
+
+/** What typing `+` or `x` right after the `?` of an open thread line asks for (design §2.8). */
+export interface TypedClose {
+  line: number;
+  text: string;
+  /** `+` closes as panned out on the spot; `x` opens the closing popover on Dead end. */
+  outcome: "panned" | "dead";
+  /** Offset of the line's `?` in the body. */
+  mark: number;
+}
+
+/**
+ * Whether `next` is `prev` with one `+` or `x` inserted right after the `?` of an open thread line (`? …` becoming
+ * `?+ …` or `?x …`). Anything else (several characters, a deletion, the key elsewhere on the line, a fenced line) is
+ * null. It sees only text: the caller checks the change was a typed key, not a paste or an undo.
+ */
+export function typedClose(prev: string, next: string): TypedClose | null {
+  if (next.length !== prev.length + 1) return null;
+  let at = 0;
+  while (at < prev.length && prev[at] === next[at]) at++;
+  const key = next[at];
+  if ((key !== "+" && key !== "x") || next.slice(at + 1) !== prev.slice(at)) return null;
+  // The key went in right after a "?": `at - 1` is the "?", which starts an open thread line.
+  if (prev[at - 1] !== "?") return null;
+  const line = prev.slice(0, at).split("\n").length - 1;
+  const thread = openThreads(prev).find((t) => t.line === line);
+  if (!thread) return null;
+  const lineStart = prev.lastIndexOf("\n", at - 1) + 1;
+  const indent = prev.slice(lineStart).length - prev.slice(lineStart).trimStart().length;
+  if (lineStart + indent !== at - 1) return null;
+  return { line, text: thread.text, outcome: key === "+" ? "panned" : "dead", mark: at - 1 };
+}
+
+/** The body as shown while `?x` holds the popover open: the `x` back after that line's `?`. */
+export function withTypedMark(body: string, line: number): string {
+  return mapLine(body, line, (indent, rest) => (rest.startsWith(PREFIX) ? `${indent}?x${rest.slice(1)}` : indent + rest));
+}
