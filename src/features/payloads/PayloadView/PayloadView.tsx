@@ -4,6 +4,7 @@ import type { BuiltPayload, ListenerId, PayloadDef } from "../../../engines/payl
 import { cx } from "../../../lib/cx";
 import { CommandBlock, Disclosure, Kbd, labelClass } from "../../../ui/index";
 import { ChipPicker } from "../../arsenal/ChipPicker/ChipPicker";
+import { fitReasons, SHARED_REASON, type MsfRow, type Require } from "../fitReasons";
 import { PayloadCommand } from "../PayloadCommand/PayloadCommand";
 import { PayloadParts } from "../PayloadParts/PayloadParts";
 import "./PayloadView.scss";
@@ -141,52 +142,6 @@ export function PayloadBlock({
 /** A command block's Send to terminal props for `fn`; none (no Send button) without it. */
 export const sendProps = (fn: (() => void) | undefined, what: string) => (fn ? { onSend: () => fn(), sendLabel: `Send to terminal: ${what}` } : {});
 
-type Require = PayloadDef["requires"][number];
-
-/** What each `requires` entry means for a fit, as the row's reason. */
-const REQUIRE_REASON: Record<Require, string> = {
-  nc: "uses nc",
-  "nc-e": "needs nc with -e",
-  python3: "uses python3",
-  powershell: "uses PowerShell",
-  bash: "uses bash",
-  php: "uses PHP",
-  perl: "uses perl",
-  socat: "uses socat",
-  curl: "uses curl",
-  wget: "uses wget",
-  awk: "uses awk",
-  busybox: "uses busybox",
-  "served-file": "serves a file from Kali",
-};
-
-/** The same reason said once for every fit, in the Fits line ("all serve a file from Kali"). */
-export const SHARED_REASON: Record<Require, string> = {
-  nc: "all use nc",
-  "nc-e": "all need nc with -e",
-  python3: "all use python3",
-  powershell: "all use PowerShell",
-  bash: "all use bash",
-  php: "all use PHP",
-  perl: "all use perl",
-  socat: "all use socat",
-  curl: "all use curl",
-  wget: "all use wget",
-  awk: "all use awk",
-  busybox: "all use busybox",
-  "served-file": "all serve a file from Kali",
-};
-
-/** What every fit requires: said once in the Fits line, not on each row (design spec §5.5, msfvenom fit reasons). */
-export const sharedRequires = (fits: PayloadDef[]): Require[] =>
-  fits.length < 2 ? [] : fits[0]!.requires.filter((r) => fits.every((f) => f.requires.includes(r)));
-
-const SHAPE_REASON: Record<NonNullable<PayloadDef["shape"]>, string> = { bind: "bind", webshell: "web shell" };
-
-/** The exam's marker on a Meterpreter row: muted, amber only when another host has the Metasploit lock. */
-export type MsfRow = { warn: boolean };
-const MSF_REASON = "uses your one Metasploit host";
-
 /**
  * One row of the fit list: why this payload fits, each reason its own span; "Best fit" on the first of a ranked list.
  * Marks (why it sorted down) come first, in amber; then a bind or web shell says so; then what it requires, less what
@@ -195,29 +150,18 @@ const MSF_REASON = "uses your one Metasploit host";
 function FitRow({ def, best, marks, shared, msf, selected, onSelect, id }: {
   def: PayloadDef; best: boolean; marks: string[]; shared: Require[]; msf: MsfRow | null; selected: boolean; onSelect: () => void; id: string;
 }) {
-  const reasons = [
-    ...(def.shape ? [SHAPE_REASON[def.shape]] : []),
-    ...def.requires.filter((r) => !shared.includes(r)).map((r) => REQUIRE_REASON[r]),
-    ...(msf ? [MSF_REASON] : []),
-  ];
-  const all = [...marks, ...reasons];
+  const all = [...marks.map((text) => ({ text, warn: true })), ...fitReasons(def, shared, msf)];
   return (
     <div
       id={id} role="option" aria-selected={selected} onClick={onSelect} title={def.title}
       className="fit-row"
     >
       <span data-fit-name="" className="fit-row__name">{def.title}</span>
-      <span className="fit-row__reasons" title={all.join(", ")}>
+      <span className="fit-row__reasons" title={all.map((r) => r.text).join(", ")}>
         {best && <span className="fit-row__best">Best fit</span>}
         {all.map((r, i) => (
-          <span
-            key={r}
-            className={cx(
-              "fit-row__reason", (best || i > 0) && "fit-row__reason--spaced",
-              (i < marks.length || (r === MSF_REASON && msf?.warn)) && "fit-row__reason--mark",
-            )}
-          >
-            {r}
+          <span key={r.text} className={cx("fit-row__reason", (best || i > 0) && "fit-row__reason--spaced", r.warn && "fit-row__reason--mark")}>
+            {r.text}
           </span>
         ))}
       </span>

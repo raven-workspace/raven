@@ -17,7 +17,7 @@ import { copyTo, useCommandCopy, type CommandCopy } from "../../commands/useComm
 import { isHostPickKey, type HostChipHandle } from "../../arsenal/HostChip/HostChip";
 import { contextLabel, hasToggles, isRanked, OS_LABEL, showsFilter, usePayloadFit } from "../usePayloadFit";
 import { usePayloadsStore } from "../usePayloadsStore";
-import { sharedRequires } from "../PayloadView/PayloadView";
+import { sharedRequires } from "../fitReasons";
 import { RavenError } from "../../../types/errors";
 import { anyDrawerOpen } from "../../drawers";
 import { useSendToTerminal } from "../../terminal/sendToTerminal";
@@ -369,10 +369,11 @@ export function usePayloadSession({ engagementId, hostId: routeHostId, bodyRef, 
     : pasteContext ? `Paste into ${contextLabel(pasteContext)}` : "";
   // msfvenom says once what every fit requires ("Fits: Windows · all serve a file from Kali"), not on each row: PayloadView
   // adds it to the Fits line.
-  const shared = ranked && !ranked.ordered && generator === "msfvenom" ? sharedRequires(ranked.fits) : [];
-  const fitsLine = ranked && !ranked.ordered && generator === "shell"
+  const fitList = ranked && !ranked.ordered ? ranked : null;
+  const shared = fitList && generator === "msfvenom" ? sharedRequires(fitList.fits) : [];
+  const fitsLine = fitList && generator === "shell"
     ? [fit.os && OS_LABEL[fit.os], fit.context && contextLabel(fit.context)].filter(Boolean).join(", ")
-    : ranked && !ranked.ordered && generator === "msfvenom" && fit.os ? OS_LABEL[fit.os] : null;
+    : fitList && generator === "msfvenom" && fit.os ? OS_LABEL[fit.os] : null;
   /** In an exam sim, a Meterpreter row says it uses your one Metasploit host: amber only when another host has the lock. */
   const msfRow = (d: PayloadDef) => {
     if (!d.meterpreter || fit.engagement.kind !== "exam-sim") return null;
