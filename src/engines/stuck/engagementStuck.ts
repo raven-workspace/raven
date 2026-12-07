@@ -22,6 +22,8 @@ export interface StuckLine {
   /** Null for engagement-level lines. */
   hostId: string | null;
   goalId?: string;
+  /** An access flag not yet reviewed: the checklist tab lists it under New access instead, with its Reviewed button. */
+  unreviewedAccess?: true;
 }
 
 const AREA_ORDER: StuckLine["area"][] = ["foothold", "credentials", "privesc", "lateral"];
@@ -146,6 +148,7 @@ export function engagementStuck(input: {
       subject: nameOf(host),
       text: `${who} has ${flag.service} ${flag.result} access you have not reviewed`,
       hostId: host.id,
+      unreviewedAccess: true,
     });
   }
   const tunnelled = new Set(input.tunnels.filter((t) => t.engagementId === engagement.id).map((t) => t.viaHostId));

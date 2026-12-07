@@ -149,37 +149,45 @@
     color: var(--fg-2);
   }
 
-  // Engagement stuck check.
-  .stuck-check {
+  // Engagement stuck check (design spec §5.6): the head, then each area's leads, in the checklist's left column.
+  .stuck-check__head {
     display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
     gap: var(--space-sm);
+    padding-inline: var(--space-sm);
   }
 
-  .stuck-check__empty {
-    padding: var(--space-sm) var(--space-xs);
+  .stuck-check__heading {
+    margin: 0;
+  }
+
+  .stuck-check__total {
     @include type(meta);
     color: var(--muted);
   }
 
-  .stuck-check__areas {
-    display: grid;
-    gap: var(--space-md);
-    padding: var(--space-sm) var(--space-xs);
+  .stuck-check__empty {
+    padding-inline: var(--space-sm);
+    @include type(meta);
+    color: var(--muted);
   }
 
   .stuck-check__area {
     display: grid;
-    gap: var(--space-xs);
+    gap: 2px;
   }
 
   .stuck-check__area-title {
-    padding-inline: var(--space-xs);
+    padding: 0 var(--space-sm) 2px;
     @include type(meta);
-    color: var(--fg-2);
+    font-weight: 500;
+    color: var(--muted-2);
   }
 
   .stuck-check__count {
-    @include type(code);
+    margin-left: var(--space-xs);
+    font-weight: 400;
     color: var(--faint);
   }
 
@@ -188,20 +196,15 @@
     list-style-type: none;
   }
 
-  // A selectable list row (DESIGN.md: no grey text links for actions), at least 28px tall.
+  // A selectable list row (DESIGN.md: no grey text links for actions), at least 28px tall: the subject over its state.
   .stuck-check__line {
     display: grid;
-    min-height: 1.75rem;
+    grid-template-columns: minmax(0, 1fr);
     width: 100%;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-content: center;
-    align-items: baseline;
-    gap: var(--space-sm);
+    min-height: 1.75rem;
+    padding: var(--space-xs) var(--space-sm);
     border-radius: var(--radius-sm);
-    padding: var(--space-xs);
     text-align: left;
-    @include type(meta);
-    color: var(--fg-2);
   }
 
   .stuck-check__line--action {
@@ -211,17 +214,22 @@
   @media (hover: hover) {
     .stuck-check__line--action:hover {
       background-color: var(--surface-hi);
-      color: var(--fg);
     }
   }
 
   .stuck-check__subject {
-    max-width: 24ch;
     @include truncate;
+    @include type(code);
     color: var(--fg);
   }
 
-  .stuck-check__text--wide {
-    grid-column: span 2 / span 2;
+  .stuck-check__text {
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  // A lead with no subject reads brighter: it is the whole line.
+  .stuck-check__text--alone {
+    color: var(--fg-2);
   }
 }

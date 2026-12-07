@@ -37,11 +37,12 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
   // Arsenal, Manual and Payloads as editor tabs (workspace shell): full pages with their own landmark and layout.
   const reference = [useMatch("/e/:id/arsenal"), useMatch("/e/:id/payloads"), useMatch("/e/:id/manual/*")].some((m) => m !== null);
   // Pages whose panes scroll on their own and run flush to the terminal (design §5.1, the log's entries, §2.7, and the
-  // host page's facts and work tab, §2.2): padding 24 24 0.
+  // host page's facts and work tab, §2.2): padding 24 24 0. The Engagement checklist's columns (§5.6) take no padding at all.
   const flush =
     [useMatch("/e/:id/f/:findingId"), useMatch("/e/:id/new-finding/*"), useMatch("/e/:id/log/:hostId"), useMatch("/e/:id/h/:hostId")].some((m) => m !== null) ||
     section === "findings" ||
-    section === "log";
+    section === "log" ||
+    section === "checklist";
   const query = useQuery({
     queryKey: engagementKey(id),
     queryFn: () => api.engagementGet(id),
@@ -97,8 +98,9 @@ export function EngagementShell({ layout = "sidebar" }: { layout?: "sidebar" | "
   // On the Report the report's cells (file name, due in, gaps) stand in this strip's place: never two strips stacked.
   const report = section === "report";
   const strip = !report;
-  // The network map runs flush to the frame and the terminal (design §5.2): no page padding.
-  const padded = strip && section !== "network";
+  // The network map (design §5.2) and the Engagement checklist's columns (§5.6) run flush to the frame and the terminal:
+  // no page padding.
+  const padded = strip && section !== "network" && section !== "checklist";
   // The header (not on a host page) and a strip.
   const bars = hostId ? 1 : 2;
   const panels = (

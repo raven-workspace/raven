@@ -1,38 +1,104 @@
 @use "@/styles/abstracts/index" as *;
 
+// The Engagement checklist tab (design spec §5.6): Stuck check and New access (288), the checklist, and from 1100px of
+// page "On this checklist" (220), with 1px --line rules between. Each column scrolls on its own, flush to the terminal.
+// The widths are the page's own (a container), so the tab follows the editor's width.
 @layer features {
   .engagement-checklist {
+    container-type: inline-size;
+    container-name: engagement-checklist;
     display: grid;
-    gap: var(--space-xl);
+    grid-template-rows: minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
   }
 
-  // Tick from log and its status.
-  .engagement-checklist__tick {
+  .engagement-checklist__body {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: 288px minmax(0, 1fr);
+    min-height: 0;
+
+    @container engagement-checklist (min-width: 1100px) {
+      grid-template-columns: 288px minmax(0, 1fr) 220px;
+    }
+  }
+
+  // The leads: Stuck check, then New access under a hairline.
+  .engagement-checklist__leads {
+    display: grid;
+    align-content: start;
+    gap: var(--space-lg);
+    min-height: 0;
+    padding: var(--space-lg) var(--space-lg) var(--space-xl);
+    border-right: 1px solid var(--line);
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  // The bar, then the sections in their own scroll.
+  .engagement-checklist__column {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  // The Fills row's shape: Commands use, the Tick from log status, then Tick from log.
+  .engagement-checklist__bar {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-md);
+    min-height: 48px;
+    padding: var(--space-sm) var(--space-2xl);
+    border-bottom: 1px solid var(--line);
   }
 
-  .engagement-checklist__tick-status {
-    display: grid;
+  .engagement-checklist__tick {
     min-width: 0;
-    gap: var(--space-xs);
-  }
-
-  .engagement-checklist__tick-message {
+    @include truncate;
+    text-align: right;
     @include type(meta);
     color: var(--fg-2);
   }
 
-  .engagement-checklist__error {
-    @include type(meta);
+  .engagement-checklist__tick--error {
     color: var(--warn);
   }
 
-  .engagement-checklist__setup {
+  .engagement-checklist__pane {
     display: grid;
-    gap: var(--space-xs);
+    align-content: start;
+    gap: var(--space-2xl);
+    min-height: 0;
+    padding: 20px var(--space-2xl) var(--space-xl);
+    overflow-x: hidden;
+    overflow-y: auto;
+    outline-style: none;
+  }
+
+  .engagement-checklist__section {
+    display: grid;
+    gap: var(--space-sm);
+  }
+
+  // The label and its progress, over a hairline.
+  .engagement-checklist__section-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: var(--space-sm);
+    padding-bottom: var(--space-xs);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .engagement-checklist__heading {
+    margin: 0;
+  }
+
+  .engagement-checklist__progress {
+    @include type(meta);
+    color: var(--muted);
   }
 
   .engagement-checklist__list {
@@ -41,7 +107,6 @@
 
   .engagement-checklist__playbooks {
     display: grid;
-    gap: var(--space-md);
   }
 
   // Sub-heading above the first row of each group.
@@ -49,10 +114,6 @@
     list-style-type: none;
     padding-top: var(--space-md);
     padding-bottom: var(--space-xs);
-
-    &:first-child {
-      padding-top: 0;
-    }
   }
 
   .engagement-checklist__group-title {
@@ -61,7 +122,14 @@
     color: var(--muted-2);
   }
 
+  // Done and N/A, folded at the end of a section or playbook.
+  .engagement-checklist__done {
+    list-style-type: none;
+    padding: var(--space-sm) 0 var(--space-xs) var(--space-xs);
+  }
+
   .engagement-checklist__network-note {
+    list-style-type: none;
     padding-top: var(--space-sm);
     @include type(meta);
     color: var(--muted);
@@ -77,5 +145,45 @@
     .engagement-checklist__network-link:hover {
       color: var(--fg);
     }
+  }
+
+  // On this checklist: the Manual's outline column.
+  .engagement-checklist__aside {
+    display: none;
+    align-content: start;
+    min-height: 0;
+    padding: 0 var(--space-md) var(--space-lg);
+    border-left: 1px solid var(--line);
+    overflow-x: hidden;
+    overflow-y: auto;
+
+    @container engagement-checklist (min-width: 1100px) {
+      display: grid;
+    }
+  }
+
+  // Sticky, so the label never scrolls away.
+  .engagement-checklist__aside-head {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    margin: 0;
+    padding: var(--space-lg) var(--space-md) var(--space-sm);
+    background-color: var(--bg);
+  }
+
+  .engagement-checklist__aside-nav {
+    display: grid;
+  }
+
+  // The section, then its done/total (or "1 open") at the right.
+  .engagement-checklist__outline-entry {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-xs);
+  }
+
+  .engagement-checklist__outline-n {
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
   }
 }

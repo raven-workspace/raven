@@ -115,7 +115,7 @@ describe("engagementStuck lines", () => {
     const hosts = [host("A", { name: "WEB" })];
     const common = { hosts, byOwner: { A: { ...FOOT_DONE, "h-pe-proof": { status: "done" as const } } }, services: { A: [] }, credentials: [cred()] };
     const l = run({ ...common, attempts: [attempt({ result: "admin" })] });
-    expect(l).toEqual([{ area: "lateral", subject: "WEB", text: "alice has ssh admin access you have not reviewed", hostId: "A" }]);
+    expect(l).toEqual([{ area: "lateral", subject: "WEB", text: "alice has ssh admin access you have not reviewed", hostId: "A", unreviewedAccess: true }]);
     expect(run({ ...common, hosts: [host("A", { accessReviewedAt: 99 })], attempts: [attempt({ result: "admin" })] })).toEqual([]);
     const byName = run({ ...common, credentials: [], usernames: [uname("u1")], attempts: [attempt({ usernameId: "u1", credId: "c9" })] });
     expect(byName[0]).toMatchObject({ subject: "WEB", text: "u-u1 has ssh valid access you have not reviewed" });

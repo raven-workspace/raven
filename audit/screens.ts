@@ -184,15 +184,15 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    id: "eng-stuck", path: `${E}/s/checklist`, ready: "role=region[name='Engagement checklist']",
-    // The engagement stuck check, open: subject and state are separate elements.
-    setup: async (page) => { await page.getByRole("button", { name: /Stuck check/ }).click(); },
+    id: "eng-stuck", path: `${E}/s/checklist`, ready: "role=complementary[name='Stuck check'] >> text=/^\\d+ leads?$/",
+    // The engagement stuck check, always open in its column (design §5.6), scrolled to New access under it.
+    setup: async (page) => { await page.getByRole("complementary", { name: "Stuck check" }).evaluate((el) => el.scrollTo(0, el.scrollHeight)); },
   },
   { id: "host-stuck", path: H, ready: "aside[aria-label^='Stuck on']", setup: async (page) => { await focusBody(page); await page.keyboard.press("h"); } },
   { id: "dc-next", path: `${E}/h/${AUDIT_IDS.dcHost}`, ready: "role=tablist >> visible=true" },
   {
     id: "eng-checklist", path: `${E}/s/checklist`, ready: "role=region[name='Engagement checklist']",
-    setup: async (page) => { await page.locator("section[aria-label='Lateral movement']").scrollIntoViewIfNeeded(); },
+    setup: async (page) => { await page.locator("section[aria-label='Lateral movement']").first().scrollIntoViewIfNeeded(); },
   },
   { id: "credentials", path: `${E}/s/credentials`, ready: "role=tab[name='Matrix'][selected]" },
   {
@@ -1184,6 +1184,20 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await focusBody(page);
       await page.keyboard.press(`${MOD}+b`);
       await page.locator("aside.explorer").waitFor({ state: "detached" });
+    },
+  },
+  // The Engagement checklist tab (design §5.6), the terminal minimized as on the Checklist artboard: Stuck check and New
+  // access, the bar and the sections, and On this checklist from 1100px of page.
+  {
+    id: "workspace-checklist", path: workspace(`${E}/s/checklist`),
+    ready: "section[aria-label='Terminal'][data-minimized='true']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("Control+Backquote");
+      await page.locator(".terminal-view .xterm").waitFor();
+      await page.getByRole("region", { name: "Terminal" }).getByRole("button", { name: "Minimize terminal" }).click();
+      await page.getByRole("complementary", { name: "Stuck check" }).getByText(/^\d+ leads?$/).waitFor();
     },
   },
   // The Findings tab (design §5.1): findings and attempts in one scroll pane, ending 24 above the terminal.

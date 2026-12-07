@@ -52,6 +52,16 @@ const attempt = (id: string, credId: string, over: Partial<CredAttempt> = {}): C
   authMode: "domain", detail: null, logEntryId: null, at: 100, ...over,
 });
 
+/** The checklist column's own controls (the outline repeats the section names). */
+const pane = () => within(screen.getByRole("region", { name: "Checklist" }));
+/** Lateral movement's section (its playbook inside has the same name). */
+const lateralSection = async () => within((await screen.findAllByRole("region", { name: "Lateral movement" }))[0]!);
+/** Opens a section's "Done and N/A" fold. */
+async function openDone(section: string) {
+  const region = within(await screen.findByRole("region", { name: section }));
+  await userEvent.click(await region.findByRole("button", { name: /^Done and N\/A \(\d+\)$/ }));
+}
+
 function mount(opts: { services?: Service[]; hops?: Hop[]; log?: LogEntry[]; tunnels?: Tunnel[]; creds?: Credential[]; attempts?: CredAttempt[]; items?: ChecklistItem[]; hosts?: Host[]; eng?: Engagement } = {}) {
   m.credentialsList.mockResolvedValue(opts.creds ?? []);
   m.credAttemptsList.mockResolvedValue(opts.attempts ?? []);
@@ -131,7 +141,7 @@ describe("engagement checklist", () => {
     const user = userEvent.setup();
     mount();
     await screen.findByText("Add the /etc/hosts lines");
-    await user.click(screen.getByRole("button", { name: /Lateral movement/ }));
+    await user.click(pane().getByRole("button", { name: /^Lateral movement/ }));
     const link = within(screen.getByRole("main")).getByRole("link", { name: "Network" });
     expect(link).toHaveAttribute("href", "/e/e1/s/network");
     expect(link.closest("li")).toHaveTextContent("Tunnels and hops are in Network (5).");
@@ -166,11 +176,12 @@ describe("engagement checklist", () => {
   it("the engagement picker defaults to the working domain credential and can be set to none", async () => {
     const user = userEvent.setup();
     mount({ services: AD, creds: [cred("c1")], attempts: [attempt("a1", "c1")] });
-    const picker = await screen.findByRole("combobox", { name: "Commands use" });
+    const picker = await screen.findByRole("button", { name: /^Commands use: / });
     expect(picker).toHaveTextContent("CORP\\svc_sql");
     await user.click(picker);
+    expect(within(screen.getByRole("listbox", { name: "Commands use" })).getAllByRole("option")[0]).toHaveTextContent("None");
     await user.click(await screen.findByRole("option", { name: "None" }));
-    expect(screen.getByRole("combobox", { name: "Commands use" })).toHaveTextContent("None");
+    expect(screen.getByRole("button", { name: /^Commands use: / })).toHaveTextContent("None");
   });
 
   it("local-auth-only success does not open it", async () => {
@@ -194,7 +205,8 @@ describe("engagement checklist", () => {
     mount({ services: AD, creds: [cred("c1")], attempts: [attempt("a1", "c1", { result: "admin" })] });
     m.hostsList.mockImplementation(async () => [reviewed ? { ...H1, accessReviewedAt: 200 } : H1, H2]);
     const flags = await screen.findByRole("region", { name: "New access" });
-    expect(within(flags).getByText("dc01: admin over winrm as CORP\\svc_sql")).toBeInTheDocument();
+    expect(within(flags).getByText("dc01")).toBeInTheDocument();
+    expect(within(flags).getByText("admin over winrm as CORP\\svc_sql")).toBeInTheDocument();
     await user.click(within(flags).getByRole("button", { name: "Reviewed" }));
     expect(m.hostMarkAccessReviewed).toHaveBeenCalledWith("h1");
     await waitFor(() => expect(screen.queryByText(/admin over winrm/)).not.toBeInTheDocument());
@@ -204,12 +216,13 @@ describe("engagement checklist", () => {
     m.usernamesList.mockResolvedValue([{ id: "u1", engagementId: "e1", username: "alice", domain: "CORP", sourceHostId: null, source: null, createdAt: 1, scope: "unknown", localHostId: null }]);
     mount({ services: AD, creds: [cred("c1")], attempts: [attempt("a1", "c1", { usernameId: "u1", result: "valid" })] });
     const flags = await screen.findByRole("region", { name: "New access" });
-    expect(await within(flags).findByText("dc01: valid over winrm as CORP\\alice")).toBeInTheDocument();
+    expect(await within(flags).findByText("valid over winrm as CORP\\alice")).toBeInTheDocument();
   });
 
   it("a done goal shows new credential since for a later domain credential", async () => {
     const done: ChecklistItem = { ownerId: "e1", goalId: "e-setup-clock", status: "done", notes: null, completedAt: 5, auto: false, autoFrom: null, evidence: [], updatedAt: 1 };
     mount({ services: AD, items: [done], creds: [cred("c1", { createdAt: 50 })] });
+    await openDone("Setup");
     await screen.findAllByText("Sync the clock to the DC");
     const row = document.querySelector('li[data-goal-id="e-setup-clock"]') as HTMLElement;
     const notice = within(row).getByRole("button", { name: /New credentials since done \(1\)/ });
@@ -221,6 +234,7 @@ describe("engagement checklist", () => {
   it("no new credential badge when the credential is older than the done goal", async () => {
     const done: ChecklistItem = { ownerId: "e1", goalId: "e-setup-clock", status: "done", notes: null, completedAt: 500, auto: false, autoFrom: null, evidence: [], updatedAt: 1 };
     mount({ services: AD, items: [done], creds: [cred("c1", { createdAt: 50 })] });
+    await openDone("Setup");
     await screen.findAllByText("Sync the clock to the DC");
     expect(screen.queryByText(/new credentials? since/)).not.toBeInTheDocument();
   });
@@ -250,9 +264,11 @@ describe("engagement checklist", () => {
     m.checklistList.mockImplementation(async () =>
       repaired ? [{ ownerId: "e1", goalId: "e-setup-clock", status: "done", notes: null, completedAt: 5, auto: true, autoFrom: null, evidence: [], updatedAt: 1 }] : [],
     );
-    await screen.findAllByText("Sync the clock to the DC");
+    await screen.findByRole("region", { name: "Setup" });
     const hostReads = m.hostsList.mock.calls.length;
     await user.click(screen.getByRole("button", { name: "Tick from log" }));
+    // Done, it moves into the Setup's fold.
+    await openDone("Setup");
     await waitFor(() => {
       const row = screen.getAllByText("Sync the clock to the DC")[0]!.closest("li")!;
       expect(within(row).getByRole("button", { name: /^Status: Sync the clock to the DC: done\./ })).toHaveAttribute("data-status", "done");
@@ -273,7 +289,7 @@ describe("engagement checklist", () => {
   it("setup follows Off-the-Bat order with groups", async () => {
     mount();
     await screen.findByText("Add the /etc/hosts lines");
-    const setup = screen.getByRole("heading", { name: "Setup" }).parentElement!;
+    const setup = screen.getByRole("region", { name: "Setup" });
     const heads = within(setup).getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
     expect(heads).toEqual(["Workspace", "Network", "Scope", "Kick off scans"]);
     const ids = [...setup.querySelectorAll("li[data-goal-id]")].map((li) => li.getAttribute("data-goal-id"));
@@ -303,7 +319,7 @@ describe("engagement checklist", () => {
 
   it("lateral movement lists pivot steps behind each dual-homed host with filled commands", async () => {
     mount({ hosts: [{ ...H1, dualHomed: true }, { ...H2, dualHomed: true }] });
-    const section = within(await screen.findByRole("region", { name: "Lateral movement" }));
+    const section = await lateralSection();
     expect(section.getByRole("heading", { name: "Behind dc01" })).toBeInTheDocument();
     expect(section.getByRole("heading", { name: "Behind web07" })).toBeInTheDocument();
     const tunnels = document.querySelectorAll('li[data-goal-id="h-pivot-tunnel"]');
@@ -316,7 +332,7 @@ describe("engagement checklist", () => {
   it("ticking a pivot step writes the host as owner", async () => {
     const user = userEvent.setup();
     mount({ hosts: [{ ...H1, dualHomed: true }, H2] });
-    await screen.findByRole("region", { name: "Lateral movement" });
+    await lateralSection();
     const li = document.querySelector('li[data-goal-id="h-pivot-tunnel"]') as HTMLElement;
     await user.click(within(li).getByRole("button", { name: /^Status: .*Mark done$/ }));
     expect(m.checklistPut).toHaveBeenCalledWith("e1", [expect.objectContaining({ ownerId: "h1", goalId: "h-pivot-tunnel" })]);
@@ -324,14 +340,82 @@ describe("engagement checklist", () => {
 
   it("lateral movement is closed with no dual-homed host and no untried credential", async () => {
     mount();
-    const toggle = await screen.findByRole("button", { name: /Lateral movement/ });
+    await lateralSection();
+    const toggle = pane().getByRole("button", { name: /^Lateral movement/ });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(document.querySelector('li[data-goal-id="e-lat-spray"]')).toBeNull();
   });
 
   it("lateral movement opens for a credential not yet tried on a host with a sprayable service", async () => {
     mount({ services: [{ ...svc("s445", 445) }], creds: [cred("c1")] });
-    await screen.findByRole("region", { name: "Lateral movement" });
-    expect(await screen.findByRole("button", { name: /Lateral movement/ })).toHaveAttribute("aria-expanded", "true");
+    await lateralSection();
+    expect(pane().getByRole("button", { name: /^Lateral movement/ })).toHaveAttribute("aria-expanded", "true");
+  });
+  describe("the tab's layout (design §5.6)", () => {
+    it("puts Stuck check beside the checklist, with the bar above it and On this checklist after it", async () => {
+      mount({ services: AD });
+      const leads = await screen.findByRole("complementary", { name: "Stuck check" });
+      expect(within(leads).getByRole("heading", { name: "Stuck check" })).toBeInTheDocument();
+      // No Disclosure: the leads are always open.
+      expect(screen.queryByRole("button", { name: /^Stuck check/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Commands use: / })).toBeInTheDocument();
+      const nav = within(screen.getByRole("navigation", { name: "On this checklist" }));
+      expect(nav.getAllByRole("button").map((b) => b.textContent)).toEqual([
+        expect.stringMatching(/^Setup \d+\/\d+$/),
+        expect.stringMatching(/^Active Directory \d+\/\d+$/),
+        expect.stringMatching(/^Lateral movement \d+\/\d+$/),
+        "Cleanup ",
+      ]);
+      expect(pane().getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Setup", "Active Directory", "Lateral movement", "Cleanup"]);
+    });
+
+    it("a click on an outline entry scrolls its section into view and marks it", async () => {
+      const user = userEvent.setup();
+      const scrolled: string[] = [];
+      const spy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+        scrolled.push(this.id);
+      });
+      try {
+        mount();
+        const nav = within(await screen.findByRole("navigation", { name: "On this checklist" }));
+        await user.click(nav.getByRole("button", { name: /^Lateral movement/ }));
+        expect(scrolled).toContain("checklist-lateral");
+        expect(nav.getByRole("button", { name: /^Lateral movement/ })).toHaveAttribute("aria-current", "location");
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("folds a section's finished rows into Done and N/A at its end, and counts them in its progress", async () => {
+      const item = (goalId: string, status: "done" | "na"): ChecklistItem => ({ ownerId: "e1", goalId, status, notes: null, completedAt: 5, auto: false, autoFrom: null, evidence: [], updatedAt: 1 });
+      mount({ items: [item("e-setup-logging", "done"), item("e-setup-vpn", "na")] });
+      const setup = within(await screen.findByRole("region", { name: "Setup" }));
+      expect(await setup.findByText(/^2 of \d+ done$/)).toBeInTheDocument();
+      // Open work first; the finished rows are folded away.
+      expect(document.querySelector('li[data-goal-id="e-setup-logging"]')).toBeNull();
+      const fold = setup.getByRole("button", { name: "Done and N/A (2)" });
+      expect(fold).toHaveAttribute("aria-expanded", "false");
+      const rows = [...document.querySelectorAll("li[data-goal-id]")];
+      expect(rows.at(-1)!.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await userEvent.click(fold);
+      expect(document.querySelector('li[data-goal-id="e-setup-logging"]')).not.toBeNull();
+      expect(document.querySelector('li[data-goal-id="e-setup-vpn"]')).not.toBeNull();
+    });
+
+    it("shows each playbook's progress at the right of its title", async () => {
+      mount({ services: AD });
+      await screen.findByRole("region", { name: "Checklist" });
+      expect(await pane().findByRole("button", { name: /^No credentials 0 of \d+$/ })).toBeInTheDocument();
+    });
+
+    it("lists unreviewed access only under New access, not as a Stuck check lead", async () => {
+      m.usernamesList.mockResolvedValue([]);
+      mount({ services: AD, creds: [cred("c1")], attempts: [attempt("a1", "c1", { result: "admin" })] });
+      const flags = await screen.findByRole("region", { name: "New access" });
+      expect(within(flags).getByText("admin over winrm as CORP\\svc_sql")).toBeInTheDocument();
+      const leads = within(screen.getByRole("complementary", { name: "Stuck check" }));
+      await leads.findByText(/^\d+ leads?$/);
+      expect(leads.queryByText(/access you have not reviewed/)).not.toBeInTheDocument();
+    });
   });
 });

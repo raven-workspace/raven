@@ -1,30 +1,47 @@
 @use "@/styles/abstracts/index" as *;
 
+// New access (design spec §5.6): under a hairline in the Engagement checklist's left column, each host over what
+// happened, with Reviewed at the right.
 @layer features {
   .access-flags {
     display: grid;
-    gap: var(--space-xs);
+    gap: var(--space-sm);
+    padding-top: var(--space-lg);
+    border-top: 1px solid var(--line);
+  }
+
+  .access-flags__heading {
+    margin: 0;
+    padding-inline: var(--space-sm);
   }
 
   .access-flags__list {
     display: grid;
+    gap: var(--space-sm);
     list-style-type: none;
   }
 
-  // What happened, then Reviewed.
   .access-flags__item {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: flex-start;
-    gap: var(--space-md);
-    border-bottom: 1px solid var(--line);
-    padding-block: var(--space-sm);
+    align-items: center;
+    gap: var(--space-sm);
+    padding-left: var(--space-sm);
+  }
+
+  .access-flags__body {
+    display: grid;
+    min-width: 0;
+  }
+
+  .access-flags__host {
+    @include truncate;
+    @include type(code);
+    color: var(--fg);
   }
 
   .access-flags__text {
-    min-width: 0;
-    padding-block: var(--space-xs);
-    @include type(body);
-    color: var(--fg);
+    @include type(meta);
+    color: var(--muted);
   }
 }
