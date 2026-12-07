@@ -1,6 +1,6 @@
 # The Manual, reading round — design
 
-> **Frozen record, shipped** (written 2026-11-09). This spec records the decisions and reasoning at the time. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **Kept current** (written 2026-11-09; last brought up to date 2026-11-09). This spec records why the feature was built this way, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 Date: 2026-11-09. Branch: `manual-reading` (already holds the spacing, typography, output-block and box-drawing font commits).
 Sources: the critique `.impeccable/critique/2026-11-10T03-57-16Z__src-features-manual.md` (28/40), the structure mock

@@ -15,6 +15,8 @@ export interface ResultRow {
   keys?: Keys;
   /** The tag goes on its own line under the title, so a narrow list keeps the whole title. */
   stack?: boolean;
+  /** The title is a command, set in code (a Manual lookup's rows). */
+  monoTitle?: boolean;
 }
 
 /** A labelled group of rows; without a label (or a lead) the rows are listed plain. */
@@ -50,7 +52,7 @@ export function ResultList<R extends ResultRow>({ id, label, groups, selected, o
         title={r.title}
         className={cx("result-list__row", r.stack && "result-list__row--stack")}
       >
-        <span className="result-list__title">{r.title}</span>
+        <span className={cx("result-list__title", r.monoTitle && "result-list__title--mono")}>{r.title}</span>
         {r.tag && <span className={cx("result-list__tag", r.mono && "result-list__tag--mono", r.stack && "result-list__tag--stack")}>{r.keys ? <KeyText keys={r.keys} /> : r.tag}</span>}
       </div>
     );

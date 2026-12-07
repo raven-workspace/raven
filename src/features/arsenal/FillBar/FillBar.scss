@@ -34,6 +34,8 @@
     align-items: center;
     gap: var(--space-sm);
     @include type(meta);
+    // The token's name in mono, as it reads in the command.
+    @include mono;
     color: var(--muted-2);
 
     .fill-bar__grid & {
@@ -58,6 +60,7 @@
   .fill-bar__by-name {
     margin-left: var(--space-xs);
     @include type(meta);
+    font-family: var(--font-ui);
     color: var(--muted-2);
 
     .fill-bar__grid & {

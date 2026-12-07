@@ -1,23 +1,94 @@
 @use "@/styles/abstracts/index" as *;
 
-// ⌘K: search field and fill chips, the results, the filled command, then the hint line.
+// ⌘K (design §6.3): a bare Dialog (its overlay is the window behind at 80%) that drops from the chrome bar's search field. The field becomes its first row; under it
+// the body holds the fill chips, the results and the filled command. No header, no hint line. Motion is global.css's
+// (.raven-overlay, .raven-dialog).
 @layer features {
   .palette {
+    position: fixed;
+    z-index: var(--z-dialog);
     display: grid;
-    gap: var(--space-md);
+    // One row the panel can shrink into, so past the window's height the body scrolls rather than being clipped.
+    grid-template-rows: minmax(0, 1fr);
+    max-height: calc(100vh - 27px);
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background-color: var(--surface);
+    box-shadow: var(--shadow-panel);
+    color: var(--fg-2);
   }
 
-  .palette__header {
+  // From the field: its top and right edges, as wide as it but never under 560.
+  .palette--dropped {
+    top: var(--palette-top);
+    right: var(--palette-right);
+    width: max(var(--palette-field-w), 560px);
+  }
+
+  // No chrome bar in view: centred near the top, at 560.
+  .palette--centred {
+    top: 8vh;
+    left: 50%;
+    width: min(560px, calc(100vw - 32px));
+    translate: -50% 0;
+  }
+
+  .palette__panel {
     display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  // Where the field was: icon, query, Esc. The caret is its focus mark: the whole panel is the field.
+  .palette__search {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) max-content;
+    align-items: center;
     gap: var(--space-sm);
+    height: 30px;
+    padding: 0 var(--space-sm) 0 var(--space-md);
+    border-bottom: 1px solid var(--line);
   }
 
-  // Host and credential chips share the row half and half, each as wide as its value.
+  .palette__search-icon {
+    display: grid;
+    color: var(--faint);
+  }
+
+  .palette__input {
+    min-width: 0;
+    height: 100%;
+    background-color: transparent;
+    @include type(body);
+    color: var(--fg);
+    outline-style: none;
+
+    &::placeholder {
+      color: var(--muted);
+    }
+  }
+
+  // Past the window's height the body scrolls.
+  .palette__body {
+    display: grid;
+    // Each part keeps its own height (the results their 44vh at most), so the body scrolls rather than squeezing them.
+    grid-auto-rows: max-content;
+    align-content: start;
+    gap: var(--space-md);
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-md) var(--space-lg) var(--space-lg);
+  }
+
+  // Host and credential side by side from the left, each as wide as its value.
   .palette__chips {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    justify-items: start;
-    gap: var(--space-md);
+    grid-auto-columns: minmax(0, max-content);
+    grid-auto-flow: column;
+    justify-content: start;
+    gap: var(--space-sm);
+    min-width: 0;
   }
 
   .palette .palette__chip {
@@ -41,7 +112,9 @@
     color: var(--warn);
   }
 
-  .palette__footer {
-    display: grid;
+  // The fill fields' inputs are 28 tall here, 10 in at the sides, as the artboards draw them (the Arsenal's are 32).
+  .palette .fill-bar__input {
+    height: 28px;
+    padding-inline: 10px;
   }
 }

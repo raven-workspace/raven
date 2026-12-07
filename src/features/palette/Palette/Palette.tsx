@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { MagnifyingGlass } from "@phosphor-icons/react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { credLabel } from "../../../engines/credentials/labels";
 import { useLibrary, useToolkit } from "../../../engines/library/store";
 import { reportError } from "../../../lib/lockSignal";
-import { Dialog, HintLine, type Hint } from "../../../ui/index";
+import { Dialog, Kbd } from "../../../ui/index";
 import { copyKey } from "../../commands/copyCommand";
 import { copyTo, useCommandCopy } from "../../commands/useCommandCopy";
 import { useArsenalStore } from "../../arsenal/useArsenalStore";
@@ -16,7 +17,6 @@ import type { HostChipHandle } from "../../arsenal/HostChip/HostChip";
 import { useCredPickStore } from "../../checklist/credPick";
 import { ResultList } from "../../arsenal/ResultList/ResultList";
 import type { ResultGroup, ResultRow } from "../../arsenal/ResultList/ResultList";
-import { SearchBar } from "../../arsenal/SearchBar/SearchBar";
 import { useFillBase } from "../../commands/fillData";
 import { GENERATORS } from "../generators";
 import type { GeneratorId } from "../../../engines/payloads/types";
@@ -29,6 +29,7 @@ import type { SuggestContext } from "../suggest";
 import { RavenError } from "../../../types/errors";
 import "./Palette.scss";
 import { keyLabel, matches, SHORTCUTS } from "../../../lib/shortcuts";
+import { cx } from "../../../lib/cx";
 import { useReferenceBase, useReferencesReachable } from "../../workspace/referenceBase";
 import { useVaultLockAndClear } from "../../vault/VaultGate/VaultGate";
 
@@ -50,6 +51,8 @@ const paletteRow = (result: PaletteResult): PaletteRow => ({
   ...(result.type === "action" ? { keys: result.keys } : {}),
   // A Manual hit's matching line goes under its title, so the title stays whole.
   stack: result.type === "manual",
+  // A lookup row is titled with its command, so it reads as one (design §6.3, Other states).
+  monoTitle: result.type === "command" && "lookup" in result,
 });
 
 function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }: { engagementId: string; hostId: string | null; remembered: boolean; onClose: (opts?: { handOff?: boolean }) => void }) {
@@ -262,28 +265,17 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
     void run(matches(SHORTCUTS.copyAndLog, e));
   };
 
-  const hasUnfilled = filled?.tokens.some((n) => filled.auto[n]?.unresolved && !overrides[n]) ?? false;
-  const onManual = current?.type === "manual";
-  const onAction = current?.type === "action";
-  const onLookup = current?.type === "command" && "lookup" in current;
-  const hints = useMemo<Hint[]>(
-    () => [
-      { keys: "↵", label: onAction ? "run" : onManual ? "open note" : "copy", priority: 1 },
-      // A Manual row opens its note, and an action runs: nothing to log, no card to go into.
-      ...(onManual || onAction ? [] : [{ keys: SHORTCUTS.copyAndLog, label: host ? "copy and log" : "log (no host)", priority: 2 }]),
-      ...(engagementId ? [{ keys: "⌥H", label: "host", priority: 3 }, { keys: "⌥C", label: "credential", priority: 3 }] : []),
-      ...(onManual || onAction ? [] : [{ keys: "→", label: onLookup ? "open in Manual" : "in card", priority: 4 }]),
-      // ⇥ jumps only to a value still missing; with every value filled Tab moves on to the host picker, so no hint.
-      ...(hasUnfilled ? [{ keys: "⇥", label: "edit a value", priority: 5 }] : []),
-    ],
-    [engagementId, host, hasUnfilled, onManual, onLookup, onAction],
-  );
   return (
-    <div data-hint-surface="" className="palette" onKeyDown={onKey} onKeyDownCapture={onKeyCapture}>
-      <header className="palette__header">
-        <SearchBar
-          label="Search"
-          inputRef={searchRef}
+    <div className="palette__panel" onKeyDown={onKey} onKeyDownCapture={onKeyCapture}>
+      {/* The chrome bar field's first row, where the field was, so its text doesn't move (design §6.3, Search row). */}
+      <div role="search" aria-label="Search" className="palette__search">
+        <span aria-hidden="true" className="palette__search-icon"><MagnifyingGlass size={16} /></span>
+        <input
+          ref={searchRef}
+          type="text"
+          aria-label="Search"
+          autoComplete="off"
+          spellCheck={false}
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-results"
@@ -295,8 +287,12 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
             setSelected(0);
           }}
           onKeyDown={onSearchKey}
-          {...(engagementId ? { trailing: null } : {})}
+          className="palette__input"
         />
+        <Kbd variant="inline" aria-hidden="true">Esc</Kbd>
+      </div>
+      {/* What clips a fill field's suggestion list (TokenInput): it scrolls past the window's height. */}
+      <div data-popup-bounds="" className="palette__body">
         {engagementId && (
           <div className="palette__chips">
             <HostChip
@@ -309,36 +305,53 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
             />
           </div>
         )}
-      </header>
-      <div className="palette__results">
-        {/* One line for an empty list; with notes imported it says the Manual was searched too. */}
-        {results.length === 0 && (
-          <p className="palette__empty">
-            {notes.length > 0 && query.trim().length > 0 ? "Nothing matches, the Manual included" : "Nothing matches"}
-          </p>
+        <div className="palette__results">
+          {/* One line for an empty list; with notes imported it says the Manual was searched too. */}
+          {results.length === 0 && (
+            <p className="palette__empty">
+              {notes.length > 0 && query.trim().length > 0 ? "Nothing matches, the Manual included" : "Nothing matches"}
+            </p>
+          )}
+          <ResultList
+            id="palette-results" label="Results" groups={rowGroups} selected={index}
+            onActivate={(_, i) => {
+              setSelected(i);
+              searchRef.current?.focus();
+            }}
+          />
+        </div>
+        {filled && (
+          <CommandPreview
+            filled={filled} hasCred={cred !== null} hostKey={host?.id ?? null} suggest={suggestCtx} os={host?.os === "linux" || host?.os === "windows" ? host.os : null}
+            overrides={overrides} onOverrides={setOverrides}
+            fieldRef={(t, el) => (el ? fieldEls.current.set(t, el) : fieldEls.current.delete(t))}
+          />
         )}
-        <ResultList
-          id="palette-results" label="Results" groups={rowGroups} selected={index}
-          onActivate={(_, i) => {
-            setSelected(i);
-            searchRef.current?.focus();
-          }}
-        />
+        {guard.hint && filled && guard.forKey === copyKey(filled.cmd) && <p role="status" className="palette__notice">{guard.hint}</p>}
+        {status && <p role="alert" className="palette__notice">{status}</p>}
       </div>
-      {filled && (
-        <CommandPreview
-          filled={filled} hasCred={cred !== null} hostKey={host?.id ?? null} suggest={suggestCtx} os={host?.os === "linux" || host?.os === "windows" ? host.os : null}
-          overrides={overrides} onOverrides={setOverrides}
-          fieldRef={(t, el) => (el ? fieldEls.current.set(t, el) : fieldEls.current.delete(t))}
-        />
-      )}
-      {guard.hint && filled && guard.forKey === copyKey(filled.cmd) && <p role="status" className="palette__notice">{guard.hint}</p>}
-      {status && <p role="alert" className="palette__notice">{status}</p>}
-      <footer className="palette__footer">
-        <HintLine hints={hints} ariaLabel="Search shortcuts" />
-      </footer>
     </div>
   );
+}
+
+/** Where the panel drops from: the chrome bar's search field (`data-palette-anchor`), measured in the viewport. */
+interface Anchor { top: number; right: number; width: number }
+
+function useAnchor(open: boolean): Anchor | null {
+  const [anchor, setAnchor] = useState<Anchor | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const field = document.querySelector<HTMLElement>("[data-palette-anchor]");
+      if (!field) return setAnchor(null);
+      const r = field.getBoundingClientRect();
+      setAnchor({ top: r.top, right: document.documentElement.clientWidth - r.right, width: r.width });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [open]);
+  return anchor;
 }
 
 /** ⌘K: search commands, generators, cards and this engagement, and copy the filled command. Mounted while unlocked. */
@@ -355,15 +368,24 @@ export function Palette() {
     wasOpen.current = isOpen;
   }, [isOpen, returnFocus, handOff]);
 
+  const anchor = useAnchor(isOpen);
+  // The panel takes the field's top and right edges, as wide as it but never under 560 (design §6.3, Panel). With no
+  // chrome bar in view it opens centred near the top, at 560.
+  const place = anchor
+    ? ({ "--palette-top": `${anchor.top}px`, "--palette-right": `${anchor.right}px`, "--palette-field-w": `${anchor.width}px` } as CSSProperties)
+    : undefined;
+
   return (
     <Dialog
-      open={isOpen} onOpenChange={(o) => !o && close()} title="Search" size="lg"
+      bare open={isOpen} onOpenChange={(o) => !o && close()} title="Search"
+      className={cx("palette", anchor ? "palette--dropped" : "palette--centred")}
+      {...(place ? { style: place } : {})}
       onCloseAutoFocus={(e) => {
         if (usePaletteStore.getState().handOff) e.preventDefault();
       }}
     >
-      {/* Always rendered: the dialog mounts it on open and unmounts it once its close animation ends, so the whole
-          panel fades out rather than collapsing to its header. */}
+      {/* No header: the field says what it is and Esc closes. Always rendered: the dialog mounts it on open and
+          unmounts it once its close animation ends, so the whole panel fades out. */}
       <PaletteBody engagementId={engagementId} hostId={hostId} remembered={scope.remembered} onClose={close} />
     </Dialog>
   );

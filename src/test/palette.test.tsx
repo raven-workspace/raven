@@ -306,14 +306,14 @@ describe("host picker in the palette (U3)", () => {
     expect(scopeText(chip)).toBe("No host");
   });
 
-  it("on the dashboard the bar reads for no host", async () => {
+  it("on the dashboard the search row has no chips, and Esc at its right", async () => {
     const user = userEvent.setup();
     mount("/");
     await screen.findByText("Lab A");
     await user.keyboard(cmdK);
     const bar = await screen.findByRole("search", { name: "Search" });
-    expect(within(bar).getByText("for no host")).toBeInTheDocument();
-    expect(within(bar).queryByRole("button", { name: /^Fill for host/ })).not.toBeInTheDocument();
+    expect(within(bar).getByText("Esc")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Fill for host/ })).not.toBeInTheDocument();
   });
   const preview = () => screen.findByText((_, el) => el?.tagName === "PRE" && el.textContent!.startsWith("zz"));
 
@@ -437,26 +437,17 @@ describe("token suggestions (U4)", () => {
     expect(screen.queryByText(/Summer2025!/)).not.toBeInTheDocument();
   });
 
-  it("the ⇥ edit-a-value hint shows only while a value is missing", async () => {
+  it("⇥ goes to a value still missing, with no hint line to say so", async () => {
     const user = userEvent.setup();
-    m.credentialsList.mockResolvedValue([cred("c9", "carol", "Autumn2026!")]);
     setImported({ commands: [{ ...USERCMD, template: "zzuser {USER}@{TARGET_IP} {PASS}" }], cards: [] });
     mount("/e/e1/h/h1");
     await screen.findByRole("tab", { name: "Next" });
     await user.keyboard(cmdK);
     const dlg = within(await screen.findByRole("dialog", { name: "Search" }));
     await user.type(dlg.getByRole("combobox", { name: "Search" }), "zzuser");
-    const allHints = async () => {
-      await user.click(within(dlg.getByRole("group", { name: "Search shortcuts" })).getByRole("button", { name: "All shortcuts" }));
-      const shown = screen.queryByText("edit a value") !== null;
-      await user.keyboard("{Escape}");
-      return shown;
-    };
-    expect(await allHints()).toBe(true);
-    await user.keyboard("{Alt>}c{/Alt}");
-    await user.click(screen.getByRole("option", { name: /carol/ }));
-    expect(await screen.findByText((_, el) => el?.tagName === "PRE" && el.textContent === "zzuser carol@10.10.10.5 ••••••••")).toBeInTheDocument();
-    expect(await allHints()).toBe(false);
+    await user.keyboard("{Tab}");
+    expect(dlg.getByRole("combobox", { name: "Value for USER" })).toHaveFocus();
+    expect(dlg.queryByRole("group", { name: "Search shortcuts" })).not.toBeInTheDocument();
   });
 
   it("Tab with every value filled is never swallowed: it moves on to the host picker", async () => {
@@ -625,33 +616,18 @@ describe("⌘K groups, hosts and contained suggestions", () => {
     expect(within(list).getAllByRole("option").length).toBeGreaterThan(0);
   });
 
-  it("the footer says → in card and lists ⌥C credential behind ?", async () => {
+  it("has no hint line: ⌥H and ⌥C stay in the chips' tooltips (design §6.3)", async () => {
     const user = userEvent.setup();
     mount("/e/e1/h/h1");
     await screen.findByRole("tab", { name: "Next" });
     await user.keyboard(cmdK);
     const dlg = within(await screen.findByRole("dialog", { name: "Search" }));
-    const line = dlg.getByRole("group", { name: "Search shortcuts" });
-    expect(within(line).getByText("in card")).toBeInTheDocument();
-    expect(within(line).getByText("host")).toBeInTheDocument();
-    expect(within(line).getByText("credential")).toBeInTheDocument();
-    // Five show; the rest are one click away behind the "?" key.
-    expect(within(line).queryByText("edit a value")).not.toBeInTheDocument();
-    await user.click(within(line).getByRole("button", { name: "All shortcuts" }));
-    expect(await screen.findByText("edit a value")).toBeInTheDocument();
+    expect(dlg.queryByRole("group", { name: "Search shortcuts" })).not.toBeInTheDocument();
+    expect(dlg.queryByRole("button", { name: "All shortcuts" })).not.toBeInTheDocument();
+    expect(hostChip(screen).getAttribute("title")).toMatch(/\(⌥H\)$/);
+    expect(dlg.getByRole("button", { name: /^Fill with credential/ }).getAttribute("title")).toMatch(/\(⌥C\)$/);
   });
 
-  it("palette footer is a HintLine", async () => {
-    const user = userEvent.setup();
-    mount("/e/e1/h/h1");
-    await screen.findByRole("tab", { name: "Next" });
-    await user.keyboard(cmdK);
-    const dlg = within(await screen.findByRole("dialog", { name: "Search" }));
-    const line = dlg.getByRole("group", { name: "Search shortcuts" });
-    expect(line).toHaveAttribute("data-hint-line");
-    expect(line.closest("[data-hint-surface]")).not.toBeNull();
-    expect(line.querySelectorAll("[data-hint]").length).toBeLessThanOrEqual(5);
-  });
 
   it("the host and credential chips sit on their own row under the search field", async () => {
     const user = userEvent.setup();
@@ -696,7 +672,7 @@ describe("⌘K groups, hosts and contained suggestions", () => {
     const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
     afterEach(() => vi.restoreAllMocks());
 
-    /** Lays the dialog body out at 0-400, its hint line at 360-380 and the USER field at `field`; the list is 150 tall. */
+    /** Lays the palette's body out at 0-360 and the USER field at `field`; the list is 150 tall. */
     async function open(field: [number, number]) {
       const user = userEvent.setup();
       m.credentialsList.mockResolvedValue([{
@@ -710,8 +686,7 @@ describe("⌘K groups, hosts and contained suggestions", () => {
       await user.type(await screen.findByRole("combobox", { name: "Search" }), "zzuser");
       vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(150);
       vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-        if (this.hasAttribute("data-popup-bounds")) return rect(0, 400);
-        if (this.hasAttribute("data-hint-line")) return rect(360, 380);
+        if (this.hasAttribute("data-popup-bounds")) return rect(0, 360);
         // The field is the span around the input.
         if (this.tagName === "SPAN" && this.querySelector(":scope > input[aria-label='Value for USER']")) return rect(...field);
         return rect(0, 0);
@@ -721,13 +696,13 @@ describe("⌘K groups, hosts and contained suggestions", () => {
       return screen.findByRole("listbox", { name: "Suggestions for USER" });
     }
 
-    it("flips above the field when the room below, down to the hint line, is too small", async () => {
+    it("flips above the field when the room below, down to the body's bottom, is too small", async () => {
       const list = await open([300, 330]);
       expect(list).toHaveAttribute("data-placement", "above");
       expect(list.style.maxHeight).toBe("224px");
     });
 
-    it("stays below when the list fits above the hint line", async () => {
+    it("stays below when the list fits above the body's bottom", async () => {
       const list = await open([100, 130]);
       expect(list).toHaveAttribute("data-placement", "below");
     });
@@ -875,8 +850,6 @@ describe("⌘K Lookup group", () => {
   it("→ on a lookup command opens the note at its row", async () => {
     const user = await open("STATUS_ZZ_EXPIRED");
     await lookupGroup("STATUS_ZZ_EXPIRED");
-    const line = within(screen.getByRole("dialog", { name: "Search" })).getByRole("group", { name: "Search shortcuts" });
-    expect(within(line).getByText("open in Manual")).toBeInTheDocument();
     await user.keyboard("{ArrowRight}");
     await vi.waitFor(() =>
       expect(screen.getByTestId("where").textContent).toBe(`/manual/${AUDIT_NOTE_IDS.lookup}?q=STATUS_ZZ_EXPIRED&row=2#table-1`));

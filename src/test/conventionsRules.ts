@@ -392,9 +392,11 @@ export function breaks(rule: RuleId, file: string, src: string): boolean {
       return unknownColors(src).length > 0;
     case "off-scale-spacing":
       return offScaleSpacing(file, src).length > 0;
+    // An "esc" cap (DESIGN.md: never in a dialog corner). An inline key is text, not a cap: ⌘K's search row ends in an
+    // inline "Esc" where the chrome bar field shows "⌘K" (design §6.3, Search row).
     case "esc-close":
-      return /<Kbd\b(?:=>|[^>])*>\s*(?:esc|\{\s*["']esc["']\s*\})\s*<\/Kbd>/i.test(
-        stripComments(src),
+      return [...stripComments(src).matchAll(/<Kbd\b((?:=>|[^>])*)>\s*(?:esc|\{\s*["']esc["']\s*\})\s*<\/Kbd>/gi)].some(
+        (m) => !/\bvariant=["']inline["']/.test(m[1]!),
       );
   }
 }

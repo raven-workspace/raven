@@ -77,6 +77,10 @@ describe("esc-close matcher", () => {
   it("ignores other keys", () => {
     expect(breaks("esc-close", U, "<Kbd>⌘K</Kbd>")).toBe(false);
   });
+  it("ignores an inline key: text in a row, not a cap", () => {
+    expect(breaks("esc-close", U, '<Kbd variant="inline" aria-hidden="true">Esc</Kbd>')).toBe(false);
+    expect(breaks("esc-close", U, '<Kbd variant="cap">Esc</Kbd>')).toBe(true);
+  });
 });
 
 describe("tiny-type and joined-strings", () => {

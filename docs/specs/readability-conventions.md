@@ -1,6 +1,6 @@
 # Raven: readability and UI conventions round
 
-> **Frozen record, shipped** (written 2026-11-08). This spec records the decisions and reasoning at the time. For how Raven works now, read `PRODUCT.md`, `DESIGN.md` and the code; where this spec and the app differ, the app wins.
+> **Kept current** (written 2026-11-08; last brought up to date 2026-11-08). This spec records why the feature was built this way, and it describes what the app does now. When a merge changes behaviour it describes, the spec is updated through an owner-approved issue.
 
 Date: 2026-11-08. Branch: `readability-conventions`. The conventions themselves are in **`DESIGN.md`** at the repo root, and that file is binding. This document says what this round changes, in what order, and how the conventions get enforced.
 

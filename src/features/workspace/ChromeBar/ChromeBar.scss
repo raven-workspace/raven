@@ -42,15 +42,16 @@
     max-width: 14rem;
   }
 
-  // Looks like a field, opens the ⌘K palette.
+  // Looks like a field, opens the ⌘K palette. The palette's search row has the same tracks and padding, so the text
+  // stays put when the field becomes the palette (design §6.3).
   .chrome-bar__search {
     display: grid;
-    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    grid-template-columns: 16px minmax(0, 1fr) max-content;
     align-items: center;
     gap: var(--space-sm);
     width: 100%;
     height: 2rem;
-    padding-inline: var(--space-sm);
+    padding: 0 var(--space-sm) 0 var(--space-md);
     border: 1px solid var(--line);
     border-radius: var(--radius);
     background-color: transparent;
