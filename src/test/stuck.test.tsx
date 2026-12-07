@@ -178,15 +178,13 @@ describe("stuck view", () => {
     expect(within(panel).getAllByRole("button", { name: /^Copy command/ }).length).toBeGreaterThan(0);
   });
 
-  it("the engagement stuck check lists dual-homed hosts without a tunnel", async () => {
-    const user = userEvent.setup();
+  it("the engagement stuck check, always open, lists dual-homed hosts without a tunnel (design §5.6)", async () => {
     mount({ hosts: [host({ dualHomed: true })], path: "/e/e1/s/checklist" });
-    const toggle = await screen.findByRole("button", { name: /Stuck check/ });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText(/dual-homed, no tunnel recorded/)).not.toBeInTheDocument();
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    const state = await screen.findByText("dual-homed, no tunnel recorded");
+    const aside = within(await screen.findByRole("complementary", { name: "Stuck check" }));
+    expect(aside.queryByRole("button", { name: /Stuck check/ })).not.toBeInTheDocument();
+    expect(aside.getByRole("heading", { name: "Stuck check" })).toBeInTheDocument();
+    expect(await aside.findByText(/^\d+ leads?$/)).toBeInTheDocument();
+    const state = await aside.findByText("dual-homed, no tunnel recorded");
     // Host and state are two elements, never one " — " string.
     const line = state.closest("button")!;
     expect(within(line).getByText("web01")).not.toBe(state);
@@ -238,7 +236,6 @@ describe("stuck view", () => {
     m.hopsList.mockResolvedValue([]);
     m.subnetsList.mockResolvedValue([]);
     mount({ hosts: [host({ dualHomed: true })], path: "/e/e1/s/checklist" });
-    await user.click(await screen.findByRole("button", { name: /Stuck check/ }));
     await user.click(await screen.findByRole("button", { name: /dual-homed, no tunnel recorded/ }));
     const node = (await screen.findByRole("link", { name: "web01" })).closest<HTMLElement>("[data-host-node]")!;
     await waitFor(() => expect(node).toHaveAttribute("data-focused"));
@@ -252,7 +249,6 @@ describe("stuck view", () => {
     const a = host({ id: "h1", name: "web01", dualHomed: true });
     const b = host({ id: "h2", name: "web07", ip: "10.0.0.6", dualHomed: true });
     mount({ hosts: [a, b], path: "/e/e1/s/checklist" });
-    await user.click(await screen.findByRole("button", { name: /Stuck check/ }));
     await user.click(await screen.findByRole("button", { name: "web07 dual-homed, no tunnel recorded" }));
     const node = (await screen.findByRole("link", { name: "web07" })).closest<HTMLElement>("[data-host-node]")!;
     await waitFor(() => expect(node).toHaveAttribute("data-focused"));

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import { PIVOT_GOALS, type FillInput } from "../../../engines/checklist/index";
 import { useLibrary } from "../../../engines/library/store";
@@ -8,7 +8,7 @@ import { isDialogOpen, isRavenEscape } from "../../../lib/keys";
 import type { Host } from "../../../types/host";
 import { shortHostName } from "../../../lib/hostName";
 import { XIcon } from "@phosphor-icons/react";
-import { BELOW_TITLE_BAR, Disclosure, HintLine, IconButton, LoadingState, labelClass, queryState, useDrawerPresence, type Hint } from "../../../ui/index";
+import { BELOW_TITLE_BAR, HintLine, IconButton, LoadingState, labelClass, queryState, useDrawerPresence, type Hint } from "../../../ui/index";
 import { useCredFill } from "../../checklist/credPick";
 import { CommandList } from "../../checklist/CommandList/CommandList";
 import { commandText, type FilledCommand } from "../../commands/filledCommand";
@@ -269,10 +269,13 @@ const AREAS: { id: StuckLine["area"]; label: string }[] = [
   { id: "lateral", label: "Lateral" },
 ];
 
-/** Engagement-wide leads, collapsed until opened. Each line opens its host, or scrolls to its engagement goal. */
+/**
+ * Engagement-wide leads, always open in the Engagement checklist's left column (design spec §5.6, Stuck check): the head
+ * with the lead count, then each area's leads. Each line opens its host, or scrolls to its engagement goal. Unreviewed
+ * access is not a lead: New access, right below, lists it with its Reviewed button.
+ */
 export function EngagementStuckCheck({ engagementId }: { engagementId: string }) {
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
   const hostsQ = useHosts(engagementId);
   const engagement = useEngagement(engagementId);
   const library = useLibrary();
@@ -293,7 +296,7 @@ export function EngagementStuckCheck({ engagementId }: { engagementId: string })
   const attempts = attemptsQ.data;
   const usernames = usernamesQ.data;
   const loaded = !!servicesQ.data && !!checklistQ.data && !!tunnelsQ.data;
-  // Recomputed only when the data changes, not on every open/close of the panel.
+  // Recomputed only when the data changes.
   const lines = useMemo(
     () =>
       loaded && hosts && eng && credentials && attempts && usernames
@@ -301,8 +304,14 @@ export function EngagementStuckCheck({ engagementId }: { engagementId: string })
         : [],
     [loaded, eng, hosts, servicesByHost, byOwner, credentials, attempts, usernames, tunnels, library],
   );
-  if (state) return state;
-  if (!loaded || !hosts || !eng || !credentials || !attempts || !usernames) return <LoadingState label="the stuck check" />;
+  const head = (count?: number) => (
+    <div className="stuck-check__head">
+      <h2 className={cx(labelClass, "stuck-check__heading")}>Stuck check</h2>
+      {count !== undefined && <span className="stuck-check__total">{count} {count === 1 ? "lead" : "leads"}</span>}
+    </div>
+  );
+  if (state) return <>{head()}{state}</>;
+  if (!loaded || !hosts || !eng || !credentials || !attempts || !usernames) return <>{head()}<LoadingState label="the stuck check" /></>;
 
   const go = (l: StuckLine) => {
     // Pivot leads (dual-homed, no tunnel) are answered in Network, with that host focused.
@@ -311,53 +320,53 @@ export function EngagementStuckCheck({ engagementId }: { engagementId: string })
     else if (l.goalId) document.querySelector(`[data-goal-id="${l.goalId}"]`)?.scrollIntoView?.({ block: "center" });
   };
 
+  if (lines.length === 0) {
+    return (
+      <>
+        {head(0)}
+        <p className="stuck-check__empty">No leads: nothing obvious left.</p>
+      </>
+    );
+  }
   return (
-    <div className="stuck-check">
-      <Disclosure label="Stuck check" count={lines.length} open={open} onOpenChange={setOpen}>
-        {lines.length === 0 ? (
-          <p className="stuck-check__empty">No leads: nothing obvious left.</p>
-        ) : (
-          <div className="stuck-check__areas">
-            {AREAS.map(({ id, label }) => {
-              const group = lines.filter((l) => l.area === id);
-              if (group.length === 0) return null;
-              return (
-                <section key={id} aria-label={label} className="stuck-check__area">
-                  <h4 className="stuck-check__area-title">{label} <span className="stuck-check__count">{group.length}</span></h4>
-                  <ul className="stuck-check__list">
-                    {group.map((l, i) => {
-                      // The subject (host or credential) and its state are two elements, never one dashed string.
-                      const parts = (
-                        <>
-                          {l.subject !== null && (
-                            <>
-                              <span className="stuck-check__subject" title={l.subject}>{l.subject}</span>{" "}
-                            </>
-                          )}
-                          <span className={l.subject !== null ? undefined : "stuck-check__text--wide"}>{l.text}</span>
-                        </>
-                      );
+    <>
+      {head(lines.length)}
+      {AREAS.map(({ id, label }) => {
+        const group = lines.filter((l) => l.area === id);
+        if (group.length === 0) return null;
+        return (
+          <section key={id} aria-label={label} className="stuck-check__area">
+            <h3 className="stuck-check__area-title">{label} <span className="stuck-check__count">{group.length}</span></h3>
+            <ul className="stuck-check__list">
+              {group.map((l, i) => {
+                // The subject (host or credential) over its state: two elements, never one dashed string.
+                const parts = (
+                  <>
+                    {l.subject !== null && (
+                      <>
+                        <span className="stuck-check__subject" title={l.subject}>{l.subject}</span>{" "}
+                      </>
+                    )}
+                    <span className={cx("stuck-check__text", l.subject === null && "stuck-check__text--alone")}>{l.text}</span>
+                  </>
+                );
+                return (
+                  <li key={i}>
+                    {l.hostId || l.goalId ? (
                       // A selectable list row (DESIGN.md: no grey text links for actions), at least 28px tall.
-                      const cols = "stuck-check__line";
-                      return (
-                        <li key={i}>
-                          {l.hostId || l.goalId ? (
-                            <button type="button" onClick={() => go(l)} className={`${cols} stuck-check__line--action`}>
-                              {parts}
-                            </button>
-                          ) : (
-                            <span className={cols}>{parts}</span>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              );
-            })}
-          </div>
-        )}
-      </Disclosure>
-    </div>
+                      <button type="button" onClick={() => go(l)} className="stuck-check__line stuck-check__line--action">
+                        {parts}
+                      </button>
+                    ) : (
+                      <span className="stuck-check__line">{parts}</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </>
   );
 }

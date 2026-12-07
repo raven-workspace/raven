@@ -113,7 +113,7 @@ describe("dual-homed flag", () => {
 
     // Positive proof the flag took effect: the engagement checklist lists the pivot steps behind this host.
     await user.click(await screen.findByRole("link", { name: /Engagement checklist/ }));
-    const section = within(await screen.findByRole("region", { name: "Lateral movement" }));
+    const section = within((await screen.findAllByRole("region", { name: "Lateral movement" }))[0]!);
     expect(await section.findByRole("heading", { name: "Behind SRV11" })).toBeInTheDocument();
     expect(document.querySelector('li[data-goal-id="h-pivot-tunnel"]')).not.toBeNull();
     expect(document.querySelector('li[data-goal-id="h-pivot-sweep"]')).not.toBeNull();

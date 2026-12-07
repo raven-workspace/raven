@@ -5,7 +5,7 @@ import type { CleanupItem, CleanupKind } from "../../../types/cleanup";
 import type { Host } from "../../../types/host";
 import type { LogEntry } from "../../../types/log";
 import { cx } from "../../../lib/cx";
-import { Button, Chip, ChipSet, IconButton, Panel, labelClass, queryState } from "../../../ui/index";
+import { Button, Chip, ChipSet, IconButton, labelClass, queryState } from "../../../ui/index";
 import { ConfirmDelete } from "../../checklist/ConfirmDelete/ConfirmDelete";
 import { shortDate } from "../../engagements/format";
 import { CleanupDialog, KIND_OPTIONS } from "../CleanupDialog/CleanupDialog";
@@ -15,6 +15,10 @@ import "./CleanupPanel.scss";
 const EMPTY = "Nothing left on targets yet. Uploads, created accounts and services you log will be suggested here.";
 const KIND_LABEL = Object.fromEntries(KIND_OPTIONS.map((o) => [o.value, o.label])) as Record<CleanupKind, string>;
 
+/**
+ * The cleanup list, as the Engagement checklist's last section (design spec §5.6, Cleanup): the section's head is the
+ * checklist's; this is its body. Add at the right, suggestions from the log, the open rows, then the Removed list.
+ */
 export function CleanupPanel({ engagementId, hosts, entries, domain }: {
   engagementId: string;
   hosts: Host[];
@@ -92,16 +96,19 @@ export function CleanupPanel({ engagementId, hosts, entries, domain }: {
   };
 
   return (
-    <Panel title="Cleanup" aria-label="Cleanup" actions={<IconButton icon={Plus} label="Add item" onClick={() => setEditing("new")} />}>
-      {actionError && <p role="alert" className="cleanup-panel__error">{actionError}</p>}
+    <div className="cleanup-panel">
+      <div className="cleanup-panel__head">
+        {actionError ? <p role="alert" className="cleanup-panel__error">{actionError}</p> : <span />}
+        <IconButton icon={Plus} label="Add item" onClick={() => setEditing("new")} />
+      </div>
       {suggestions.length > 0 && (
-        <div className="cleanup-panel__group cleanup-panel__group--suggested">
+        <div className="cleanup-panel__group">
           <h3 className={labelClass}>Suggested</h3>
-          <ul className="cleanup-panel__list">
+          <ul className="cleanup-panel__list cleanup-panel__list--suggested">
             {suggestions.map((s) => {
               const host = hostName(s.hostId);
               return (
-                <li key={s.key} className="cleanup-row cleanup-row--suggestion">
+                <li key={s.key} className="cleanup-row">
                   <div className="cleanup-row__kind"><Chip>{KIND_LABEL[s.kind]}</Chip></div>
                   <div className="cleanup-row__body">
                     <span className="cleanup-row__target" title={s.target}>{s.target}</span>
@@ -131,14 +138,9 @@ export function CleanupPanel({ engagementId, hosts, entries, domain }: {
         <p className="cleanup-panel__empty">{EMPTY}</p>
       ) : (
         <>
-          {open.length > 0 && (
-            <div className="cleanup-panel__group">
-              <h3 className={labelClass}>On target</h3>
-              <ul className="cleanup-panel__list">{open.map(itemRow)}</ul>
-            </div>
-          )}
+          {open.length > 0 && <ul aria-label="On target" className="cleanup-panel__list">{open.map(itemRow)}</ul>}
           {removed.length > 0 && (
-            <div className="cleanup-panel__group cleanup-panel__group--removed">
+            <div className="cleanup-panel__group">
               <h3 className={labelClass}>Removed</h3>
               <ul className="cleanup-panel__list">{removed.map(itemRow)}</ul>
             </div>
@@ -158,6 +160,6 @@ export function CleanupPanel({ engagementId, hosts, entries, domain }: {
       {editing && (
         <CleanupDialog engagementId={engagementId} hosts={hosts} item={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} />
       )}
-    </Panel>
+    </div>
   );
 }

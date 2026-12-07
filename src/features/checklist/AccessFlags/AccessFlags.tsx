@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { accessFlags } from "../../../engines/credentials/state";
 import { credLabel, usernameLabel } from "../../../engines/credentials/labels";
 import { api } from "../../../lib/api";
+import { cx } from "../../../lib/cx";
 import { storeChanged } from "../../../lib/storeChange";
 import type { CredAttempt, Credential } from "../../../types/credentials";
 import type { Host } from "../../../types/host";
@@ -32,16 +33,18 @@ export function AccessFlags({ engagementId, hosts, attempts, credentials }: { en
   };
   return (
     <section aria-label="New access" className="access-flags">
-      <h3 className={labelClass}>New access</h3>
+      <h2 className={cx(labelClass, "access-flags__heading")}>New access</h2>
       <ul className="access-flags__list">
         {flags.map((f) => {
-          const host = hosts.find((h) => h.id === f.hostId);
+          const host = hosts.find((h) => h.id === f.hostId)?.name ?? "unknown host";
           return (
             <li key={`${f.hostId}-${f.credId ?? f.usernameId}-${f.service}`} className="access-flags__item">
-              <span className="access-flags__text">
-                {f.reuse
-                  ? `${host?.name ?? "unknown host"}: password reused as ${who(f)}`
-                  : `${host?.name ?? "unknown host"}: ${f.result} over ${f.service} as ${who(f)}`}
+              {/* The host over what happened. */}
+              <span className="access-flags__body">
+                <span className="access-flags__host" title={host}>{host}</span>
+                <span className="access-flags__text">
+                  {f.reuse ? `password reused as ${who(f)}` : `${f.result} over ${f.service} as ${who(f)}`}
+                </span>
               </span>
               <Button size="sm" disabled={reviewed.isPending} onClick={() => reviewed.mutate(f.hostId)}>
                 Reviewed

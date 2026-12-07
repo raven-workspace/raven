@@ -8,7 +8,7 @@ import type { Tunnel } from "../../types/network";
 import { adSetHosts, applicableGoals } from "../checklist";
 import type { LibraryCommand } from "../library/types";
 import { hasFoothold, hasLegalCommand } from "./shared";
-import { ROUTINE_STEPS, accessFlags, cellFor, hostSprayServices, isSprayable, routineStepApplies } from "../credentials";
+import { ROUTINE_STEPS, cellFor, hostSprayServices, isSprayable, routineStepApplies } from "../credentials";
 
 /** A credential as a Stuck subject: its name with the domain (`CORP\\admin` and a local `admin` read apart). */
 const credSubject = (cred: Credential): string => (cred.username ? credName(cred) : "secret with no owner");
@@ -34,7 +34,7 @@ const nameOf = (h: Host) => h.name || h.ip || h.id;
 
 /**
  * Where to look next, sorted by area (foundation spec §6.4, stuck check): hosts with no foothold and enumeration still to do, untested
- * credential cells, credentials never sprayed, usernames not AS-REP-checked, open access flags and dual-homed
+ * credential cells, credentials never sprayed, usernames not AS-REP-checked and dual-homed
  * hosts without a tunnel. Derived on every call.
  */
 export function engagementStuck(input: {
@@ -132,22 +132,7 @@ export function engagementStuck(input: {
     });
   }
 
-  // lateral: access not reviewed, dual-homed without a tunnel
-  const byId = new Map(hosts.map((h) => [h.id, h]));
-  for (const flag of accessFlags({ hosts, attempts, credentials })) {
-    const host = byId.get(flag.hostId);
-    if (!host) continue;
-    const who =
-      credentials.find((c) => c.id === flag.credId)?.username ||
-      usernames.find((u) => u.id === flag.usernameId)?.username ||
-      "a credential";
-    out.push({
-      area: "lateral",
-      subject: nameOf(host),
-      text: `${who} has ${flag.service} ${flag.result} access you have not reviewed`,
-      hostId: host.id,
-    });
-  }
+  // lateral: dual-homed without a tunnel. Unreviewed access is not a lead: New access (accessFlags) lists it.
   const tunnelled = new Set(input.tunnels.filter((t) => t.engagementId === engagement.id).map((t) => t.viaHostId));
   for (const host of hosts) {
     if (host.dualHomed !== true || tunnelled.has(host.id)) continue;

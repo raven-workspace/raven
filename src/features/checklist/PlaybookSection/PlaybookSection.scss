@@ -1,27 +1,29 @@
 @use "@/styles/abstracts/index" as *;
 
+// A playbook (design spec §5.6): split from the one before by a hairline.
 @layer features {
   .playbook-section {
     display: grid;
-    gap: var(--space-xs);
-    border-top: 1px solid var(--line);
-    padding-top: var(--space-md);
+    padding-top: var(--space-xs);
+
+    & + & {
+      padding-top: var(--space-sm);
+      border-top: 1px solid var(--line);
+    }
   }
 
-  // Caret and title; at least 28px tall.
+  // Caret, title and progress; at least 28px tall.
   .playbook-section__toggle {
     display: grid;
     min-height: 1.75rem;
     width: 100%;
     cursor: default;
-    grid-template-columns: 16px minmax(0, 1fr);
+    grid-template-columns: 16px minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-sm);
+    padding-inline: var(--space-xs);
     border-radius: var(--radius-sm);
     text-align: left;
-    @include type(body);
-    font-weight: 600;
-    color: var(--fg);
   }
 
   @media (hover: hover) {
@@ -31,15 +33,24 @@
   }
 
   .playbook-section__caret {
-    color: var(--muted);
+    color: var(--muted-2);
   }
 
   .playbook-section__title {
     @include truncate;
+    @include type(heading);
+    color: var(--fg);
   }
 
+  .playbook-section__progress {
+    @include type(meta);
+    color: var(--muted);
+  }
+
+  // In line with the title: past the toggle's 4 of padding, the 16 caret and its 8 gap.
   .playbook-section__opens {
-    padding-left: var(--space-xl);
+    margin-bottom: var(--space-xs);
+    padding-left: 28px;
     @include type(meta);
     color: var(--muted);
   }

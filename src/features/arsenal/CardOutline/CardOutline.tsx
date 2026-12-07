@@ -1,4 +1,4 @@
-import { OutlineTrack } from "../../manual/OutlineTrack/OutlineTrack";
+import { OutlineItem, OutlineTrack } from "../../manual/OutlineTrack/OutlineTrack";
 import "./CardOutline.scss";
 
 /** One entry of "On this card": the element it scrolls to, its number ("" for none) and its title. */
@@ -14,15 +14,10 @@ export function CardOutline({ entries, current, onPick, follow = false }: {
   return (
     <OutlineTrack current={current} entries={entries} follow={follow}>
       {entries.map((o, i) => (
-        <li key={o.id} className="outline-track__item">
-          <button
-            type="button" data-index={i} aria-current={i === current ? "location" : undefined} onClick={() => onPick(i)}
-            className="outline-track__entry card-outline__entry"
-          >
-            <span className="card-outline__number">{o.number}</span>
-            <span className="outline-track__text">{o.title}</span>
-          </button>
-        </li>
+        <OutlineItem key={o.id} index={i} current={current} onPick={onPick} className="card-outline__entry">
+          <span className="card-outline__number">{o.number}</span>
+          <span className="outline-track__text">{o.title}</span>
+        </OutlineItem>
       ))}
     </OutlineTrack>
   );

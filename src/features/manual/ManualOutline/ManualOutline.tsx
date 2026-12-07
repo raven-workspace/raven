@@ -3,7 +3,7 @@ import type { OutlineEntry } from "../../../engines/manual/index";
 import { parseInline, type Inline } from "../../../engines/manual/markdown";
 import { cx } from "../../../lib/cx";
 import { prefersReducedMotion } from "../../../ui/motion";
-import { OutlineTrack } from "../OutlineTrack/OutlineTrack";
+import { OutlineItem, OutlineTrack } from "../OutlineTrack/OutlineTrack";
 import "./ManualOutline.scss";
 
 /** Within this many px of the pane's top the first entry is current; within this many of its end, the last. */
@@ -205,28 +205,25 @@ export function ManualOutline({ outline, current, onPick, follow = false }: {
   return (
     <OutlineTrack current={current} entries={outline} follow={follow}>
       {outline.map((o, i) => {
-        const on = i === current;
         if (o.kind !== "h2" && owner(i) !== open) return null;
         return (
-          <li key={o.id} className="outline-track__item">
-            <button
-              type="button" data-index={i} aria-current={on ? "location" : undefined} onClick={() => onPick(i)}
-              className={cx(
-                "outline-track__entry manual-outline__entry",
-                o.kind === "h2" && "manual-outline__entry--h2",
-                o.kind === "table" && "manual-outline__entry--table",
-              )}
-            >
-              {o.kind === "table" ? (
-                <>
-                  <span className="manual-outline__number">Table {o.number}</span>
-                  <span className="outline-track__text"><OutlineText parts={parseInline(o.text)} /></span>
-                </>
-              ) : (
+          <OutlineItem
+            key={o.id} index={i} current={current} onPick={onPick}
+            className={cx(
+              "manual-outline__entry",
+              o.kind === "h2" && "manual-outline__entry--h2",
+              o.kind === "table" && "manual-outline__entry--table",
+            )}
+          >
+            {o.kind === "table" ? (
+              <>
+                <span className="manual-outline__number">Table {o.number}</span>
                 <span className="outline-track__text"><OutlineText parts={parseInline(o.text)} /></span>
-              )}
-            </button>
-          </li>
+              </>
+            ) : (
+              <span className="outline-track__text"><OutlineText parts={parseInline(o.text)} /></span>
+            )}
+          </OutlineItem>
         );
       })}
     </OutlineTrack>

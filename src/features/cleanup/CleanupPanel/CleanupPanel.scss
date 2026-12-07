@@ -1,9 +1,22 @@
 @use "@/styles/abstracts/index" as *;
 
-// What was left on targets: suggestions from the log, then open and removed items.
+// The Engagement checklist's Cleanup section body (design spec §5.6): Add at the right, suggestions from the log, the
+// open rows, then the Removed list.
 @layer features {
+  .cleanup-panel {
+    display: grid;
+    gap: var(--space-sm);
+  }
+
+  // A failed action's message, then Add.
+  .cleanup-panel__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-sm);
+  }
+
   .cleanup-panel__error {
-    margin-bottom: var(--space-sm);
     @include type(meta);
     color: var(--warn);
   }
@@ -13,16 +26,17 @@
     gap: var(--space-xs);
   }
 
-  .cleanup-panel__group--suggested {
-    margin-bottom: var(--space-md);
-  }
-
-  .cleanup-panel__group--removed {
-    margin-top: var(--space-md);
-  }
-
+  // Kind chip, target, the verb, Edit, Delete: fixed tracks, the same in every list (Suggested, the open rows,
+  // Removed), so the targets and the icons line up across the section.
   .cleanup-panel__list {
     display: grid;
+    grid-template-columns: 80px minmax(0, 1fr) 120px 28px 28px;
+    column-gap: var(--space-sm);
+  }
+
+  // A suggestion has no verb column.
+  .cleanup-panel__list--suggested {
+    grid-template-columns: 80px minmax(0, 1fr) 28px 28px;
   }
 
   .cleanup-panel__empty {
@@ -30,41 +44,29 @@
     color: var(--muted);
   }
 
-  // Kind chip, text, the domain verb, Edit, Delete: the same tracks in every row so the icons line up. A suggestion
-  // has no verb column.
   .cleanup-row {
     display: grid;
-    grid-template-columns: 80px minmax(0, 1fr) 120px 28px 28px;
-    align-items: flex-start;
-    gap: var(--space-sm);
-    border-bottom: 1px solid var(--line);
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
     padding-block: var(--space-sm);
-
-    &:last-child {
-      border-bottom-width: 0;
-    }
-  }
-
-  .cleanup-row--suggestion {
-    grid-template-columns: 80px minmax(0, 1fr) 28px 28px;
+    border-top: 1px solid var(--line);
   }
 
   .cleanup-row__kind {
     display: grid;
-    height: 1.75rem;
     align-items: center;
-    justify-content: flex-start;
+    justify-content: start;
   }
 
   .cleanup-row__body {
     display: grid;
     min-width: 0;
-    gap: var(--space-xs);
+    gap: 2px;
   }
 
   .cleanup-row__target {
     @include truncate;
-    padding-block: var(--space-xs);
     @include type(code);
     color: var(--fg);
   }
@@ -75,7 +77,7 @@
 
   .cleanup-row__meta {
     @include type(meta);
-    color: var(--muted-2);
+    color: var(--muted);
   }
 
   .cleanup-row__note {
@@ -90,6 +92,6 @@
   }
 
   .cleanup-row__verb {
-    justify-self: flex-end;
+    justify-self: end;
   }
 }
