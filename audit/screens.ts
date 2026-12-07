@@ -995,6 +995,22 @@ export const WORKSPACE_SCREENS: Screen[] = [
   { id: "workspace-network-empty", path: workspace(`${E}/s/network?audit=empty`), ready: "text=Your first foothold records your first hop.", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-notes-tab", path: workspace(`${E}/notes/${AUDIT_IDS.webHost}`), ready: "role=region[name=/^Notes: /]", widths: [1100, 1440], setup: chromeReady },
   {
+    // The closing popover (design §2.8, drawn in Spec 2 under ?x): x typed right after the ? of the nginx thread opens
+    // it under that line at the caret, on Dead end with focus in Reason.
+    id: "workspace-notes-close-popover", path: workspace(`${E}/notes/${AUDIT_IDS.webHost}`), ready: "role=dialog[name=/^Close thread: /]",
+    widths: [1440], grow: false,
+    setup: async (page) => {
+      await chromeReady(page);
+      const note = page.getByRole("region", { name: /^Notes: / }).getByLabel("Notes");
+      await note.evaluate((ta: HTMLTextAreaElement) => {
+        const at = ta.value.indexOf("? nginx") + 1;
+        ta.focus();
+        ta.setSelectionRange(at, at);
+      });
+      await page.keyboard.type("x");
+    },
+  },
+  {
     // The Arsenal tab as on the Arsenal artboard (design spec §5.4), with synthetic cards: A from a host page opens it
     // with that host as Target, on PrivEsc Linux › Sudo rights.
     id: "workspace-arsenal-tab", path: `${workspace(H)}&library=synthetic`, ready: "role=article[name='Sudo rights']", widths: [1100, 1440],

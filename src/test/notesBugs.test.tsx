@@ -194,9 +194,9 @@ describe("closing a thread clears every count (bug 2)", () => {
 
       await user.click(await within(p).findByRole("button", { name: "Close thread: try the upload form" }));
       const d = await screen.findByRole("dialog");
-      await user.click(within(d).getByRole("button", { name: outcome }));
+      await user.click(within(d).getByRole("radio", { name: outcome }));
       if (outcome === "Dead end") await user.type(within(d).getByLabelText("Reason"), "filter blocks php");
-      await user.click(within(d).getByRole("button", { name: "Close thread" }));
+      await user.click(within(d).getByRole("button", { name: "Close ↩" }));
       await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
       const mark = outcome === "Dead end" ? "✗" : "✓";
       await vi.waitFor(() => expect(stored.h1?.body).toBe(`keep\n${mark} try the upload form`));
@@ -231,8 +231,8 @@ describe("closing a thread clears every count (bug 2)", () => {
     });
     await user.click(await within(p).findByRole("button", { name: "Close thread: try the upload form" }));
     const d = await screen.findByRole("dialog");
-    await user.click(within(d).getByRole("button", { name: "Panned out" }));
-    await user.click(within(d).getByRole("button", { name: "Close thread" }));
+    await user.click(within(d).getByRole("radio", { name: "Panned out" }));
+    await user.click(within(d).getByRole("button", { name: "Close ↩" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await vi.waitFor(() => expect(stored.h1?.body).toBe("keep\n✓ try the upload form"));
     await act(() => sleep(50));

@@ -19,7 +19,7 @@ describe("ThreadsList", () => {
     // The text truncates in its half of the row; the full text stays a hover away.
     expect(within(section).getByText("is 445 reachable from the DMZ")).toHaveAttribute("title", "is 445 reachable from the DMZ");
     await user.click(within(section).getByRole("button", { name: "Close thread: who owns svc_sql" }));
-    expect(onClose).toHaveBeenCalledWith(4, "who owns svc_sql");
+    expect(onClose).toHaveBeenCalledWith(4, "who owns svc_sql", within(section).getByRole("button", { name: "Close thread: who owns svc_sql" }));
   });
 
   it("does not count a thread inside a code fence, and names one thread in the singular", () => {

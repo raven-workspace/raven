@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
-import { openThreads, toggleThreadPrefix } from "../../../engines/notes/threads";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
+import { closeThread, openThreads, toggleThreadPrefix, typedClose, withTypedMark } from "../../../engines/notes/threads";
 import { cx } from "../../../lib/cx";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
+import { textareaCaretRect } from "../../../lib/textareaCaret";
 import { RavenError } from "../../../types/errors";
-import { ErrorState, Textarea, Toggle } from "../../../ui/index";
-import { CloseThreadDialog, type ClosingThread } from "../CloseThreadDialog/CloseThreadDialog";
+import { ErrorState, Textarea, Toggle, useSurfaceShortcuts, type Hint } from "../../../ui/index";
+import { CloseThreadPopover, type ClosingDone, type ClosingThread } from "../CloseThreadPopover/CloseThreadPopover";
 import { ThreadsList } from "../ThreadsList/ThreadsList";
 import { useNote, useRuledOut } from "../queries";
 import { RuledOutList } from "../RuledOutList/RuledOutList";
@@ -22,6 +23,19 @@ const NO_TEXT_SERVICES = {
   autoComplete: "off",
   writingsuggestions: "false",
 } as const;
+
+/** The Shortcuts popover's Notes group (design §3.1): closing a thread by typing after its `?` (§2.8). */
+const NOTES_HINTS: Hint[] = [
+  { keys: "?+", label: "close thread, panned out", priority: 1 },
+  { keys: "?x", label: "close thread, dead end", priority: 1 },
+];
+
+/** A thread being closed, and where focus goes back to when the popover goes. */
+type Closing = ClosingThread & (
+  | { from: "button"; button: HTMLElement }
+  /** `?x` typed: the offset of the line's `?`. The `x` shows in the note but is never saved. */
+  | { from: "typed"; mark: number }
+);
 
 /**
  * One note's text: open threads, the textarea (autosaved through the notes store, so text is never dropped),
@@ -52,8 +66,61 @@ export function NoteEditor({ target, textRef, className, page }: {
   useEffect(() => {
     privateRef.current = isPrivate;
   });
-  const [closing, setClosing] = useState<ClosingThread | null>(null);
+  const [closing, setClosing] = useState<Closing | null>(null);
   const ready = note.data !== undefined || pending !== undefined;
+  useSurfaceShortcuts("Notes", NOTES_HINTS);
+  // While `?x` holds the popover, the note shows the typed `x`; only the store's text is ever saved.
+  const shown = closing?.from === "typed" ? withTypedMark(body, closing.line) : body;
+  // Where the caret goes once the popover is gone, set in the render that removes the `x`.
+  const caretAfter = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const at = caretAfter.current;
+    const ta = ref.current;
+    if (at === null || !ta) return;
+    caretAfter.current = null;
+    ta.focus();
+    ta.setSelectionRange(at, at);
+  });
+
+  const onChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
+    const ta = e.currentTarget;
+    const next = ta.value;
+    const typed = closing ? null : typedClose(body, next);
+    // Typing in the note while `?x` holds the popover gives up on that close: the note's text, `x` included, wins.
+    if (closing?.from === "typed") setClosing(null);
+    if (!typed) {
+      edit(target, next, isPrivate);
+      return;
+    }
+    if (typed.outcome === "panned") {
+      // ?+ closes it on the spot: "? …" becomes "✓ …", the caret where it was before the key, after the mark.
+      const closed = closeThread(body, typed.line, "panned");
+      edit(target, closed, isPrivate);
+      ta.value = closed;
+      ta.setSelectionRange(typed.mark + 1, typed.mark + 1);
+      return;
+    }
+    // ?x opens the popover under the line at the caret, Dead end selected.
+    setClosing({
+      line: typed.line,
+      text: typed.text,
+      outcome: "dead",
+      anchor: { getBoundingClientRect: () => textareaCaretRect(ta, typed.mark + 2) },
+      from: "typed",
+      mark: typed.mark,
+    });
+  };
+
+  const onClosingDone = (how: ClosingDone) => {
+    if (!closing) return;
+    setClosing(null);
+    // A click or focus outside keeps focus where it went. Typed: back in the note right after the mark ("?" again on
+    // Esc, "✗" once closed). From the button: back on it, or in the note when the closed thread took its button away.
+    if (how === "dismissed") return;
+    if (closing.from === "typed") caretAfter.current = closing.mark + 1;
+    else if (how === "cancelled" && closing.button.isConnected) closing.button.focus();
+    else ref.current?.focus();
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // ⌘/ on any layout: the character "/" (some layouts need Shift for it), or the physical key where US keyboards
@@ -86,7 +153,10 @@ export function NoteEditor({ target, textRef, className, page }: {
     >
       {(openThreads(body).length > 0 || ruledOut.length > 0) && (
         <div className="note-editor__lists">
-          <ThreadsList body={body} onClose={(line, text) => setClosing({ line, text })} />
+          <ThreadsList
+            body={body}
+            onClose={(line, text, button) => setClosing({ line, text, outcome: "panned", anchor: button, from: "button", button })}
+          />
           <RuledOutList items={ruledOut} />
         </div>
       )}
@@ -95,10 +165,10 @@ export function NoteEditor({ target, textRef, className, page }: {
         mono
         aria-label="Notes"
         placeholder="Raw Markdown. Start a line with ? to open a thread."
-        value={body}
+        value={shown}
         readOnly={!ready}
         {...NO_TEXT_SERVICES}
-        onChange={(e) => edit(target, e.target.value, isPrivate)}
+        onChange={onChange}
         onKeyDown={onKeyDown}
         className="note-editor__text"
       />
@@ -125,11 +195,11 @@ export function NoteEditor({ target, textRef, className, page }: {
           </span>
         </div>
       </div>
-      <CloseThreadDialog
+      <CloseThreadPopover
         thread={closing}
         target={target}
         saved={{ body: note.data?.body ?? "", private: note.data?.private ?? false }}
-        onClose={() => setClosing(null)}
+        onDone={onClosingDone}
       />
     </div>
   );
