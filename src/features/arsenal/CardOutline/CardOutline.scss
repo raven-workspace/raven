@@ -1,0 +1,16 @@
+@use "@/styles/abstracts/index" as *;
+
+// "On this card" on the outline track (OutlineTrack): each entry its number in mono --faint, then its title in --muted.
+@layer features {
+  .card-outline__entry {
+    --outline-entry-color: var(--muted);
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: var(--space-xs);
+    line-height: 20px;
+  }
+
+  .card-outline__number {
+    @include mono;
+    color: var(--faint);
+  }
+}

@@ -2,12 +2,30 @@
 
 // The fill fields of a command or card, as many 15rem columns as fit. An unfilled field and its label are amber; an
 // auto-filled value is fg-2 and a typed one fg. The field rules sit on the Input primitive, so they win in any state.
+// A card's (--panel, design spec §5.4): a panel holding the label "Fill values" 12 above the fields, each token over its
+// 32px input, in 10rem columns.
 @layer features {
   .fill-bar {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
     column-gap: var(--space-lg);
     row-gap: var(--space-sm);
+  }
+
+  .fill-bar--panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-md);
+    padding: var(--space-md) var(--space-lg) var(--space-lg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background-color: var(--surface);
+  }
+
+  .fill-bar__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    column-gap: var(--space-lg);
+    row-gap: var(--space-md);
   }
 
   .fill-bar__field {
@@ -19,6 +37,20 @@
     // The token's name in mono, as it reads in the command.
     @include mono;
     color: var(--muted-2);
+
+    .fill-bar__grid & {
+      grid-template-columns: minmax(0, 1fr);
+      align-items: stretch;
+      gap: var(--space-xs);
+    }
+  }
+
+  .fill-bar__token {
+    .fill-bar__grid & {
+      @include truncate;
+      @include type(meta);
+      @include mono;
+    }
   }
 
   .fill-bar__field--unfilled {
@@ -30,11 +62,22 @@
     @include type(meta);
     font-family: var(--font-ui);
     color: var(--muted-2);
+
+    .fill-bar__grid & {
+      font-family: var(--font-ui);
+      color: var(--faint);
+    }
   }
 
   .fill-bar__input {
     width: 100%;
     min-width: 0;
+  }
+
+  // A card's unfilled field says how many commands need it, in the UI face.
+  .fill-bar__grid .fill-bar__input::placeholder {
+    font-family: var(--font-ui);
+    color: var(--faint);
   }
 
   .fill-bar__input--unfilled {

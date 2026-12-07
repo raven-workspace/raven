@@ -1,166 +1,50 @@
 @use "@/styles/abstracts/index" as *;
 
-// The full-screen Arsenal, or its editor tab. Narrow: categories as a select over the results, the reading pane beside
-// both. Wide: three columns, categories as a vertical tab list; wider still, the results column grows. The breakpoints
-// are its own width (a container), so the editor tab follows the editor's width: 1052px and 1232px of content are the
-// 1100px and 1280px windows of the full page, less its 24px padding each side.
+// The Arsenal (design spec §5.4), on the Manual's skeleton: the library rail (264), the card column, and from 1100px of
+// page "On this card" (220), with 1px --line rules between. Each column scrolls on its own; no hint line. The widths are
+// the page's own (a container), so the editor tab follows the editor's width.
 @layer features {
   .arsenal-browse {
     container-type: inline-size;
     container-name: arsenal-browse;
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    gap: var(--space-lg);
+    grid-template-rows: minmax(0, 1fr);
     height: 100%;
     min-height: 0;
-    padding: var(--space-xl);
-  }
-
-  .arsenal-browse__header {
-    display: grid;
-    grid-template-columns: minmax(200px, 320px) minmax(0, 1fr);
-    align-items: center;
-    column-gap: var(--space-lg);
-    row-gap: var(--space-sm);
-  }
-
-  .arsenal-browse__scope {
-    display: grid;
-    grid-auto-flow: column;
-    align-items: center;
-    justify-content: flex-start;
-    gap: var(--space-md);
-    @include type(meta);
-    color: var(--muted);
-  }
-
-  .arsenal-browse__engagement {
-    min-width: 0;
-    max-width: 12rem;
-    @include truncate;
-    color: var(--fg-2);
-  }
-
-  .arsenal-browse__host {
-    max-width: 16rem;
-  }
-
-  .arsenal-browse__cred {
-    max-width: 18rem;
   }
 
   .arsenal-browse__body {
     display: grid;
-    grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+    grid-template-columns: 264px minmax(0, 1fr);
+    min-height: 0;
+
+    @container arsenal-browse (min-width: 1100px) {
+      grid-template-columns: 264px minmax(0, 1fr) 220px;
+    }
+  }
+
+  // The search bar 12 above the tree (or, while searching, the hit list).
+  .arsenal-browse__rail {
+    display: grid;
     grid-template-rows: auto minmax(0, 1fr);
-    column-gap: var(--space-xl);
-    row-gap: var(--space-md);
+    gap: var(--space-md);
     min-height: 0;
-
-    @container arsenal-browse (min-width: 1052px) {
-      grid-template-columns: minmax(150px, 180px) minmax(220px, 260px) minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr);
-    }
-
-    @container arsenal-browse (min-width: 1232px) {
-      grid-template-columns: minmax(150px, 180px) minmax(260px, 320px) minmax(0, 1fr);
-    }
+    padding: var(--space-lg) var(--space-md) 0;
+    border-right: 1px solid var(--line);
   }
 
-  .arsenal-browse__categories {
-    grid-column-start: 1;
-    grid-row-start: 1;
-    min-height: 0;
-
-    @container arsenal-browse (min-width: 1052px) {
-      padding-block: var(--space-xs);
-      padding-right: var(--space-md);
-      padding-left: var(--space-xs);
-      overflow-x: hidden;
-      overflow-y: auto;
-    }
-  }
-
-  .arsenal-browse__category-picker {
-    display: grid;
-
-    @container arsenal-browse (min-width: 1052px) {
-      display: none;
-    }
-  }
-
-  .arsenal-browse__category-select {
-    width: 100%;
-  }
-
-  .arsenal-browse__tabs {
-    position: relative;
-    isolation: isolate;
-    display: none;
-    gap: 0;
-
-    @container arsenal-browse (min-width: 1052px) {
-      display: grid;
-    }
-  }
-
-  .arsenal-browse__marker {
-    border-radius: var(--radius-sm);
-    background-color: var(--accent);
-    background-color: color-mix(in oklab, var(--accent) 10%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent);
-  }
-
-  // A category with no hits for the search is dimmed (data-dim); the selected one is accent and never tinted on hover.
-  .arsenal-browse__tab {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-sm);
-    width: 100%;
-    padding: var(--space-xs) var(--space-sm);
-    border-radius: var(--radius-sm);
-    @include type(body);
-    color: var(--fg-2);
-    text-align: left;
-    cursor: default;
-
-    &[data-dim] {
-      color: var(--muted);
-    }
-
-    &[aria-selected="true"] {
-      color: var(--accent);
-    }
-
-    @media (hover: hover) {
-      &[aria-selected="false"]:hover {
-        background-color: var(--surface-hi);
-      }
-    }
-  }
-
-  .arsenal-browse__tab-name {
-    @include truncate;
-  }
-
-  .arsenal-browse__tab-count {
-    @include type(meta);
-    color: var(--muted);
+  // The tree and the hit list reach 2px into the rail's padding, so a focus ring on a row stays inside their scroll.
+  .arsenal-browse__results,
+  .arsenal-browse__rail .arsenal-tree {
+    margin-inline: -2px;
+    padding-inline: 2px;
   }
 
   .arsenal-browse__results {
-    grid-column-start: 1;
-    grid-row-start: 2;
     min-height: 0;
-    padding: var(--space-xs);
+    padding-bottom: var(--space-xl);
     overflow-x: hidden;
     overflow-y: auto;
-
-    @container arsenal-browse (min-width: 1052px) {
-      grid-column-start: 2;
-      grid-row-start: 1;
-    }
   }
 
   .arsenal-browse__empty {
@@ -169,41 +53,118 @@
     color: var(--muted);
   }
 
-  // The reading pane is on black: a card's sticky strip takes its background from --pane-bg.
-  .arsenal-browse__reading {
-    --pane-bg: var(--bg);
+  // The card column: the Fills row, then the open item in its own scroll.
+  .arsenal-browse__column {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-width: 0;
     min-height: 0;
-    padding: var(--space-md) var(--space-lg) var(--space-lg) var(--space-sm);
+  }
+
+  // The Manual's Fills row: "Fills for", the Target host and its IP, then the credential picker. Narrow, every cell gives
+  // up room (the host name and the credential truncate) rather than the row overflowing the column.
+  .arsenal-browse__fills {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, max-content);
+    justify-content: start;
+    align-items: center;
+    gap: var(--space-sm);
+    min-height: 48px;
+    padding: var(--space-sm) var(--space-2xl);
+    border-bottom: 1px solid var(--line);
+    @include type(meta);
+  }
+
+  .arsenal-browse__fills-label {
+    @include truncate;
+    color: var(--muted);
+  }
+
+  .arsenal-browse__host {
+    max-width: 20rem;
+    @include truncate;
+    @include type(code);
+    color: var(--fg);
+  }
+
+  .arsenal-browse__host-chip {
+    max-width: 20rem;
+  }
+
+  .arsenal-browse__host-ip {
+    margin-right: var(--space-sm);
+    @include truncate;
+    @include type(code);
+    color: var(--muted);
+  }
+
+  .arsenal-browse__cred {
+    max-width: 20rem;
+  }
+
+  // The open item: its own scroll; sticky bars inside it read --pane-bg.
+  .arsenal-browse__pane {
+    --pane-bg: var(--bg);
+    display: grid;
+    align-content: start;
+    gap: var(--space-lg);
+    min-height: 0;
+    padding: 20px var(--space-2xl) var(--space-xl);
     overflow-x: hidden;
     overflow-y: auto;
     outline-style: none;
+  }
 
-    grid-column-start: 2;
-    grid-row: span 2 / span 2;
-    grid-row-start: 1;
-
-    @container arsenal-browse (min-width: 1052px) {
-      grid-column-start: 3;
-      grid-row: auto;
+  // Under 1100px "On this card" is a disclosure at the top of the card.
+  .arsenal-browse__inline-outline {
+    @container arsenal-browse (min-width: 1100px) {
+      display: none;
     }
   }
 
-  .arsenal-browse__footer {
+  .arsenal-browse__inline-outline-nav {
     display: grid;
-    padding-top: var(--space-md);
-    border-top: 1px solid var(--line);
+    padding-top: var(--space-sm);
+  }
+
+  .arsenal-browse__aside {
+    display: none;
+    align-content: start;
+    min-height: 0;
+    padding: 0 var(--space-md) var(--space-lg);
+    border-left: 1px solid var(--line);
+    overflow-x: hidden;
+    overflow-y: auto;
+
+    @container arsenal-browse (min-width: 1100px) {
+      display: grid;
+    }
+  }
+
+  // Sticky, so the label never scrolls away while the aside follows a long card.
+  .arsenal-browse__aside-head {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    padding: var(--space-lg) var(--space-md) var(--space-sm);
+    background-color: var(--bg);
+  }
+
+  .arsenal-browse__aside-nav {
+    display: grid;
   }
 
   .arsenal-browse__article {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-md);
+    gap: var(--space-xl);
   }
 
   // A generator lives in Payloads: its title, a line saying so, and a link there.
   .arsenal-browse__generator {
     display: grid;
-    align-content: flex-start;
+    align-content: start;
     gap: var(--space-sm);
   }
 
@@ -213,14 +174,14 @@
   }
 
   .arsenal-browse__title {
-    @include type(heading);
+    @include type(read-title);
     color: var(--fg);
   }
 
   .arsenal-browse__where {
     display: grid;
     grid-auto-flow: column;
-    justify-content: flex-start;
+    justify-content: start;
     gap: var(--space-sm);
     @include type(meta);
     color: var(--muted);
@@ -236,7 +197,7 @@
   }
 
   .arsenal-browse__link {
-    justify-self: flex-start;
+    justify-self: start;
     @include type(body);
     color: var(--accent);
     text-underline-offset: 2px;

@@ -47,6 +47,19 @@ function Bar({ tokens, auto, initial = {} }: { tokens: string[]; auto: Auto; ini
 const fieldNames = () => screen.getAllByRole("combobox").map((el) => el.getAttribute("aria-label"));
 
 describe("FillBar", () => {
+  it("in a card's panel, sits under 'Fill values' and an unfilled field says how many commands need it", () => {
+    render(
+      <FillBar
+        tokens={["LHOST", "SCRIPT"]} auto={{ LHOST: { text: "10.10.14.9", unresolved: false }, SCRIPT: { text: "", unresolved: true } }}
+        overrides={{}} onOverrides={() => {}} suggest={SUGGEST} os={null} panel uses={{ LHOST: 1, SCRIPT: 3 }}
+      />,
+    );
+    const panel = within(screen.getByRole("region", { name: "Fill values" }));
+    expect(panel.getByRole("heading", { name: "Fill values" })).toBeInTheDocument();
+    expect(panel.getByRole("combobox", { name: "Value for SCRIPT" })).toHaveAttribute("placeholder", "needed by 3 commands");
+    expect(panel.getByRole("combobox", { name: "Value for LHOST" })).not.toHaveAttribute("placeholder", expect.stringMatching(/needed/));
+  });
+
   it("fields keep template order after editing one", async () => {
     const user = userEvent.setup();
     render(<Bar tokens={["LHOST", "PORT"]} auto={{ LHOST: { text: "10.10.14.9", unresolved: false }, PORT: { text: "", unresolved: true } }} />);

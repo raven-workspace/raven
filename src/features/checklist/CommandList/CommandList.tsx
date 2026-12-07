@@ -34,7 +34,7 @@ function keepFocus(button: HTMLElement | null) {
  * sends it anyway, ⌘↵ included from the field the guard focused. A hold-back of either with no field or chip to take
  * focus leaves it on the button pressed (`keepFocus`), so its key is the block's second press (RAV-170).
  */
-export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, guard: shared, guardAs, repeatKey }: {
+export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, number, guard: shared, guardAs, repeatKey }: {
   commands: FilledCommand[];
   /** The short name of the host in view, for "Copied for <host>". */
   hostName?: string | null;
@@ -43,6 +43,11 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
   hideDcNote?: boolean;
   /** Titles read as headings over their blocks (the Arsenal), not as quiet labels (a checklist goal's commands). */
   strongTitles?: boolean;
+  /**
+   * A card's numbered command (design spec §5.4): the number in a 20px gutter before the title, the block and its chips
+   * indented under the title. "" keeps the gutter with no number (a card's "Also in Raven" commands).
+   */
+  number?: string;
   /** One copier shared with another copy control (Transfer's ⌘↵), instead of this list's own. */
   guard?: CommandCopy;
   /** Guard every Copy here as this one command (its id and unresolved tokens), so a shared guard has one arm. */
@@ -128,13 +133,14 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
               if (el) items.current.set(c.id, el);
               else items.current.delete(c.id);
             }}
-            className="command-list__item"
+            className={cx("command-list__item", number !== undefined && "command-list__item--numbered")}
           >
             <div className="command-list__head">
+              {number !== undefined && <span aria-hidden="true" className="command-list__number">{number}</span>}
               <span data-testid="command-desc" className={strongTitles ? "command-list__desc command-list__desc--strong" : "command-list__desc"}>{c.title}</span>
               {note && <span role="status" className={cx("command-list__status", warn && "command-list__status--warn")}>{note}</span>}
             </div>
-            <div data-testid="command-block">
+            <div data-testid="command-block" className="command-list__block">
               <CommandBlock
                 text={c.shown}
                 tokens={c.tokens ?? []}
@@ -145,7 +151,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
               />
             </div>
             {(c.msfMarker || c.viaTunnel || c.portClash || (c.dcByName && !hideDcNote)) && (
-              <ChipSet>
+              <ChipSet className="command-list__chips">
                 {c.dcByName && !hideDcNote && <Chip title="No Kerberos/LDAP seen: the DC was picked by its host name">DC (by name)</Chip>}
                 {c.msfMarker && <Chip>uses your one Metasploit host</Chip>}
                 {c.portClash && (

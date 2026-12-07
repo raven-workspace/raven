@@ -20,6 +20,30 @@
     gap: var(--space-sm);
   }
 
+  // A card's numbered command (design spec §5.4): the number in mono --faint in a 20px gutter, the title in heading; the
+  // block, its note and chips 28 in, under the title.
+  .command-list__item--numbered {
+    gap: var(--space-sm);
+
+    > .command-list__head {
+      grid-template-columns: 20px minmax(0, 1fr) auto;
+    }
+
+    > .command-list__block,
+    > .command-list__chips {
+      margin-left: 28px;
+    }
+
+    .command-list__desc--strong {
+      @include type(heading);
+    }
+  }
+
+  .command-list__number {
+    @include type(code);
+    color: var(--faint);
+  }
+
   .command-list__desc {
     @include type(meta);
     color: var(--muted-2);

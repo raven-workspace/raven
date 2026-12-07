@@ -196,7 +196,7 @@ describe("Arsenal", () => {
     const d = within(await drawer());
     expect(await d.findByRole("heading", { name: "Zz Card" })).toBeInTheDocument();
     expect(d.getByText("Zz Cat")).toBeInTheDocument();
-    expect(d.getByText("any")).toBeInTheDocument();
+    expect(d.getByText("Any OS")).toBeInTheDocument();
   });
 
   it("a FILE chip edit refills every command on the card", async () => {
@@ -228,11 +228,12 @@ describe("Arsenal", () => {
   it("browse picks a category, opens its card, and fills for a host picked here", async () => {
     const user = userEvent.setup();
     mount("/arsenal");
-    const cats = within(await screen.findByRole("navigation", { name: "Categories" }));
-    await user.click(await cats.findByRole("tab", { name: /^Zz Cat/ }));
-    const list = within(screen.getByRole("listbox", { name: "Arsenal results" }));
-    expect(list.getAllByRole("option")).toHaveLength(1);
-    expect(list.queryByRole("option", { name: /Zz Other/ })).not.toBeInTheDocument();
+    const tree = within(await screen.findByRole("tree", { name: "Categories" }));
+    const cat = await tree.findByRole("treeitem", { name: /^Zz Cat/ });
+    if (cat.getAttribute("aria-expanded") !== "true") await user.click(cat);
+    const items = tree.getAllByRole("treeitem").filter((el) => el.getAttribute("aria-level") === "2");
+    expect(items.map((el) => el.getAttribute("title"))).toEqual(["Zz Card"]);
+    await user.click(items[0]!);
     expect(await screen.findByRole("heading", { name: "Zz Card" })).toBeInTheDocument();
     // No host until one is picked.
     expect(await block(screen, "zzprobe {TARGET_IP} from 10.10.14.9")).toBeInTheDocument();
@@ -384,7 +385,7 @@ describe("Arsenal", () => {
   it("A on the browse screen focuses the search instead of opening a drawer", async () => {
     const user = userEvent.setup();
     mount("/arsenal");
-    await screen.findByRole("navigation", { name: "Categories" });
+    await screen.findByRole("tree", { name: "Categories" });
     await user.keyboard("a");
     expect(screen.getByRole("textbox", { name: "Search the Arsenal" })).toHaveFocus();
     expect(screen.queryByRole("complementary", { name: "Arsenal" })).not.toBeInTheDocument();
@@ -479,9 +480,9 @@ describe("Arsenal after a Field Manual import (B2)", () => {
   it("browse lists every imported card under its category", async () => {
     const user = userEvent.setup();
     mount("/arsenal");
-    const cats = within(await screen.findByRole("navigation", { name: "Categories" }));
-    await user.click(await cats.findByRole("tab", { name: /^Qq Misc/ }));
-    for (const c of perStage) expect(within(screen.getByRole("listbox", { name: "Arsenal results" })).getByRole("option", { name: new RegExp(`^${c.title}`) })).toBeInTheDocument();
+    const tree = within(await screen.findByRole("tree", { name: "Categories" }));
+    await user.click(await tree.findByRole("treeitem", { name: /^Qq Misc/ }));
+    for (const c of perStage) expect(tree.getByRole("treeitem", { name: new RegExp(`^${c.title}`) })).toBeInTheDocument();
   });
 });
 
@@ -517,7 +518,7 @@ describe("full-screen Arsenal uses the engagement you came from (B4)", () => {
     mountAt("/e/e2/h/h9");
     await screen.findByRole("tab", { name: "Next" });
     act(() => nav.go("/arsenal"));
-    await screen.findByRole("navigation", { name: "Categories" });
+    await screen.findByRole("tree", { name: "Categories" });
     await user.keyboard("{Meta>}k{/Meta}");
     const box = await screen.findByRole("combobox", { name: "Search" });
     expect(await within(screen.getByRole("dialog")).findByText(/Client Beta/)).toBeInTheDocument();
@@ -525,15 +526,15 @@ describe("full-screen Arsenal uses the engagement you came from (B4)", () => {
     expect(await screen.findByRole("option", { name: /Qqnote about the portal/ })).toBeInTheDocument();
     await user.clear(box);
     await user.type(box, "zzprobe");
-    expect(await screen.findByText((_, el) => el?.tagName === "PRE" && el.textContent === "zzprobe 10.20.0.9 from 10.10.14.9")).toBeInTheDocument();
+    expect(await within(screen.getByRole("dialog")).findByText((_, el) => el?.tagName === "PRE" && el.textContent === "zzprobe 10.20.0.9 from 10.10.14.9")).toBeInTheDocument();
   });
 
   it("a remembered engagement that no longer exists falls back to the most recently active one", async () => {
     useLastEngagementStore.setState({ engagementId: "gone", hostId: "hx" });
     mountAt("/arsenal");
     await userEvent.setup().click(await screen.findByRole("button", { name: /^Fill for host/ }));
+    // Lab A's host: the Fills row names no engagement (design §5.4).
     expect(await screen.findByRole("option", { name: /dc01/ })).toBeInTheDocument();
-    expect(screen.getByText("Lab A")).toBeInTheDocument();
     expect(m.engagementGet).not.toHaveBeenCalledWith("gone");
   });
 
@@ -959,17 +960,18 @@ describe("drawer list grouped by category (U1)", () => {
 });
 
 describe("browse selection state (U2)", () => {
-  it("the open category and the open row show which is selected, and generators are rows", async () => {
+  it("the open category and the open item show which is selected, and generators are items", async () => {
     const user = userEvent.setup();
     mount("/arsenal");
-    const cats = within(await screen.findByRole("navigation", { name: "Categories" }));
-    await user.click(await cats.findByRole("tab", { name: /^Zz Other Cat/ }));
-    expect(cats.getByRole("tab", { name: /^Zz Other Cat/ })).toHaveAttribute("aria-selected", "true");
-    expect(cats.getByRole("tab", { name: /^Zz Cat/ })).toHaveAttribute("aria-selected", "false");
-    const results = within(screen.getByRole("listbox", { name: "Arsenal results" }));
-    expect(await results.findByRole("option", { name: /Zz Other/ })).toHaveAttribute("aria-selected", "true");
-    await user.click(cats.getByRole("tab", { name: /^Shells & transfers/ }));
-    expect(await results.findByRole("option", { name: /Zzgen reverse shell/ })).toBeInTheDocument();
+    const tree = within(await screen.findByRole("tree", { name: "Categories" }));
+    await user.click(await tree.findByRole("treeitem", { name: /^Zz Other Cat/ }));
+    expect(tree.getByRole("treeitem", { name: /^Zz Other Cat/ })).toHaveAttribute("aria-expanded", "true");
+    expect(tree.getByRole("treeitem", { name: /^Zz Cat/ })).toHaveAttribute("aria-expanded", "false");
+    const other = await tree.findByRole("treeitem", { name: /^Zz Other/, selected: false });
+    await user.click(other);
+    expect(other).toHaveAttribute("aria-selected", "true");
+    await user.click(tree.getByRole("treeitem", { name: /^Shells & transfers/ }));
+    expect(await tree.findByRole("treeitem", { name: /Zzgen reverse shell/ })).toBeInTheDocument();
   });
 });
 

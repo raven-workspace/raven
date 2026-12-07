@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { OutlineEntry } from "../../../engines/manual/index";
 import { parseInline, type Inline } from "../../../engines/manual/markdown";
 import { cx } from "../../../lib/cx";
 import { prefersReducedMotion } from "../../../ui/motion";
+import { OutlineTrack } from "../OutlineTrack/OutlineTrack";
 import "./ManualOutline.scss";
 
 /** Within this many px of the pane's top the first entry is current; within this many of its end, the last. */
@@ -186,47 +187,13 @@ function OutlineText({ parts }: { parts: Inline[] }): ReactNode {
 }
 
 /**
- * "On this page": the note's headings and named tables on a hairline track, h3s and tables indented under their h2. A
- * lime bar slides along the track to the current entry. A table shows "Table N" and its name as two parts. Clicking
+ * "On this page": the note's headings and named tables on the outline track, h3s and tables indented under their h2. A table shows "Table N" and its name as two parts. Clicking
  * (or ↵ on) an entry scrolls the note to it. `follow`: the list's own scroller (the aside) keeps the current entry in
  * view.
  */
 export function ManualOutline({ outline, current, onPick, follow = false }: {
   outline: OutlineEntry[]; current: number; onPick: (index: number) => void; follow?: boolean;
 }) {
-  const listRef = useRef<HTMLDivElement>(null);
-  const barRef = useRef<HTMLSpanElement>(null);
-
-  // The bar is placed straight on the DOM: it moves with every section change and needs no re-render.
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    const bar = barRef.current;
-    if (!list || !bar) return;
-    const place = () => {
-      const el = list.querySelector<HTMLElement>(`[data-index="${current}"]`);
-      bar.hidden = !el;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      bar.style.transform = `translateY(${r.top - list.getBoundingClientRect().top}px)`;
-      bar.style.height = `${r.height}px`;
-    };
-    place();
-    const scroller = follow ? list.closest("aside") : null;
-    const el = list.querySelector<HTMLElement>(`[data-index="${current}"]`);
-    if (scroller && el) {
-      const s = scroller.getBoundingClientRect();
-      // The aside's sticky label covers its top: an entry under it is out of view.
-      const top = Math.max(s.top, scroller.querySelector("[data-outline-head]")?.getBoundingClientRect().bottom ?? s.top);
-      const r = el.getBoundingClientRect();
-      if (r.top < top) scroller.scrollTop -= top - r.top;
-      else if (r.bottom > s.bottom) scroller.scrollTop += r.bottom - s.bottom;
-    }
-    // The disclosure's list measures 0 until it is laid out; a wrapped entry moves the ones below it.
-    const ro = new ResizeObserver(place);
-    ro.observe(list);
-    return () => ro.disconnect();
-  }, [current, outline, follow]);
-
   // Every h2 shows; the h3s and tables under an h2 show only while the current section is that h2 or one of them.
   const owner = (i: number) => {
     for (let k = i; k >= 0; k--) if (outline[k]?.kind === "h2") return k;
@@ -236,39 +203,32 @@ export function ManualOutline({ outline, current, onPick, follow = false }: {
   const open = owner(Math.max(current, 0));
   if (outline.length === 0) return <p className="manual-outline__empty">No sections</p>;
   return (
-    <div ref={listRef} className="manual-outline">
-      <span aria-hidden className="manual-outline__track" />
-      <span
-        ref={barRef} aria-hidden hidden data-testid="section-indicator"
-        className="manual-outline__bar"
-      />
-      <ul className="manual-outline__list">
-        {outline.map((o, i) => {
-          const on = i === current;
-          if (o.kind !== "h2" && owner(i) !== open) return null;
-          return (
-            <li key={o.id} className="manual-outline__item">
-              <button
-                type="button" data-index={i} aria-current={on ? "location" : undefined} onClick={() => onPick(i)}
-                className={cx(
-                  "manual-outline__entry",
-                  o.kind === "h2" && "manual-outline__entry--h2",
-                  o.kind === "table" && "manual-outline__entry--table",
-                )}
-              >
-                {o.kind === "table" ? (
-                  <>
-                    <span className="manual-outline__number">Table {o.number}</span>
-                    <span className="manual-outline__text"><OutlineText parts={parseInline(o.text)} /></span>
-                  </>
-                ) : (
-                  <span className="manual-outline__text"><OutlineText parts={parseInline(o.text)} /></span>
-                )}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+    <OutlineTrack current={current} entries={outline} follow={follow}>
+      {outline.map((o, i) => {
+        const on = i === current;
+        if (o.kind !== "h2" && owner(i) !== open) return null;
+        return (
+          <li key={o.id} className="outline-track__item">
+            <button
+              type="button" data-index={i} aria-current={on ? "location" : undefined} onClick={() => onPick(i)}
+              className={cx(
+                "outline-track__entry manual-outline__entry",
+                o.kind === "h2" && "manual-outline__entry--h2",
+                o.kind === "table" && "manual-outline__entry--table",
+              )}
+            >
+              {o.kind === "table" ? (
+                <>
+                  <span className="manual-outline__number">Table {o.number}</span>
+                  <span className="outline-track__text"><OutlineText parts={parseInline(o.text)} /></span>
+                </>
+              ) : (
+                <span className="outline-track__text"><OutlineText parts={parseInline(o.text)} /></span>
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </OutlineTrack>
   );
 }

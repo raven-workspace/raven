@@ -6,7 +6,7 @@ import { hashCaptureKind } from "../engines/credentials/matrix";
 import { PASSWORD_REUSE_DETAIL, PASSWORD_REUSE_SERVICE } from "../engines/credentials/reuse";
 import type { CommandOverlay, FieldManualSnapshot } from "../engines/fieldManual/merge";
 import { BUILTIN_LIBRARY } from "../engines/library/data";
-import { FIELD_MANUAL_CARDS } from "../engines/library/data/fieldManual";
+import { FIELD_MANUAL_CARDS } from "./fieldManualData";
 import { parseNote } from "../engines/manual";
 import type { Api } from "../lib/api";
 import type { ChecklistItem, EntryTick, EntryTicks } from "../types/checklist";

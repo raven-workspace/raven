@@ -69,6 +69,26 @@
     gap: var(--space-xl);
   }
 
+  // A card's (design spec §5.4): sections 24 apart, commands 28.
+  .command-pane--card {
+    gap: var(--space-xl);
+
+    // No strip over the blocks: a jump to one stops at the pane's top padding.
+    .command-pane__block {
+      scroll-margin-top: 20px;
+    }
+
+    .command-pane__blocks {
+      gap: 28px;
+    }
+  }
+
+  // "Also in Raven" on a card: over a --line rule.
+  .command-pane__also {
+    padding-top: var(--space-sm);
+    border-top: 1px solid var(--line);
+  }
+
   .command-pane__blocks--also {
     padding-top: var(--space-md);
   }
@@ -100,38 +120,47 @@
     color: var(--muted);
   }
 
+  .command-pane__note--numbered {
+    margin-left: 28px;
+  }
+
   .card-view {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-md);
+    gap: var(--space-xl);
   }
 
+  // The title with Open in Obsidian at its right; under the title, category · OS · how many commands.
   .card-view__header {
     display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: var(--space-lg);
+    row-gap: var(--space-xs);
+  }
+
+  .card-view__heading {
+    display: grid;
     gap: var(--space-xs);
+    min-width: 0;
   }
 
   .card-view__title {
-    @include type(heading);
+    @include type(read-title);
     color: var(--fg);
   }
 
   .card-view__where {
     display: grid;
     grid-auto-flow: column;
-    justify-content: flex-start;
+    justify-content: start;
     gap: var(--space-sm);
     @include type(meta);
     color: var(--muted);
   }
 
-  .card-view__actions {
-    display: grid;
-    justify-items: start;
-    gap: var(--space-xs);
-  }
-
   .card-view__error {
+    grid-column: 1 / -1;
     @include type(meta);
     color: var(--warn);
   }

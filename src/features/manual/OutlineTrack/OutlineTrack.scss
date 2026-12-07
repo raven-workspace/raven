@@ -1,0 +1,82 @@
+@use "@/styles/abstracts/index" as *;
+
+// An outline: entries on a hairline track; a lime bar (placed from script) slides to the current one, which reads --fg.
+// In the components layer, so each outline's own entry styles (indent, colour, columns) override these.
+@layer components {
+  .outline-track {
+    position: relative;
+    display: grid;
+  }
+
+  .outline-track__line {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: 1px;
+    background-color: var(--line);
+  }
+
+  .outline-track__bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 2px;
+    border-radius: var(--radius-full);
+    background-color: var(--accent);
+    transition-property: transform, height;
+    transition-timing-function: var(--ease-decelerate);
+    transition-duration: var(--duration-turn);
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-property: none;
+    }
+  }
+
+  .outline-track__list {
+    display: grid;
+    gap: 0;
+  }
+
+  .outline-track__item {
+    display: grid;
+  }
+
+  .outline-track__entry {
+    display: grid;
+    align-items: start;
+    width: 100%;
+    min-height: 28px;
+    padding-block: var(--space-xs);
+    padding-right: var(--space-sm);
+    padding-left: var(--space-md);
+    border-width: 0;
+    border-radius: var(--radius-sm);
+    background-color: transparent;
+    text-align: left;
+    @include type(meta);
+    // Each outline sets its resting colour here; hover and the current entry read --fg.
+    color: var(--outline-entry-color, var(--muted));
+    cursor: default;
+    @include transition-colors;
+    transition-duration: var(--duration-turn);
+
+    @media (hover: hover) {
+      &:hover {
+        color: var(--fg);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-property: none;
+    }
+
+    &[aria-current="location"] {
+      color: var(--fg);
+    }
+  }
+
+  .outline-track__text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

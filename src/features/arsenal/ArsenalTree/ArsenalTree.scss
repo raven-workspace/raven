@@ -1,0 +1,115 @@
+@use "@/styles/abstracts/index" as *;
+
+// The library tree (design spec §5.4). A category: a 16px caret in --muted, its name in --fg-2 (the open one --fg) and
+// its count in meta --faint. Under the open one, 28 in: its items in --muted-2 and "Other tools", on a 1px --line-2
+// guide under the caret. The selected item is the one selected-row style.
+@layer features {
+  .arsenal-tree {
+    display: grid;
+    align-content: start;
+    min-height: 0;
+    padding-bottom: var(--space-xl);
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .arsenal-tree__row {
+    position: relative;
+    display: grid;
+    align-items: center;
+    gap: var(--space-sm);
+    min-height: 28px;
+    padding: var(--space-xs) var(--space-sm);
+    border-radius: var(--radius-sm);
+    @include type(body);
+    cursor: default;
+    outline-offset: -1px;
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: var(--surface-hi);
+      }
+    }
+
+    &:focus-visible {
+      outline: 1px solid var(--accent);
+    }
+  }
+
+  .arsenal-tree__row--category {
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    padding-left: var(--space-xs);
+    color: var(--fg-2);
+
+    &[aria-expanded="true"] {
+      color: var(--fg);
+    }
+  }
+
+  .arsenal-tree__row--leaf {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 28px;
+    color: var(--muted-2);
+
+    &[aria-selected="true"] {
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      background-color: var(--surface-hi);
+      color: var(--fg);
+
+      &::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: 2px;
+        background-color: var(--accent);
+      }
+    }
+  }
+
+  .arsenal-tree__row--tool {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  // Under the caret's middle: 4px of padding and half its 16px, less half the line.
+  .arsenal-tree__guide {
+    position: absolute;
+    inset-block: 0;
+    left: 11.5px;
+    width: 1px;
+    background-color: var(--line-2);
+  }
+
+  .arsenal-tree__caret {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 20px;
+    color: var(--muted);
+  }
+
+  .arsenal-tree__name {
+    min-width: 0;
+    @include truncate;
+  }
+
+  .arsenal-tree__count {
+    @include type(meta);
+    font-variant-numeric: tabular-nums;
+    color: var(--faint);
+  }
+
+  // A long tool name truncates before the title does.
+  .arsenal-tree__tool {
+    max-width: 6rem;
+    @include truncate;
+    @include type(meta);
+    @include mono;
+    color: var(--faint);
+  }
+
+  .arsenal-tree__sub {
+    position: relative;
+    display: grid;
+    padding: var(--space-md) var(--space-sm) var(--space-xs) 28px;
+  }
+}

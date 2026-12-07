@@ -446,15 +446,15 @@ test("browse pane 3: a held-back copy focuses the field, and Enter copies the fi
 test("lateral movement finds Pivoting", async ({ page }) => {
   await open(page, "/arsenal", 1280);
   await page.locator("input[aria-label='Search the Arsenal']").fill("lateral movement");
-  // Categories are a tablist (each tab names its category and its match count).
-  await expect(page.getByRole("tab", { name: /^Pivoting/ })).toBeVisible();
-  await page.getByRole("tab", { name: /^Pivoting/ }).click();
-  await expect(page.getByRole("option").first()).toBeVisible();
+  // A search turns the tree into the hit list, grouped by category.
+  const pivoting = page.getByRole("listbox", { name: "Arsenal results" }).getByRole("group", { name: "Pivoting" });
+  await expect(pivoting).toBeVisible();
+  await expect(pivoting.getByRole("option").first()).toBeVisible();
 });
 
 test("browse never shows 'Pick a card.'", async ({ page }) => {
   await page.goto("/arsenal");
-  await page.getByRole("navigation", { name: "Categories" }).waitFor();
+  await page.getByRole("tree", { name: "Categories" }).waitFor();
   // Wait for the reading pane to show a card before asserting the empty-state text is absent.
   await expect(page.getByRole("region", { name: "Reading" }).getByRole("heading").first()).toBeVisible();
   await expect(page.getByText("Pick a card.")).toHaveCount(0);
@@ -579,7 +579,7 @@ test("drawer: a long command never squeezes the list or hides its fields, and th
   expect(await page.evaluate(ARSENAL_PANES("aside[aria-label='Arsenal']"))).toEqual([]);
 });
 
-test("browse: no pane scrolls sideways or clips focus, and the contents strip sits the same stuck or not", async ({ page }) => {
+test("browse: no pane scrolls sideways or clips focus, and each column scrolls on its own", async ({ page }) => {
   for (const width of [1280, 1100, 900]) {
     await open(page, "/arsenal", width);
     const reading = page.getByRole("region", { name: "Reading" });
@@ -589,20 +589,16 @@ test("browse: no pane scrolls sideways or clips focus, and the contents strip si
     await reading.getByRole("heading", { name: /Library/ }).first().waitFor();
     expect(await page.evaluate(ARSENAL_PANES("[data-arsenal-browse]")), `panes at ${width}`).toEqual([]);
 
-    // The whole card: blocks, fill fields and the contents strip.
+    // The whole card: blocks, fill fields, and no strip of block names over them (design §5.4).
     await reading.getByRole("button", { name: /^From card / }).click();
-    const strip = reading.getByRole("navigation", { name: "On this card" });
-    await strip.waitFor();
+    await reading.getByRole("article").first().waitFor();
     expect(await page.evaluate(ARSENAL_PANES("[data-arsenal-browse]")), `card panes at ${width}`).toEqual([]);
-    // Stuck, the strip is flush with the pane's top (nothing shows above it) and its labels sit in its middle.
+    await expect(reading.locator("article nav[aria-label='On this card']")).toHaveCount(0);
+    // The card scrolls under the Fills row, which never moves.
+    const fills = page.locator("[data-fills-row]");
+    const before = (await fills.boundingBox())!.y;
     await reading.evaluate((el) => el.scrollTo(0, 400));
-    const [pane, nav, label] = await Promise.all([reading.boundingBox(), strip.boundingBox(), strip.getByRole("button").first().boundingBox()]);
-    expect(Math.abs(nav!.y - pane!.y), `strip flush at ${width}`).toBeLessThanOrEqual(1);
-    const above = label!.y - nav!.y;
-    const below = nav!.y + nav!.height - 1 - (label!.y + label!.height);
-    expect(Math.abs(above - below), `strip labels centred at ${width}: ${above} vs ${below}`).toBeLessThanOrEqual(1);
-    // The strip's own sideways scrollbar never sits over its labels.
-    expect(await strip.locator("div").first().evaluate((el) => getComputedStyle(el).scrollbarWidth), `strip scrollbar at ${width}`).toBe("none");
+    expect((await fills.boundingBox())!.y, `Fills row at ${width}`).toBe(before);
   }
 });
 
@@ -628,25 +624,77 @@ test("a [[link]] in a note opens its card, in browse and in the drawer", async (
   await expect(aside.getByRole("heading", { name: "Host Discovery" })).toBeVisible();
 });
 
-test("jumping to a block from the contents strip leaves its outline clear of the strip", async ({ page }) => {
+test("jumping to a block from On this card leaves its outline inside the card column", async ({ page }) => {
   for (const width of [1280, 900]) {
     await open(page, "/arsenal", width);
     const reading = page.getByRole("region", { name: "Reading" });
     await page.locator("input[aria-label='Search the Arsenal']").fill("library");
     await page.getByRole("option", { name: /Library-ms/ }).first().click();
     await reading.getByRole("button", { name: /^From card / }).click();
-    const strip = reading.getByRole("navigation", { name: "On this card" });
-    await strip.waitFor();
+    // From 1100px the aside lists the card; narrower, the disclosure at the top of the card does.
+    const aside = page.getByRole("complementary", { name: "Outline" }).getByRole("navigation", { name: "On this card" });
+    let outline = aside;
+    if (!(await aside.isVisible())) {
+      await reading.getByRole("button", { name: /^On this card/ }).click();
+      outline = reading.getByRole("navigation", { name: "On this card" });
+    }
+    await outline.waitFor();
     for (const i of [1, 3]) {
-      await strip.getByRole("button").nth(i).click();
+      await outline.getByRole("button").nth(i).click();
       await page.waitForTimeout(600);
       const block = reading.locator("[data-block]:focus");
       await expect(block).toHaveCount(1);
-      const [s, b] = await Promise.all([strip.boundingBox(), block.boundingBox()]);
-      // The outline is a 1px ring at the block's edge: it must start below the strip.
-      expect(b!.y - 1, `block ${i} at ${width}`).toBeGreaterThanOrEqual(s!.y + s!.height);
+      await expect(outline.getByRole("button").nth(i)).toHaveAttribute("aria-current", "location");
+      const [pane, b] = await Promise.all([reading.boundingBox(), block.boundingBox()]);
+      // The focus ring stands 6px clear of the block and is 1px wide: it must start inside the pane.
+      expect(b!.y - 7, `block ${i} at ${width}`).toBeGreaterThanOrEqual(pane!.y);
     }
   }
+});
+
+// The Arsenal tab in the workspace (design §5.4, RAV-116): the long library tree and the card column scroll inside their
+// own panes; the window and the frame never do, whether the owner wheels over them, jumps from On this card, or leaves a
+// search for a card's command (which focuses its block).
+test("workspace Arsenal tab: only its panes scroll, never the window or the frame", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/e/e-lab/h/h-web?workspace&library=synthetic");
+  await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press("a");
+  const tree = page.getByRole("tree", { name: "Categories" });
+  const category = tree.getByRole("treeitem", { name: /^PrivEsc Linux/ });
+  if ((await category.getAttribute("aria-expanded")) !== "true") await category.click();
+  await tree.getByRole("treeitem", { name: "Sudo rights" }).click();
+  await page.getByRole("article", { name: "Sudo rights" }).waitFor();
+  const panes = ["arsenal-tree", "arsenal-browse__results", "arsenal-browse__pane", "arsenal-browse__aside"];
+  const still = async (label: string) => {
+    const moved = await page.evaluate((own) => ({
+      window: window.scrollY !== 0 || document.documentElement.scrollHeight > window.innerHeight,
+      others: [document.documentElement, document.body, ...document.querySelectorAll<HTMLElement>("*")]
+        .filter((e) => (e.scrollTop > 0 || e.scrollLeft > 0) && !own.some((c) => e.classList.contains(c)))
+        .map((e) => `${e.tagName.toLowerCase()}.${String(e.className).split(" ")[0]}`),
+    }), panes);
+    expect(moved.window, `${label}: the window never scrolls`).toBe(false);
+    expect(moved.others, `${label}: only the Arsenal's panes scroll`).toEqual([]);
+  };
+  await page.mouse.move(450, 600);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 2000);
+  await page.mouse.move(900, 600);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 2000);
+  await page.waitForTimeout(300);
+  await still("wheel over the tree and the card");
+  const outline = page.getByRole("complementary", { name: "Outline" });
+  for (const entry of [/Run it as root/, /Also in Raven/]) {
+    await outline.getByRole("button", { name: entry }).click();
+    await page.waitForTimeout(600);
+    await still(`jump to ${entry.source}`);
+  }
+  await page.getByRole("textbox", { name: "Search the Arsenal" }).fill("getcap");
+  await page.getByRole("option", { name: /Binaries with capabilities/ }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("article", { name: "Capabilities" }).waitFor();
+  await page.waitForTimeout(600);
+  await still("Esc to a card's command");
 });
 
 // ---------------------------------------------------------------- interpreters and the save summary
