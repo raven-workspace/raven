@@ -293,6 +293,17 @@ describe("suggestSegments: NAT (design spec §5.2, Segment suggestions)", () => 
       "web-ext01 reached on 203.0.113.10", "web-ext01 logged eth0 172.20.10.10/24",
       "web-ext01: answers from Kali", "web-ext01: dual-homed into 10.0.10.0/24", "web-ext01: the only way into 10.0.10.0/24",
     ]);
+    expect(out[1].replaces).toEqual(["web-ext01"]);
+  });
+
+  it("two public hosts logging the same private address (separate NATs) get none: Accept could move only one", () => {
+    const azureA = host("vm-a", "203.0.113.20");
+    const azureB = host("vm-b", "203.0.113.21");
+    const same = (id: string) => logged(id, ipA(["eth0", "10.0.0.4/24"]));
+    expect(suggest({ hosts: [azureA, azureB], entries: [same("vm-a"), same("vm-b")] })).toEqual([]);
+    // A third host behind the same subnet, on its own address, is still suggested.
+    const out = suggest({ hosts: [azureA, azureB, PUB_WEB], entries: [same("vm-a"), same("vm-b"), logged("web-ext01", ipA(["eth0", "10.0.0.5/24"]))] });
+    expect(out.map((s) => s.readdress)).toEqual([[{ hostId: "web-ext01", ip: "10.0.0.5", publishedIp: "203.0.113.10" }]]);
   });
 
   it("a host with a segment of its own, a dismissed suggestion, or whose private address another host has, gets none", () => {

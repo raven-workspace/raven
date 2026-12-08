@@ -488,6 +488,43 @@ describe("Network section: the DMZ from NAT (design spec §5.2, source 3)", () =
     expect(m.natAccept).not.toHaveBeenCalled();
   });
 
+  // As the `segments-nat` audit fixture: web-ext01 is also the Ligolo pivot into 10.0.10.0/24, so the path would suggest
+  // it DMZ on its own; NAT's suggestion replaces that one.
+  const PIVOT = { ...EDGE, dualHomed: true };
+  const INSIDE = host("h10", "files01", "10.0.10.12");
+  const PIVOT_HOPS = [hop("p1", null, "h9", "creds", 1), hop("p2", "h9", "h10", "smb", 2)];
+  const PIVOT_TUNNEL: Tunnel = { ...TUNNEL, viaHostId: "h9", subnets: ["10.0.10.0/24"] };
+  const PIVOT_ENTRY = {
+    ...ENTRY,
+    content: { kind: "command" as const, blocks: [{ command: "ip a", output: `${IP_A}\n3: eth1: <BROADCAST,UP> mtu 1500\n    inet 10.0.10.2/24 scope global eth1` }] },
+  };
+
+  it("Dismiss on a suggestion that replaced the pivot's own also dismisses the pivot, so neither comes back", async () => {
+    const user = userEvent.setup();
+    m.logList.mockResolvedValue([PIVOT_ENTRY]);
+    m.subnetSet.mockResolvedValue(null);
+    m.hostDismissSegment.mockResolvedValue({ ...PIVOT, segmentDismissedAt: 2 });
+    mount({ hosts: [PIVOT, INSIDE], hops: PIVOT_HOPS, tunnels: [PIVOT_TUNNEL], subnets: [DISMISSED_NONE("10.0.10.0/24", "Servers")] });
+    const s = await section();
+    const dmz = await within(s).findByRole("region", { name: "DMZ" });
+    expect(dmz).toHaveTextContent("DMZ172.20.10.0/24");
+    await user.click(within(dmz).getByRole("button", { name: "Dismiss suggestion" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "172.20.10.0/24", { segment: "none", name: null });
+    expect(m.hostDismissSegment).toHaveBeenLastCalledWith("h9");
+  });
+
+  it("once both are dismissed, the pivot gets no suggestion from the path either", async () => {
+    m.logList.mockResolvedValue([PIVOT_ENTRY]);
+    mount({
+      hosts: [{ ...PIVOT, segmentDismissedAt: 2 }, INSIDE], hops: PIVOT_HOPS, tunnels: [PIVOT_TUNNEL],
+      subnets: [{ ...DISMISSED, cidr: "172.20.10.0/24" }, { ...DISMISSED, cidr: "10.0.10.0/24" }],
+    });
+    const s = await section();
+    await within(s).findByRole("region", { name: "Public network" });
+    expect(within(s).queryByRole("region", { name: "DMZ" })).not.toBeInTheDocument();
+    expect(s.querySelector("[data-suggested]")).toBeNull();
+  });
+
   it("once dismissed, nothing is suggested and the host is Public on its own address", async () => {
     m.logList.mockResolvedValue([ENTRY]);
     mount({ hosts: [EDGE], hops: [hop("p1", null, "h9", "creds", 1)], tunnels: [], subnets: [{ ...DISMISSED, cidr: "172.20.10.0/24" }] });

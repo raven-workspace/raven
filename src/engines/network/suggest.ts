@@ -2,7 +2,7 @@ import type { Host } from "../../types/host";
 import type { LogEntry } from "../../types/log";
 import type { Hop, NatReaddress, Subnet, Tunnel, TunnelKind } from "../../types/network";
 import { shortHostLabel } from "../../lib/hostName";
-import { loggedInterfaces } from "../facts/interfaces";
+import { loggedInterfaces, type NetInterface } from "../facts/interfaces";
 import { ipInScope, networkOf } from "../parse/scope";
 import { NO_IP, byAddress, tunnelSubnets, zoneOf, type TunnelSubnet } from "./map";
 import { isPublic, storedSegment } from "./segments";
@@ -35,6 +35,11 @@ export interface SegmentSuggestion {
   evidence: string[];
   /** NAT: the hosts Accept also moves into the subnet, each to its private address. Absent for other sources. */
   readdress?: NatReaddress[];
+  /**
+   * NAT: the hosts whose own DMZ suggestion from the path this one replaced. Dismiss dismisses them too, so the path's
+   * suggestion doesn't come back on them. Absent when it replaced none.
+   */
+  replaces?: string[];
 }
 
 export interface SuggestInput {
@@ -121,7 +126,8 @@ export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [] }:
  * dismissed suggestion, and exactly one private interface in its logged output once the ones in subnets it is a pivot
  * into (a tunnel through it, or a hop from it) are left out. That interface's subnet is suggested DMZ, and Accept
  * moves the host to the private address with the public one as its published address. Virtual adapters never count.
- * Nothing is suggested when the private address is another host's (Accept couldn't take it), when the subnet already
+ * Nothing is suggested for a host whose private address is another host's, or another candidate's too (two hosts behind
+ * separate NATs can both be 10.0.0.4; Accept could move only one), when the subnet already
  * has a segment (the scope's, or one set or dismissed by hand), or when the path suggests the subnet: there NAT's lines
  * join the path's evidence instead. Where the path suggests the host DMZ on its own (a pivot), NAT's suggestion takes
  * the path's lines and replaces it, so the host lands in its private subnet as the "Network by segment" artboard draws
@@ -136,7 +142,8 @@ function natSuggestions({ hosts, valid, tsubs, entries, subnets, stronger }: {
   stronger: SegmentSuggestion[];
 }): SegmentSuggestion[] {
   const byId = new Map(hosts.map((h) => [h.id, h]));
-  const bySubnet = new Map<string, { host: Host; ip: string; lines: string[] }[]>();
+  const bySubnet = new Map<string, { host: Host; ip: string; lines: string[]; replaced: boolean }[]>();
+  const candidates: { host: Host; nic: NetInterface }[] = [];
   for (const h of hosts) {
     if (!h.ip || !isPublic(h.ip) || h.segment || h.segmentDismissedAt) continue;
     const pivotInto = (ip: string, prefix: number) => {
@@ -146,8 +153,11 @@ function natSuggestions({ hosts, valid, tsubs, entries, subnets, stronger }: {
     };
     const left = loggedInterfaces(entries, h).filter((n) => !n.virtual && !isPublic(n.ip) && !pivotInto(n.ip, n.prefix));
     if (left.length !== 1) continue;
-    const nic = left[0];
-    if (hosts.some((o) => o.id !== h.id && o.ip === nic.ip)) continue;
+    if (hosts.some((o) => o.id !== h.id && o.ip === left[0].ip)) continue;
+    candidates.push({ host: h, nic: left[0] });
+  }
+  for (const { host: h, nic } of candidates) {
+    if (candidates.some((c) => c.host.id !== h.id && c.nic.ip === nic.ip)) continue;
     const cidr = zoneOf(nic.ip, tsubs);
     if (subnets.some((s) => s.cidr === cidr && s.segment) || storedSegment(cidr, subnets) !== null) continue;
     const name = shortHostLabel(h);
@@ -157,16 +167,19 @@ function natSuggestions({ hosts, valid, tsubs, entries, subnets, stronger }: {
       path.evidence.push(...lines);
       continue;
     }
-    const pivot = stronger.find((s) => s.hostId === h.id)?.evidence ?? [];
-    bySubnet.set(cidr, [...(bySubnet.get(cidr) ?? []), { host: h, ip: nic.ip, lines: [...lines, ...pivot.map((l) => `${name}: ${l}`)] }]);
+    const pivot = stronger.find((s) => s.hostId === h.id)?.evidence;
+    const move = { host: h, ip: nic.ip, lines: [...lines, ...(pivot ?? []).map((l) => `${name}: ${l}`)], replaced: !!pivot };
+    bySubnet.set(cidr, [...(bySubnet.get(cidr) ?? []), move]);
   }
   return [...bySubnet].sort(([a], [b]) => byAddress(a, b)).map(([cidr, moves]) => {
     const published = moves.map((m) => m.host.ip!);
+    const replaces = moves.filter((m) => m.replaced).map((m) => m.host.id);
     return {
       cidr, hostId: null, segment: "dmz", source: "nat",
       reason: published.length <= 2 ? `published as ${list(published)}` : `${published.length} hosts published`,
       evidence: moves.flatMap((m) => m.lines),
       readdress: moves.map((m) => ({ hostId: m.host.id, ip: m.ip, publishedIp: m.host.ip! })),
+      ...(replaces.length > 0 ? { replaces } : {}),
     };
   });
 }

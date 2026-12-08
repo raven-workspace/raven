@@ -206,7 +206,8 @@ export function NetworkSection() {
 
   // Accept sets the suggested segment; Dismiss keeps the subnet (its segment `none`) or the host out of every segment
   // until one is set by hand. A subnet keeps its name either way. A part can hold several suggested hosts: each one.
-  // NAT's Accept also moves its hosts to their private addresses, in the same change.
+  // NAT's Accept also moves its hosts to their private addresses, in the same change. NAT's Dismiss also dismisses each
+  // pivot whose own DMZ suggestion from the path it replaced, so that one doesn't come back in its place.
   const accept = (list: SegmentSuggestion[], name: string | null) => {
     for (const s of list) {
       if (s.readdress) natAccept.mutate({ cidr: s.cidr, name, hosts: s.readdress });
@@ -218,6 +219,7 @@ export function NetworkSection() {
     for (const s of list) {
       if (s.hostId) hostSegment.dismiss.mutate(s.hostId);
       else setSubnet.mutate({ cidr: s.cidr, input: { segment: "none", name } });
+      for (const hostId of s.replaces ?? []) hostSegment.dismiss.mutate(hostId);
     }
   };
 
