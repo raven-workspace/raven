@@ -36,6 +36,13 @@ export function ranCommands(log: LogEntry[], hostId: string, library: LibraryCom
   return out;
 }
 
+/** A Next command, with the step it is listed under: it fills as that step does on the Next tab. */
+export interface NextCommand {
+  command: LibraryCommand;
+  msfMarker: boolean;
+  goalId: string;
+}
+
 export interface NextInput {
   host: Host;
   engagement: Engagement;
@@ -50,15 +57,15 @@ export interface NextInput {
 
 /**
  * The commands the host's Next tab lists (its board column's open steps, as `HostChecklist` picks them), in step
- * order and under the exam rules, minus any the log shows already ran: at most `max`, each once.
+ * order and under the exam rules, minus any the log shows already ran: at most `max`, each once, under its first step.
  */
-export function nextCommands(input: NextInput, max = NEXT_MAX): { command: LibraryCommand; msfMarker: boolean }[] {
+export function nextCommands(input: NextInput, max = NEXT_MAX): NextCommand[] {
   const { host, engagement, hosts, servicesByHost, state, library, exam, log } = input;
   const stage = hostViewStages(applicableGoals(host, engagement, hosts, servicesByHost)).find((g) => g.stage.id === host.boardColumn);
   if (!stage) return [];
   const ran = ranCommands(log, host.id, library);
   const seen = new Set<string>();
-  const out: { command: LibraryCommand; msfMarker: boolean }[] = [];
+  const out: NextCommand[] = [];
   for (const goal of stage.goals) {
     const status = state[goal.id]?.status;
     if (status !== undefined && status !== "todo") continue;
@@ -66,7 +73,7 @@ export function nextCommands(input: NextInput, max = NEXT_MAX): { command: Libra
     for (const c of shown) {
       if (seen.has(c.id) || ran.has(c.id)) continue;
       seen.add(c.id);
-      out.push({ command: c, msfMarker: msfMarker.has(c.id) });
+      out.push({ command: c, msfMarker: msfMarker.has(c.id), goalId: goal.id });
       if (out.length >= max) return out;
     }
   }

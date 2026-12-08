@@ -24,8 +24,9 @@ import { usePayloadsStore } from "../../payloads/usePayloadsStore";
 import { useManualNotes } from "../../manual/useManualNotes";
 import { manualSearchPath } from "../../manual/searchPath";
 import { capGroups, searchPalette, withoutSecrets, type EngagementItem, type PaletteActionId, type PaletteResult } from "../search";
-import { loggedLines, nextCommands, recentEntries } from "../nextRecent";
+import { loggedLines, nextCommands, recentEntries } from "../../../engines/palette/nextRecent";
 import { useChecklist } from "../../checklist/queries";
+import { goalFillInput } from "../../checklist/goalCommands";
 import { servicesByHostOf } from "../../checklist/state";
 import { commandText, type FilledCommand } from "../../commands/filledCommand";
 import { autoFill } from "../../arsenal/fillTokens";
@@ -139,7 +140,7 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
     return [
       ...(next.length > 0 ? [{
         key: "next", label: `Next for ${name}`,
-        rows: next.map(({ command, msfMarker }) => paletteRow({ type: "command", id: command.id, title: command.title, command, msfMarker })),
+        rows: next.map(({ command, msfMarker, goalId }) => paletteRow({ type: "command", id: command.id, title: command.title, command, msfMarker, goalId })),
       }] : []),
       ...(recent.length > 0 ? [{
         key: "recent", label: name ? `Recent on ${name}` : "Recent",
@@ -173,7 +174,11 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
   const machines = d.settings?.machines;
   const secrets = useMemo(() => (d.credentials ?? []).map((c) => c.secret), [d.credentials]);
   const filled = useMemo(() => {
-    if (current?.type === "command") return fillPreview(current.command, current.msfMarker, makeInput, overrides, toolPrefill(query, host?.os ?? null, toolkit));
+    if (current?.type === "command") {
+      // A Next command fills as its step does on the Next tab: the step's {FILE} and {PORT} picks.
+      const fillInput = "goalId" in current ? (o: Record<string, string>) => goalFillInput(current.goalId, makeInput(o)).input : makeInput;
+      return fillPreview(current.command, current.msfMarker, fillInput, overrides, toolPrefill(query, host?.os ?? null, toolkit));
+    }
     if (current?.type !== "recent") return null;
     // A recent entry's commands as it logged them, already filled: shown with any known secret masked, copied as run.
     const text = loggedLines(current.entry).join("\n");

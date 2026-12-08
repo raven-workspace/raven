@@ -13,6 +13,7 @@ import { SHORTCUTS } from "../lib/shortcuts";
 import { setImported } from "../engines/library/store";
 import type { LibraryCommand } from "../engines/library/types";
 import { useCredPickStore } from "../features/checklist/credPick";
+import { useFilePickStore } from "../features/checklist/filePick";
 import { useLogEntryStore } from "../features/capture/useLogEntryStore";
 import { usePaletteStore } from "../features/palette/usePaletteStore";
 import { useArsenalStore } from "../features/arsenal/useArsenalStore";
@@ -1030,6 +1031,21 @@ describe("⌘K before anything is typed (design §6.3, Nothing typed)", () => {
     const groups = within(list()).getAllByRole("group");
     expect(groups.map((g) => g.getAttribute("aria-labelledby") && document.getElementById(g.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["Recent"]);
     expect(rows(groups[0]!).map((r) => r!.slice(0, 9))).toEqual(["Zzentry c", "Zzentry b", "Zzentry a"]);
+  });
+
+  it("a Next command fills as its step does on the Next tab: the step's {FILE} pick for the host", async () => {
+    setImported({ commands: [{ ...TCP, template: "zztcp {TARGET_IP} -iL {FILE}" }], cards: [] });
+    useFilePickStore.getState().set("h1", "zzhosts.txt");
+    try {
+      await open("/e/e1/h/h1");
+      const next = await within(list()).findByRole("group", { name: "Next for dc01" });
+      const row = within(next).getAllByRole("option").find((o) => o.getAttribute("title") === "Zztcp all ports")!;
+      const user = userEvent.setup();
+      await user.keyboard("{ArrowDown}".repeat(within(list()).getAllByRole("option").indexOf(row)));
+      expect(screen.getByRole("group", { name: "Command: Zztcp all ports" })).toHaveTextContent("zztcp 10.10.10.5 -iL zzhosts.txt");
+    } finally {
+      useFilePickStore.getState().set("", "");
+    }
   });
 
   it("typing searches as before", async () => {

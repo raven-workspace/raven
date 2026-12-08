@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { examScope } from '../../../engines/exam';
 import type { LibraryCommand } from '../../../engines/library/types';
-import { nextCommands, ranCommands, recentEntries, type NextInput } from '../../../features/palette/nextRecent';
+import { nextCommands, ranCommands, recentEntries, type NextInput } from '../../../engines/palette/nextRecent';
 import type { Engagement } from '../../../types/engagement';
 import type { Host } from '../../../types/host';
 import type { LogEntry } from '../../../types/log';
@@ -52,10 +52,15 @@ describe('nextCommands (design §6.3, Nothing typed)', () => {
     expect(ids(nextCommands(input({ library: [later, TCP] })))).toEqual(['zztcp']);
   });
 
-  it('at most five, and a command on two steps once', () => {
+  it('at most five', () => {
     const many = Array.from({ length: 7 }, (_, i) => cmd(`zzm${i}`, 'h-enum-full-tcp'));
+    expect(ids(nextCommands(input({ library: many })))).toEqual(['zzm0', 'zzm1', 'zzm2', 'zzm3', 'zzm4']);
+  });
+
+  it('a command on two steps comes once, at its first step', () => {
+    // Under the cap, so the versions step is reached and offers `both` a second time.
     const both = { ...TCP, goals: ['h-enum-full-tcp', 'h-enum-versions'] };
-    expect(ids(nextCommands(input({ library: [both, ...many] })))).toEqual(['zztcp', 'zzm0', 'zzm1', 'zzm2', 'zzm3']);
+    expect(ids(nextCommands(input({ library: [both, VERS] })))).toEqual(['zztcp', 'zzvers']);
   });
 
   it('nothing when the board column has no open step', () => {

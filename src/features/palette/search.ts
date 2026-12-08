@@ -33,6 +33,9 @@ export interface PaletteContext {
 /** A lookup-table row's command as a ⌘K command: `lookup` is where the row sits in the Manual (its table and row). */
 export type LookupHit = Extract<ArsenalHit, { type: "command" }> & { lookup: { noteId: string; anchor: string; row: number } };
 
+/** A Next command before anything is typed: `goalId` is the step it is listed under, which it fills as. */
+export type NextHit = Extract<ArsenalHit, { type: "command" }> & { goalId: string };
+
 /** One lookup-table row in ⌘K: its key and plain means lead the group, its commands are the results. */
 export interface LookupGroup {
   key: string;
@@ -53,6 +56,7 @@ export type PaletteResult =
   /** An app action, such as Lock and clear. */
   | { type: "action"; id: PaletteActionId; title: string; keys: Shortcut }
   | LookupHit
+  | NextHit
   | { type: "item"; id: string; title: string; item: EngagementItem }
   /** A recent log entry with a command, listed before anything is typed: its commands are what ↵ copies. */
   | { type: "recent"; id: string; title: string; entry: LogEntry }
