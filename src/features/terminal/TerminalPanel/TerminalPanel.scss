@@ -208,6 +208,7 @@
   // its lines are.
   .terminal-panel__mismatch {
     grid-row: 2;
+    min-width: 0;
     padding-left: var(--space-lg);
   }
 

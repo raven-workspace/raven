@@ -704,6 +704,11 @@ async function splitThenTarget(page: Page, first: "split" | "target", host: stri
   await page.getByRole("region", { name: "Terminal" }).getByRole("button", { name: "Split pane" }).click();
   await page.getByRole("menuitem", { name: "New terminal" }).click();
   await page.locator(".split-pane .terminal-view .xterm").waitFor();
+  // The main pane's terminal refits to its narrower width a frame or two after the split pane opens.
+  await page.waitForFunction(() => {
+    const view = document.querySelector(".terminal-panel__view");
+    return view !== null && view.scrollWidth <= view.clientWidth;
+  });
   if (first === "split") await makeTarget();
 }
 

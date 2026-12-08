@@ -261,13 +261,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
           targetFull: hostLabel(targetHost),
         }
       : null;
-  const notice = mismatch && (
-    <MismatchNotice
-      mismatch={mismatch}
-      onOpen={() => void openTerminal(engagementId)}
-      className={inSplit ? "split-pane__mismatch" : "terminal-panel__mismatch"}
-    />
-  );
+  const notice = mismatch && <MismatchNotice mismatch={mismatch} onOpen={() => void openTerminal(engagementId)} />;
 
   return (
     <Collapse open={shown} fadeClose className="terminal-panel__collapse">
@@ -402,7 +396,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
               onFocus={() => useTerminalPanelStore.getState().setFocused(engagementId, "main")}
             >
               {current && <TerminalView key={current.id} ref={viewRef} sessionId={current.id} className="terminal-panel__view" />}
-              {!inSplit && notice}
+              {!inSplit && notice && <div className="terminal-panel__mismatch">{notice}</div>}
               {error && (
                 <p role="alert" className="terminal-panel__error">
                   {error}
@@ -410,9 +404,14 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
               )}
             </div>
             {splitSession && (
-              <SplitPane engagementId={engagementId} session={splitSession} width={splitWidth} room={bodyRef} viewRef={splitViewRef}>
-                {inSplit && notice}
-              </SplitPane>
+              <SplitPane
+                engagementId={engagementId}
+                session={splitSession}
+                width={splitWidth}
+                room={bodyRef}
+                viewRef={splitViewRef}
+                notice={inSplit ? notice : null}
+              />
             )}
           </div>
         )}

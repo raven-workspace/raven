@@ -61,11 +61,13 @@
     outline-offset: -2px;
   }
 
-  .split-pane__view {
+  // The output and the mismatch notice under it share the pane's 12px inset.
+  .split-pane__view,
+  .split-pane__mismatch {
     padding-left: var(--space-md);
   }
 
   .split-pane__mismatch {
-    padding-left: var(--space-md);
+    min-width: 0;
   }
 }
