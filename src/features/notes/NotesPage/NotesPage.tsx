@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useParams } from "react-router";
+import { hostLabel, shortHostLabel } from "../../../lib/hostName";
 import { labelClass } from "../../../ui/index";
 import { useEngagement } from "../../engagements/queries";
 import { useHosts } from "../../hosts/queries";
@@ -19,7 +20,9 @@ export function NotesPage() {
   const key = noteKey(target);
   const engagement = useEngagement(id).data;
   const host = useHosts(id).data?.find((h) => h.id === hostId);
-  const name = hostId ? host?.name : engagement?.name;
+  // A host by its short name, the full one in the tooltip (README, Owner overrides, host names); the engagement as named.
+  const name = hostId ? host && shortHostLabel(host) : engagement?.name;
+  const full = hostId ? host && hostLabel(host) : engagement?.name;
   const textRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => () => flushQuietly(), [key]);
@@ -27,11 +30,11 @@ export function NotesPage() {
   useEffect(() => textRef.current?.focus(), [key]);
 
   return (
-    <section id={NOTES_PAGE_ID} aria-label={name ? `Notes: ${name}` : "Notes"} className="notes-page">
+    <section id={NOTES_PAGE_ID} aria-label={full ? `Notes: ${full}` : "Notes"} className="notes-page">
       {/* The space keeps "Notes forge" readable as one heading name; the grid ignores it. */}
       <h2 className="notes-page__title">
         <span className={labelClass}>Notes</span>{" "}
-        {name && <span className="notes-page__name" title={name}>{name}</span>}
+        {name && <span className="notes-page__name" title={full}>{name}</span>}
       </h2>
       <NoteEditor target={target} textRef={textRef} className="notes-page__editor" page />
     </section>

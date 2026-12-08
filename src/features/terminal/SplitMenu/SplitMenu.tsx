@@ -1,7 +1,7 @@
 import { SquareSplitHorizontal } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
 import { useRef, useState } from "react";
-import { sessionLabel } from "../../../engines/terminal/panel";
+import { sessionLabel, sessionTitle } from "../../../engines/terminal/panel";
 import { IconButton } from "../../../ui/index";
 import { MENU, MENU_ITEM, MENU_ITEM_PAGE, walkMenuItems } from "../../../ui/menu";
 import type { SessionInfo } from "../../../types/terminal";
@@ -65,7 +65,7 @@ export function SplitMenu({
               role="menuitem"
               aria-current={s.id === split ? "true" : undefined}
               className={`${MENU_ITEM_PAGE} split-menu__session`}
-              title={sessionLabel(s)}
+              title={sessionTitle(s)}
               onClick={() => pick(s.id)}
             >
               {sessionLabel(s)}

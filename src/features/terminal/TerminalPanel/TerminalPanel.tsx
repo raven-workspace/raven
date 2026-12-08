@@ -14,7 +14,9 @@ import {
   PANEL_HEIGHT_STEP,
   pinMismatch,
   sessionLabel,
+  sessionTitle,
 } from "../../../engines/terminal/panel";
+import { hostLabel, shortHostLabel } from "../../../lib/hostName";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
 import { Button, Collapse, IconButton, Toggle, useSurfaceShortcuts, type Hint } from "../../../ui/index";
@@ -243,9 +245,17 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const current = sessions.find((s) => s.id === selected) ?? null;
   const splitSession = sessions.find((s) => s.id === split) ?? null;
   const target = useTargetStore((s) => s.byEngagement[engagementId] ?? null);
-  const targetName = hosts?.find((h) => h.id === target)?.name ?? null;
+  // Named as the Target button names it: the short name, the full one in the tooltip (README, Owner overrides).
+  const targetHost = hosts?.find((h) => h.id === target);
   const mismatch =
-    current && targetName !== null && pinMismatch(current, target) ? { pinned: sessionLabel(current), target: targetName } : null;
+    current && targetHost && pinMismatch(current, target)
+      ? {
+          pinned: sessionLabel(current),
+          pinnedFull: sessionTitle(current),
+          target: shortHostLabel(targetHost),
+          targetFull: hostLabel(targetHost),
+        }
+      : null;
 
   return (
     <Collapse open={shown} fadeClose className="terminal-panel__collapse">
@@ -293,7 +303,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
                     aria-selected={on}
                     aria-controls={s.id === split ? SPLIT_PANE_ID : MAIN_PANE_ID}
                     tabIndex={on ? 0 : -1}
-                    title={label}
+                    title={sessionTitle(s)}
                     onClick={() => {
                       if (!on) useTerminalPanelStore.getState().select(engagementId, s.id);
                       restore();
@@ -385,7 +395,8 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
                 // while this one stayed (a command still running). Its pin never changes; the action opens one for Target.
                 <div className="terminal-panel__mismatch">
                   <p role="status" className="terminal-panel__mismatch-text">
-                    Pinned to {mismatch.pinned} · Target is {mismatch.target}
+                    Pinned to <span title={mismatch.pinnedFull}>{mismatch.pinned}</span> · Target is{" "}
+                    <span title={mismatch.targetFull}>{mismatch.target}</span>
                   </p>
                   <Button size="sm" onClick={() => void openTerminal(engagementId)}>
                     New terminal for {mismatch.target}

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../../lib/api";
 import type { CloseOutPlan, Engagement, SkippedFile } from "../../../types/engagement";
 import { Button, Dialog } from "../../../ui/index";
-import { sessionLabel } from "../../../engines/terminal/panel";
+import { sessionLabel, sessionTitle } from "../../../engines/terminal/panel";
 import { formatSize, sessionState } from "../format";
 import { engagementSaved } from "../queries";
 import { engagementFolderKey } from "../EngagementFolderRow/EngagementFolderRow";
@@ -164,7 +164,7 @@ export function CloseOutDialog({
             <ul aria-label="Open sessions" aria-live="off" className="close-out__list">
               {sessions.map((s) => (
                 <li key={s.id} className="close-out__item">
-                  <span className="close-out__item-path" title={sessionLabel(s)}>
+                  <span className="close-out__item-path" title={sessionTitle(s)}>
                     {sessionLabel(s)}
                   </span>
                   <span className="close-out__item-meta">{sessionState(s.runningSecs)}</span>
