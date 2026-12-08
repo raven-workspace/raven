@@ -13,8 +13,8 @@ export { byOwnerOf, checklistKey, itemToState, servicesByHostOf, stateToInput };
 
 registerReads(["checklist"], ["checklistItem"]);
 
-export function useChecklist(engagementId: string) {
-  const query = useQuery({ queryKey: checklistKey(engagementId), queryFn: () => api.checklistList(engagementId) });
+export function useChecklist(engagementId: string, enabled = true) {
+  const query = useQuery({ queryKey: checklistKey(engagementId), queryFn: () => api.checklistList(engagementId), enabled });
   const items = query.data ?? NO_ITEMS;
   const byOwner = useMemo(() => byOwnerOf(items), [items]);
   return { byOwner, items, query };

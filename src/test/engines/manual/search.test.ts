@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseNote } from "../../../engines/manual";
 import { resolveTemplate } from "../../../engines/checklist/template";
-import { maskPlaceholders, matchRanges, searchLookups, searchManual } from "../../../engines/manual/search";
+import { manualLine, maskPlaceholders, matchRanges, MAX_LINE, searchLookups, searchManual } from "../../../engines/manual/search";
 import { AUDIT_NOTE_SOURCES } from "../../../audit/fixtures";
 
 // Synthetic note text only (RFC 5737 addresses, invented names).
@@ -58,11 +58,16 @@ describe("searchManual", () => {
     expect(searchManual("zzword", many, 3).map((h) => h.noteId)).toEqual([many[0].id, many[1].id, many[2].id]);
   });
 
-  it("a long line is cut to about 120 characters around the match", () => {
-    const long = parseNote("04-Foundations/Zz Long.md", `# Zz Long\n${"a".repeat(200)} zzneedle ${"b".repeat(200)}\n`)!;
+  it("a long line is cut to a row around the match", () => {
+    const long = parseNote("04-Foundations/Zz Long.md", `# Zz Long\n${"aa ".repeat(70)}zzneedle ${"bb ".repeat(70)}\n`)!;
     const [hit] = searchManual("zzneedle", [long]);
-    expect(hit.line.length).toBeLessThanOrEqual(122);
-    expect(hit.line).toContain("zzneedle");
+    expect(hit.line.length).toBeLessThanOrEqual(MAX_LINE);
+    expect(hit.line).toMatch(/^…aa .*zzneedle…$/);
+  });
+
+  it("the line starts at the sentence that holds the match (design §6.3)", () => {
+    const n = parseNote("04-Foundations/Zz Perms.md", "# Zz Perms\nOwner, group and other each get read bits. A zzscript root runs is only as safe as its write bits.\n")!;
+    expect(searchManual("zzscript", [n])[0]!.line).toBe("A zzscript root runs is only as safe as its write bits.");
   });
 
   it("no match, or an empty query, gives nothing", () => {
@@ -241,5 +246,62 @@ describe("searchLookups", () => {
     const all = searchLookups("STATUS_ZZ", [LOOKUP], 10);
     const dropped = new Set(all.slice(0, 2).map((r) => r.key));
     expect(searchLookups("STATUS_ZZ", [LOOKUP], 2, (r) => !dropped.has(r.key)).map((r) => r.key)).toEqual(all.slice(2, 4).map((r) => r.key));
+  });
+});
+
+describe("manualLine (design §6.3, Manual line)", () => {
+  const line = (text: string, query: string, max?: number) => {
+    const at = text.indexOf(query);
+    return manualLine(text, at, at + query.length, max);
+  };
+
+  it("a short line reads whole", () => {
+    expect(line("sudo -l lists what the current user may run.", "lists")).toBe("sudo -l lists what the current user may run.");
+  });
+
+  it("starts at the sentence that holds the match, never mid-word", () => {
+    expect(line("Owner, group and other each get read bits. Root runs it through sudo.", "sudo")).toBe("Root runs it through sudo.");
+    expect(line("First one! Then the zzmatch? Done.", "zzmatch")).toBe("Then the zzmatch? Done.");
+    expect(line("Quoted \"end.\" Next zzmatch here.", "zzmatch")).toBe("Next zzmatch here.");
+  });
+
+  it("a match in the first sentence starts the line at the line's start", () => {
+    expect(line("The zzmatch is first. Then more.", "zzmatch")).toBe("The zzmatch is first. Then more.");
+  });
+
+  it("a stop inside a word or a path is no sentence end", () => {
+    expect(line("Read /etc/sudoers.d first and then zzmatch it.", "zzmatch")).toBe("Read /etc/sudoers.d first and then zzmatch it.");
+  });
+
+  it("a sentence longer than the row ends at a word, in an ellipsis", () => {
+    expect(line("One. The zzmatch sits early in a sentence far longer than the row is wide.", "zzmatch", 30)).toBe("The zzmatch sits early in a…");
+  });
+
+  it("a match too far into its sentence starts at the earliest word that still shows it, after an ellipsis", () => {
+    const text = "Start. alpha beta gamma delta epsilon zeta zzmatch eta theta";
+    const shown = line(text, "zzmatch", 24);
+    expect(shown).toBe("…epsilon zeta zzmatch…");
+    expect(shown.length).toBeLessThanOrEqual(24);
+    // A word earlier would push the match out of the row.
+    expect(`…delta epsilon zeta zzmatch`.length).toBeGreaterThan(23);
+  });
+
+  it("a match inside a word starts at that word", () => {
+    expect(line("alpha beta gamma pseudozz end", "zz", 10)).toBe("…pseudozz…");
+  });
+
+  it("a match that opens a later sentence starts the line there", () => {
+    expect(line("First sentence is long enough. Zzmatch starts the second sentence and runs on long.", "Zzmatch", 40))
+      .toBe("Zzmatch starts the second sentence and…");
+  });
+
+  it("never runs past max, ellipses included", () => {
+    expect(line("abcde zzmatchX more words", "zzmatchX", 14)).toBe("…zzmatchX…");
+    const text = "Start. alpha beta gamma delta epsilon zeta zzmatchy eta theta iota kappa";
+    for (let max = 10; max <= text.length; max++) {
+      const shown = line(text, "zzmatchy", max);
+      expect(shown.length).toBeLessThanOrEqual(max);
+      expect(shown).toContain("zzmatchy");
+    }
   });
 });

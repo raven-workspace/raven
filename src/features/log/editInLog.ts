@@ -20,3 +20,12 @@ export const openInLog = (engagementId: string, hostId: string, entryId: string)
   to: hostLogRoute(engagementId, hostId),
   state: { openEntry: entryId } satisfies EditArrival,
 });
+
+/**
+ * Where to read `entryId` from outside a host page (⌘K's Recent): in the workspace shell, the host's own log tab when
+ * there is a host; otherwise the engagement's log. The entry is open either way.
+ */
+export const readInLog = (engagementId: string, hostId: string | null, entryId: string, workspace: boolean) =>
+  hostId && workspace
+    ? openInLog(engagementId, hostId, entryId)
+    : { to: `/e/${engagementId}/s/log`, state: { openEntry: entryId } satisfies EditArrival };

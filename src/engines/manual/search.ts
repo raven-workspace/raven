@@ -10,7 +10,7 @@ export interface ManualHit {
   title: string;
   /** The nearest outline id before the matching line (a heading or `table-N`); absent before the first. */
   anchor?: string;
-  /** The matching line as the note renders it, cut to about 120 characters around the match ("" for a title-only hit). */
+  /** The matching line as the note renders it, from the start of its sentence, as `manualLine` cuts it ("" for a title-only hit). */
   line: string;
   inTitle: boolean;
 }
@@ -35,7 +35,8 @@ export function matchRanges(text: string, query: string | RegExp | null): [numbe
   return out;
 }
 
-const MAX_LINE = 120;
+/** About what one ⌘K row shows of a Manual line, in meta type at the palette's 560 to 633 (design §6.3). */
+export const MAX_LINE = 80;
 
 /**
  * `text` with every placeholder blanked out, length kept: the note shows a placeholder filled for the host in view,
@@ -64,13 +65,42 @@ function piecesOf(parts: Inline[]): string[] {
   return out.filter(Boolean);
 }
 
-/** `line` cut to about MAX_LINE characters, keeping the match at `at` in view. */
-function cut(line: string, at: number): string {
-  if (line.length <= MAX_LINE) return line;
-  let start = Math.max(0, at - 40);
-  const end = Math.min(line.length, start + MAX_LINE);
-  start = Math.max(0, end - MAX_LINE);
-  return `${start > 0 ? "…" : ""}${line.slice(start, end).trim()}${end < line.length ? "…" : ""}`;
+/** Where a sentence ends: a stop, any closing quote or bracket, then space before the next word. */
+const SENTENCE_END = /[.!?]['"\u2019\u201d)\]]*\s+(?=\S)/g;
+
+/** Where each word of `line` starts. */
+function wordStarts(line: string): number[] {
+  const out: number[] = [];
+  for (const m of line.matchAll(/\S+/g)) out.push(m.index);
+  return out;
+}
+
+/**
+ * A Manual row's line (design §6.3, Manual line): `line` from the start of the sentence that holds the match at
+ * `[at, end)`, so it never opens mid-word. When the match would fall past the row from there, it starts at the
+ * earliest word that still shows the match, after "…". A line longer than the row stops at a word and ends in "…".
+ * Never longer than `max`, ellipses included.
+ */
+export function manualLine(line: string, at: number, end: number, max = MAX_LINE): string {
+  let start = 0;
+  // Up to the match's first character: the break before a match that opens its sentence needs it to look ahead at.
+  for (const m of line.slice(0, at + 1).matchAll(SENTENCE_END)) if (m.index + m[0].length <= at) start = m.index + m[0].length;
+  if (line.length - start <= max) return line.slice(start);
+  // Cut, so the trailing "…" takes one character of the row.
+  let lead = "";
+  if (end - start > max - 1) {
+    lead = "…";
+    const words = wordStarts(line).filter((w) => w <= at);
+    // The earliest word that keeps the match inside the row between the two ellipses, or the match's own word.
+    start = words.find((w) => end - w <= max - 2) ?? words[words.length - 1] ?? at;
+  }
+  let room = max - lead.length;
+  if (line.length - start <= room) return lead + line.slice(start);
+  room -= 1;
+  // Stop at the last space that keeps the whole match; a match longer than the row is cut where the row ends.
+  const space = line.lastIndexOf(" ", start + room);
+  const stop = space >= end ? space : start + room;
+  return `${lead}${line.slice(start, stop).trimEnd()}…`;
 }
 
 /**
@@ -148,7 +178,7 @@ function firstBodyMatch(note: ManualNote, re: RegExp): { anchor?: string; line: 
   for (const l of linesOf(note)) {
     for (const [start, end] of l.pieces) {
       const m = matchRanges(maskPlaceholders(l.text.slice(start, end)), re)[0];
-      if (m) return { ...(l.anchor ? { anchor: l.anchor } : {}), line: cut(l.text, start + m[0]) };
+      if (m) return { ...(l.anchor ? { anchor: l.anchor } : {}), line: manualLine(l.text, start + m[0], start + m[1]) };
     }
   }
   return null;
