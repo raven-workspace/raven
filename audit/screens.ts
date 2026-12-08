@@ -861,6 +861,14 @@ export const WORKSPACE_SCREENS: Screen[] = [
     },
   },
   {
+    // Nothing typed (design §6.3): Next for the host, then its Recent. Beside rendered/Palette-empty.html at 1440.
+    id: "workspace-palette-empty", path: workspace(H), ready: "role=dialog[name='Search'] >> role=group[name^='Recent on'] >> role=option >> nth=0", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.keyboard.press(`${MOD}+K`);
+    },
+  },
+  {
     id: "workspace-palette-lookup", path: workspace(H), ready: "role=group[name^='STATUS_ZZ_DENIED'] >> role=option >> nth=0", widths: [1100, 1440],
     setup: async (page) => {
       await chromeReady(page);

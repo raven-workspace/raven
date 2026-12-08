@@ -937,3 +937,105 @@ describe("⌘K Lookup group", () => {
     expect(keys(searchPalette("ZZ_WEB", { ...base, exam: examScope({ kind: "exam-sim", msfHostId: null }, "h1") }))).toEqual(["ZZ_WEB_THREE"]);
   });
 });
+
+describe("⌘K before anything is typed (design §6.3, Nothing typed)", () => {
+  // Synthetic: two steps every host has in Information gathering, and log entries on dc01 and on no host.
+  const TCP: LibraryCommand = { ...PROBE, id: "zz-tcp", title: "Zztcp all ports", tool: "zztcp", template: "zztcp {TARGET_IP}", goals: ["h-enum-full-tcp"], match: { bins: ["zztcp"] } };
+  const VERS: LibraryCommand = { ...PROBE, id: "zz-vers", title: "Zzvers the open ports", tool: "zzvers", template: "zzvers {TARGET_IP}", goals: ["h-enum-versions"], match: { bins: ["zzvers"] } };
+  const CRED: Credential = {
+    id: "c1", engagementId: "e1", type: "password", username: "zzuser", domain: null, secret: "Zz-S3cret!", hashType: null, scope: "domain", localHostId: null,
+    sourceHostId: null, source: null, notes: null, crackStatus: null, crackedFrom: null, fromSecretId: null, createdAt: 1, updatedAt: 1,
+  };
+  const entry = (id: string, at: number, command: string, hostIds: string[]) => ({
+    id, engagementId: "e1", kind: "command" as const, title: `Zzentry ${id}`, titleEdited: false, ranOn: null, hostIds, observations: null,
+    returnedNothing: false, private: false, content: { kind: "command" as const, blocks: [{ command, output: "" }] }, at, createdAt: at, updatedAt: at,
+  });
+  function Where() {
+    const l = useLocation();
+    return <p data-testid="where">{l.pathname}</p>;
+  }
+  const open = async (path: string) => {
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <MemoryRouter initialEntries={[path]}>
+          <App />
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    if (path.includes("/h/")) await screen.findByRole("tab", { name: "Next" });
+    else await screen.findAllByText("Lab A");
+    await user.keyboard(cmdK);
+    await screen.findByRole("combobox", { name: "Search" });
+    return user;
+  };
+  const list = () => screen.getByRole("listbox", { name: "Results" });
+  const rows = (group: HTMLElement) => within(group).getAllByRole("option").map((o) => o.textContent);
+  /** Down to the first Recent row, past the Next rows. */
+  const toRecent = async (user: ReturnType<typeof userEvent.setup>) => {
+    const next = within(list()).queryByRole("group", { name: /^Next for/ });
+    await user.keyboard("{ArrowDown}".repeat(next ? within(next).getAllByRole("option").length : 0));
+  };
+
+  beforeEach(() => {
+    setImported({ commands: [TCP, VERS, PROBE], cards: [] });
+    m.credentialsList.mockResolvedValue([CRED]);
+    m.logList.mockResolvedValue([
+      entry("a", Date.UTC(2026, 0, 1, 9, 0), "zzvers -p 445 10.10.10.5", ["h1"]),
+      entry("b", Date.UTC(2026, 0, 1, 10, 0), "zzlogin -p 'Zz-S3cret!' 10.10.10.5", ["h1"]),
+      entry("c", Date.UTC(2026, 0, 1, 11, 0), "zzother", []),
+    ]);
+  });
+
+  it("lists Next for the host, minus what the log ran, then its Recent, newest first with their time", async () => {
+    await open("/e/e1/h/h1");
+    const next = await within(list()).findByRole("group", { name: "Next for dc01" });
+    // The built-in library's steps come too: up to five, Zzvers gone since the log ran it.
+    expect(rows(next)).toContain("Zztcp all portszztcp");
+    expect(rows(next).some((r) => r!.startsWith("Zzvers"))).toBe(false);
+    expect(rows(next).length).toBeLessThanOrEqual(5);
+    const recent = within(list()).getByRole("group", { name: "Recent on dc01" });
+    const time = (ms: number) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+    expect(rows(recent)).toEqual([`Zzentry b${time(Date.UTC(2026, 0, 1, 10, 0))}`, `Zzentry a${time(Date.UTC(2026, 0, 1, 9, 0))}`]);
+    // Nothing else: not the whole Arsenal, not every engagement item.
+    expect(within(list()).getAllByRole("group")).toHaveLength(2);
+    const first = within(list()).getAllByRole("option")[0]!;
+    expect(first).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("group", { name: `Command: ${first.getAttribute("title")!}` })).toHaveTextContent("10.10.10.5");
+  });
+
+  it("↵ on a Recent row copies its command as run; the shown command masks the secret", async () => {
+    const user = await open("/e/e1/h/h1");
+    await within(list()).findByRole("group", { name: "Recent on dc01" });
+    await toRecent(user);
+    const shown = screen.getByRole("group", { name: "Command: Zzentry b" });
+    expect(shown).not.toHaveTextContent("Zz-S3cret!");
+    await user.keyboard("{Enter}");
+    expect(await navigator.clipboard.readText()).toBe("zzlogin -p 'Zz-S3cret!' 10.10.10.5");
+    expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
+  });
+
+  it("→ on a Recent row opens its log entry", async () => {
+    const user = await open("/e/e1/h/h1");
+    await within(list()).findByRole("group", { name: "Recent on dc01" });
+    await toRecent(user);
+    await user.keyboard("{ArrowRight}");
+    expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("/e/e1/s/log");
+  });
+
+  it("without a host: Recent for the engagement and no Next", async () => {
+    await open("/e/e1");
+    const groups = within(list()).getAllByRole("group");
+    expect(groups.map((g) => g.getAttribute("aria-labelledby") && document.getElementById(g.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["Recent"]);
+    expect(rows(groups[0]!).map((r) => r!.slice(0, 9))).toEqual(["Zzentry c", "Zzentry b", "Zzentry a"]);
+  });
+
+  it("typing searches as before", async () => {
+    const user = await open("/e/e1/h/h1");
+    await user.type(screen.getByRole("combobox", { name: "Search" }), "zzprobe");
+    expect(within(list()).queryByRole("group", { name: /^Next/ })).not.toBeInTheDocument();
+    expect(within(list()).getAllByRole("option").map((o) => o.textContent)).toContain("Zzprobe the targetzzprobe");
+  });
+});

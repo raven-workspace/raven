@@ -24,6 +24,17 @@ import { usePayloadsStore } from "../../payloads/usePayloadsStore";
 import { useManualNotes } from "../../manual/useManualNotes";
 import { manualSearchPath } from "../../manual/searchPath";
 import { capGroups, searchPalette, withoutSecrets, type EngagementItem, type PaletteActionId, type PaletteResult } from "../search";
+import { loggedLines, nextCommands, recentEntries } from "../nextRecent";
+import { useChecklist } from "../../checklist/queries";
+import { servicesByHostOf } from "../../checklist/state";
+import { commandText, type FilledCommand } from "../../commands/filledCommand";
+import { autoFill } from "../../arsenal/fillTokens";
+import { MASK } from "../../credentials/MaskedSecret/MaskedSecret";
+import { clockTime } from "../../engagements/format";
+import { openInLog } from "../../log/editInLog";
+import type { EditArrival } from "../../log/editInLog";
+import { shortHostName } from "../../../lib/hostName";
+import { WORKSPACE_SHELL } from "../../../lib/shell";
 import { PALETTE_PLACEHOLDER, usePaletteStore } from "../usePaletteStore";
 import type { SuggestContext } from "../suggest";
 import { RavenError } from "../../../types/errors";
@@ -41,13 +52,15 @@ const paletteRow = (result: PaletteResult): PaletteRow => ({
   tag:
     result.type === "command" ? result.command.tool
     : result.type === "item" ? result.item.kind
+    // A recent log entry's time of day (design §6.3, Nothing typed).
+    : result.type === "recent" ? clockTime(result.entry.at)
     : result.type === "more" ? ""
     : result.type === "manual" ? result.line
     // An action's own key, as its tooltip would show it.
     : result.type === "action" ? keyLabel(result.keys)
     : result.type,
   // An action's key is a key hint: set in mono, through KeyText, which draws Shift as an icon.
-  mono: result.type === "command" || result.type === "action",
+  mono: result.type === "command" || result.type === "action" || result.type === "recent",
   ...(result.type === "action" ? { keys: result.keys } : {}),
   // A Manual hit's matching line goes under its title, so the title stays whole.
   stack: result.type === "manual",
@@ -108,9 +121,36 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
       }),
     [query, items, notes, exam, library],
   );
+  // Nothing typed, in an engagement (design §6.3): what you'd pick from next for the chips' host, not the whole Arsenal.
+  const typed = query.trim() !== "";
+  const { byOwner } = useChecklist(engagementId, engagementId !== "");
+  const hostState = host ? byOwner.get(host.id) : undefined;
+  const opening = useMemo<ResultGroup<PaletteRow>[] | null>(() => {
+    if (typed || !engagementId) return null;
+    const log = d.log ?? [];
+    const next = host && d.engagement
+      ? nextCommands({
+          host, engagement: d.engagement, hosts: d.hosts, servicesByHost: servicesByHostOf(d.services ?? []), state: hostState ?? {},
+          library: library.commands, exam, log,
+        })
+      : [];
+    const recent = recentEntries(log, host?.id ?? null);
+    const name = host ? shortHostName(host.name) : null;
+    return [
+      ...(next.length > 0 ? [{
+        key: "next", label: `Next for ${name}`,
+        rows: next.map(({ command, msfMarker }) => paletteRow({ type: "command", id: command.id, title: command.title, command, msfMarker })),
+      }] : []),
+      ...(recent.length > 0 ? [{
+        key: "recent", label: name ? `Recent on ${name}` : "Recent",
+        rows: recent.map((entry) => paletteRow({ type: "recent", id: entry.id, title: entry.title, entry })),
+      }] : []),
+    ];
+  }, [typed, engagementId, host, hostState, d.engagement, d.hosts, d.services, d.log, library, exam]);
+
   // Lookup rows first (the answer, its commands ready to fill), then Arsenal categories (the drawer's rows), then one
   // group for the engagement, then the Manual. Each list stops at MAX_RESULTS; Lookup rows never count against the Arsenal's.
-  const rowGroups = useMemo<ResultGroup<PaletteRow>[]>(() => {
+  const searched = useMemo<ResultGroup<PaletteRow>[]>(() => {
     const arsenal = capGroups(found.groups, MAX_RESULTS).map((g) => ({ key: g.category, label: g.label, rows: g.hits.map(paletteRow) }));
     const out: ResultGroup<PaletteRow>[] = [
       // App actions first: there are few, and only a query naming one lists it.
@@ -125,14 +165,27 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
     if (found.manual.length > 0) out.push({ key: "manual", label: "Manual", rows: found.manual.map(paletteRow) });
     return out;
   }, [found]);
+  const rowGroups = opening ?? searched;
   const results = useMemo(() => rowGroups.flatMap((g) => g.rows.map((r) => r.result)), [rowGroups]);
   const index = Math.min(selected, Math.max(0, results.length - 1));
   const current: PaletteResult | undefined = results[index];
 
-  const filled = useMemo(
-    () => (current?.type === "command" ? fillPreview(current.command, current.msfMarker, makeInput, overrides, toolPrefill(query, host?.os ?? null, toolkit)) : null),
-    [current, host, makeInput, query, overrides, toolkit],
-  );
+  const machines = d.settings?.machines;
+  const secrets = useMemo(() => (d.credentials ?? []).map((c) => c.secret), [d.credentials]);
+  const filled = useMemo(() => {
+    if (current?.type === "command") return fillPreview(current.command, current.msfMarker, makeInput, overrides, toolPrefill(query, host?.os ?? null, toolkit));
+    if (current?.type !== "recent") return null;
+    // A recent entry's commands as it logged them, already filled: shown with any known secret masked, copied as run.
+    const text = loggedLines(current.entry).join("\n");
+    const shown = withoutSecrets(text, secrets, MASK);
+    const ranOn = current.entry.ranOn;
+    const cmd: FilledCommand = {
+      ...commandText({ id: current.entry.id, title: current.entry.title, text, runFrom: ranOn === null || machines?.includes(ranOn) ? "attacker" : "target" }),
+      shown, secret: shown !== text,
+    };
+    const input = makeInput({});
+    return { cmd, input, tokens: [], auto: autoFill([], input) };
+  }, [current, host, makeInput, query, overrides, toolkit, secrets, machines]);
 
   useEffect(() => searchRef.current?.focus(), []);
   useEffect(() => {
@@ -184,7 +237,7 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
       usePayloadsStore.getState().show(current.id as GeneratorId);
       return;
     }
-    if (!filled || current?.type !== "command") return;
+    if (!filled || (current?.type !== "command" && current?.type !== "recent")) return;
     try {
       // Held back for an unfilled token: the field has focus and the hint says why. Nothing is copied, logged or closed.
       if ((await guard.copy(filled.cmd, { log })) === "guarded") return;
@@ -215,9 +268,18 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
       firstUnfilled()?.focus();
     } else if (e.key === "ArrowRight" && e.currentTarget.selectionStart === e.currentTarget.value.length && current?.type !== "item" && current?.type !== "more" && current?.type !== "manual" && current?.type !== "action") {
       // Goes in: a card opens in the Arsenal drawer, a command at its block, or alone when it has no card; a lookup
-      // command opens its note at its row (the answer card). Never a no-op.
+      // command opens its note at its row (the answer card); a recent entry opens in the log. Never a no-op.
       if (!current) return;
       e.preventDefault();
+      if (current.type === "recent") {
+        // The host's own log tab in the workspace shell (design §2.7), else the engagement's log, the entry open.
+        const to = host && WORKSPACE_SHELL
+          ? openInLog(engagementId, host.id, current.entry.id)
+          : { to: `/e/${engagementId}/s/log`, state: { openEntry: current.entry.id } satisfies EditArrival };
+        void navigate(to.to, { state: to.state });
+        onClose({ handOff: true });
+        return;
+      }
       if (current.type === "command" && "lookup" in current) {
         if (!referencesReachable) {
           onClose();
@@ -307,7 +369,7 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
         )}
         <div className="palette__results">
           {/* One line for an empty list; with notes imported it says the Manual was searched too. */}
-          {results.length === 0 && (
+          {results.length === 0 && (typed || !opening) && (
             <p className="palette__empty">
               {notes.length > 0 && query.trim().length > 0 ? "Nothing matches, the Manual included" : "Nothing matches"}
             </p>

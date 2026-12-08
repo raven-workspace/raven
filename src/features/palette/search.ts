@@ -8,6 +8,7 @@ import { plain, type LookupRow } from "../../engines/manual/lookup";
 import { searchLookups, searchManual } from "../../engines/manual/search";
 import { escapeRegExp } from "../../engines/regex";
 import { SHORTCUTS, type Shortcut } from "../../lib/shortcuts";
+import type { LogEntry } from "../../types/log";
 
 /** Something in the open engagement the palette can jump to. Credential items carry a label only, never a secret. */
 export interface EngagementItem {
@@ -53,6 +54,8 @@ export type PaletteResult =
   | { type: "action"; id: PaletteActionId; title: string; keys: Shortcut }
   | LookupHit
   | { type: "item"; id: string; title: string; item: EngagementItem }
+  /** A recent log entry with a command, listed before anything is typed: its commands are what ↵ copies. */
+  | { type: "recent"; id: string; title: string; entry: LogEntry }
   /** A Manual note: `line` is its matching line, `anchor` the section it sits in. */
   | { type: "manual"; id: string; title: string; noteId: string; anchor?: string; line: string }
   /** The matches the dialog's height cap left out: opens the same search in the full Arsenal. */
@@ -60,10 +63,11 @@ export type PaletteResult =
 
 
 /**
- * `text` with every known credential secret cut out, so engagement search never matches on one. Each secret is
- * removed whole and, for `LM:NT`-style pairs, part by part; case-insensitively, since hashes are typed in either case.
+ * `text` with every known credential secret cut out (replaced `by` a space, or a mask), so engagement search never
+ * matches on one and a shown command never shows one. Each secret is removed whole and, for `LM:NT`-style pairs, part
+ * by part; case-insensitively, since hashes are typed in either case.
  */
-export function withoutSecrets(text: string, secrets: string[]): string {
+export function withoutSecrets(text: string, secrets: string[], by = " "): string {
   const pieces = new Set<string>();
   for (const s of secrets) {
     const t = s.trim();
@@ -74,7 +78,7 @@ export function withoutSecrets(text: string, secrets: string[]): string {
   if (pieces.size === 0 || !text) return text;
   // Longest first, so a whole pair goes before its halves.
   const re = new RegExp([...pieces].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|"), "gi");
-  return text.replace(re, " ");
+  return text.replace(re, by);
 }
 
 /** Hosts first, then log entries, notes and credential labels. */
