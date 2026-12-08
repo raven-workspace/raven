@@ -163,8 +163,8 @@ pub struct SemanticRow {
 }
 
 /// A headless terminal: the state every Log entry and evidence text is read from. What libghostty-vt allocates for it
-/// through an allocator comes from its own `LockedAllocator`, locked against swapping and zeroised on free (`memory`);
-/// dropping the screen frees all of it.
+/// through an allocator, its cell pages included, comes from its own `LockedAllocator`, locked against swapping and
+/// zeroised on free (`memory`); dropping the screen frees all of it.
 pub struct Screen {
     // Fields drop in this order: the terminal (with the callback holding `marks`) before the allocator it was made
     // with. Every formatter and its output is dropped inside the method that made it.
@@ -181,7 +181,11 @@ impl Screen {
     /// A screen that keeps `max_bytes` of scrollback instead of `SCROLLBACK_MAX_BYTES`: tests trim it without
     /// printing 10 MiB first.
     pub fn with_scrollback(cols: u16, rows: u16, max_bytes: usize) -> TerminalResult<Self> {
-        let alloc = memory::LockedAllocator::new();
+        Self::in_allocator(memory::LockedAllocator::new(), cols, rows, max_bytes)
+    }
+
+    /// A screen made with `alloc`: tests pass one whose locking they control.
+    fn in_allocator(alloc: memory::LockedAllocator, cols: u16, rows: u16, max_bytes: usize) -> TerminalResult<Self> {
         // SAFETY: the terminal is dropped before the allocator (`Screen`'s field order), and a failure here drops it
         // first too.
         let mut terminal = Terminal::new_in(unsafe { alloc.ghostty() }, cols, rows)?;
@@ -516,4 +520,103 @@ mod tests {
         assert!(seen.held_marker > 0, "the secret's copies went through the allocator");
         assert_eq!(seen.not_zeroed, 0, "a block was freed without being zeroised");
     }
+
+    /// Fill a screen's scrollback with lines that each hold a secret.
+    fn fill(screen: &mut Screen, lines: usize) {
+        for i in 0..lines {
+            screen.feed(format!("line {i:05} password=hunter2-secret {}\r\n", "x".repeat(50)).as_bytes());
+        }
+    }
+
+    #[test]
+    fn cell_pages_come_from_ravens_allocator() {
+        // Fails on a libghostty-vt built from Ghostty without Raven's patch (src-tauri/ghostty, RAV-174), whose cell
+        // pages come straight from the OS.
+        let mut screen = Screen::new(80, 24).unwrap();
+        let memory = screen.memory();
+        let at_start = memory.pages();
+        assert!(at_start > 0, "the first cell pages came from Raven's allocator: is Ghostty patched?");
+        // About 1,200 lines fill Ghostty's four preheated pages at 80 columns.
+        fill(&mut screen, 1_500);
+        assert!(memory.pages() > at_start, "scrollback grew in pages from Raven's allocator");
+        drop(screen);
+        assert_eq!(memory.pages(), 0, "every cell page was freed with the screen");
+    }
+
+    /// A screen whose locking always works, or always fails, filled, reset and dropped: every cell page it frees held
+    /// cells and is zeroised.
+    fn cell_pages_are_zeroised_when_freed(grant: bool) {
+        let (alloc, locker) = memory::tests::pretend_locking(grant);
+        let mut screen = Screen::in_allocator(alloc, 80, 24, SCROLLBACK_MAX_BYTES).unwrap();
+        let memory = screen.memory();
+        memory::tests::watch_frees(b"");
+        fill(&mut screen, 1_500);
+        // A full reset (RIS) clears the scrollback; a wipe or close drops the screen (`wipe` in session.rs), as here.
+        screen.feed(b"\x1bc");
+        fill(&mut screen, 100);
+        drop(screen);
+        let seen = memory::tests::stop_watching();
+        assert_eq!(locker.warned(), !grant, "a refused lock warns");
+        assert!(seen.page_frees > 4, "the cell pages were freed through the allocator ({})", seen.page_frees);
+        assert!(seen.pages_held_data > 0, "and held cells until then");
+        assert_eq!(seen.not_zeroed, 0, "a block was freed without being zeroised");
+        assert_eq!((memory.pages(), memory.blocks(), memory.bytes()), (0, 0, 0));
+    }
+
+    #[test]
+    fn locked_cell_pages_are_zeroised_when_freed() {
+        cell_pages_are_zeroised_when_freed(true);
+    }
+
+    #[test]
+    fn cell_pages_that_could_not_be_locked_are_zeroised_when_freed() {
+        cell_pages_are_zeroised_when_freed(false);
+    }
+
+    /// Set in the child process `memory_that_cant_be_locked_still_opens_sessions_warns_once_and_zeroises` runs.
+    const NO_MEMLOCK: &str = "RAVEN_TEST_NO_MEMLOCK";
+
+    #[test]
+    fn memory_that_cant_be_locked_still_opens_sessions_warns_once_and_zeroises() {
+        // RLIMIT_MEMLOCK is per process, and the warning once per run, so the test runs itself again in a child with
+        // the limit at 0, as when a few sessions have used Linux's 8 MB up.
+        let name = "terminal::tests::memory_that_cant_be_locked_still_opens_sessions_warns_once_and_zeroises";
+        if std::env::var_os(NO_MEMLOCK).is_none() {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([name, "--exact", "--nocapture", "--test-threads=1"])
+                .env(NO_MEMLOCK, "1")
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success(), "the child failed:\n{stdout}\n{stderr}");
+            assert!(stdout.contains("1 passed"), "the child ran the test:\n{stdout}");
+            assert_eq!(stderr.matches("could not lock terminal memory").count(), 1, "warned once:\n{stderr}");
+            return;
+        }
+
+        // SAFETY: getrlimit and setrlimit write and read only the struct given.
+        unsafe {
+            let mut limit = std::mem::zeroed::<libc::rlimit>();
+            assert_eq!(libc::getrlimit(libc::RLIMIT_MEMLOCK, &mut limit), 0);
+            limit.rlim_cur = 0;
+            assert_eq!(libc::setrlimit(libc::RLIMIT_MEMLOCK, &limit), 0);
+        }
+        let locker = memory::tests::os_locker();
+        for _ in 0..3 {
+            let mut screen = Screen::new(80, 24).expect("a session opens without locked memory");
+            let memory = screen.memory();
+            memory::tests::watch_frees(b"");
+            fill(&mut screen, 1_500);
+            assert!(screen.plain_text().unwrap().contains("line 01499 password=hunter2-secret"));
+            drop(screen);
+            let seen = memory::tests::stop_watching();
+            assert!(seen.page_frees > 0 && seen.pages_held_data > 0, "cell pages held cells and were freed");
+            assert_eq!(seen.not_zeroed, 0, "a block was freed without being zeroised");
+            assert_eq!(memory.bytes(), 0);
+        }
+        assert!(locker.warned(), "locking was refused");
+        assert!(locker.refusals() > 0);
+    }
 }
+
