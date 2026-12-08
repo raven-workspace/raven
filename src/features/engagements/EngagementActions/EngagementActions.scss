@@ -22,4 +22,10 @@
     @include mono;
     color: var(--muted);
   }
+
+  // Between Duplicate as new… and Archive (design §4.6): the menu's own gap spaces it.
+  .engagement-actions__rule {
+    height: 1px;
+    background-color: var(--line-2);
+  }
 }

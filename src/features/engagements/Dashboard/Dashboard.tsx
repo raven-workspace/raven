@@ -7,10 +7,11 @@ import type { Engagement } from "../../../types/engagement";
 import { Button, DASHBOARD_COLUMN, Input, Kbd, labelClass, queryState, KeyText, Wordmark } from "../../../ui/index";
 import { ActiveCard } from "../ActiveCard/ActiveCard";
 import { EngagementDialog } from "../EngagementDialog/EngagementDialog";
-import type { OpenEngagementDialog } from "../EngagementActions/EngagementActions";
+import type { EngagementActionHandlers } from "../EngagementActions/EngagementActions";
 import { PastTable, matchesSearch } from "../PastTable/PastTable";
 import { useEngagements } from "../queries";
 import { Resume, resumeEngagement } from "../Resume/Resume";
+import { useArchive } from "../useArchive";
 import "./Dashboard.scss";
 
 export function Dashboard() {
@@ -19,8 +20,14 @@ export function Dashboard() {
   // The dialog an actions menu's Edit… or Duplicate as new… opened (design §4.6), and the menu's button, which gets
   // focus back when it closes.
   const [acting, setActing] = useState<{ mode: "edit" | "duplicate"; engagement: Engagement; trigger: HTMLElement | null } | null>(null);
-  const onEdit: OpenEngagementDialog = (engagement, trigger) => setActing({ mode: "edit", engagement, trigger });
-  const onDuplicate: OpenEngagementDialog = (engagement, trigger) => setActing({ mode: "duplicate", engagement, trigger });
+  // Archive and Unarchive live here and nowhere inside an engagement (design §4.9).
+  const archiving = useArchive();
+  const actions: EngagementActionHandlers = {
+    onEdit: (engagement, trigger) => setActing({ mode: "edit", engagement, trigger }),
+    onDuplicate: (engagement, trigger) => setActing({ mode: "duplicate", engagement, trigger }),
+    onArchive: archiving.archive,
+    onUnarchive: archiving.unarchive,
+  };
   const [q, setQ] = useState("");
   const now = useNow();
   const activeId = useId();
@@ -67,6 +74,7 @@ export function Dashboard() {
           }}
         />
       )}
+      {archiving.dialog}
     </>
   );
 
@@ -106,6 +114,12 @@ export function Dashboard() {
         </Button>
       </header>
 
+      {archiving.message && (
+        <p role="alert" className="dashboard__error">
+          {archiving.message}
+        </p>
+      )}
+
       {queryState([list], "engagements")}
 
       {list.isSuccess && (
@@ -115,7 +129,7 @@ export function Dashboard() {
               <h2 id={resumeId} className={labelClass}>
                 Resume
               </h2>
-              <Resume engagement={resume} now={now} onEdit={onEdit} onDuplicate={onDuplicate} />
+              <Resume engagement={resume} now={now} actions={actions} />
             </section>
           )}
 
@@ -130,7 +144,7 @@ export function Dashboard() {
             ) : (
               <div className="dashboard__cards">
                 {active.map((e) => (
-                  <ActiveCard key={e.id} engagement={e} now={now} onEdit={onEdit} onDuplicate={onDuplicate} />
+                  <ActiveCard key={e.id} engagement={e} now={now} actions={actions} />
                 ))}
               </div>
             )}
@@ -155,7 +169,7 @@ export function Dashboard() {
               <p className="dashboard__note">Archived engagements show here.</p>
             ) : (
               <>
-                <PastTable engagements={shown} now={now} onEdit={onEdit} onDuplicate={onDuplicate} />
+                <PastTable engagements={shown} now={now} actions={actions} />
                 {shown.length === 0 && (
                   <p className="dashboard__note dashboard__note--inset">No matches for “{q.trim()}”.</p>
                 )}

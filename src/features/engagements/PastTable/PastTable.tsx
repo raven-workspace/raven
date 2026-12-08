@@ -4,7 +4,7 @@ import type { Engagement } from "../../../types/engagement";
 import { labelClass } from "../../../ui/index";
 import { useProgress } from "../../hosts/queries";
 import { EMPTY_PROGRESS, KIND_LABEL, dateRange, hasFlags } from "../format";
-import { EngagementActions, type OpenEngagementDialog } from "../EngagementActions/EngagementActions";
+import { EngagementActions, type EngagementActionHandlers } from "../EngagementActions/EngagementActions";
 import "./PastTable.scss";
 
 /** Case-insensitive match on name and client. */
@@ -49,13 +49,11 @@ function Result({ engagement: e }: { engagement: Engagement }) {
 export function PastTable({
   engagements,
   now,
-  onEdit,
-  onDuplicate,
+  actions,
 }: {
   engagements: Engagement[];
   now: number;
-  onEdit: OpenEngagementDialog;
-  onDuplicate: OpenEngagementDialog;
+  actions: EngagementActionHandlers;
 }) {
   const navigate = useNavigate();
   return (
@@ -106,7 +104,7 @@ export function PastTable({
             </td>
             <td className="past-table__cell past-table__cell--none">—</td>
             <td className="past-table__cell past-table__cell--actions">
-              <EngagementActions engagement={e} onEdit={onEdit} onDuplicate={onDuplicate} className="past-table__actions" />
+              <EngagementActions engagement={e} actions={actions} className="past-table__actions" />
             </td>
           </tr>
         ))}

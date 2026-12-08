@@ -486,7 +486,7 @@ describe("engagement shell", () => {
     expect(await screen.findByTestId("app-root")).toBeInTheDocument();
   });
 
-  it("archive and unarchive use engagementSetStatus when there is nothing to close out", async () => {
+  it("archive and unarchive, from the Engagements view's actions menus, use engagementSetStatus when there is nothing to close out", async () => {
     const user = userEvent.setup();
     m.engagementSetStatus.mockImplementation(async (id, status) => {
       list = list.map((e) => (e.id === id ? { ...e, status } : e));
@@ -494,12 +494,27 @@ describe("engagement shell", () => {
     });
     // No engagement folder with files in it: Archive asks nothing (RAV-119).
     m.engagementCloseOutPlan.mockResolvedValue({ folder: null, openSessions: [] });
-    mount("/e/e1");
-    await user.click(await screen.findByRole("button", { name: "Archive" }));
+    mount();
+    // Lab A is the Resume box's engagement.
+    const resume = await screen.findByRole("region", { name: "Resume" });
+    await user.click(within(resume).getByRole("button", { name: "Actions for Lab A" }));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Archive" }));
     await waitFor(() => expect(m.engagementSetStatus).toHaveBeenCalledWith("e1", "archived"));
     expect(m.engagementCloseOutPlan).toHaveBeenCalledWith("e1");
-    await user.click(await screen.findByRole("button", { name: "Unarchive" }));
-    expect(m.engagementSetStatus).toHaveBeenLastCalledWith("e1", "active");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    const row = await screen.findByRole("row", { name: /Lab A/ });
+    await user.click(within(row).getByRole("button", { name: "Actions for Lab A" }));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Unarchive" }));
+    await waitFor(() => expect(m.engagementSetStatus).toHaveBeenLastCalledWith("e1", "active"));
+    expect(m.engagementCloseOutPlan).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("app-root")).toBeInTheDocument();
+  });
+
+  it("nothing inside an engagement archives it (design §4.9)", async () => {
+    mount("/e/e1");
+    await screen.findByRole("button", { name: "Edit engagement" });
+    expect(screen.queryByRole("button", { name: /archive/i })).not.toBeInTheDocument();
   });
 
   async function openDeleteConfirm(user: ReturnType<typeof userEvent.setup>) {
@@ -702,7 +717,7 @@ describe("Resume (design §4.3, §4.8)", () => {
     const resume = await screen.findByRole("region", { name: "Resume" });
     await user.click(within(resume).getByRole("button", { name: "Actions for Lab A" }));
     const menu = await screen.findByRole("menu", { name: "Actions for Lab A" });
-    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open↵", "Edit…", "Duplicate as new…"]);
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open↵", "Edit…", "Duplicate as new…", "Archive"]);
   });
 
   it("New engagement is ghost while Resume shows, primary without it", async () => {

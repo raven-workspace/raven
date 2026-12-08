@@ -25,6 +25,12 @@
     color: var(--fg);
   }
 
+  // What Archive or Unarchive from an actions menu has to say: why it failed, or that the folder is still there.
+  .dashboard__error {
+    @include type(meta);
+    color: var(--warn);
+  }
+
   .dashboard__section {
     display: grid;
     gap: var(--space-md);

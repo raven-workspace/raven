@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LARGE_NOTE, SESSION_POLL_MS, SESSIONS_NOTE } from "../features/engagements/CloseOutDialog/CloseOutDialog";
-import { EngagementHeader } from "../features/engagements/EngagementHeader/EngagementHeader";
+import { Dashboard } from "../features/engagements/Dashboard/Dashboard";
 import { StoredFiles } from "../features/engagements/StoredFiles/StoredFiles";
 import { formatSize, sessionState } from "../features/engagements/format";
 import { api } from "../lib/api";
@@ -29,16 +30,28 @@ const plan = (folder: Partial<CloseOutFolder> | null, openSessions: OpenSession[
   folder: folder && { ...FOLDER, ...folder }, openSessions,
 });
 
+/** The Engagements view, the only place Archive lives (design §4.9), listing `e`. */
 function mount(e: Engagement = ENGAGEMENT) {
+  m.engagementsList.mockResolvedValue([e]);
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <EngagementHeader engagement={e} />
+      <MemoryRouter initialEntries={["/"]}>
+        <Dashboard />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
+/** Picks `item` (Archive or Unarchive) from the engagement's actions menu, and gives back the menu's button. */
+async function pick(user: ReturnType<typeof userEvent.setup>, item: "Archive" | "Unarchive" = "Archive") {
+  const button = await screen.findByRole("button", { name: "Actions for Forge" });
+  await user.click(button);
+  await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: item }));
+  return button;
+}
+
 async function archive(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "Archive" }));
+  return pick(user, "Archive");
 }
 
 afterEach(() => {
@@ -49,6 +62,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   m.engagementSetStatus.mockResolvedValue(ARCHIVED);
   m.engagementFilesList.mockResolvedValue([]);
+  m.engagementsProgress.mockResolvedValue({});
 });
 
 describe("engagement close-out (RAV-119)", () => {
@@ -83,11 +97,13 @@ describe("engagement close-out (RAV-119)", () => {
     const user = userEvent.setup();
     m.engagementCloseOutPlan.mockResolvedValue(plan({}));
     mount();
-    await archive(user);
+    const button = await archive(user);
     let dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(m.engagementSetStatus).not.toHaveBeenCalled();
+    // Cancel left the engagement where it was: focus is back on its actions button.
+    await waitFor(() => expect(button).toHaveFocus());
 
     await archive(user);
     dialog = await screen.findByRole("dialog");
@@ -181,14 +197,25 @@ describe("engagement close-out (RAV-119)", () => {
     mount();
     await archive(user);
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Move and delete" }));
-    expect(await screen.findByText(folderError)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(folderError);
+  });
+
+  it("says why when the close-out plan can't be read, and archives nothing", async () => {
+    const user = userEvent.setup();
+    m.engagementCloseOutPlan.mockRejectedValue(new RavenError("io", "Raven couldn't read the engagement folder."));
+    mount();
+    const button = await archive(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Raven couldn't read the engagement folder.");
+    expect(m.engagementSetStatus).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
   });
 
   it("unarchiving never asks", async () => {
     const user = userEvent.setup();
     m.engagementSetStatus.mockResolvedValue(ENGAGEMENT);
     mount(ARCHIVED);
-    await user.click(screen.getByRole("button", { name: "Unarchive" }));
+    await pick(user, "Unarchive");
     await waitFor(() => expect(m.engagementSetStatus).toHaveBeenCalledWith("e1", "active"));
     expect(m.engagementCloseOutPlan).not.toHaveBeenCalled();
   });
