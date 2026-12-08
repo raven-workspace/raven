@@ -25,6 +25,20 @@ export interface ArsenalSuggestionProps {
   onDismiss: () => void;
 }
 
+/**
+ * Where the chip's box (its 4px margin included) starts, in CSS pixels from the screen's top: under the prompt's row
+ * when it fits there, else over the rows above it when those fit it, else on whichever side has more room. Always
+ * inside the pane, so Insert and Dismiss never leave it; a pane shorter than the chip shows it from its top.
+ */
+export function chipPlace(row: number, cells: CellBox): number {
+  const pane = cells.rows * cells.height;
+  const below = (row + 1) * cells.height;
+  const above = row * cells.height;
+  const roomBelow = pane - below;
+  const top = roomBelow >= CHIP_ROOM_PX || roomBelow >= above ? below : above - CHIP_ROOM_PX;
+  return Math.max(0, Math.min(top, pane - CHIP_ROOM_PX));
+}
+
 /** A press on the chip leaves focus in the terminal, so the next key still goes to the shell. */
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
@@ -37,11 +51,10 @@ const keepFocus = (e: MouseEvent) => e.preventDefault();
  * The preview starts at the cursor, as fish's and zsh-autosuggestions' grey preview does, and is clipped at the pane's
  * right edge. The chip sits at the rows' left edge, under the prompt; when the prompt is on the pane's last rows, with
  * no room under it, it sits over the row above instead, as VS Code's terminal suggest widget flips above the cursor.
+ * It never leaves the pane (`chipPlace`).
  */
 export function ArsenalSuggestion({ path, col, row, cells, onInsert, onDismiss }: ArsenalSuggestionProps) {
-  const below = (row + 1) * cells.height;
-  const roomBelow = cells.rows * cells.height - below;
-  const chipTop = roomBelow >= CHIP_ROOM_PX ? below : row * cells.height - CHIP_ROOM_PX;
+  const chipTop = chipPlace(row, cells);
   return (
     <div className="arsenal-suggestion">
       <span
