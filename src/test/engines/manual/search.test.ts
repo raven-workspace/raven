@@ -287,6 +287,21 @@ describe("manualLine (design §6.3, Manual line)", () => {
   });
 
   it("a match inside a word starts at that word", () => {
-    expect(line("alpha beta gamma pseudozz end", "zz", 8)).toBe("…pseudozz…");
+    expect(line("alpha beta gamma pseudozz end", "zz", 10)).toBe("…pseudozz…");
+  });
+
+  it("a match that opens a later sentence starts the line there", () => {
+    expect(line("First sentence is long enough. Zzmatch starts the second sentence and runs on long.", "Zzmatch", 40))
+      .toBe("Zzmatch starts the second sentence and…");
+  });
+
+  it("never runs past max, ellipses included", () => {
+    expect(line("abcde zzmatchX more words", "zzmatchX", 14)).toBe("…zzmatchX…");
+    const text = "Start. alpha beta gamma delta epsilon zeta zzmatchy eta theta iota kappa";
+    for (let max = 10; max <= text.length; max++) {
+      const shown = line(text, "zzmatchy", max);
+      expect(shown.length).toBeLessThanOrEqual(max);
+      expect(shown).toContain("zzmatchy");
+    }
   });
 });

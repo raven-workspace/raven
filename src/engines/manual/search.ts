@@ -77,24 +77,29 @@ function wordStarts(line: string): number[] {
 
 /**
  * A Manual row's line (design §6.3, Manual line): `line` from the start of the sentence that holds the match at
- * `[at, end)`, so it never opens mid-word. When the match would fall past `max` characters from there, it starts at
- * the earliest word that still shows the match, after "…". Past `max` it stops at a word and ends in "…".
+ * `[at, end)`, so it never opens mid-word. When the match would fall past the row from there, it starts at the
+ * earliest word that still shows the match, after "…". A line longer than the row stops at a word and ends in "…".
+ * Never longer than `max`, ellipses included.
  */
 export function manualLine(line: string, at: number, end: number, max = MAX_LINE): string {
   let start = 0;
-  for (const m of line.slice(0, at).matchAll(SENTENCE_END)) start = m.index + m[0].length;
+  // Up to the match's first character: the break before a match that opens its sentence needs it to look ahead at.
+  for (const m of line.slice(0, at + 1).matchAll(SENTENCE_END)) if (m.index + m[0].length <= at) start = m.index + m[0].length;
+  if (line.length - start <= max) return line.slice(start);
+  // Cut, so the trailing "…" takes one character of the row.
   let lead = "";
-  if (end - start > max) {
+  if (end - start > max - 1) {
     lead = "…";
     const words = wordStarts(line).filter((w) => w <= at);
-    // The earliest word that keeps the match inside the row, or the match's own word when even that is too long.
-    start = words.find((w) => end - w <= max - lead.length) ?? words[words.length - 1] ?? at;
+    // The earliest word that keeps the match inside the row between the two ellipses, or the match's own word.
+    start = words.find((w) => end - w <= max - 2) ?? words[words.length - 1] ?? at;
   }
-  const room = max - lead.length;
+  let room = max - lead.length;
   if (line.length - start <= room) return lead + line.slice(start);
-  // Stop at the last space that keeps the whole match; a match running past the row ends where the row does.
-  const space = line.lastIndexOf(" ", start + room - 1);
-  const stop = space >= end ? space : Math.max(end, start + room - 1);
+  room -= 1;
+  // Stop at the last space that keeps the whole match; a match longer than the row is cut where the row ends.
+  const space = line.lastIndexOf(" ", start + room);
+  const stop = space >= end ? space : start + room;
   return `${lead}${line.slice(start, stop).trimEnd()}…`;
 }
 
