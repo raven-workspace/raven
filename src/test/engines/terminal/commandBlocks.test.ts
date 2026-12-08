@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { blockRows, isSignedMark, Osc133Scanner, PLACES_KEPT, ShownBlocks, type Block, type Place } from "../../../engines/terminal/commandBlocks";
+import { blockRows, isSignedMark, Osc133Scanner, signedStep, PLACES_KEPT, ShownBlocks, type Block, type Place } from "../../../engines/terminal/commandBlocks";
 
 const bytes = (s: string) => new TextEncoder().encode(s);
 
@@ -29,6 +29,23 @@ describe("Osc133Scanner (as Rust's SignedMarks reads OSCs)", () => {
   it("drops an OSC that CAN or SUB cancels, and other OSCs", () => {
     const scan = new Osc133Scanner();
     expect(scan.feed(bytes("\x1b]133;D;0\x18\x07\x1b]0;title\x07\x1b]1337;x\x07"), 0)).toEqual([]);
+  });
+});
+
+describe("signedStep (the Arsenal suggestion reads the prompt's 133;B, RAV-220)", () => {
+  it("names each of Raven's own steps, signed with the session's secret", () => {
+    expect(signedStep("A;raven_secret=ab", "ab")).toBe("A");
+    expect(signedStep("B;raven_secret=ab", "ab")).toBe("B");
+    expect(signedStep("C;cmdline_url=id;raven_secret=ab", "ab")).toBe("C");
+    expect(signedStep("D;0;raven_secret=ab", "ab")).toBe("D");
+  });
+
+  it("names nothing unsigned, signed with another secret or twice, or before the secret is known", () => {
+    expect(signedStep("B", "ab")).toBeNull();
+    expect(signedStep("B;raven_secret=cd", "ab")).toBeNull();
+    expect(signedStep("B;raven_secret=ab;raven_secret=ab", "ab")).toBeNull();
+    expect(signedStep("B;raven_secret=", "")).toBeNull();
+    expect(signedStep("E;raven_secret=ab", "ab")).toBeNull();
   });
 });
 

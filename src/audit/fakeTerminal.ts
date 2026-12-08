@@ -4,7 +4,7 @@
 // entered finishes as a command, queued for Capture as Rust's `CaptureQueue` queues a real one. It prints nothing,
 // except `nmap`, which prints a canned scan of the web host, so Capture's marks and notice can be seen (RAV-130), and
 // `cat proof.txt` / `cat local.txt` and `ip a`, which print a synthetic flag and the web host's address, so a proof's
-// screenshot, its IP check and Retake can be seen (RAV-222).
+// screenshot, its IP check and Retake can be seen (RAV-222). `clear` clears the screen, so a screen can start at its top.
 // Prompts and commands carry OSC 133 marks signed with a stand-in secret, as Raven's shell integration prints them;
 // a redraw leaves them out, as Rust's does.
 import type { AttachedSession, CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
@@ -153,7 +153,8 @@ function echo(session: FakeSession, bytes: Uint8Array) {
       const command = session.line;
       session.line = "";
       const output = cannedOutput(command);
-      const printed = output.map((l) => `${l}\r\n`).join("");
+      // `clear` clears the screen and puts the next prompt at its top, as a shell's does.
+      const printed = command.trim() === "clear" ? `${ESC}H${ESC}2J` : output.map((l) => `${l}\r\n`).join("");
       const upToStart = `\r\n${mark(`C;cmdline_url=${encodeURIComponent(command)}`)}`;
       const upToEnd = `${upToStart}${printed}${mark("D;0")}`;
       const stream = session.stream;

@@ -24,6 +24,11 @@ import { trackCaptureMarks } from "./captureMarks";
 import { trackBracketedPaste } from "../bracketedPaste";
 import { compareEmulatorsOn, watchEmulators } from "../../../engines/terminal/emulatorCompare";
 import { activeRows, viewportRows } from "../../../engines/terminal/screenRows";
+import { suggestWordlist, wordlistsFrom } from "../../../engines/terminal/wordlistSuggestion";
+import { isTerminalReply } from "../../../engines/terminal/terminalReplies";
+import { currentLibrary } from "../../../engines/library/store";
+import { ArsenalSuggestion, type CellBox } from "../ArsenalSuggestion/ArsenalSuggestion";
+import { trackPromptInput } from "./promptInput";
 import "./TerminalView.scss";
 
 /** Search options without match decorations: how matches are highlighted is find's own issue. */
@@ -69,6 +74,21 @@ export interface TerminalViewProps {
 export type SessionCall = "attach" | "write" | "resize";
 
 type Size = { cols: number; rows: number };
+
+/** The Arsenal suggestion on show: the wordlist, where the typed line ends, and where the pane's cells are. */
+type Suggestion = { path: string; col: number; row: number; cells: CellBox };
+
+const sameSuggestion = (a: Suggestion | null, b: Suggestion | null) =>
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.path === b.path &&
+    a.col === b.col &&
+    a.row === b.row &&
+    a.cells.width === b.cells.width &&
+    a.cells.height === b.cells.height &&
+    a.cells.cols === b.cells.cols &&
+    a.cells.rows === b.cells.rows);
 
 /**
  * Whether the window's last input was a pointer press rather than a key. Kept for the whole window, not per view, so a
@@ -120,6 +140,12 @@ function shellPrompt(term: Terminal, ms: number): Promise<void> {
  * with Capture off, or one that filed nothing has none. Its notice is a
  * toast above the status bar's Bell (§1.5, cell 10), so nothing floats over the output.
  *
+ * The Arsenal suggestion floats here too (design spec §2.3, RAV-220): when the line typed at the prompt ends with a
+ * tool's wordlist flag the Arsenal passes a wordlist after, its path shows after the cursor as a preview, with a chip
+ * under the prompt. Insert types the path at the cursor; Dismiss takes both away for that line, typing nothing; any key
+ * typed takes them away until the shell has echoed it and the line is read again. Nothing reaches the shell without
+ * Insert, and no key takes the suggestion, so Tab stays the shell's completion.
+ *
  * Keys are routed by `paneKeyRoute` (FR-18, design spec §3.2): Raven's chords pass to the window, ⌘C/⌘V (Ctrl+Shift+C/V
  * on Linux) copy the selection and paste as bracketed paste, and every other key is the shell's alone. The root
  * carries `data-terminal` (Esc and the letter keys leave it alone, and `matches` reads a key from inside it in the
@@ -147,6 +173,9 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   const blank = blankSession === sessionId && !ended;
   // Whether the pane's focus arrived by keyboard (Tab, ^`): only then is its focus ring drawn (design spec §3.2).
   const [keyboardFocus, setKeyboardFocus] = useState(false);
+  const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
+  // Insert and Dismiss, as the attached terminal does them.
+  const suggestionActions = useRef({ insert: () => {}, dismiss: () => {} });
   const onLinkCopiedRef = useRef((url: string) => {
     setCopiedUrl(url);
     flashCopied();
@@ -314,7 +343,61 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       await api.terminalResize(sessionId, size.cols, size.rows);
       sentSize = size;
     }, (_, next) => next, report("resize"));
-    term.onData((data) => writes.push(textBytes(data)));
+    // The Arsenal suggestion (design spec §2.3): read from the line typed at the prompt once the shell has echoed it,
+    // at most once a frame. Lines dismissed at a prompt stay dismissed until the shell shows its next one.
+    let shown: { path: string; text: string } | null = null;
+    const dismissed = { prompt: -1, lines: new Set<string>() };
+    const show = (next: Suggestion | null) => setSuggestion((was) => (sameSuggestion(was, next) ? was : next));
+    const cells = (): CellBox => {
+      const drawn = screen.querySelector<HTMLElement>(".xterm-screen");
+      const width = drawn && term.cols > 0 ? drawn.clientWidth / term.cols : 0;
+      const height = drawn && term.rows > 0 ? drawn.clientHeight / term.rows : 0;
+      return { width, height, cols: term.cols, rows: term.rows };
+    };
+    const suggest = () => {
+      const line = gone ? null : input.read();
+      if (dismissed.prompt !== input.prompt()) {
+        dismissed.prompt = input.prompt();
+        dismissed.lines.clear();
+      }
+      const path = line && !dismissed.lines.has(line.text) ? suggestWordlist(line.text, wordlistsFrom(currentLibrary().commands)) : null;
+      shown = line && path ? { path, text: line.text } : null;
+      show(line && path ? { path, col: line.col, row: line.row, cells: cells() } : null);
+    };
+    let suggestFrame = 0;
+    let suggestScheduled = false;
+    const scheduleSuggest = () => {
+      if (suggestScheduled || disposed) return;
+      suggestScheduled = true;
+      suggestFrame = requestAnimationFrame(() => {
+        suggestScheduled = false;
+        if (!disposed) suggest();
+      });
+    };
+    const input = trackPromptInput(term, scheduleSuggest);
+    const hideSuggestion = () => {
+      shown = null;
+      show(null);
+    };
+    suggestionActions.current = {
+      // Typed as keys are, in order with them; the shell echoes the path and the line no longer asks for one.
+      insert: () => {
+        if (shown && !gone) term.input(shown.path, true);
+        term.focus();
+      },
+      dismiss: () => {
+        if (shown) dismissed.lines.add(shown.text);
+        hideSuggestion();
+        term.focus();
+      },
+    };
+
+    term.onData((data) => {
+      // Anything typed or pasted takes the suggestion away; the line is read again once the shell echoes it. xterm.js's
+      // own replies (a focus report, a cursor-position reply, a mouse report) type nothing, so the chip stays.
+      if (!isTerminalReply(data)) hideSuggestion();
+      writes.push(textBytes(data));
+    });
     term.onBinary((data) => writes.push(binaryBytes(data)));
     term.onResize((size) => resizes.push(size));
 
@@ -362,6 +445,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
         });
         if (!disposed) {
           marks.attached(attached.attach, attached.markSecret);
+          input.attached(attached.markSecret);
           if (attached.blank && held.length === 0) setBlankSession(sessionId);
           for (const bytes of held) draw(bytes);
         }
@@ -402,6 +486,10 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       flushPaste.current = () => {};
       observer.disconnect();
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(suggestFrame);
+      suggestionActions.current = { insert: () => {}, dismiss: () => {} };
+      setSuggestion(null);
+      input.dispose();
       termRef.current = null;
       unregister();
       hadFocus.current = term.textarea !== undefined && term.textarea === document.activeElement;
@@ -421,6 +509,16 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       className={cx("terminal-view", className)}
     >
       <div ref={screenRef} className="terminal-view__screen" />
+      {suggestion && !ended && (
+        <ArsenalSuggestion
+          path={suggestion.path}
+          col={suggestion.col}
+          row={suggestion.row}
+          cells={suggestion.cells}
+          onInsert={() => suggestionActions.current.insert()}
+          onDismiss={() => suggestionActions.current.dismiss()}
+        />
+      )}
       {copied && (
         <div className="terminal-view__float">
           <p role="status" className="terminal-view__copied">

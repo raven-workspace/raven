@@ -69,11 +69,21 @@ export class Osc133Scanner {
  * is its exit code, never an option.
  */
 export function isSignedMark(data: string, secret: string): boolean {
+  const step = signedStep(data, secret);
+  return step === "C" || step === "D";
+}
+
+/**
+ * Which step of Raven's own integration an OSC 133's text (after `133;`) is, `A` to `D`, or null when it isn't one
+ * signed with `secret`: its `raven_secret` option given once and equal to the secret. A `133;D`'s first field is its
+ * exit code, never an option.
+ */
+export function signedStep(data: string, secret: string): "A" | "B" | "C" | "D" | null {
   const [step, ...fields] = data.split(";");
-  if (step !== "C" && step !== "D") return false;
+  if (step !== "A" && step !== "B" && step !== "C" && step !== "D") return null;
   const options = step === "D" ? fields.slice(1) : fields;
   const secrets = options.filter((o) => o.startsWith("raven_secret=")).map((o) => o.slice("raven_secret=".length));
-  return secrets.length === 1 && secrets[0] === secret && secret !== "";
+  return secrets.length === 1 && secrets[0] === secret && secret !== "" ? step : null;
 }
 
 /** A place in the pane's buffer, as its renderer keeps it: a row that moves as the buffer scrolls and reflows. */

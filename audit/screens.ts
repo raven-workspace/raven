@@ -673,6 +673,20 @@ async function captureNmap(page: Page) {
   await page.locator(".notice-toast").waitFor();
 }
 
+/** As `captureNmap`, from a cleared screen, so the prompt after it has empty rows under it as the First-version artboard. */
+async function clearThenCaptureNmap(page: Page) {
+  await chromeReady(page);
+  await focusBody(page);
+  await page.keyboard.press("Control+Backquote");
+  await page.locator(".terminal-view .xterm").waitFor();
+  await page.keyboard.type("clear");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("nmap -sC -sV -p- 10.10.20.15");
+  await page.keyboard.press("Enter");
+  await page.locator(".terminal-view__mark").first().waitFor();
+  await page.locator(".notice-toast").waitFor();
+}
+
 /**
  * Opens the terminal panel and runs `lines` in the audit session, the last `cat proof.txt`, which Capture files as a
  * flag with its pane's screenshot (design §2.3, Proof); its toast shows above the Bell.
@@ -1151,6 +1165,18 @@ export const WORKSPACE_SCREENS: Screen[] = [
     id: "workspace-terminal-captured", path: workspace(H), ready: ".notice-toast", widths: [1100, 1440],
     setup: async (page) => {
       await captureNmap(page);
+      await page.locator(".notice-toast").hover();
+    },
+  },
+  // The Arsenal suggestion (design §2.3, RAV-220): after `nmap`, `ffuf … -w ` at the prompt shows the wordlist the
+  // Arsenal passes ffuf as a preview after the cursor, and the compact chip under the prompt with Insert and Dismiss.
+  // The screen is cleared first, so the chip has room under the prompt; the capture toast stays up under the pointer, as
+  // the artboard draws it. Artboard: First-version.
+  {
+    id: "workspace-terminal-suggestion", path: workspace(H), ready: "role=group[name='Arsenal suggestion']", widths: [1100, 1440],
+    setup: async (page) => {
+      await clearThenCaptureNmap(page);
+      await page.keyboard.type("ffuf -u http://10.10.20.15/FUZZ -w ");
       await page.locator(".notice-toast").hover();
     },
   },

@@ -84,7 +84,16 @@ const h = vi.hoisted(() => {
     }
     onData() {}
     onBinary() {}
-    onResize() {}
+    onResize() {
+      return { dispose() {} };
+    }
+    // What the Arsenal suggestion listens to; no prompt is drawn here, so it shows nothing.
+    onCursorMove() {
+      return { dispose() {} };
+    }
+    onScroll() {
+      return { dispose() {} };
+    }
   }
   return { FakeTerminal, terms: [] as FakeTerminal[] };
 });
