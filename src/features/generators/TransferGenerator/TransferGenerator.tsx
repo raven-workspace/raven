@@ -190,7 +190,7 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
         <div className={`transfer-generator__fields transfer-generator__fields--${2 + Number(!contextOs) + Number(usesPort)}`}>
           <label className="transfer-generator__field">
             <span>File</span>
-            <FilePicker ref={fileRef} name="FILE" os={os} className="transfer-generator__file" value={file} onChange={setFile} />
+            <FilePicker ref={fileRef} name="FILE" os={os} caret className="transfer-generator__file" value={file} onChange={setFile} />
           </label>
           {!contextOs && (
             <div className="transfer-generator__field">
@@ -213,7 +213,7 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
       {fieldsIn && createPortal(
         <>
           <ReadItem field label="File">
-            <FilePicker ref={fileRef} name="FILE" os={os} className="transfer-generator__file" value={file} onChange={setFile} />
+            <FilePicker ref={fileRef} name="FILE" os={os} caret className="transfer-generator__file" value={file} onChange={setFile} />
           </ReadItem>
           {/* With no OS known, Transfer's own OS (Windows until picked) shows here, as it did beside the fields. */}
           {!contextOs && <ReadItem label="OS">{osSelect}</ReadItem>}

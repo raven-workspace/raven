@@ -7,6 +7,27 @@
     gap: var(--space-xs);
   }
 
+  .file-picker__field {
+    display: grid;
+  }
+
+  // The picker's caret (Transfer's File field): 16px, 10 in from the right, over the input; clicks fall through to it.
+  .file-picker__field--caret {
+    position: relative;
+
+    input {
+      padding-right: var(--space-2xl);
+    }
+  }
+
+  .file-picker__caret {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+
   .file-picker__note {
     max-width: 20rem;
     @include type(meta);
