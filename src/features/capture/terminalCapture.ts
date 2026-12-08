@@ -5,6 +5,7 @@ import {
   missingIp,
   printedLines,
   proofIp,
+  proofOnWindows,
   terminalBlock,
   terminalDraft,
   type CaptureSkip,
@@ -36,12 +37,14 @@ export const OUTPUT_CUT_SHORT =
 
 /**
  * A flag filed with a screenshot of its pane (Proof, design spec §2.3): which flag, the IP the shot must show (null:
- * no host IP to check), and that IP when the pane's text doesn't show it.
+ * no host IP to check), that IP when the pane's text doesn't show it, and whether the host is Windows (its warning
+ * then says `ipconfig`).
  */
 export interface FiledProof {
   flagKind: FlagKind;
   ip: string | null;
   missing: string | null;
+  windows: boolean;
 }
 
 /** What became of one finished command. */
@@ -132,7 +135,8 @@ export async function fileCaptured(
       if (!image || !proofShot || draft.content.kind !== "flag") return undefined;
       const target = useTargetStore.getState().byEngagement[engagement.id] ?? null;
       const ip = proofIp(hosts, target, hostIds);
-      return { flagKind: draft.content.flagKind, ip, missing: missingIp(proofShot.text, ip) };
+      const windows = proofOnWindows(hosts, target, hostIds);
+      return { flagKind: draft.content.flagKind, ip, missing: missingIp(proofShot.text, ip), windows };
     };
     const edits: CaptureEdits = {
       kind: draft.kind,

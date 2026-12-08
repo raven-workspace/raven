@@ -21,6 +21,8 @@ export interface ProofNotice {
   text: string;
   /** The IP the screenshot doesn't show, or null when it shows it. */
   missing: string | null;
+  /** Whether the flag's host is Windows: the warning then says `ipconfig`, not `ip a`. */
+  windows: boolean;
   /** Its Undo while the entry can still be undone, as a capture's. */
   canUndo: boolean;
   undoing: boolean;
@@ -42,6 +44,7 @@ export function useProofNotice(notice: ProofNoticeOf): ProofNotice {
   const canRetake = usePaneShots(isDrawn(event.sessionId));
   const [retaking, setRetaking] = useState(false);
   const flagKind = event.proof?.flagKind ?? "proof";
+  const windows = event.proof?.windows ?? false;
 
   const retake = async () => {
     setRetaking(true);
@@ -61,8 +64,9 @@ export function useProofNotice(notice: ProofNoticeOf): ProofNotice {
   };
 
   return {
-    text: missing ? proofWarningText(missing) : proofNoticeText(flagKind, whereText(event.hostIds, names)),
+    text: missing ? proofWarningText(missing, windows) : proofNoticeText(flagKind, whereText(event.hostIds, names)),
     missing,
+    windows,
     canUndo: capture.canUndo,
     undoing: capture.undoing,
     undo: capture.undo,

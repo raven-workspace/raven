@@ -91,7 +91,7 @@ describe("Proof", () => {
     expect(await attachmentText(content.kind === "flag" ? content.attachmentId! : "")).toBe("shot-1");
     expect(shoot).toHaveBeenCalledTimes(1);
 
-    expect(proofOf(event)).toEqual({ flagKind: "proof", ip: "192.0.2.20", missing: null });
+    expect(proofOf(event)).toEqual({ flagKind: "proof", ip: "192.0.2.20", missing: null, windows: false });
     expect(useNotificationStore.getState().notices.map((n) => n.kind)).toEqual(["proof"]);
     expect(useNotificationStore.getState().notices[0]).toMatchObject({ kind: "proof", missing: null });
   });
@@ -104,8 +104,17 @@ describe("Proof", () => {
 
     const log = await fake.logList(eng.id);
     expect(log.map((e) => e.content.kind === "flag" && e.content.flagKind)).toEqual(["local"]);
-    expect(proofOf(event)).toEqual({ flagKind: "local", ip: "192.0.2.20", missing: "192.0.2.20" });
+    expect(proofOf(event)).toEqual({ flagKind: "local", ip: "192.0.2.20", missing: "192.0.2.20", windows: false });
     expect(useNotificationStore.getState().notices[0]).toMatchObject({ kind: "proof", missing: "192.0.2.20" });
+  });
+
+  it("says whether the host is Windows, by its OS, so the warning can name ipconfig (RAV-311)", async () => {
+    const { forge, session } = await seed();
+    await fake.hostUpdate(forge.id, { name: "forge", ip: "192.0.2.20", os: "windows" });
+    drawPane(session.id, PROOF);
+    expect(proofOf(await run(session.id, CAT_PROOF))).toMatchObject({ missing: "192.0.2.20", windows: true });
+    await fake.hostUpdate(forge.id, { name: "forge", ip: "192.0.2.20", os: "linux" });
+    expect(proofOf(await run(session.id, CAT_PROOF))).toMatchObject({ windows: false });
   });
 
   it("checks the flag entry's host when there is no Target", async () => {

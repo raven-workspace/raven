@@ -10,7 +10,7 @@ import { byTime, keptFromReport } from "./prove";
 import { blockSource, copiedFrom } from "./page/block";
 import { entriesOnPage } from "./page";
 import { ILLUSTRATE_WINDOW_MS, proofCompanions } from "./placement";
-import { proofFacts } from "./proof";
+import { isWindowsHost, proofFacts } from "./proof";
 import { sourceOf } from "./stamp";
 import { msfHosts, msfModules } from "./tools";
 import type { CoverageOverride, ReportData, ReportMeta, ReportNode, ReportTarget } from "./types";
@@ -219,12 +219,12 @@ function proofChecks(host: Host, flags: ("local" | "proof")[], data: ReportData,
     // One check per flag: with local.txt and proof.txt both expected, the text says which proof falls short.
     const key = `${host.name}:${flag}`;
     const which = `The ${flag}.txt proof for ${host.name}`;
-    const fix = host.os === "windows" ? WIN_FIX : LINUX_FIX;
+    const fix = isWindowsHost(host) ? WIN_FIX : LINUX_FIX;
     const soft = (id: string, text: string) => out.push({ id: `${id}:${key}`, level: "soft", text, fix, anchor });
     if (facts.hasScreenshot) {
       // Raven can't read a screenshot: when it may show what the text doesn't, one soft line for the proof, not one per gap.
       if (!facts.showsIp) {
-        const ipCommand = host.os === "windows" ? "ipconfig" : "ip a or ifconfig";
+        const ipCommand = isWindowsHost(host) ? "ipconfig" : "ip a or ifconfig";
         soft("proof-shot", `Raven can't read screenshots; make sure the ${flag}.txt screenshot for ${host.name} shows ${ipCommand} with ${host.ip || "its IP"}.`);
       }
     } else {
