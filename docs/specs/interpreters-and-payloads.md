@@ -150,10 +150,10 @@ The layout mirrors the Arsenal: a drawer for quick use and a full-screen view.
   - Context chips: host, "where you paste it", port. Each says where it came from ("From nmap (IIS 10) and your 14:02 log entry").
   - Then: best fit, listener, payload, "what each part does", and "also fits / N don't fit here: show".
   - Hint line: ↵ copy payload · `⌥L` copy listener · ⇥ next fit · generator switch · Esc.
-- **Workbench (full screen; the Payloads tab in the workspace shell).** Three columns (`PayloadsWorkbench.tsx`):
+- **Workbench (full screen; the Payloads tab in the workspace shell).** Three columns in the workspace shell, two in the old engagement shell's full-screen workbench (`partsColumn` in `PayloadsWorkbench.tsx`):
   - **Left, "Raven's read":** the target, then only what the open generator reads (OS, where you paste it, LHOST/LPORT, exam rules), then that generator's own settings.
   - **Middle:** the generator tabs (Shell · Transfer · SQL injection · msfvenom · Encode · Upgrade) over the best fit as numbered steps (1 listener on Kali, 2 the payload with its context named) and the folded "doesn't fit" line.
-  - **Right, "What each part does":** the parts of the payload in focus. Transfer has none, so it shows two columns.
+  - **Right, "What each part does":** the parts of the payload in focus. Transfer has none, so it shows two columns. In the old engagement shell this block sits under the steps in the middle column instead.
 - **Reference sketches:** [drawer.html](https://github.com/raven-workspace/raven/blob/b78787e7b42921c700972ef82817a3474aab4a9f/docs/specs/mocks/drawer.html) and [workbench.html](https://github.com/raven-workspace/raven/blob/b78787e7b42921c700972ef82817a3474aab4a9f/docs/specs/mocks/workbench.html) (1440×900). They fix structure and hierarchy, not exact values.
 - **Visual system:** the Ink theme as it stands, with grid layouts.
 

@@ -61,7 +61,7 @@ It lives at the engagement's **Report** section (sidebar, its existing number ke
 
 **Tab row (top of the page pane).** The left outline of the first build is gone; §10.1 describes the row as built.
 - One tab each for *Front matter*, every target in grading order (each standalone host, then the AD set as one tab), *Closing*, free pages and appendix pages. Each tab shows its state in small text (`ready`, `N to do` in amber, `not started`).
-- *The open tab's checks* (6.5) are its **To do** list, in plain words, at the top of the evidence column. Clicking a check scrolls the page to the place it concerns and focuses it.
+- *The open tab's checks* (6.5) are its report checklist, labelled **To do**, in plain words, at the top of the evidence column. Clicking a check scrolls the page to the place it concerns and focuses it.
 - *Appendices:* only pages the owner adds with **+ Page** (5.6), lettered A, B… in tab order. Nothing is moved into an appendix automatically.
 - Targets and pages are reordered with ⌥←/⌥→ on the focused tab. The order of the targets is the grading order.
 
@@ -231,7 +231,7 @@ No slash-menu AI, autocomplete or "improve writing" of any kind.
 ### 6.5 Checks
 
 Per target, computed live, each a plain sentence that names what's wrong and how to fix it. "Ready" means no failing check. At least:
-- **Proof present:** every flag the target is expected to have exists as a flag entry and is on the page. **Expected flags** are a per-machine setting, shown and edited in the open tab's To do list: standalone machines default to `local.txt` and `proof.txt`; each machine in the AD set defaults to `proof.txt` only. The owner adjusts it when a machine differs (OffSec doesn't publish a fixed rule per AD machine). There is no proof table.
+- **Proof present:** every flag the target is expected to have exists as a flag entry and is on the page. **Expected flags** are a per-machine setting, shown and edited in the open tab's report checklist: standalone machines default to `local.txt` and `proof.txt`; each machine in the AD set defaults to `proof.txt` only. The owner adjusts it when a machine differs (OffSec doesn't publish a fixed rule per AD machine). There is no proof table.
 - **Proof shows the IP:** the flag's proof text includes `ipconfig`/`ifconfig`/`ip a(ddr)` output containing the host's IP, **and** the flag has a screenshot. (Raven can't read the image; the text check plus "has a screenshot" is the proxy, and the check's wording says so.)
 - **Proof from an interactive shell:** warn if the flag entry looks like it came from a web request (an HTTP entry) rather than a shell.
 - **Every command has its output:** each command block on the page has output, or the entry is marked "returned nothing".
@@ -247,7 +247,7 @@ Per target, computed live, each a plain sentence that names what's wrong and how
 
 Report-level: details complete; OSID matches the file name pattern; at least one target.
 
-Checks never block export. There is no confirm step: export runs, and its result says how many checks are still open in To do ("The report was exported anyway").
+Checks never block export. There is no confirm step: export runs, and its result says how many checks are still open in the report checklist ("The report was exported anyway").
 
 ### 6.6 Deadline
 

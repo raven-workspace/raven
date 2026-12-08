@@ -38,7 +38,7 @@ Project 1 must leave a usable app and must not depend on either.
 - **Lateral movement:** moves off the host and onto the Engagement checklist (vault 06). Hops and tunnels themselves live in the Network section, and the checklist links there.
 - **Engagement setup:** the setup goals mirror vault 00, Off-the-Bat.
 - **Existing data:** engagements, hosts and checklist progress carry over through a migration, with a backup first.
-- **Dependent features:** the domain admin cover, stuck view, the host page's Next tab (which replaced the "Now" panel), board movement, old-Raven import and capture use the new stages.
+- **Dependent features:** the domain admin cover, stuck view, the host page's Next tab (which replaced the "Now" panel), board movement and capture use the new stages.
 
 **Non-goals (this project)**
 - The live vault import: reading cards from the vault, the Arsenal view, the drift check and placeholder changes. These are project 2. This project copies the needed card commands into Raven by hand (§4) so nothing waits on the import.

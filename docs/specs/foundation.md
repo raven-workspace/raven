@@ -81,7 +81,7 @@ This design builds a **new app in a new repo**, not a rework of the old one. The
 
 - **Unlock.** A password is set on first launch, and every launch asks for it. The key is derived from the password (Argon2id) and opens the SQLCipher database. There is no recovery. A one-time warning at setup says so plainly.
 - **Auto-lock** after inactivity. Default 30 minutes, adjustable in settings. Locking clears the key from memory and returns to the unlock screen.
-- **Backups.** Automatic encrypted copies of the database file: daily (the first unlock of the day), before every schema migration, and before a restore. They're kept in a backups folder, with retention N (default 14). Manual "Back up now" and "Restore from backup" are also available. A backup is the same encrypted file.
+- **Backups.** Automatic encrypted copies of the database file: daily (at unlock, when the newest backup is more than 24 hours old), before every schema migration, and before a restore. They're kept in a backups folder, with retention N (default 14). Manual "Back up now" and "Restore from backup" are also available. A backup is the same encrypted file.
 - **Migrations.** Versioned schema migrations, with a backup taken first. This is real client data, so a migration that can't be applied safely fails loudly and doesn't run.
 - **Later, not in this design:** Touch ID unlock, a key per engagement (so destroying an engagement destroys its key), and retention or destruction schedules. The data model should keep the engagement as the ownership boundary for all data, so per-engagement keys stay possible.
 
