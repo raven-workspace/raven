@@ -254,9 +254,11 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], suggestions = []
     const into = tunnelsInto.get(s.cidr) ?? [];
     if (!into.includes(s.tunnel)) tunnelsInto.set(s.cidr, [...into, s.tunnel]);
   }
+  // A host a suggestion re-addresses (NAT) sits in the subnet of the address Accept gives it, so Accept moves nothing.
+  const movedTo = new Map(suggestions.flatMap((x) => x.readdress ?? []).map((r) => [r.hostId, r.ip]));
   const subnetOfHost = new Map<string, string>();
   for (const h of hosts) {
-    const z = zoneOf(h.ip, tsubs);
+    const z = zoneOf(movedTo.get(h.id) ?? h.ip, tsubs);
     subnetOfHost.set(h.id, z);
     if (!zoneHosts.has(z)) zoneHosts.set(z, []);
     zoneHosts.get(z)!.push(h.id);

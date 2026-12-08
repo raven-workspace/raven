@@ -1,19 +1,26 @@
 import type { Host } from "../../types/host";
-import type { Hop, Subnet, Tunnel, TunnelKind } from "../../types/network";
+import type { LogEntry } from "../../types/log";
+import type { Hop, NatReaddress, Subnet, Tunnel, TunnelKind } from "../../types/network";
 import { shortHostLabel } from "../../lib/hostName";
-import { NO_IP, byAddress, tunnelSubnets, zoneOf } from "./map";
+import { loggedInterfaces } from "../facts/interfaces";
+import { ipInScope, networkOf } from "../parse/scope";
+import { NO_IP, byAddress, tunnelSubnets, zoneOf, type TunnelSubnet } from "./map";
 import { isPublic, storedSegment } from "./segments";
 
 /*
  * Segment suggestions (design spec §5.2): DMZ and Internal are only ever suggested, never set without Accept, because
- * no address says which one a private subnet is. This engine reads the path, the second source: a subnet that answers
- * only through a pivot is suggested Internal, and the pivot that is its only way in, reachable from Kali and
- * dual-homed into it, is suggested DMZ on its own. Hosts that answer from Kali with nothing behind them get nothing.
- * The scope (the first source) sets segments up front and needs no Accept (`scopeSegments`).
+ * no address says which one a private subnet is. The scope (the first source) sets segments up front and needs no
+ * Accept (`scopeSegments`). This engine reads the next sources, strongest first:
+ * - the path: a subnet that answers only through a pivot is suggested Internal, and the pivot that is its only way in,
+ *   reachable from Kali and dual-homed into it, is suggested DMZ on its own. Hosts that answer from Kali with nothing
+ *   behind them get nothing.
+ * - NAT: a host reached on a public address whose logged interfaces show one private address puts that address's
+ *   subnet in the DMZ, and Accept moves the host there with the public address as its published one.
+ * A weaker source never suggests what a stronger one settles: its lines join the stronger suggestion's evidence.
  */
 
-/** Where a suggestion comes from. Only the path is read so far. */
-export type SuggestionSource = "path";
+/** Where a suggestion comes from. */
+export type SuggestionSource = "path" | "nat";
 
 export interface SegmentSuggestion {
   /** The subnet as the map draws it: the one suggested, or the one the suggested host sits in. */
@@ -26,6 +33,8 @@ export interface SegmentSuggestion {
   reason: string;
   /** Everything the suggestion rests on, for the reason's tooltip. */
   evidence: string[];
+  /** NAT: the hosts Accept also moves into the subnet, each to its private address. Absent for other sources. */
+  readdress?: NatReaddress[];
 }
 
 export interface SuggestInput {
@@ -34,6 +43,8 @@ export interface SuggestInput {
   tunnels: Tunnel[];
   /** What the user set on subnets: a subnet with a segment (`none` included, which is how a dismissal is kept) gets none suggested. */
   subnets: Subnet[];
+  /** The log, for the interfaces each host's logged output shows (NAT). */
+  entries?: LogEntry[];
 }
 
 const TUNNEL_KIND: Record<TunnelKind, string> = { ligolo: "Ligolo", chisel: "Chisel", ssh: "SSH", socks: "SOCKS", other: "A" };
@@ -43,8 +54,11 @@ function list(xs: string[]): string {
   return xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 }
 
-/** The suggestions the path makes: subnets first, in address order, then hosts. */
-export function suggestSegments({ hosts, hops, tunnels, subnets }: SuggestInput): SegmentSuggestion[] {
+/**
+ * The suggestions the sources make: the path's subnets first, in address order, then its hosts, then NAT's subnets in
+ * address order.
+ */
+export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [] }: SuggestInput): SegmentSuggestion[] {
   const byId = new Map(hosts.map((h) => [h.id, h]));
   const tsubs = tunnelSubnets(tunnels.filter((t) => byId.has(t.viaHostId)));
   const subnetOf = new Map(hosts.map((h) => [h.id, zoneOf(h.ip, tsubs)]));
@@ -96,5 +110,63 @@ export function suggestSegments({ hosts, hops, tunnels, subnets }: SuggestInput)
       evidence: ["answers from Kali", ...how, `the only way into ${list(into)}`],
     });
   }
-  return out;
+  const nat = natSuggestions({ hosts, valid, tsubs, entries, subnets, stronger: out });
+  // A host NAT moves needs no segment of its own from the path: both say DMZ, and NAT's carries its evidence.
+  const moved = new Set(nat.flatMap((s) => s.readdress ?? []).map((r) => r.hostId));
+  return [...out.filter((s) => !s.hostId || !moved.has(s.hostId)), ...nat];
+}
+
+/**
+ * NAT (design spec §5.2, source 3; owner, 2026-12-08): a host whose IP is public, with no segment of its own and no
+ * dismissed suggestion, and exactly one private interface in its logged output once the ones in subnets it is a pivot
+ * into (a tunnel through it, or a hop from it) are left out. That interface's subnet is suggested DMZ, and Accept
+ * moves the host to the private address with the public one as its published address. Virtual adapters never count.
+ * Nothing is suggested when the private address is another host's (Accept couldn't take it), when the subnet already
+ * has a segment (the scope's, or one set or dismissed by hand), or when the path suggests the subnet: there NAT's lines
+ * join the path's evidence instead. Where the path suggests the host DMZ on its own (a pivot), NAT's suggestion takes
+ * the path's lines and replaces it, so the host lands in its private subnet as the "Network by segment" artboard draws
+ * web-ext01. Hosts behind one subnet share one suggestion.
+ */
+function natSuggestions({ hosts, valid, tsubs, entries, subnets, stronger }: {
+  hosts: Host[];
+  valid: Hop[];
+  tsubs: TunnelSubnet[];
+  entries: LogEntry[];
+  subnets: Subnet[];
+  stronger: SegmentSuggestion[];
+}): SegmentSuggestion[] {
+  const byId = new Map(hosts.map((h) => [h.id, h]));
+  const bySubnet = new Map<string, { host: Host; ip: string; lines: string[] }[]>();
+  for (const h of hosts) {
+    if (!h.ip || !isPublic(h.ip) || h.segment || h.segmentDismissedAt) continue;
+    const pivotInto = (ip: string, prefix: number) => {
+      const own = networkOf(ip, prefix);
+      return tsubs.some((s) => s.tunnel.viaHostId === h.id && ipInScope(ip, [s.cidr])) ||
+        valid.some((x) => x.fromHostId === h.id && ipInScope(byId.get(x.toHostId)!.ip ?? "", [own]));
+    };
+    const left = loggedInterfaces(entries, h).filter((n) => !n.virtual && !isPublic(n.ip) && !pivotInto(n.ip, n.prefix));
+    if (left.length !== 1) continue;
+    const nic = left[0];
+    if (hosts.some((o) => o.id !== h.id && o.ip === nic.ip)) continue;
+    const cidr = zoneOf(nic.ip, tsubs);
+    if (subnets.some((s) => s.cidr === cidr && s.segment) || storedSegment(cidr, subnets) !== null) continue;
+    const name = shortHostLabel(h);
+    const lines = [`${name} reached on ${h.ip}`, `${name} logged ${nic.name} ${nic.ip}/${nic.prefix}`];
+    const path = stronger.find((s) => s.hostId === null && s.cidr === cidr);
+    if (path) {
+      path.evidence.push(...lines);
+      continue;
+    }
+    const pivot = stronger.find((s) => s.hostId === h.id)?.evidence ?? [];
+    bySubnet.set(cidr, [...(bySubnet.get(cidr) ?? []), { host: h, ip: nic.ip, lines: [...lines, ...pivot.map((l) => `${name}: ${l}`)] }]);
+  }
+  return [...bySubnet].sort(([a], [b]) => byAddress(a, b)).map(([cidr, moves]) => {
+    const published = moves.map((m) => m.host.ip!);
+    return {
+      cidr, hostId: null, segment: "dmz", source: "nat",
+      reason: published.length <= 2 ? `published as ${list(published)}` : `${published.length} hosts published`,
+      evidence: moves.flatMap((m) => m.lines),
+      readdress: moves.map((m) => ({ hostId: m.host.id, ip: m.ip, publishedIp: m.host.ip! })),
+    };
+  });
 }

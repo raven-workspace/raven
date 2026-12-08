@@ -1025,6 +1025,17 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.locator("aside.explorer").waitFor({ state: "detached" });
     },
   },
+  // NAT (RAV-316): the same Northwind before Accept, web-ext01 and owa01 on public addresses with their interfaces
+  // logged, so 172.20.10.0/24 is suggested DMZ ("published as …") with both drawn in it.
+  {
+    id: "workspace-network-segments-nat", path: workspace(`/e/${AUDIT_IDS.clientEngagement}/s/network?network=segments-nat`),
+    ready: "role=group[name='Network map'] >> role=button[name=/^Accept DMZ/]", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await page.keyboard.press(`${MOD}+b`);
+      await page.locator("aside.explorer").waitFor({ state: "detached" });
+    },
+  },
   { id: "workspace-network-empty", path: workspace(`${E}/s/network?audit=empty`), ready: "text=Your first foothold records your first hop.", widths: [1100, 1440], setup: chromeReady },
   { id: "workspace-notes-tab", path: workspace(`${E}/notes/${AUDIT_IDS.webHost}`), ready: "role=region[name=/^Notes: /]", widths: [1100, 1440], setup: chromeReady },
   {

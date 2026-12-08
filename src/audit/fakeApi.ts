@@ -23,7 +23,7 @@ import { SEGMENTS, type Segment, type SubnetSegment } from "../types/network";
 import type { Service } from "../types/service";
 import { AUDIT_NOTE_SOURCES, AUDIT_NOW, FIXTURES, type AuditFixtures } from "./fixtures";
 import { fakeTerminal } from "./fakeTerminal";
-import { withExamSimNetwork, withExamSimSuggestedNetwork, withSegmentsNetwork } from "./networkFixtures";
+import { withExamSimNetwork, withExamSimSuggestedNetwork, withSegmentsNatNetwork, withSegmentsNetwork } from "./networkFixtures";
 import { currentOs } from "../lib/shortcuts";
 
 export type { Api };
@@ -54,6 +54,8 @@ export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   // The same before anything is accepted (`?network=exam-sim-suggested`), its segments only suggested.
   if (network === "exam-sim-suggested") db = withExamSimSuggestedNetwork(db);
   if (network === "segments") db = withSegmentsNetwork(db);
+  // The same before its NAT suggestion is accepted (`?network=segments-nat`): web-ext01 and owa01 on public addresses.
+  if (network === "segments-nat") db = withSegmentsNatNetwork(db);
   // The first run (`?engagements=none`, artboard Engagements-empty): no engagement at all, active or past.
   if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("engagements") === "none") {
     db = { ...db, engagements: [] };
@@ -1404,6 +1406,29 @@ const base = {
     db.subnets = db.subnets.filter((s) => !(s.engagementId === engagementId && s.cidr === c));
     if (segment === null && name === null) return null;
     const row = { engagementId, cidr: c, segment, name, updatedAt: now() };
+    db.subnets.push(row);
+    return clone(row);
+  },
+  // network.rs `nat_accept`: every host moved and the subnet set, or nothing changed.
+  natAccept: async (engagementId: string, cidr: string, name, hosts) => {
+    engagementMustExist(engagementId);
+    const moves = hosts.map((r) => {
+      const h = find(db.hosts, r.hostId);
+      if (h.engagementId !== engagementId) throw notFound();
+      const ip = singleIp(r.ip.trim());
+      if (ip === null) throw invalid("ip", "must be a single IPv4 address");
+      const publishedIp = singleIp(r.publishedIp.trim());
+      if (publishedIp === null) throw invalid("publishedIp", "must be a single IPv4 address");
+      if (ipTaken(engagementId, ip, h.id)) throw invalid("ip", "A host with this IP already exists");
+      return { h, ip, publishedIp };
+    });
+    const c = cidr.trim();
+    if (!c.includes("/") || !validCidr(c)) throw invalid("cidr", `invalid IPv4 CIDR: ${c}`);
+    const named = blank(name);
+    if (named !== null && [...named].length > 40) throw invalid("name", "name must be at most 40 characters");
+    for (const m of moves) Object.assign(m.h, { ip: m.ip, publishedIp: m.publishedIp, updatedAt: now() });
+    db.subnets = db.subnets.filter((s) => !(s.engagementId === engagementId && s.cidr === c));
+    const row = { engagementId, cidr: c, segment: "dmz" as const, name: named, updatedAt: now() };
     db.subnets.push(row);
     return clone(row);
   },

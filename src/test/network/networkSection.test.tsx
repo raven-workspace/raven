@@ -447,6 +447,57 @@ describe("Network section: segment suggestions (design spec §5.2)", () => {
   });
 });
 
+describe("Network section: the DMZ from NAT (design spec §5.2, source 3)", () => {
+  // Synthetic: a documentation-range public address, and an `ip a` logged in a shell on the host.
+  const EDGE = host("h9", "web-ext01", "203.0.113.10");
+  const IP_A = "2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\n    inet 172.20.10.10/24 brd 172.20.10.255 scope global eth0";
+  const ENTRY = {
+    id: "l1", engagementId: "e1", kind: "command" as const, title: "ip a", titleEdited: false, ranOn: "web-ext01", hostIds: ["h9"],
+    observations: null, returnedNothing: false, private: false, content: { kind: "command" as const, blocks: [{ command: "ip a", output: IP_A }] },
+    at: 1, createdAt: 1, updatedAt: 1,
+  };
+
+  it("sits in its private subnet, suggested DMZ with its published address; Accept moves it there as one change", async () => {
+    const user = userEvent.setup();
+    m.logList.mockResolvedValue([ENTRY]);
+    m.natAccept.mockResolvedValue(null);
+    mount({ hosts: [EDGE], hops: [hop("p1", null, "h9", "creds", 1)], tunnels: [], subnets: [] });
+    const s = await section();
+    const dmz = await within(s).findByRole("region", { name: "DMZ" });
+    expect(dmz).toHaveTextContent("DMZ172.20.10.0/24");
+    expect(dmz).toHaveTextContent("Suggested: DMZ");
+    expect(dmz).toHaveTextContent("published as 203.0.113.10");
+    // Nodes are drawn over the boxes, not inside them; the layout's own tests place it in the subnet.
+    expect(within(s).getByRole("link", { name: "web-ext01" })).toBeInTheDocument();
+    expect(within(s).queryByRole("region", { name: "Public network" })).not.toBeInTheDocument();
+    await user.click(within(dmz).getByRole("button", { name: "Accept DMZ for 172.20.10.0/24" }));
+    expect(m.natAccept).toHaveBeenLastCalledWith("e1", "172.20.10.0/24", null, [{ hostId: "h9", ip: "172.20.10.10", publishedIp: "203.0.113.10" }]);
+    expect(m.subnetSet).not.toHaveBeenCalled();
+    expect(m.hostSetSegment).not.toHaveBeenCalled();
+  });
+
+  it("Dismiss keeps the private subnet out of every segment, and the host stays where it was", async () => {
+    const user = userEvent.setup();
+    m.logList.mockResolvedValue([ENTRY]);
+    m.subnetSet.mockResolvedValue(null);
+    mount({ hosts: [EDGE], hops: [hop("p1", null, "h9", "creds", 1)], tunnels: [], subnets: [] });
+    const s = await section();
+    const dmz = await within(s).findByRole("region", { name: "DMZ" });
+    await user.click(within(dmz).getByRole("button", { name: "Dismiss suggestion" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "172.20.10.0/24", { segment: "none", name: null });
+    expect(m.natAccept).not.toHaveBeenCalled();
+  });
+
+  it("once dismissed, nothing is suggested and the host is Public on its own address", async () => {
+    m.logList.mockResolvedValue([ENTRY]);
+    mount({ hosts: [EDGE], hops: [hop("p1", null, "h9", "creds", 1)], tunnels: [], subnets: [{ ...DISMISSED, cidr: "172.20.10.0/24" }] });
+    const s = await section();
+    expect(await within(s).findByRole("region", { name: "Public network" })).toHaveTextContent("203.0.113.0/24");
+    expect(within(s).queryByRole("region", { name: "DMZ" })).not.toBeInTheDocument();
+    expect(s.querySelector("[data-suggested]")).toBeNull();
+  });
+});
+
 /** A subnet with no segment and a name (the row a name alone keeps). */
 function DISMISSED_NONE(cidr: string, name: string): Subnet {
   return { engagementId: "e1", cidr, segment: null, name, updatedAt: 1 };

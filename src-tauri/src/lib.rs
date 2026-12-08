@@ -236,6 +236,7 @@ pub fn run() {
             commands::interface_dismiss,
             commands::subnets_list,
             commands::subnet_set,
+            commands::nat_accept,
             commands::cleanup_delete,
             commands::cleanup_counts,
             #[cfg(feature = "terminal")]

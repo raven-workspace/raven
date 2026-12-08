@@ -21,7 +21,7 @@ use crate::credentials::{
 use crate::checklist::{self, ChecklistItem, ChecklistItemInput, EntryTicks, GoalRef};
 use crate::engagement_files;
 use crate::engagements::{self, Engagement, EngagementInput, Progress};
-use crate::network::{self, Hop, HopInput, InterfaceDismissal, Subnet, SubnetInput, Tunnel, TunnelInput};
+use crate::network::{self, Hop, HopInput, InterfaceDismissal, NatReaddress, Subnet, SubnetInput, Tunnel, TunnelInput};
 use crate::notes::{self, Note, RuledOut, RuledOutInput};
 use crate::nvd::{self, NvdRecord};
 use crate::log::{self, Attachment, LogEntry, LogEntryInput, NewAttachment};
@@ -641,6 +641,17 @@ pub async fn subnets_list(app: AppHandle, engagement_id: String) -> AppResult<Ve
 #[tauri::command]
 pub async fn subnet_set(app: AppHandle, engagement_id: String, cidr: String, input: SubnetInput) -> AppResult<Option<Subnet>> {
     with_vault(app, move |v| network::subnet_set(v.conn()?, &engagement_id, &cidr, input)).await
+}
+
+#[tauri::command]
+pub async fn nat_accept(
+    app: AppHandle,
+    engagement_id: String,
+    cidr: String,
+    name: Option<String>,
+    hosts: Vec<NatReaddress>,
+) -> AppResult<Option<Subnet>> {
+    with_vault(app, move |v| network::nat_accept(v.conn()?, &engagement_id, &cidr, name.as_deref(), &hosts)).await
 }
 
 #[tauri::command]

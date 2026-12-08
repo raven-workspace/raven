@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api";
 import { registerReads, storeChanged } from "../../lib/storeChange";
-import type { Hop, HopInput, InterfaceDismissal, Segment, Subnet, SubnetInput, Tunnel, TunnelInput } from "../../types/network";
+import type { Hop, HopInput, InterfaceDismissal, NatReaddress, Segment, Subnet, SubnetInput, Tunnel, TunnelInput } from "../../types/network";
 
 const NO_TUNNELS: Tunnel[] = [];
 const NO_HOPS: Hop[] = [];
@@ -99,5 +99,23 @@ export function useSubnetSet(engagementId: string) {
     mutationFn: (v: { cidr: string; input: SubnetInput }) => api.subnetSet(engagementId, v.cidr, v.input),
     // Returned, so the mutation settles only after the refetch and a renamed label never flashes back.
     onSuccess: (_s, v) => storeChanged(qc, { entity: "subnet", id: `${engagementId}:${v.cidr}`, change: "updated" }),
+  });
+}
+
+/**
+ * Accepts a NAT suggestion (design spec §5.2, source 3): the subnet in the DMZ, and each host at its private address
+ * with the public one as its published address, all as one change.
+ */
+export function useNatAccept(engagementId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { cidr: string; name: string | null; hosts: NatReaddress[] }) => api.natAccept(engagementId, v.cidr, v.name, v.hosts),
+    // Returned, so the mutation settles only after both refetches and the hosts never flash back to their public IPs.
+    onSuccess: (_s, v) =>
+      storeChanged(
+        qc,
+        { entity: "subnet", id: `${engagementId}:${v.cidr}`, change: "updated" },
+        ...v.hosts.map((h) => ({ entity: "host" as const, id: h.hostId, change: "updated" as const })),
+      ),
   });
 }

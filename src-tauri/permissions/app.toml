@@ -153,6 +153,7 @@ permissions = [
   "allow-interface-dismiss",
   "allow-subnets-list",
   "allow-subnet-set",
+  "allow-nat-accept",
   "allow-cleanup-delete",
   "allow-cleanup-counts",
 ]

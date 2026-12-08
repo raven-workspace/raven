@@ -50,7 +50,7 @@ import type {
 } from "../types/credentials";
 import type { PayloadBuild } from "../types/payloadBuild";
 import type { ExportInput, ExportResult, Report, ReportNode, ReportPatch, ReportSection, SectionInput } from "../types/report";
-import type { Hop, HopInput, InterfaceDismissal, Segment, Subnet, SubnetInput, Tunnel, TunnelInput } from "../types/network";
+import type { Hop, HopInput, InterfaceDismissal, NatReaddress, Segment, Subnet, SubnetInput, Tunnel, TunnelInput } from "../types/network";
 import type { Host, HostInput, BoardColumn } from "../types/host";
 import type {
   CloseOutPlan,
@@ -254,6 +254,10 @@ export const api = {
   /** Sets a subnet's segment and name; with neither, its row goes and null comes back. */
   subnetSet: (engagementId: string, cidr: string, input: SubnetInput) =>
     call<Subnet | null>("subnet_set", { engagementId, cidr, input }),
+  /** Accepts a NAT suggestion as one change: the subnet in the DMZ under its name, each host at its private address
+   *  with the public one as its published address. */
+  natAccept: (engagementId: string, cidr: string, name: string | null, hosts: NatReaddress[]) =>
+    call<Subnet | null>("nat_accept", { engagementId, cidr, name, hosts }),
   hopsList: (engagementId: string) => call<Hop[]>("hops_list", { engagementId }),
   hopCreate: (engagementId: string, input: HopInput) =>
     call<Hop>("hop_create", { engagementId, input }),
