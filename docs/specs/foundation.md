@@ -70,7 +70,7 @@ This design builds a **new app in a new repo**, not a rework of the old one. The
 |---|---|---|
 | Form | Desktop app on macOS, and on Linux as a `.deb` for amd64 and arm64 (since 2026-11-27); dev viewed with `npm run tauri dev` (hot reload), no browser mode | user (desktop + dev window; Linux for Kali, 2026-11-27); my call (macOS only, until then) |
 | Shell | **Tauri 2** (Rust backend, system WebView) | my call, user did not object |
-| UI | React + TypeScript + Vite. Tailwind is allowed as a utility layer, but the visual design is custom (§8) | user (Tailwind OK, no generic look); my call (React/TS, so engines and tests port) |
+| UI | React + TypeScript + Vite. Styles are SCSS, one stylesheet per feature folder; there is no Tailwind (removed 2026-11-20). The visual design is custom (§8) | user (no generic look); my call (React/TS, so engines and tests port) |
 | Database | **SQLite, encrypted with SQLCipher**, one file in the app data directory, accessed from the Rust side | user (real DB, encrypted); my call (SQLCipher) |
 | Evidence files | Screenshots and attachments are stored **inside the encrypted database** as blobs, so a backup is one encrypted file | my call |
 | Tests | Vitest for TS engines and UI; Rust unit tests for the storage layer | my call |
@@ -81,7 +81,7 @@ This design builds a **new app in a new repo**, not a rework of the old one. The
 
 - **Unlock.** A password is set on first launch, and every launch asks for it. The key is derived from the password (Argon2id) and opens the SQLCipher database. There is no recovery. A one-time warning at setup says so plainly.
 - **Auto-lock** after inactivity. Default 30 minutes, adjustable in settings. Locking clears the key from memory and returns to the unlock screen.
-- **Backups.** Automatic encrypted copies of the database file: daily, and before every import and every schema migration. They're kept in a backups folder, with retention N (default 14). Manual "Back up now" and "Restore from backup" are also available. A backup is the same encrypted file.
+- **Backups.** Automatic encrypted copies of the database file: daily (the first unlock of the day), before every schema migration, and before a restore. They're kept in a backups folder, with retention N (default 14). Manual "Back up now" and "Restore from backup" are also available. A backup is the same encrypted file.
 - **Migrations.** Versioned schema migrations, with a backup taken first. This is real client data, so a migration that can't be applied safely fails loudly and doesn't run.
 - **Later, not in this design:** Touch ID unlock, a key per engagement (so destroying an engagement destroys its key), and retention or destruction schedules. The data model should keep the engagement as the ownership boundary for all data, so per-engagement keys stay possible.
 
@@ -91,8 +91,8 @@ This design builds a **new app in a new repo**, not a rework of the old one. The
 - **Active** engagements are large cards at the top. Each card shows:
   - name, kind chip (`exam sim` / `lab` / `client`), and a sub-chip such as "AD + 3 standalone" or "assumed breach";
   - dates, or the timebox with time remaining and a progress bar;
-  - progress: **"Rooted 3/6 · flags 7/9"** (no points), or for clients a findings count by severity;
-  - open-thread count, cleanup-list count, report status, and the last activity (host · stage · how long ago).
+  - progress: **"Rooted 3/6 · Flags 7/9"** (no points), or "No hosts yet"; a client card shows no score at all;
+  - Threads and Cleanup counts, each only when it isn't zero, and "Last activity" with how long ago (or "No activity yet").
 - **Past** engagements sit below in a compact, searchable table: name, kind, dates, result, report.
 - Engagements can be created (name, kind, client, dates, scope CIDRs, domain, timebox for exam sims), archived (moved to Past) and deleted (with confirmation).
 
@@ -145,7 +145,7 @@ A log entry is one **step**. Every kind shares the same shape: title, the conten
 | Command | one or more command+output blocks, parsed from a pasted terminal block (prompt, command, output) | a library match names the purpose plus the key target ("Full TCP scan · 10.10.61.143"); otherwise the **full first command line**, never trimmed to the tool name |
 | Screenshot | a pasted image | caption field; the file name is generated as `<ip>_<stage>_<port-or-topic>` (e.g. `10.10.61.143_enum_port81`) |
 | HTTP | a raw request, or request+response pasted from Burp | method + host:port + path (`GET :81/`); the response is folded by default |
-| Note | free text, e.g. an analysis like a CVE applicability table | first line |
+| Other | free text, e.g. an analysis like a CVE applicability table (stored as `note`) | first line |
 | Flag proof | screenshot plus flag value, `local.txt` or `proof.txt` | "local.txt · srv11" |
 
 **The common flow:**
@@ -182,16 +182,16 @@ A log entry is one **step**. Every kind shares the same shape: title, the conten
 ### 6.4 Checklist
 
 Superseded by 2026-11-05-raven-pen200-restructure-design.md
-Port the old host and engagement checklists as they are: goals, stages, applicability, filled commands, auto-tick, exam rules, half-credentials and stuck check. The host stage order stays:
+Port the old host and engagement checklists: goals, applicability, filled commands, auto-tick, exam rules, half-credentials and stuck check. The host stages follow PEN-200 (`HOST_STAGES` in `src/engines/checklist/data/hostChecklist.ts`):
 
-1. enumerate
-2. foothold
-3. stabilize
-4. orient (`local.txt`)
-5. privesc (ending with `proof.txt`)
-6. loot
-7. pivot
-8. closeout
+1. Information gathering
+2. Vulnerability detection
+3. Initial foothold
+4. Privilege escalation
+5. Post-exploitation
+6. Reporting
+
+Lateral movement is a stage too, but it lives on the engagement checklist, not on a host's.
 
 Engagement kinds stay `exam-sim` / `lab` / `client`. Banned commands are hidden in exam sims, and the Metasploit lock holds.
 
@@ -224,29 +224,13 @@ Each engagement keeps a list of artifacts left on targets: uploaded files and th
 - Each item can be marked as removed.
 
 ## 7. Import from old Raven
-- A one-time import from an old-Raven **backup JSON**: Settings → Import.
-  - **Format:** the user's backup is **plain JSON**. Its file format is `version: "2.0.0"` (top-level keys `machines`, `userNotes`, `customNotes`, …), and the machine data inside is at old-Raven `SCHEMA_VERSION = 7` (`pwndash/src/utils/schemaWriteGate.ts`).
-  - **Encrypted old backups** (`raven-backup-encrypted`) are rejected with a clear message ("export an unencrypted backup from old Raven"). Supporting them isn't required.
-- The user picks which engagements to import. The intent is Lab A and later. The picker lists the backup's labs and standalone machines with their dates, and nothing is selected by default.
-  - A **standalone machine** becomes a one-host engagement.
-  - **Kind mapping:** `exam-sim` stays `exam-sim`; `challenge-lab` or unset becomes `lab`; `real` becomes `client`. *(my call)*
-- **Imported:** engagements, hosts, services, log entries with blocks and observations, screenshots and images, credentials, access grants and test results, checklist state (old `itemsState`, already in the v7 goal shape), hops, tunnels and findings.
-- **Notes mapping** *(my call)*:
-  - a host's `quickNotes` (the field-notes box) becomes that host's field notes, verbatim;
-  - a non-empty `nextMove` becomes an **open thread** on that host;
-  - lines in imported notes that begin with `? ` stay plain text, and are not converted to threads;
-  - `writeupMarkdown`, vault and CPTS notes, and global `userNotes`/`customNotes` are **not** imported, because the Obsidian vault is the archive for those;
-  - port-triage notes become the matching service's notes.
-- **Re-import** of an already-imported engagement is **add-only**: records are matched by their old id; new records are added; existing records are never overwritten or deleted. Edits made in the new app always win. The summary lists counts of added and already-present records. *(my call)*
-- **Not imported:** anything not selected, and all HTB/THM catalog data.
-- **Safety:** the import runs in one transaction after an automatic backup. It's idempotent: re-importing the same engagement doesn't create duplicates. It ends with a summary of counts per type.
-- **Fixture:** a real backup, kept outside the repo, contains secrets. Use it only for local verification that prints counts and ids, never values. Never commit it or copy its contents. Tests use synthetic fixtures.
+Not built. The plan was a one-time, add-only import of an old-Raven backup JSON from Settings → Import, run in one transaction after a backup. No import command exists in the backend and Settings has no Import panel, so engagements start in the new app.
 
 ## 8. Visual design: direction A, "Ink" (chosen by the user from three mockups)
 - **Palette:** true black `#000` background; white and light-grey text; hairline borders around `#1f1f1f`–`#2a2a2a`; secondary text `#8a8a8a`–`#a8a8a8`. **One accent, `#c6ff00`**, used sparingly and only with meaning: the active selection marker, held access, confirmed facts, focus. No other hues, except a muted warning amber for open threads, which the builder may refine.
 - **Why the user chose it:** "my eye knows exactly where to look at all times and the overall contrast is just better." Every screen is judged against that sentence.
 - **Surfaces:** flat. No glass, no glows, no shadows-as-decoration, no gradients. Hierarchy comes from hairlines, spacing and type weight.
-- **Type:** a crisp sans for UI (SF Pro / Inter-class) and a good monospace (JetBrains Mono-class) for IPs, commands, output and timestamps. Small uppercase tracked labels for section headings.
+- **Type:** Jost for UI and Ioskeley Mono Term for IPs, commands, output and timestamps (`--font-ui` and `--font-mono` in `src/styles/tokens.css`). Small uppercase tracked labels for section headings.
 - **Feel:** desktop-native (proper title bar, native menus, keyboard-first), minimal and quick motion, dense but calm.
 - **No stock look:** stock component-library styling (default shadcn/Tailwind UI look) must not show through. Components are styled to this system.
 - **Reference:** the chosen mockup, direction **A** in [visual-directions.html](https://github.com/raven-workspace/raven/blob/b78787e7b42921c700972ef82817a3474aab4a9f/docs/specs/mocks/visual-directions.html); the layout mockups are in [docs/specs/mocks/](https://github.com/raven-workspace/raven/tree/b78787e7b42921c700972ef82817a3474aab4a9f/docs/specs/mocks) (dashboard: option A, engagement view: option B, host view: option B).
@@ -292,13 +276,12 @@ Each phase gets its own plan and must leave a usable app.
    - `⌘K` search across commands, generators, notes, and the current engagement's log, notes and credentials;
    - **output interpreters:** pasted SUID lists, `sudo -l`, `getcap`, cron, `whoami /priv`, and the key linpeas/winPEAS sections are scanned for anomalies (e.g. a non-standard SUID like `backupd`, or a binary Raven's privesc list can abuse). Results appear as observation suggestions the user accepts or dismisses. Everything is offline, from built-in lists.
 3. **Reporting** (outline).
-   - Raven generates a draft in the layout of the OSCP report template the user likes: <https://github.com/clibetoe/pentest-report-templates/blob/master/templates/oscp/oscp-report-template.pdf>.
-     - High-level summary with the exploited-systems table;
-     - methodology;
+   - Raven generates a draft that follows OffSec's sample OSCP report (`PRODUCT.md`, Report outline).
+     - High-level summary with the findings table (#, Host, Finding, Severity, Result);
+     - methodology, with the Metasploit line and house cleaning from the cleanup list;
      - per target: services (confirmed identities), initial access and privesc built from findings and their steps with screenshots, and proof;
-     - AD overview and attack chain from hosts, hops and the credential trail;
-     - house cleaning from the cleanup list;
-     - appendices: proof table, tools from the log, Metasploit usage.
+     - the AD set's attack path from hosts, hops and the credential trail;
+     - appendices: only pages the owner adds by hand; nothing is generated into one.
    - A report editor for the prose, and PDF export.
    - Client reports use the same structure, with per-finding severity, CVSS, impact and remediation.
    - Private content is excluded.
@@ -324,6 +307,6 @@ Each phase gets its own plan and must leave a usable app.
 4. Output interpreters moved to phase 2, to keep phase 1 tight.
 5. The cleanup list is suggested from commands, but every suggestion needs user confirmation.
 6. The open-thread prefix is `? ` (plus a shortcut).
-7. Board columns: Enumerate · Foothold · Privesc · Loot/Pivot · Done.
+7. Board columns: the six PEN-200 stages, Information gathering · Vulnerability detection · Initial foothold · Privilege escalation · Post-exploitation · Reporting (`BOARD_COLUMNS` in `src/types/host.ts`).
 8. The import picker has nothing selected by default.
 9. Auto-lock defaults to 30 minutes; backups are kept for 14 copies.

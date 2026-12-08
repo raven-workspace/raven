@@ -21,7 +21,7 @@ The owner called the test matrix the page's best part, and asked for tabs, a lay
 - **Grouped by kind.** The inventory is grouped by kind (passwords, hashes, tickets and so on), so the group headers carry the counts.
 - **Layout: "Matrix with a credential dock"**, locked on the impeccable decision page. The sketch is [cred-matrix-dock.html](https://github.com/raven-workspace/raven/blob/b78787e7b42921c700972ef82817a3474aab4a9f/docs/specs/mocks/cred-matrix-dock.html), and the build matches its arrangement.
   - Two tabs: **Matrix** and **Inventory**.
-  - Selecting a credential opens a **dock** below the list, with everything about that one credential.
+  - Selecting a credential opens a **dock** to the right of the list, with everything about that one credential.
 
 ## 3. Goals
 
@@ -29,7 +29,7 @@ The owner called the test matrix the page's best part, and asked for tabs, a lay
 2. Crack lives in exactly one place: the dock of a hash.
 3. The routine's commands are the selected credential's commands. There's no separate credential picker any more.
 4. The page meets DESIGN.md's page-length rule. The matrix and the dock fit one viewport at 900×800: each scrolls inside itself, and the page doesn't scroll.
-5. You can read what we hold at a glance: the Inventory groups' headers, plus the count on the Inventory tab.
+5. You can read what we hold at a glance: the counts on the Inventory's kind filter and its group headers. The tabs themselves are plain, with no counts.
 
 ## 4. Non-goals
 
@@ -49,11 +49,11 @@ The owner called the test matrix the page's best part, and asked for tabs, a lay
 
 ### 6.1 Page frame
 
-- **Section header row.** The tab list (Matrix, Inventory with its total) sits on the left. **Add credential** (primary) sits on the right, on the same line. It replaces the old "CREDENTIALS 12" heading.
-- **Height.** Below the tab row, the section fills the remaining height of the main pane. It's split vertically into the list (the active tab) and the dock, with shadcn's **Resizable** (react-resizable-panels):
-  - the owner can drag the divider, or focus it and use the arrow keys;
-  - the split is saved per engagement;
-  - each panel scrolls inside itself.
+- **Section header row.** The tab list (Matrix, Inventory; no counts) sits on the left. **Add credential** (primary) sits on the right, on the same line. It replaces the old "CREDENTIALS 12" heading.
+- **Split.** Below the tab row, the section fills the remaining height of the main pane. It's split horizontally: the list (the active tab) on the left, the dock on the right past a 12px handle, Raven's own `ResizeEdge`:
+  - the dock is 400px wide by default, 320–560px by dragging the handle or focusing it and using the arrow keys;
+  - the width is saved per engagement (`useDockWidth.ts`);
+  - each side scrolls inside itself.
 - **The dock is shared by both tabs.** It shows the selected credential, whichever tab you picked it in, and switching tabs keeps the selection.
 
 ### 6.2 Matrix tab
@@ -67,7 +67,7 @@ The owner called the test matrix the page's best part, and asked for tabs, a lay
   - The selected row gets DESIGN.md's selection treatment: `--surface-hi` across the row and the 2px accent bar on the row header only.
   - ↑ and ↓ move focus between row headers. Selection changes only on Enter, Space or a click.
 - **Tried rows** (failed sprays that aren't credentials) stay muted and can't be selected.
-- **Hidden credentials.** Credentials that can't be sprayed, such as krbtgt, machine accounts, uncrackable hashes and ownerless placeholders, aren't matrix rows, the same as today. A one-line note under the grid says "4 more credentials can't be sprayed: see Inventory". The count is every listed credential that isn't sprayable (`shown.creds` minus `isSprayable`); usernames don't count. It shows only when the count is above 0, and "Inventory" is a Button that switches tabs.
+- **Hidden credentials.** Credentials that can't be sprayed, such as krbtgt, machine accounts, uncrackable hashes and ownerless placeholders, aren't matrix rows, the same as today. A short note beside the legend says "4 not sprayable" with a **see Inventory** button. The count is every listed credential that isn't sprayable (`shown.creds` minus `isSprayable`); usernames don't count. It shows only when the count is above 0, and **see Inventory** switches tabs.
 - **Empty states.** Keep today's texts ("No sprayable credentials yet…", "No host has scanned services yet…").
 
 ### 6.3 Inventory tab
@@ -90,61 +90,46 @@ The secret, the Crack, Convert, Copy and Edit buttons, and the Delete icon are *
 
 ### 6.4 The dock
 
-The dock is a bordered panel (`--surface`, 8px radius) below the list, as in the sketch.
+The dock is a bordered panel to the right of the list (`CredentialDock.tsx`). It is one column, top to bottom:
 
-**Header row** (`grid-cols-[minmax(0,1fr)_auto]`):
-- On the left:
-  - the credential name in `text-code` at heading size;
-  - the type and scope as separate meta cells, never a "·" string;
-  - the state chip. When it's valid or admin, the chip names where, e.g. "valid on sql01 MSSQL"; if there's more than one, it gives the first plus "+2".
-- On the right:
-  - the masked secret with Reveal and Copy icon buttons, in the order the Secret column policy sets;
-  - Edit and Delete icon buttons (Delete neutral until hovered);
-  - a fold `IconButton` that collapses the dock to its header row.
-  - A placeholder secret shows "no secret" and no Reveal or Copy.
-
-**Body:** two columns. Under 700px of pane, they stack.
-- **Facts column** (fixed width, about 260px):
-  - Source;
-  - Scope, with its host when it's local;
+- **Header:** the credential name, then one chip: the best level where it works (admin or valid) when it works anywhere, else its state chip. On the right, **Edit**, **Delete** (destructive tone) and **Close** (Esc) icon buttons.
+- **Secret row:** the type and scope, then the masked secret with Reveal and Copy. A placeholder secret shows "no secret" and no Reveal or Copy.
+- **Facts**, each a label and its value:
+  - Source ("unknown" when empty);
   - Works on: the hosts and services where it's valid or admin, from the attempts, or "nothing yet";
+  - Reused on: hosts it was found again on by password reuse, when there are any;
   - for an ownerless credential, Matched users;
   - for a placeholder secret, the **Convert to access-only** button. This is the only place it appears.
-- **Work column:** tabs inside the dock, shown by what applies to the credential.
-  - **Crack.** Hashes that aren't machine accounts only. A sprayable hash (NTLM, pass-the-hash) gets both Crack and the test tabs; Crack comes first while the hash is uncracked, and after the test tabs once it's marked uncrackable. It holds:
-    - the hashcat and john CommandBlocks (masked display, real copy, as today);
-    - **Record plaintext** (primary), which opens today's CrackDialog;
+- **Work tabs** (`DockWork.tsx`), shown by what applies to the credential, always in view over a hairline; the open tab's commands are the only part of the dock that scrolls.
+  - **Crack.** Hashes that aren't machine accounts only. Crack comes first while the hash is uncracked, and after the other tabs once it's marked uncrackable. It holds:
+    - the hashcat and john command blocks (masked display, real copy);
+    - **Record plaintext** (primary), which opens the crack dialog;
     - **Mark uncrackable**, or **Reset** when the hash is marked uncrackable.
-  - **Test.** Sprayable credentials only. It holds the routine's per-service steps: SMB, WinRM, RDP, MSSQL and SSH.
-    - Each step is a row: the title, its **Done** toggle (the engagement checklist item, as today), then its commands.
-    - Steps that don't apply show "Doesn't apply" muted and no commands, as today.
-  - **Shares.** The `shares` step.
-  - **Spray at usernames.** The `spray-users` step, including "Copy users.txt".
-  - **Roast.** The `roast` step. The tab shows only when the step applies.
-  - A credential with no applicable work tab (for example a ticket) shows only the facts column, spanning the width.
+  - **Test.** Sprayable credentials only: one `nxc` command block per service and auth mode, for the hosts not yet tried (`TestCommands.tsx`). Each block has Copy, and Send to terminal (⌘↵) where there is a terminal panel. There are no step rows and no **Done** toggle.
+  - **Shares.** `nxc smb … --shares` on every SMB host, the ones it already works on included.
+  - **Spray at usernames.** The `spray-users` step, including "Copy users.txt". Shows only when the step applies.
+  - **Roast.** The `roast` step. Shows only when the step applies.
+  - A credential with no applicable work tab (for example a ticket) shows only the header, secret row and facts.
 
 **When nothing is selected:**
-- On first load, the newest sprayable credential with any test commands is selected. This is the routine's current fallback, kept, filtered explicitly to sprayable credentials. With no sprayable credentials, the newest credential of any kind is selected.
+- On first load, the newest sprayable credential with any test commands is selected. This is the routine's fallback, kept, filtered explicitly to sprayable credentials. With no sprayable credentials, the newest credential of any kind is selected.
 - With no credentials at all, the dock doesn't render, and the Matrix tab shows its empty state.
 - **The selection disappears** when the selected credential is deleted, or folds away. A credential folds away when a hash is cracked into a password or deduped. Then the selection moves to the default, and the URL is rewritten with `replace`.
 - **After Record plaintext**, the selection moves to the new password, the credential the hash folded into. The owner's next step is to test it.
-- **Fold** collapses the dock to its header row, and the list takes the height. The dock is a collapsible Resizable panel: the Fold button calls its collapse and expand, and dragging it to its minimum collapses it too. The split and fold state are stored per engagement in localStorage.
-- **Esc** while focus is inside the dock folds it. Esc closes overlays first, as everywhere.
+- **Close** (or **Esc** while focus is inside the dock) closes the dock, and the list takes the width. There is no fold.
 
 **Deep link.** The selection and the tab live in the URL as search params on the section route: `?cred=<id>`, and `&tab=inventory` when Inventory is open (Matrix is the default). Changes use `replace`, not `push`, so Back leaves the section rather than stepping through selections. Leaving the section drops them. An unknown id falls back to the default.
 
 ### 6.5 Narrow windows (declared)
 
 - **Under 1000px window:** the layout stays the same. The tab row keeps Add credential, which collapses to a `Plus` icon button with a tooltip only if the tab row would otherwise wrap.
-- **Under 700px of pane:**
-  - the dock's two columns stack, facts first;
-  - the dock's work tabs scroll horizontally rather than wrap.
-- **Height split.** By default the dock takes about 45% of the section's height. When open it's at least its header plus about 160px, and at most 70%. The list keeps at least 30%. On a short window (800px), both scroll inside themselves.
+- **Narrow panes:** the dock's work tabs scroll horizontally rather than wrap.
+- **Width split.** The dock keeps its saved width (320–560px); the list takes the rest. On a short window (800px), both scroll inside themselves.
 
 ### 6.6 States
 
 - **Loading and error:** today's `queryState` for the whole section.
-- **Errors from mutations** (crack status, checklist Done, delete) show as `text-meta` warn lines inside the dock, where the action was. The same pattern as today.
+- **Errors from mutations** show where the action was: a crack-status error as a warn line inside the dock, a delete error inside the delete confirmation (`ConfirmDelete`). The same pattern as today.
 
 ## 7. Constraints
 
@@ -164,13 +149,11 @@ The dock is a bordered panel (`--surface`, 8px radius) below the list, as in the
 ## 7a. shadcn first (owner, 2026-11-09)
 
 The owner asked to lean on shadcn wherever it saves reinventing a pattern or brings a good convention. This round uses:
-- **Resizable:** the list and dock split, the fold (a collapsible panel), and the saved sizes.
 - **Tabs:** the page tabs and the dock's work tabs. Already installed and used by the host page.
 - **Table:**
   - the Inventory's rows, using shadcn's selected-row convention (`data-state="selected"` on the row);
   - the matrix's selected row uses the same attribute.
 - **ScrollArea:** the Inventory pane and the dock's work column.
-- **Separator:** the dock's hairlines.
 
 DESIGN.md wins on conflict:
 - shadcn's styling rules are overridden by Raven's grid rule, type tokens and Ink colours;

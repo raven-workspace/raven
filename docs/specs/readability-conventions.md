@@ -32,7 +32,7 @@ The visual audit already *reports* most of these: 16,000 tiny-text findings and 
 ## 2. Goals
 
 1. **`DESIGN.md`** (done in this round's first commit) holds the conventions, with exact values.
-2. **Tokens.** Add the six type roles to `src/styles/tokens.css` as Tailwind utilities (`text-title` … `text-label`), each with its line height. Add the focus ring (2px accent, 2px offset; 2px `--fg` on accent-bordered elements) in `global.css`.
+2. **Tokens.** The six type roles are CSS variables in `src/styles/tokens.css` (`--text-title` … `--text-label`), each with its line height, applied in SCSS with the `type()` mixin (`src/styles/abstracts/_mixins.scss`). The focus ring (2px accent, 2px offset; 2px `--fg` on accent-bordered elements) is in `src/styles/base.scss`.
 3. **Shared components in `src/ui`:**
    - `IconButton`, with a tooltip;
    - `HintLine`, plus a reworked `Kbd`;
@@ -83,12 +83,15 @@ The visual audit already *reports* most of these: 16,000 tiny-text findings and 
    - Text glyphs used as icons (✓ ? ◐ ○ ▸ ▾ ⌄) become Phosphor icons.
    - Every `text-xs` and `text-[Npx]` becomes a type role. Every flex layout other than a single-line run becomes a grid.
 5. **Enforcement:**
-   - **`src/test/conventions.test.ts`** scans `src/features/**` and `src/ui/**` (excluding tests) and fails on:
-     - `text-xs` or `text-[` with a px size;
-     - any `flex` or `inline-flex` layout in `src/features/**`, including `flex-col`, `flex-1`, `flex-wrap`, `justify-between` and `grow`. Single-line runs use `Toolbar`, `ChipSet` or another `src/ui` primitive;
-     - `" · "` inside JSX outside prose elements;
-     - a hand-built hint line (a `<Kbd>` sequence outside `HintLine`);
-     - an "esc" close cap.
+   - **`src/test/conventions.test.ts`** (rules in `src/test/conventionsRules.ts`) scans `src/features/**` and `src/ui/**` (`.ts`, `.tsx` and `.scss`, excluding tests), `src/App.tsx`, and `src/engines/**` for the joined-strings check only. The style rules read the `.scss` files and fail on:
+     - `tiny-type`: a font size that isn't a type role (`var(--text-…)`);
+     - `feature-flex`: a flex layout in a feature stylesheet. Single-line runs use `Toolbar`, `ChipSet` or another `src/ui` primitive;
+     - `unknown-color`: a raw colour, or a `var(--x)` nothing declares;
+     - `off-scale-spacing`: padding, margin or gap off the 4/8/12/16/24/32 scale.
+   - The markup rules read the `.ts` and `.tsx` files and fail on:
+     - `joined-strings`: a spaced separator (`" · "`, `" — "`, `" → "`) inside a string outside prose;
+     - `hand-hint`: a hand-built hint line (a `<Kbd>` sequence outside `HintLine`);
+     - `esc-close`: an "esc" close cap.
 
      Each rule has an allowlist that names its exceptions with a reason.
    - **The visual audit fails the run** on these checks (names from `audit/types.ts`), on every screen and width, including the `~empty|loading|error` state screens:

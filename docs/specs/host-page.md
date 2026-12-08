@@ -59,7 +59,7 @@ They need the checklist and the host facts about equally, because the facts deci
 
   | Key | Action |
   |---|---|
-  | `L` | capture |
+  | `L` | log entry ("capture" is now Session Capture, ⌘⇧C) |
   | `N` | notes |
   | `A` | Arsenal |
   | `H` | stuck view |
@@ -68,7 +68,7 @@ They need the checklist and the host facts about equally, because the facts deci
   | `Esc` | close |
   | ⌘K | search |
   | ⌘L | lock |
-  | ⌘N | new engagement |
+  | ⌘N | new engagement, on the Dashboard only; inside an engagement the workspace shell uses it to add a host |
   | ⌘E | notes scope, in the notes panel |
   | ⌥H | host picker |
   | ⌘P | private, inside capture |
@@ -98,7 +98,7 @@ They need the checklist and the host facts about equally, because the facts deci
 
 - **Content:** the current stage's open checklist steps, each with its filled, ready-to-copy commands.
 - **Full checklist:** "Full checklist ▸" expands all stages. This is today's Checklist content, inside this tab.
-- **The "N new credentials since this was done" notice** becomes one line in the step: `12 new creds since done · re-check ▸`. The credential list sits in a disclosure, and the row's title track keeps its width.
+- **The "N new credentials since this was done" notice** becomes a **New credentials since done** disclosure in the step, with the count; open, it lists the credentials (labels, never secrets), one per line. The row's title track keeps its width.
 - **Command blocks** keep Copy inline in a fixed grid track, with at least 8px between blocks.
 
 ### 4.3 Log tab
@@ -110,7 +110,7 @@ They need the checklist and the host facts about equally, because the facts deci
 
 **Which phase:** the host's `access` field decides it, not the board column. `none` means before a foothold; `user` or `root` means after. A card placed by hand, or one the board hasn't caught up on, doesn't change which facts show.
 
-Groups are ordered by phase. The current phase's groups come first and are open. Earlier groups fold to one summary line, which opens in place. An opened group stays open for that host until the user folds it. `S` toggles the **Services** group from anywhere on the host page. Keys for the other groups are the builder's call.
+Groups keep one fixed order (`FACT_ORDER` in `FactsColumn.tsx`): Coverage, Services, Host Credentials, Who am I, Privesc vectors, Other accounts. The phase only decides which groups start open: the current phase's groups are open, and the others fold to one summary line, which opens in place. An opened group stays open for that host until the user folds it. `S` toggles the **Services** group from anywhere on the host page. Keys for the other groups are the builder's call.
 
 **Before a foothold** (Information gathering, Vulnerability detection, Initial foothold):
 - **Coverage:** steps done out of applicable, per stage.
@@ -118,7 +118,7 @@ Groups are ordered by phase. The current phase's groups come first and are open.
   - The identity is the **confirmed product and version** when set; otherwise nmap's guess, dimmed, with `?` for unidentified ones.
   - The verdict is one of: **candidate**, **untested**, **dead end**, or **identify** (automatic for unidentified services).
   - Windows dynamic RPC (`msrpc` on 49152–65535) folds into one `msrpc ×N` row, and UDP folds into `N UDP`. Both open on click.
-  - Rows sort by verdict: candidate, then identify, then untested, then dead end. Port number breaks ties.
+  - Rows are in port order, TCP before UDP on the same port (`sortServices` in `src/engines/facts/services.ts`).
 - **Host Credentials:** this replaces the host's Credentials tab. Everything that tab does today stays, inside this group:
   - what works here, with each result linked to its proof log entry;
   - engagement credentials not yet tested against this host's services;
@@ -235,7 +235,7 @@ Groups are ordered by phase. The current phase's groups come first and are open.
 
 ## 7. Icons
 
-- **Set:** Phosphor (`@phosphor-icons/react`), imported per icon so the bundle stays tree-shaken. The default weight is **light**, to match Ink's hairlines. Fill or bold only where state needs it, such as a selected toggle.
+- **Set:** Phosphor (`@phosphor-icons/react`), imported per icon so the bundle stays tree-shaken. The default weight is **regular** (`IconButton`). Fill or bold only where state needs it, such as a selected toggle.
 - **Where icons replace words,** only for universal meanings:
   - edit;
   - delete (keeps the warning amber and its confirmation);

@@ -35,10 +35,10 @@ Project 1 must leave a usable app and must not depend on either.
   6. Reporting
 - **Host checklist:** regrouped into those six stages, with steps reworded and reordered to mirror playbooks 01–05.
 - **Missing steps:** steps the vault has and Raven doesn't are added.
-- **Lateral movement:** moves off the host and onto the Engagement checklist (vault 06), next to hops and tunnels.
+- **Lateral movement:** moves off the host and onto the Engagement checklist (vault 06). Hops and tunnels themselves live in the Network section, and the checklist links there.
 - **Engagement setup:** the setup goals mirror vault 00, Off-the-Bat.
 - **Existing data:** engagements, hosts and checklist progress carry over through a migration, with a backup first.
-- **Dependent features:** the domain admin cover, stuck view, "Now" panel, board movement, old-Raven import and capture use the new stages.
+- **Dependent features:** the domain admin cover, stuck view, the host page's Next tab (which replaced the "Now" panel), board movement, old-Raven import and capture use the new stages.
 
 **Non-goals (this project)**
 - The live vault import: reading cards from the vault, the Arsenal view, the drift check and placeholder changes. These are project 2. This project copies the needed card commands into Raven by hand (§4) so nothing waits on the import.
@@ -70,7 +70,7 @@ There is **no Lateral movement column**. In the user's words: "the host doesn't 
 | Column | Rule | From |
 |---|---|---|
 | Reporting | proof captured, and every applicable Post-exploitation and Reporting step closed (done or N/A). The pivot steps shown at engagement level (§5) don't count. | Raven's closeout today |
-| Post-exploitation | the proof.txt step is done | vault 04 exit |
+| Post-exploitation | the proof.txt step is done, or the host has elevated access (`access` is root, or a root, SYSTEM or admin access grant on it) | vault 04 exit |
 | Privilege escalation | any of `h-foot-shell`, `h-foot-creds`, `h-stab-shell`, `h-foot-arrived` or `h-orient-proof` is done (today's `FOOTHOLD_GOALS` plus stabilise) | vault 03 exit |
 | Initial foothold | **any Initial foothold step is done (ticked or auto-ticked from the log)**, including the "Before firing" prep steps, or the host's existing `access` field is above `none` | user's decision |
 | Vulnerability detection | every applicable Information gathering step is closed, with at least one | vault 02 entry |
@@ -134,7 +134,7 @@ This mapping is a draft; the builder finalises it against the vault text. Steps 
   - "OS identified". Auto-ticks when the host's OS is set.
 - **Per-service steps:**
   - **Kept:** `h-enum-web-stack`, `h-enum-web-content`, `h-enum-web-vhosts`, `h-enum-smb`, `h-enum-ftp`, `h-enum-nfs`, `h-enum-rpc`, `h-enum-ldap`, `h-enum-dns`, `h-enum-snmp`, `h-enum-smtp`, `h-enum-db`, `h-enum-remote`.
-  - **New**, each shown only when its port is open: SSH, Kerberos (88), POP3/IMAP, TFTP, rsync, Docker API, Elasticsearch, MongoDB, Redis, and Tomcat/Jenkins.
+  - **New**, each shown only when its port is open: SSH, Kerberos (88), POP3/IMAP, TFTP, rsync, Docker API, and Tomcat/Jenkins. Elasticsearch, MongoDB and Redis have no steps of their own: `h-enum-db` covers them (its ports include 6379, 9200 and 27017).
   - **Database split:** a database the vault lists separately (MSSQL, MySQL, PostgreSQL) stays inside `h-enum-db` unless the builder finds the split worth its own steps. That's the builder's call.
   - **Raven-only:** `h-enum-web-source`.
 - **"If there's a domain":** domain, DC and `/etc/hosts` recorded; usernames into users.txt; AS-REP roastable users. **New**, domain-joined only. Where the engagement AD playbook "No credentials" already has the same step, the host step doesn't duplicate it; it is left out.
@@ -209,7 +209,7 @@ This mapping is a draft; the builder finalises it against the vault text. Steps 
   - "Exam: note start time, Metasploit allowance, proof rules" (exam sims only);
   - "Full TCP and UDP scans kicked off on every host";
   - "Assumed breach: spray the starting credentials".
-- **Lateral movement:** a new section mirroring vault 06. It has three groups, "Reach the new network", "Use the credential" and "Land", and opens when either:
+- **Lateral movement:** a new section mirroring vault 06. It has a "Behind <host>" group for each dual-homed host, then "Use the credential" and "Land", and opens when either:
   - a host is dual-homed;
   - a credential exists that hasn't been tried everywhere.
 
@@ -226,8 +226,8 @@ This mapping is a draft; the builder finalises it against the vault text. Steps 
 - **Domain admin cover:** it covers open **Privilege escalation** and **Post-exploitation** steps, where it covered privesc and loot before. Proof steps and anything set by hand are untouched, as now. **New exception, my call:** `h-orient-network` and the "ARP, hosts, connections" step are never covered, because finding new networks still matters after domain admin, just as pivot steps were untouched before.
 - **Stuck view:**
   - "Before a foothold" and "after a foothold" keep their meaning, driven by access.
-  - Command suggestions after a foothold come from Privilege escalation and Post-exploitation, not privesc, loot and pivot.
-- **"Now" panel and stage chip:** they show the new stage names.
+  - Command suggestions after a foothold come from Privilege escalation, Post-exploitation and Lateral movement, not privesc, loot and pivot.
+- **Next tab and stage chip:** they show the new stage names. The "Now" panel is gone; the host page's Next tab replaced it.
 - **Import from old Raven:** old board columns and stages map onto the new ones (§7).
 - **Exam rules:** unchanged. Banned commands stay hidden whatever stage they're in.
 

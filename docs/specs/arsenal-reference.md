@@ -57,7 +57,7 @@ Branch: `arsenal-reference`. Product record: `PRODUCT.md`.
 6. **Category aliases.** Search matches category aliases as if they were the name. Searching "lateral movement" must find Pivoting cards and commands. The vault folder is `02-Cards/Pivoting`, while the playbook stage is "06 - Lateral Movement".
 7. **Scope is everything in the critique**, correctness and reference structure in one round.
 8. **Browse list (pane 2): cards first, then built-in commands under tool headings.** Field Manual commands are reached through their card, while search still returns them one by one.
-9. **Raven gets its own interface font.** It's a sans serif that complements JetBrains Mono, which stays the font for commands. It replaces SF Pro, because that's the Mac system font and Raven should have its own look and feel. The user picked **Instrument Sans** from a side-by-side with IBM Plex Sans and Geist (§4.12).
+9. **Raven gets its own interface font.** It replaces SF Pro, because that's the Mac system font and Raven should have its own look and feel. The user first picked Instrument Sans, with JetBrains Mono for commands; the app now uses **Jost** for the interface and **Ioskeley Mono Term** for commands (§4.12).
 
 ## 4. Design
 
@@ -97,7 +97,7 @@ Branch: `arsenal-reference`. Product record: `PRODUCT.md`.
   - Results are grouped by category, and groups are ordered by their best match.
   - Inside a group, cards and commands are mixed and sorted by relevance.
   - Generators sit in their category, e.g. "Transfer a file" under Shells & transfers.
-- **No folding, ever.** Every match is visible, so the user scrolls if there are many.
+- **No folding in the Arsenal tab.** Every match is visible there, so the user scrolls if there are many. ⌘K stops each list at 30 results (`MAX_RESULTS` in `Palette.tsx`) and ends the Arsenal's with an "N more, open in the Arsenal" row.
 - **Exam rules still apply.** Banned commands are hidden, the Metasploit marker stays, and the search fails closed while rules are unknown. This is unchanged.
 - **⌘K only:**
   - Engagement items (log entries, notes, credential labels) keep their own group below the Arsenal groups, because they aren't part of the Arsenal.
@@ -109,16 +109,16 @@ These rules apply wherever commands are shown filled: drawer, ⌘K, browse and c
 
 **Host chip**
 - It shows the short host name and opens a picker with ⌥H or a click.
-- It is **not in the Tab order.** Today the `opacity-0` `<select>` in `HostPicker.tsx` takes Tab focus and typeahead, which silently switches the host.
-- Replace the invisible native select with a visible listbox in Ink styling. The audit already noted the native select doesn't match the mockup.
+- It is a bordered "Host  dc01" trigger **in the Tab order** (`HostChip.tsx`); Tab only focuses it, and a click, ↵ or ⌥H opens it. The invisible native `<select>` it replaced took Tab focus and typeahead, which silently switched the host.
+- The picker is a visible listbox in Ink styling: "No host", then each host with its IP.
 - When the host changes:
   - the chip and the IP in any visible preview flash once, briefly, respecting reduced motion;
   - chip overrides are dropped, as today.
-- **On cards shown inline on the host page** (checklist-linked), the host chip is read-only: it shows the route's host and can't be changed there (*my call*). The drawer and ⌘K keep a live host chip, even on a host page.
+- **The host page never shows cards inline.** A checklist step lists a "From card X" button per card behind its commands, and "More in Arsenal"; both open the Arsenal tab (`GoalRow.tsx`). ⌘K keeps a live host chip, even on a host page.
 
 **Credential chip (new)**
-- It looks like `as ACME\svc_report · password ⌄`. It fills USER, DOMAIN and PASS or HASH together, from the one picked credential, which is already the only source of those tokens in `src/engines/checklist/fill.ts`.
-- It opens a picker with a key (*my call:* ⌥C) or a click, and is not in the Tab order. The picker lists:
+- It is a bordered "Credential  ACME\svc_report (hash)" trigger (`CredChip.tsx`). It fills USER, DOMAIN and PASS or HASH together, from the one picked credential, which is already the only source of those tokens in `src/engines/checklist/fill.ts`.
+- It opens a picker with a key (*my call:* ⌥C), ↵ or a click, and is in the Tab order, like the host chip. The picker lists:
   - the engagement's credentials, each labelled with its kind (password, hash) and its tested state on the picked host;
   - "No credential".
 - **One pick per host, shared.** The chip reads and writes the existing per-host pick store (`useCredPickStore`, `src/features/checklist/credPick.ts`), so the drawer, ⌘K, browse and the host checklist always fill with the same credential for a host (*my call*). Two surfaces disagreeing would be the bigger surprise.
@@ -171,7 +171,7 @@ These rules apply wherever commands are shown filled: drawer, ⌘K, browse and c
 - **Pane 1: categories.** A short, fixed list with counts. It never grows into a tree.
 - **Pane 2: list.** Decided by the user:
   - The selected category's **cards come first**, alphabetical.
-  - Then its **built-in commands, under small tool headings** (nxc, impacket, kerbrute…), alphabetical within each.
+  - Then its **built-in commands, under small tool headings** (nxc, impacket, kerbrute…), alphabetical within each. Tools with a single command share one closing "Other tools" heading (`browseList.ts`).
   - **Field Manual commands live inside their cards** in this list. Search still finds every single command (§4.2), and → opens the card at that block.
   - Headings are plain labels, never folding sections. Pane 1's count is cards plus built-in commands.
   - While a query is typed, pane 2 shows the search results grouped by category (§4.2) instead.
@@ -185,7 +185,7 @@ These rules apply wherever commands are shown filled: drawer, ⌘K, browse and c
     - a link to the card's note in the Field Manual (*my call:* opens Obsidian with an `obsidian://` URL);
     - "Also in Raven", **folded by default**. It includes `oscp-notes` built-ins as well as `raven` ones (*my call*).
   - A **command** shows its title, tool, why line and filled block, plus "From card X" when it belongs to a card. This is an in-app link: drop the external-link glyph.
-  - A **generator** opens in pane 3.
+  - A **generator** lives in Payloads: pane 3 shows a short stub ("This generator is in Payloads…") with **Open in Payloads**.
 - **Opening state:** the last item read, else the first category with its first item. Never an empty "Pick a card." page.
 - **Keys:**
 
@@ -216,10 +216,9 @@ A drawer card opened with → from a command scrolls to that block and outlines 
 
 ### 4.8 Transfer generator
 
-- Lives in the Shells & transfers category, and opens in pane 3 or the drawer.
-- Uses the host chip and credential chip from §4.3 instead of its own host select.
-- **Fix:**
-  - the footnote "copies the the target half" (`TransferGenerator.tsx:216`);
+- Lives in Payloads as the **Transfer** generator tab, not in the Arsenal (`TransferPanel.tsx`). It fills for the host Payloads fills for, with Payloads' OS and LHOST; it has no host control and no credential chip of its own.
+- **Fixed:**
+  - the footnote now reads "⌘↵ copies the <host> half and logs it" ("(pick a host)" when there is none), in `TransferGenerator.tsx`;
   - the Kali-side folder: the Windows tools folder setting must be a **Kali** path. Settings labels it as such and rejects a Windows-style path (`C:\…`) with a plain message.
 - The 11 method pills: *builder's call* to group them (e.g. by direction or protocol) so no decision point shows more than about 6 at once.
 
@@ -242,10 +241,10 @@ Pasting `user:pass`, `DOMAIN\user:pass` or `user:hash` (NTLM) into capture or cr
 
 ### 4.12 Interface font
 
-- Replace `--font-ui` (SF Pro, `src/styles/tokens.css:63`) with a self-hosted sans that complements JetBrains Mono. It's bundled with the app, so there are no network calls. **Face: Instrument Sans** (the user's pick), self-hosted as the variable font through `@fontsource-variable/instrument-sans`, which is how JetBrains Mono is already bundled.
-- Load only the weights used. Give it metric-compatible fallbacks so text never flashes invisible or reflows.
-- Update PRODUCT.md's Brand Commitments: interface font Instrument Sans, commands and data in JetBrains Mono.
-- This is app-wide. Re-run the visual audit on every screen, because a width change can bring back wrapping bugs.
+- `--font-ui` is **Jost** and `--font-mono` is **Ioskeley Mono Term** (`src/styles/tokens.css`). Both are self-hosted from `src/assets/fonts/` and bundled with the app, so there are no network calls. Instrument Sans with JetBrains Mono, the pick this round made, was replaced later.
+- Jost is one variable font file per style, with a metric-compatible fallback (`Jost Fallback`) so text never flashes invisible or reflows.
+- PRODUCT.md's Brand Commitments name the same two fonts.
+- This is app-wide. A font change means re-running the visual audit on every screen, because a width change can bring back wrapping bugs.
 
 ## 5. Constraints
 

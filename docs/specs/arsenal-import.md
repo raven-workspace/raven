@@ -26,7 +26,7 @@ There's a second job: the vault becomes a live source. The user edits cards in O
 1. **⌘K from anywhere.** Search commands, generators and cards, plus the current engagement's log, notes and credentials, with secrets masked. Enter copies the command filled for the current host; ⌘Enter copies it and logs it.
 2. **Arsenal drawer.** It opens from a title-bar "Arsenal" button or the `A` key. It slides over the current screen, the way Notes (`N`) and Stuck (`H`) do, and Esc returns. It fills for the host in view, and has a full-screen browse layout organised by stage and category.
 3. **Card links on checklist steps.** Each step's commands say which card they came from ("From card X ↗"), and clicking that opens the drawer on the card.
-4. **"Transfer a file" generator.** You pick a file, a target host and folder, and a method. It gives you the Kali serve command and the target fetch command as a pair. Logging the fetch adds the file to the cleanup list, using step 6's existing cleanup suggestions.
+4. **"Transfer a file" generator.** You pick a file, a folder and a method, for the host Payloads fills for (it has no host control of its own). It gives you the Kali serve command and the target fetch command as a pair. Logging the fetch adds the file to the cleanup list, using step 6's existing cleanup suggestions.
 5. **Toolkit.** A vault note lists the user's transfer tools. It drives the generator's file picker and `{FILE}`.
 6. **Field Manual import with a drift report.** It lives in Settings.
 7. **Placeholder auto-fill alignment.** See §7.
@@ -40,7 +40,7 @@ There's a second job: the vault becomes a live source. The user edits cards in O
 - Client-engagement work, such as passive recon and the dossier. That's project 3, after the exam.
 
 **Anti-goals**
-- A second place to learn. There's no separate "Field Manual" screen and no new engagement-sidebar section, because the Arsenal isn't tied to one engagement.
+- A second place to learn. This round added no separate "Field Manual" screen and no engagement-sidebar section. Since then the Manual has its own tab, and inside an engagement Arsenal, Payloads and Manual are rail items that open as editor tabs (`useDrawerTabs.ts`).
 - Losing a command. An import must never drop a built-in command or a goal link that the checklist relies on.
 - Banned or Metasploit commands leaking into exam sims. The rules in `examRules.ts` apply to everything the Arsenal and ⌘K show.
 
@@ -49,7 +49,7 @@ There's a second job: the vault becomes a live source. The user edits cards in O
 - **Title bar:** a "Search ⌘K" button and an "Arsenal A" button, both next to Settings.
 - **⌘K palette:**
   - It's centred and keyboard-first.
-  - It shows a "for <host>" chip: the host in view, or none on the dashboard.
+  - It shows a "Host" chip (⌥H) and a credential chip (⌥C): the host in view, or none on the dashboard.
   - **Keys:**
 
     | Key | Action |
@@ -59,7 +59,7 @@ There's a second job: the vault becomes a live source. The user edits cards in O
     | → | open the card in the drawer |
     | ⇥ | edit a fill value, such as `{FILE}` |
 
-  - Results are grouped as commands, generators, cards, then engagement items.
+  - Results are grouped as Actions, then lookup rows from the Manual's tables, then the Arsenal by category, then This engagement, then Manual.
 - **Arsenal drawer:**
   - It has its own search box.
   - When opened from a step's card link, it shows that card.
@@ -83,11 +83,11 @@ There's a second job: the vault becomes a live source. The user edits cards in O
 **Kali folders.** Two settings: Windows tools folder, default `~/tools/windows`; Linux tools folder, default `~/tools/linux`.
 
 **Generator**
-1. **File:** a picker grouped by purpose, filtered to the target's OS.
+1. **File:** one flat list filtered to the target's OS, each file with its purpose as a hint.
    - Staged ✅ files are listed first.
    - Choosing an unstaged file shows "not staged on Kali; get it from: <where>", with the row's note.
    - Free text is allowed.
-2. **To:** the target host, defaulting to the host in view, and a folder. Folder defaults: Windows `C:\Windows\Temp`, Linux `/tmp`. The last used folder per OS is remembered.
+2. **To:** a folder. There is no host control: the host is the one Payloads fills for (Target in the workspace shell). Folder defaults: Windows `C:\Windows\Temp`, Linux `/tmp`. The last used folder per OS is remembered.
 3. **Method:** the transfer methods come from the vault cards File-Transfer-to-Windows and File-Transfer-to-Linux. The generator reads them from those imported cards, so editing a card changes the generator. The cards' existing structure is the contract, and Conventions.md gains it in writing (§8):
    - Each `**Sub-method: X**` line starts a method group: HTTP, SMB share on Kali, RDP, WinRM and penelope, FTP, and so on.
    - Within a group, `Kali` blocks are the "On Kali" half and `Target — …` blocks are the "On <host>" half.
@@ -120,7 +120,7 @@ There's a second job: the vault becomes a live source. The user edits cards in O
     - Same card and title with a different template counts as *changed*: the id is kept, and the new template is used.
     - A block matching on neither counts as *added*.
     - A matched command keeps its built-in id, auto-tick matcher, `exam` rule and goal links. New vault blocks get new ids and the card's goal links.
-  - **User overlays:** the library types declare `edited`, `retired` and `preferred` overlays, but no code stores or applies them yet, so there's nothing for an import to clash with. When overlays are built later, they must win over imports.
+  - **User overlays:** there are none. The library types declare no overlays and no code stores user edits to commands, so there's nothing for an import to clash with. If overlays are built later, they must win over imports.
 - **No losses:**
   - A vault block that disappears from a card keeps its built-in entry, flagged in the drift report as "removed in the vault, kept in Raven". It's never silently dropped while a checklist step still links to it.
   - Raven-source commands are never touched by an import.
@@ -143,8 +143,8 @@ There's a second job: the vault becomes a live source. The user edits cards in O
   - generators;
   - cards;
   - in the current engagement: log entry titles and commands, notes and credential labels. Secrets are never shown or matched in plain text.
-- **Matching:** fuzzy and word-prefix. "winpeas transfer" finds the transfer commands with `{FILE}` set to winPEAS.
-- **Ranking:** commands for the host's OS and current stage come first, then the rest.
+- **Matching:** word-prefix only, no fuzzy matching: every query word must start some word in the title, tags, category or body (`src/engines/library/arsenalSearch.ts`).
+- **Ranking:** relevance only (which field matched); the host's OS and stage don't change the order.
 - **Filtering:** exam sims hide banned commands and lock Metasploit commands, exactly as the checklist does.
 
 ## 7. Placeholder auto-fill

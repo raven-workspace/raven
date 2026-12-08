@@ -49,13 +49,13 @@ The owner's Field Manual vault holds more than the cards Raven imports today. Th
 - **Content:** 86 notes; 4 to about 600 lines each; up to 13 tables per note; tables up to 5 columns with long cells; about 1,450 wikilinks; no images, callouts or diagrams in these folders today (if one appears, render it as plain text rather than failing).
 - **No vault path or never imported:** an empty state that says what the Manual holds and links to Settings → Field Manual.
 - **Imported before this feature:** the same empty state, telling the owner to re-import.
-- **No search match:** "No match in the Manual" in ⌘K; in the note, the match bar says "No match in this note".
+- **No search match:** "Nothing matches, the Manual included" in ⌘K; in the note, the match bar says "No match in this note".
 - **Remembered note gone after a re-import:** open the first Foundations note instead, without an error.
 - **Narrow windows (900–1024px):** the outline column may collapse first; the note keeps at least a readable width; nothing scrolls the page sideways.
 
 ## 6. Constraints
 
-- Stack and structure as today: import plumbing in Rust (`src-tauri/src/field_manual.rs` collects files), parsing and merging in TypeScript (`src/engines/fieldManual/`), UI in a new `src/features/manual/`.
+- Stack and structure as today: import plumbing in Rust (`src-tauri/src/field_manual.rs` collects files), card parsing and merging in TypeScript (`src/engines/fieldManual/`), the Manual's notes parsed and searched in `src/engines/manual/`, UI in `src/features/manual/`.
 - Reuse, don't duplicate: the card fill and copy path (`fillLibraryCommand`, the copy guard, `logCommand`), the existing ⌘K palette, `HintLine`, the Ink tokens, `ChipPicker`/drawer conventions where they apply.
 - CSS grid first; Ink tokens only; keyboard-first: every action has a key, focus is always visible, and the hint line lists the page's keys.
 - Data safety: no schema change is expected (the snapshot is JSON); if one becomes necessary, an appended migration with backup first.

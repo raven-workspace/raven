@@ -146,13 +146,14 @@ Real data never enters the repo (PRODUCT.md). Each parser also needs negative fi
 The layout mirrors the Arsenal: a drawer for quick use and a full-screen view.
 
 - **Drawer (`P` from anywhere unlocked).** A right-edge drawer; the host page stays visible.
-  - Generator tabs across the top: Reverse shell · Transfer · SQL · msfvenom · Encode · Upgrade.
+  - Generator tabs across the top: Shell · Transfer · SQL injection · msfvenom · Encode · Upgrade (⌥1–⌥6).
   - Context chips: host, "where you paste it", port. Each says where it came from ("From nmap (IIS 10) and your 14:02 log entry").
   - Then: best fit, listener, payload, "what each part does", and "also fits / N don't fit here: show".
   - Hint line: ↵ copy payload · `⌥L` copy listener · ⇥ next fit · generator switch · Esc.
-- **Workbench (full screen).**
-  - **Left column, "Raven's read":** target, OS, where you paste it (as buttons), LHOST/LPORT, exam rules, and the generator list.
-  - **Right column:** best fit as numbered steps (1 listener on Kali, 2 the payload with its context named), what each part does, and the folded "doesn't fit" line.
+- **Workbench (full screen; the Payloads tab in the workspace shell).** Three columns (`PayloadsWorkbench.tsx`):
+  - **Left, "Raven's read":** the target, then only what the open generator reads (OS, where you paste it, LHOST/LPORT, exam rules), then that generator's own settings.
+  - **Middle:** the generator tabs (Shell · Transfer · SQL injection · msfvenom · Encode · Upgrade) over the best fit as numbered steps (1 listener on Kali, 2 the payload with its context named) and the folded "doesn't fit" line.
+  - **Right, "What each part does":** the parts of the payload in focus. Transfer has none, so it shows two columns.
 - **Reference sketches:** [drawer.html](https://github.com/raven-workspace/raven/blob/b78787e7b42921c700972ef82817a3474aab4a9f/docs/specs/mocks/drawer.html) and [workbench.html](https://github.com/raven-workspace/raven/blob/b78787e7b42921c700972ef82817a3474aab4a9f/docs/specs/mocks/workbench.html) (1440×900). They fix structure and hierarchy, not exact values.
 - **Visual system:** the Ink theme as it stands, with grid layouts.
 
@@ -246,7 +247,7 @@ Payload content (templates, wrapping rules, explanations and the SQL walkthrough
 
 ## 5. Constraints
 
-- **Stack:** Tauri 2, React 19, TypeScript, Tailwind 4 and zustand. The UI uses CSS grid first.
+- **Stack:** Tauri 2, React 19, TypeScript, SCSS (no Tailwind) and zustand. The UI uses CSS grid first.
 - **Data safety:** any schema change (for example, extraction provenance for Undo) needs a migration, and a backup is taken before migrating. Stored data is real lab data.
 - **Offline:** the privesc binary list is Raven's own (`src/engines/interpret/privescBinaries.ts`), written from each tool's man page and upstream docs. Each entry records what the binary can do (run code, start a program, run a shell command, read or write a file) and the documented feature that does it; whether that makes SUID, sudo or a file capability a vector follows from those abilities. No GTFOBins data ships.
 - **Exam rules:** No payload is banned; Metasploit (Meterpreter) is limited to one machine, tracked by the Metasploit lock. msfvenom and multi/handler with raw shells are unrestricted.
