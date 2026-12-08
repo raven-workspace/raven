@@ -57,16 +57,15 @@ It lives at the engagement's **Report** section (sidebar, its existing number ke
 
 ### 4.1 Regions
 
-**Status strip (top).** Labelled cells, as the existing status strip: the file name (`OSCP-OS-48213-Exam-Report.pdf`), time left until the 24-hour deadline (from the exam end; see 6.6), targets ready (`2/6`), gaps (count, amber when non-zero). **Export PDF** is the view's one primary action, at the strip's right.
+**Status cells (top).** Labelled cells, as the existing status strip: **Report**, the file name (`OSCP-OS-48213-Exam-Report.pdf`); **Due in**, time left until the 24-hour deadline (from the exam end; see 6.6); **Targets ready** (`2/6`); and **To do**, the count of open checks, which moves focus to them. **Export PDF** is the view's one primary action, at the right of the tab row (10.1).
 
-**Outline (left, ~272px).**
-- *Report:* Report details, High-level summary, Methodology.
-- *Targets, in grading order:* each standalone host, then the AD set as one entry (its machines named). Each target shows a state glyph (ready / gaps / not started) and its IP's last octet. The current target is selected (surface-hi + accent bar).
-- *Under the current target, its checks* (6.5) in plain words, each with a pass or amber mark. Clicking a check scrolls the page to the place it concerns and focuses it.
-- *Appendices:* one page per target with content moved out of its section (5.6), lettered A, B… in report order. There are no generated appendices.
-- Targets can be reordered (drag, and ⌥↑/⌥↓ on the focused target). The order is the grading order.
+**Tab row (top of the page pane).** The left outline of the first build is gone; §10.1 describes the row as built.
+- One tab each for *Front matter*, every target in grading order (each standalone host, then the AD set as one tab), *Closing*, free pages and appendix pages. Each tab shows its state in small text (`ready`, `N to do` in amber, `not started`).
+- *The open tab's checks* (6.5) are its report checklist, labelled **To do**, in plain words, at the top of the evidence column. Clicking a check scrolls the page to the place it concerns and focuses it.
+- *Appendices:* only pages the owner adds with **+ Page** (5.6), lettered A, B… in tab order. Nothing is moved into an appendix automatically.
+- Targets and pages are reordered with ⌥←/⌥→ on the focused tab. The order of the targets is the grading order.
 
-**Page (centre).** A light page on Ink's black, styled as the PDF will look (house style, 4.3). The owner types directly on it. It shows one target (or one front-matter section, or one appendix) at a time: the item selected in the outline. Evidence blocks (commands with output, screenshots with captions, flags) sit on the page as non-editable blocks the owner can move, remove or insert between; prose is freely editable around them.
+**Page (centre).** A light page on Ink's black, styled as the PDF will look (house style, 4.3). The owner types directly on it. It shows one target (or one front-matter part, or one page) at a time: the tab that is open. Evidence blocks (commands with output, screenshots with captions, flags) sit on the page as non-editable blocks the owner can move, remove or insert between; prose is freely editable around them.
 
 **Evidence rail (right, ~320px).** Tabs for the current target:
 - *Unused* (with count): this target's non-private log entries that are not on the page, newest first or time order (builder's call, with a sort toggle per DESIGN.md). Each row has **Insert** (at the cursor; also ⌘↵ on the focused row).
@@ -76,37 +75,38 @@ It lives at the engagement's **Report** section (sidebar, its existing number ke
 ### 4.2 Keys
 
 Keyboard-first, listed in the Shortcuts sheet (`usePageShortcuts`), not a hint row:
-- `J`/`K` or ↑/↓ in the outline moves between targets and sections; ↵ opens.
-- A key to jump focus between outline, page and rail (builder's choice; e.g. ⌥1/⌥2/⌥3 or F6 cycling, consistent with existing tab keys).
+- ←/→ on the tab row moves between tabs (`J`/`K` do the same from anywhere in the view); ↵ opens.
+- ⌥1/⌥2/⌥3 move focus to the tabs, the page and the evidence column.
 - On a focused evidence block on the page: **Backspace/Delete removes it to Unused** (with undo), ⌥↑/⌥↓ moves it.
 - In the rail: ↵/⌘↵ inserts the focused entry at the page cursor.
-- ⌘E exports (or the builder's choice that doesn't collide).
+- Export has no shortcut: **Export PDF** is a button.
 - Standard editor keys inside the page (⌘B, ⌘Z/⇧⌘Z, lists, code).
 
 ### 4.3 House style (the PDF and the page)
 
 The owner's own clean house style, not a copy of OffSec's Word template:
-- Light paper, near-black ink, Instrument Sans for text and JetBrains Mono for commands, output and code. One accent colour used sparingly (it must work on paper and in greyscale print; Ink's lime is a screen colour, so the paper accent is a darker relative or a neutral — decided in the style round).
+- Light paper, near-black ink, Jost for text and Ioskeley Mono Term for commands, output and code, on the page and in the PDF. One accent colour used sparingly (it must work on paper and in greyscale print; Ink's lime is a screen colour, so the paper accent is a darker relative or a neutral — decided in the style round).
 - Section structure: see 5.7 (the outline is binding). Since 2026-11-11 the authority is **OffSec's own sample report** (v2.0, the owner's copy, kept outside the repo): the report follows its section order, its numbering (1, 1.1, 4.1.3) and its heading wording ("Target #1 – <IP>", "Initial Access – <vulnerability>", "Vulnerability Explanation:", "Port Scan Results"), so a grader reads the layout they expect. PEN-200 Module 5 and the owner's Field Manual `05-Reporting` notes add what the sample leaves out (appendices for long content, testing considerations, what was tested). The third-party template the owner used before is no longer used. Raven keeps its own visual house style; only the structure and wording follow the sample.
 - Headings are numbered at render time from the outline order, never stored: moving a target renumbers everything after it.
-- Cover: "OSCP Exam Report", OSID, email, exam date, report date, "Confidential". Every page: header "OSCP Exam Report - OS-XXXXX", footer "Page N | Confidential". A table of contents after the cover.
-- Commands render as `prompt$ command` above their output in a tinted code block; long lines wrap, never clip. Screenshots fit the page width with "Figure N." captions, numbered across the document.
+- Cover: the report title over a rule, then Candidate, OSID, Email and Date. No page header. Every page after the cover has a footer: "OSCP-<OSID> Exam Report" at the left and "N of M" at the right. A table of contents after the cover.
+- A command and its output are two code blocks, the command first, with no prompt; long lines wrap, never clip. Screenshots fit the page width with "Figure N." captions, numbered across the document.
 - **A short style round comes before the export work:** two or three page-style mockups (title page, a target section with code and a screenshot, the proof table) in the decision page, owner picks one. The page in the editor and the PDF share that one stylesheet.
 
 ### 4.4 Narrow windows
 
 The owner's real window is about 1400px wide in WKWebView, often with the sidebar expanded.
-- Under ~1200px of pane width, the evidence rail becomes a drawer from the right (same slide as Notes/stuck view), toggled by E and the **Evidence** button at the right of the tab row.
-- Under ~1000px, the outline collapses to a single target picker above the page; checks move into a "Checks" disclosure above the page.
+- From 1200px of pane width the evidence column always sits beside the page.
+- From 1000px to 1200px the column is the owner's to open and close (E and the **Evidence** button at the right of the tab row); open, it docks beside the page and the sheet narrows.
+- Under 1000px the open column is a drawer over the page. The tab row stays and scrolls; there is no target picker.
 - The page is a US Letter sheet at the PDF's measure (design spec §5.7, RAV-255): the export's page and margins at 1pt = 1.4px, so 857px wide with 87px margins and a 683px text measure, centred in its pane. A narrower pane shrinks the sheet and keeps the margins; it never scales its type with width.
 Use container queries on the pane (DESIGN.md layout rule 6).
 
 ### 4.5 States
 
 - **No report yet:** opening Report creates it (6.1) and builds the draft; there is no empty "create report" step. If the engagement has no hosts, an EmptyState says so.
-- **Report details missing** (name, OSID, email): Report details is the first outline item with an amber mark; the file name in the strip shows `OSCP-OS-?????-Exam-Report.pdf` in amber.
+- **Report details missing** (name, OSID, email): Details is the first part of the Front matter tab, and its checks put the tab in `N to do`; the file name in the strip shows `OSCP-OS-?????-Exam-Report.pdf` in amber.
 - **Target not started** (no log entries): its page says so in one line; it still appears in the outline and the PDF (with whatever exists), and its checks fail.
-- **Evidence changed after it was placed** (entry edited in the Log): the block shows the current entry (6.2). **Entry deleted or made private:** the block turns into an amber placeholder on the page ("This entry was deleted / is now private") and counts as a gap; it is never exported.
+- **Evidence changed after it was placed** (entry edited in the Log): blocks are the page's own copies (6.2), so the page keeps what it holds until the owner uses **Refresh from log**. **Entry deleted or made private:** the block stays as it is and raises a failing check ("A block on the page comes from an entry that is now private" / "was deleted"); such a block offers no Refresh, and the owner deletes it from the block menu.
 - **Export running / done / failed:** see 6.7.
 - **Loading / error:** standard `LoadingState` / `ErrorState`.
 
@@ -114,40 +114,32 @@ Use container queries on the pane (DESIGN.md layout rule 6).
 
 When a target's page is first opened (or the report is first created), Raven builds that target's draft once. After that, the owner's page is the source of truth; Raven never rebuilds it silently.
 
-**Add new evidence** (per target) is the only re-run, for when the owner logged more after starting. It never removes or rewrites anything on the page: it takes entries that now qualify under 5.1 and aren't on the page or deliberately removed, and appends each to the end of its sub-section (Service Enumeration, Initial Access, Privilege Escalation or Post-Exploitation), each step with an empty prose slot before it.
+**Add new evidence** (per target) is the only re-run, for when the owner logged more after starting. It never removes or rewrites anything on the page: it takes entries that now qualify under 5.1 and aren't on the page or deliberately removed, and adds each as a numbered step at the end of its phase, adding the phase heading and "Steps to reproduce:" when missing. There are no prose slots: a step opens with a sentence from the entry (11.3).
 
 **Draft layout.** A section's stored meta records the layout version its draft was built with. When the layout changes (2026-11-11: the move to OffSec's sample structure is layout 2), a section saved with an older or missing layout is rebuilt from scratch the first time it opens. The owner confirmed nothing written before layout 2 needed keeping, so there is no carry-over and no rendering of the old layout. Entries the owner removed to Unused are remembered and not re-added. It shows what it added and supports undo. There is no "throw the page away and regenerate" action.
 
 ### 5.1 What lands on the page
 
-Per target, in time order, split into **Service Enumeration**, **Initial Access**, **Privilege Escalation** and **Post-Exploitation** sub-sections:
-- Log entries linked to the host that **proved something**:
-  - ticked a checklist goal (they appear as `evidence` on a checklist item);
-  - confirmed a service (`services.confirmed_entry_id`);
-  - granted access (`access_grants.log_entry_id`) or made a hop (`hops.log_entry_id`);
-  - a flag entry;
-  - steps of a finding linked to the host (`finding_steps`).
-- A screenshot entry whose time falls between two kept entries, or within a few minutes after one (builder picks the window), comes along with it.
-- **Left out of the step-by-step (in Unused):** entries with a failed attempt linked (`failed_attempts.log_entry_id`), "returned nothing" entries, notes, and anything not matched above. Failed attempts are still reported, as the "Tested, not exploited" list (5.4); Unused only decides whether their full command and output also appear as a step.
+Per target, the draft places only entries that moved the attack on (§10.2): access grants, hops, flags (with their companions) and the steps of findings linked to the host. Checklist-goal evidence and service-confirming entries stay in the evidence column, and port scans are not steps (the port table covers them). A screenshot whose time falls just after a placed entry comes along with it.
+- **Left out (in the evidence column):** entries with a failed attempt linked (`failed_attempts.log_entry_id`), "returned nothing" entries, notes, and anything not matched above. Failed attempts are still reported, in Also tested (5.4).
 - **Never anywhere:** private entries.
 
-**The split:** before the first access, port scans (nmap, rustscan, masscan and the like) go to Service Enumeration on a standalone target; the first entry that granted user-level access (or the first `local.txt` flag) closes Initial Access, with the local flag at its end; everything after it up to and including the root/SYSTEM/admin access goes to Privilege Escalation; the proof flag and every step after the admin access go to Post-Exploitation. If Raven can't tell, everything goes to Initial Access and the owner moves the divider (the sub-section heading is a block they can move like any other). Where the target was entered via a hop rather than its own foothold (AD set), the hop is the foothold.
+**The split:** each placed entry falls in a phase: Initial access, Privilege escalation, Lateral movement, Domain compromise or Post-exploitation. The first entry that granted user-level access (or the first `local.txt` flag) closes Initial access, with the local flag at its end; everything after it up to and including the root/SYSTEM/admin access is Privilege escalation; the proof flag and every step after the admin access are Post-exploitation. Where the target was entered via a hop rather than its own foothold (AD set), the hop is the foothold.
 
 ### 5.2 What else is filled
 
-- **Target heading:** "Target #N – <IP>" for a standalone machine, "<name> – <IP>" for a machine of the AD set, numbered from the outline (4.1, 5.2).
-- **Port Scan Results:** a two-column table, IP Address and Ports Open, with one line per protocol ("TCP: 21, 80, 135", "UDP: 161"), from the host's services. A standalone target has one at the top of its Service Enumeration; the AD set has one for all its machines.
-- **Each command block:** each `{command, output}` pair from the entry, with the prompt shown as the `ran_on` machine (`kali$` or the host's shell). The owner trims output by **keeping chosen line ranges**; Raven puts "… N lines omitted" between them (head-and-tail folding would hide the line that matters, often in the middle). The owner can also emphasise key lines. Long outputs start trimmed to a builder-chosen head with a prompt to pick the relevant lines; trimming is per placement and never changes the log entry.
-- **Each screenshot:** the image and a caption from the entry's caption, numbered at render time.
-- **Proof:** each flag entry with its value, the pasted proof text and its screenshot.
-- **Exploits:** `finding_files` gain two fields (migration): **modified** (yes/no) and **original URL**, editable in the finding's Files section and on the page. A modified file attached to a finding linked to the host appears in the section as code, with its original URL and an "explain each change" prose slot (the check in 6.5 enforces it). An unmodified exploit appears as its URL only, as OffSec asks: from the file's original URL, or from the finding's `refs` (EDB IDs and URLs) when there's no file. OffSec requires the changes **highlighted**, so a modified file also takes the **original** (pasted or loaded as text; no network) and Raven renders a local line diff with changes marked. Where the owner has no original, they mark changed lines on the code block by hand. Code too long for the flow moves to an appendix by the rules in 5.6, leaving a reference in the target section.
-- **Empty prose slots before each step**, as in the sample: the owner writes what they are about to do and why, then the evidence follows. Only steps get a slot; the evidence of one step (a command entry's blocks and the screenshots that came along with it) shares one slot. The placeholder text ("What you do next, and why") never exports.
-- **Flags:** a flag block prints "Local.txt value:" or "Proof.txt value:" with the value, then the proof text and its screenshot. The local flag closes Initial Access; the proof flag opens Post-Exploitation.
-
+The draft is a plain document (§11.1), written by `buildPlainTarget` (`src/engines/report/plain.ts`):
+- **Machine heading:** "<name> (<IP>)", numbered from the tab order (4.N; 5.N in the AD set). Sub-headings are unnumbered.
+- **Result line** under the heading: "**Result:** <access>. <flags>." from the host's access grants and flags, as a plain paragraph.
+- **Service enumeration:** a table with Port (`445/tcp`), Service, Version and Notes, one row per open service in port order; Notes is empty for the owner. The scan's open-port lines follow it.
+- **Each step** is a numbered list item: a sentence (the entry's observations when written, else its title as a sentence: "Read local.txt:" for a flag), then the command as one code block and its output as another, with no prompt. Output over 12 lines keeps its first and last four lines and every proving line, with "[… N lines omitted …]" in each gap; trimming never changes the log entry, and the owner edits the copy freely.
+- **Each screenshot:** a figure, the image and its editable caption.
+- **Flags:** the flag's step, its value and its proof, closing its phase.
+- **Exploits:** `finding_files` carry **modified** (yes/no) and **original URL**, editable in the finding's Files section. Under a finding's labelled lines, "Exploit code:" prints a modified file as its code with "Modified from <URL>:", and an unmodified one as "Public exploit from <URL>, used without changes." The finding's exploit notes follow. The check in 6.5 asks for each change to be explained.
 ### 5.3 Which targets
 
 - **Exam-sim engagements:** every standalone host is a target; hosts with `ad_set` form the one AD set target, as the existing progress counts do.
-- **Lab engagements:** the owner picks which hosts are in the report (a checkbox per host in the outline's target list; default: hosts with at least one flag). Each is a standalone target. If any hosts have `ad_set`, they group as an AD set target the same way.
+- **Lab engagements:** the owner picks which hosts are in the report (the "Hosts in this report" checkboxes in Report details; default: hosts with at least one flag). Each is a standalone target. If any hosts have `ad_set`, they group as an AD set target the same way.
 - **Client engagements:** the Report section shows a one-line EmptyState ("Client reports come after the exam") this round.
 
 ### 5.4 Written as a real engagement report
@@ -159,7 +151,7 @@ So each target section also carries, generated from live data and editable aroun
 - **Also tested** (the slim form of "Tested, not exploited"): one line per item, "<what> on <port>: <reason words>" (the port only when the item names one), with no commands and no steps: a client wants to know it was tested, not how to repeat a non-issue. The items are the target's non-private failed attempts (reason kind as plain words: "blocked by a control", "precondition not met", "no access", then the reason text) and non-private ruled-out items. It closes the target, after Post-Exploitation and Additional findings (task 17), and is left out when there is nothing to list. A failed attempt's log entry can still be inserted as full evidence from Unused where showing the command helps.
 - There is no per-service coverage table on the page: the Port Scan Results table says what was open, the steps say what was exploited, Also tested says what was tried. Coverage is still derived (findings, attempts, ruled-out items, service verdicts) for the "untested service" check.
 
-Engagement-level failed attempts and ruled-out items with no host go in a report-level **Also tested** section after the targets, in the same slim form.
+Engagement-level failed attempts and ruled-out items with no host go in a report-level **Also tested** section in the Closing tab, as a table: Tested | Why it went nowhere.
 
 New checks (6.5), soft: a service with no result ("not tested") and a finding with an empty description or remediation.
 
@@ -170,21 +162,18 @@ New checks (6.5), soft: a service with no result ("not tested") and a finding wi
 - **2 High-Level Summary:** the four prose slots in the course's order, as labelled empty placeholders only: what the engagement was; hardening observed (things done well); vulnerabilities and trends; wrap-up. The rail surfaces "blocked by a control" attempts for the "done well" slot. Then **2.1 Recommendations**, an empty prose slot. There is no generated table here: the scope is in 3.1 and each exploited system is told in its own target section.
 - **Testing considerations:** one prose slot for anything that affected testing (course §5.2.4), placeholder naming positive, neutral and negative outcomes (e.g. VPN drops, machine reverts, time). It is kept because the course asks for it, but it is exported only when the owner wrote something.
 - **3 Methodologies:** the Settings methodology text (written once) as the opening paragraphs, then 3.1 Information Gathering, 3.2 Service Enumeration, 3.3 Penetration, 3.4 Maintaining Access and 3.5 House Cleaning, each an empty prose slot, plus three generated facts: under 3.1 the scope line ("Exam network: <IPs>"), under 3.3 one line naming the Metasploit target (or "Metasploit was not used"), under 3.5 the cleanup list (item, host, removed or open).
-- **5 Active Directory Set:** one Port Scan Results table for all its machines; then per machine "5.N <name> – <IP>" with its phases named by how it was entered: **Initial Access – <technique>** (the first machine), **Lateral Movement** (entered by a hop) or **Domain Compromise** (the DC), then Privilege Escalation if any, then **Post-Exploitation** (its flags and what was found after admin: dumped credentials, the next pivot). A machine of the set has no Service Enumeration of its own; its scan steps fall in its first phase. The **attack chain**, generated from `hops` and `access_grants` (from → to, via what credential or technique), closes the set as a short ordered list.
+- **5 Active Directory Set:** opens with the **attack-path table** (Step, From, Technique, To, Access gained), generated from `hops` and `access_grants`. Then each machine in turn, "5.N <name> (<IP>)", with its own Result line and port table, and its phases named by how it was entered: **Initial access: <title>** (the first machine), **Lateral movement** (entered by a hop) or **Domain compromise** (the DC), then Privilege escalation if any, then **Post-exploitation** (its flags and what was found after admin: dumped credentials, the next pivot).
 - There are no generated appendices. Flags sit inline with their proof, Metasploit and house cleaning are told in Methodologies, and the tools used show in the commands themselves.
 
 ### 5.6 Appendices for content too long to sit inline (binding)
 
-PEN-200 Module 5 (§5.2.6–5.2.7, pp.110–113): the appendices hold material the report needs but that would interrupt the reading if placed inline: long lists of compromised users or affected areas, large proof-of-concept code, expanded methodology or technical write-ups, and an extended attack narrative. Evidence that is simple goes inline; otherwise it goes in an appendix, and the body **summarises and references it** ("as detailed in Appendix C.2"). The exam guide adds that scripts and PoCs must be in the PDF as text, so moving something out never means leaving it out.
+PEN-200 Module 5 (§5.2.6–5.2.7, pp.110–113): the appendices hold material the report needs but that would interrupt the reading if placed inline: long lists of compromised users or affected areas, large proof-of-concept code, expanded methodology or technical write-ups, and an extended attack narrative. Evidence that is simple goes inline; otherwise it goes in an appendix, and the body summarises and references it. The exam guide adds that scripts and PoCs must be in the PDF as text, so moving something out never means leaving it out.
 
-Appendices exist only for this: content too big to sit inline. They are lettered A, B, C… in report order, one letter per target with moved content.
+Appendices are pages the owner makes (§10.4, §11.5): **+ Page → Appendix page**, lettered A, B, C… in tab order. Nothing is generated into an appendix and nothing moves there automatically.
 
-- **Move to appendix** is available on any evidence or generated block: command output, exploit code, an HTTP request/response, a long list (credentials dumped, users, shares, affected hosts or URLs), an extended narrative the owner writes. The block leaves a one-line reference in its place ("Full output: Appendix C.2, *title*"), and the owner writes the inline summary around it.
-- **Trimmed inline, full in the appendix:** for output the owner trimmed (5.2), one option keeps the trimmed lines inline and puts the complete output in the appendix, with the reference between them.
-- **Appendix entries** are titled (from the entry's title, editable), numbered, belong to their target, and show which section references them. References are live: renumbering after a move or reorder updates every reference, in the editor and the PDF. A reference to a removed appendix entry is a gap.
-- **Suggested moves (soft checks):** Raven flags blocks that would break the flow: code or output longer than about one printed page (builder sets the line threshold), lists over about 15 rows, and any table wider than the page. The check's fix is the Move action. It never moves anything by itself.
-- **Methodology** expansions (e.g. full tool command lines used for enumeration) and the extended AD narrative may also live in appendices, referenced from Methodology or the attack chain.
-- Moved-out content keeps all checks: a modified exploit in an appendix still needs its highlighted changes and explanation; output in an appendix still counts as "the command has its output".
+- **Move to appendix** in a block's ⋯ menu moves that block, whole, to the end of an appendix page the owner picks (or a new one). No reference is left in its place and nothing splits; the owner writes the summary and the reference in the body.
+- **Suggested moves (soft check):** a code block over 60 lines gets a check suggesting the owner move it to an appendix page. Raven never moves anything by itself.
+- Moved content keeps its checks: a modified exploit on an appendix page still needs its explanation.
 
 ### 5.7 Report outline (binding)
 
@@ -195,32 +184,33 @@ The outline follows OffSec's sample report. Numbers are computed from the outlin
 3. **2 High-Level Summary:** the summary prose slots; 2.1 Recommendations.
 4. Testing considerations (exported only when written).
 5. **3 Methodologies:** 3.1 Information Gathering (scope line), 3.2 Service Enumeration, 3.3 Penetration (Metasploit line), 3.4 Maintaining Access, 3.5 House Cleaning (cleanup list).
-6. **4 Independent Challenges**, the standalone targets in grading order. Each is **4.N Target #N – <IP>** with:
-   - 4.N.1 Service Enumeration: Port Scan Results, then the scan steps;
-   - 4.N.2 Initial Access – <vulnerability>: the vulnerability's labelled lines, Steps to reproduce the attack, the walkthrough (a prose slot before each step), then Local.txt value: with its proof;
-   - 4.N.3 Privilege Escalation – <vulnerability>: the same. One finding per heading: a second finding that enabled the same phase gets its own numbered heading "<Phase> – <title>" with its own steps;
-   - 4.N.4 Post-Exploitation: Proof.txt value: with its proof (the flag's companions: a command printing it, a screenshot taken with it), then any steps after admin access;
-   - Additional findings: findings that enabled no phase (info/low observations, unlinked ones), each under its own title, info last (task 17);
-   - Also tested (slim, unnumbered, left out when empty), closing the target.
-   A sub-section with nothing in it is left out, and the numbers close up.
-7. **5 Active Directory Set:** Port Scan Results for all its machines; 5.N <name> – <IP> per machine (Initial Access or Lateral Movement or Domain Compromise, Privilege Escalation, Post-Exploitation); the attack chain.
-8. Also tested at engagement level, if any.
-9. Appendices, only for moved-out content (5.6), lettered A, B, C… by target in report order, with numbered entries (A.1, A.2).
-10. Further information (optional; omitted when empty).
-11. References (cited, authoritative sources; built from findings' `refs` and links the owner adds; omitted when empty).
+6. **4 Independent Challenges**, the standalone targets in grading order. Each is **4.N <name> (<IP>)** with the Result line, then unnumbered sub-headings:
+   - Service enumeration: the port table, then the scan;
+   - Initial access: <title>: the finding's labelled lines, "Steps to reproduce:", the numbered steps, then the local flag closing the phase;
+   - Privilege escalation: <title>: the same. One finding per heading: a second finding that enabled the same phase gets its own heading with its own steps;
+   - Post-exploitation: the proof flag with its proof (the flag's companions: a command printing it, a screenshot taken with it), then any steps after admin access;
+   - Additional findings (not on the path to root): findings that enabled no phase (info/low observations, unlinked ones), info last;
+   - Also tested, closing the target.
+   A sub-section with nothing in it is left out.
+7. **5 Active Directory Set:** the attack-path table, then 5.N <name> (<IP>) per machine (Initial access or Lateral movement or Domain compromise, Privilege escalation, Post-exploitation).
+8. Free pages the owner adds (+ Page), numbered as body sections after the targets.
+9. Also tested at engagement level, if any.
+10. Appendix pages, added by hand (5.6), lettered A, B, C… after the targets in tab order.
+11. Further information (optional; omitted when empty).
+12. References (cited, authoritative sources; built from findings' `refs` and links the owner adds; omitted when empty).
 
 ## 6. How it works
 
 ### 6.1 Data
 
 New tables via a migration (backup first, per the data-safety rule). Names are the builder's; the shape:
-- **report** (one per engagement for now; the schema allows more later): engagement, kind (`oscp`), candidate name, email, OSID, title, created/updated, exported-at.
-- **report_section**: report, kind (`details`, `summary`, `methodology`, `target`, `appendix-*`), target reference (host id, or the AD set), position (grading order for targets), the editor document (ProseMirror JSON), draft-built-at.
+- **reports** (one per engagement for now; the schema allows more later): engagement, candidate name, email, OSID, title, meta (JSON), created/updated, exported-at. There is no kind column.
+- **report_sections**: report, kind (`details`, `introduction`, `summary`, `considerations`, `methodology`, `target`, `ad`, `engagement-tested`, `further`, `references`, `page`), target key (host id, `ad-set`, or a page's own id), position (grading order for targets), the editor document (ProseMirror JSON), meta, draft-built-at. The `appendix-*` kinds are still accepted (`KINDS` in `src-tauri/src/reports.rs`) so old rows load, but Raven no longer creates them, and the view hides them.
 - Settings gains the owner's default name, email, OSID and methodology text.
 
-### 6.2 Evidence is referenced, not copied
+### 6.2 Every block is the page's own copy
 
-The page document holds **evidence nodes** that point at a log entry (and, for command entries, a block index); they don't copy its text or image. The editor and the PDF render the entry's current content from the database. Editing an entry in the Log updates the report; deleting it or marking it private produces the amber placeholder (4.5). Screenshots are fetched by attachment id as today (`AttachmentImage`). Generated tables (services, proof table, exploited systems, attack chain, house cleaning) are nodes rendered from live data too, not frozen text.
+The first build referenced evidence live; §10.8 and §11 replaced that. When a block is placed, its content is copied onto the page and is freely editable there; the log entry and the finding never change. Each block keeps its `source` (`src/engines/report/page/source.ts`) and offers **Refresh from log** (or "from finding", "from Raven") in its menu, which regenerates the block from the source's current data, asks first when the block was edited, and can be undone. Later log edits don't reach the report unless refreshed. Generated tables (ports, scope, findings, attack path, Also tested, cleanup, references) are ordinary tables. Screenshots are figures whose image is fetched by attachment id (`AttachmentImage`).
 
 ### 6.3 Editor
 
@@ -241,7 +231,7 @@ No slash-menu AI, autocomplete or "improve writing" of any kind.
 ### 6.5 Checks
 
 Per target, computed live, each a plain sentence that names what's wrong and how to fix it. "Ready" means no failing check. At least:
-- **Proof present:** every flag the target is expected to have exists as a flag entry and is on the page. **Expected flags** are a per-machine setting shown in the outline under the target and editable there: standalone machines default to `local.txt` and `proof.txt`; each machine in the AD set defaults to `proof.txt` only. The owner adjusts it when a machine differs (OffSec doesn't publish a fixed rule per AD machine). The proof table lists the expected flags, with missing ones in amber.
+- **Proof present:** every flag the target is expected to have exists as a flag entry and is on the page. **Expected flags** are a per-machine setting, shown and edited in the open tab's report checklist: standalone machines default to `local.txt` and `proof.txt`; each machine in the AD set defaults to `proof.txt` only. The owner adjusts it when a machine differs (OffSec doesn't publish a fixed rule per AD machine). There is no proof table.
 - **Proof shows the IP:** the flag's proof text includes `ipconfig`/`ifconfig`/`ip a(ddr)` output containing the host's IP, **and** the flag has a screenshot. (Raven can't read the image; the text check plus "has a screenshot" is the proxy, and the check's wording says so.)
 - **Proof from an interactive shell:** warn if the flag entry looks like it came from a web request (an HTTP entry) rather than a shell.
 - **Every command has its output:** each command block on the page has output, or the entry is marked "returned nothing".
@@ -257,11 +247,11 @@ Per target, computed live, each a plain sentence that names what's wrong and how
 
 Report-level: details complete; OSID matches the file name pattern; at least one target.
 
-Checks never block export outright; export shows the open gaps in its confirm step and requires an explicit "Export anyway" when any exist. The confirm step also lists every expected flag with a **Submitted in the control panel** tick (OffSec scores zero without it); unticked ones are a gap.
+Checks never block export. There is no confirm step: export runs, and its result says how many checks are still open in the report checklist ("The report was exported anyway").
 
 ### 6.6 Deadline
 
-"Due in" counts down 24 hours from the exam end: the engagement's timebox end for exam-sim engagements (`timebox_start` + `timebox_minutes`), or a value the owner sets in Report details. Lab engagements hide the cell.
+"Due in" counts down 24 hours from the exam end: the engagement's timebox end for exam-sim engagements (`timebox_start` + `timebox_minutes`), or the "Exam ended at" value the owner sets in Report details, which wins when set. Any engagement that isn't a client's shows the Due in cell once it has an exam end; client engagements never do.
 
 ### 6.7 Export
 
@@ -269,7 +259,7 @@ Checks never block export outright; export shows the open gaps in its confirm st
 - The PDF has selectable text, embedded fonts, real page breaks (no split code lines across pages where avoidable, figures kept with captions), page numbers, and a table of contents.
 - After export, a result panel shows the file paths, sizes (warning over 200 MB), and the **MD5 of the .7z** to compare at upload.offsec.com, with Copy and Reveal in Finder.
 - Export never includes private content, placeholder text or amber placeholder blocks.
-- **How the PDF is produced is the builder's call**, with these constraints: no network; no new JS UI library; it must run in the Tauri app on macOS; the output must match the on-page house style closely. Candidates: rendering the report HTML in a hidden WKWebView and printing it to a file via the native print operation (paginated), or a Rust-side PDF writer. A new Rust crate for 7z (and PDF, if chosen) is acceptable; Tauri plugins for the save dialog and file writing are acceptable.
+- **How the PDF is produced** was the builder's call (no network; no new JS UI library; must run in the Tauri app; must match the on-page house style closely). Decided: the page is written as Typst (`src/engines/report/typst.ts`) and compiled in Rust with the bundled fonts, on macOS and Linux (docs/adr/0002). The .7z is written in Rust too.
 
 ## 7. Constraints
 
@@ -288,7 +278,7 @@ Checks never block export outright; export shows the open gaps in its confirm st
 - Finding files gain "modified" and "original URL"; unmodified exploits are cited by URL (5.2).
 - Aligned with PEN-200 Module 5, the template and the owner's `05-Reporting` notes (2026-11-11 review): see 5.2, 5.4, 5.5, 5.7 and 6.5. Failed attempts are terse one-liners by default (course p.105), named "Tested, not exploited" to avoid absolute claims (p.108).
 - (Owner's rule, not a call) Report like a real engagement: failed attempts, ruled-out items and findings' severity/impact/remediation all appear; only private content, including operator-reason attempts, stays out (5.4).
-- Checks warn and gate export behind "Export anyway", never hard-block.
+- Checks warn and never block: export runs and reports the open checks afterwards.
 - The .7z and MD5 are produced by Raven, since OffSec requires both and the owner wants every clerical step removed.
 - Lab engagements get the same view (practice before the exam), with the file name and deadline cells adapting.
 
@@ -306,20 +296,20 @@ Checks never block export outright; export shows the open gaps in its confirm st
 
 ### 10.1 View layout (replaces the left outline of §4.1)
 
-- **Tab row** under the status strip, as in mock A: `Front matter`, each target in grading order (`1 lnx02`, `2 ms01`, …, `4 AD set`), then each appendix (`Appendix A · ms01 · 2 items`, `Appendix B · <title>`). Each tab shows its state in small text (`ready`, `N to do` in amber, `not started`), and its accessible name says it too ("1 lnx02, 3 to do"). The page's ⋯ menu, **+ Page** and **Export PDF** sit at the row's right, outside the scrolling tabs, so they stay in view (RAV-17). The tabs scroll horizontally when they overflow; the selected tab stays in view.
+- **Tab row** under the status strip, as in mock A: `Front matter`, each target in grading order (`1 lnx02`, `2 ms01`, …, `4 AD set`), then Closing, free pages and each appendix page (`Appendix A`, `Appendix B`, its title as the tab's detail). Each tab shows its state in small text (`ready`, `N to do` in amber, `not started`), and its accessible name says it too ("1 lnx02, 3 to do"). The page's ⋯ menu, **+ Page** and **Export PDF** sit at the row's right, outside the scrolling tabs, so they stay in view (RAV-17). The tabs scroll horizontally when they overflow; the selected tab stays in view.
 - Targets reorder with ⌥←/⌥→ on the focused tab (grading order). Tabs are a roving-tabindex tablist (←/→ move, ↵ opens). Pane-focus keys stay as built.
 - **Front matter** is one tab. A segmented row at the top of its page switches between its parts: Details, 1 Introduction (Introduction, Objective, Requirements, Scope), 2 Summary, Testing considerations, 3 Methodology. Each part keeps its own stored section and editor; one editor is mounted at a time, so the formatting toolbar stays one. The tab's state is the worst of its parts. Closing sections (Further information, References) and the engagement-level Also tested get one **Closing** tab after the targets, using the same segmented row.
 - **Checks** (§6.5) move out of the outline. Each tab's checks are its report checklist, labelled **To do**, always in view at the top of the evidence column (§11.2). A tab's `N to do` and the strip's **To do** move focus to its first check, opening the column first where it can be closed (under ~1200px); clicking a check scrolls to its place and focuses it, as before. Under ~1000px of pane width the tab row stays (it scrolls); the picker and Checks disclosure of §4.4 go away.
-- The **rail** (right) is the target's log that is not in the report: `<host> log · not in the report`, grouped by phase (Service enumeration, Initial access, Privilege escalation, Post-exploitation), time order inside each group. Each row: time, the command or title, one line of what it showed, and **+ add**. A row whose output is longer than the appendix threshold offers **+ to appendix** instead (it adds the step and moves the output to the appendix in one action). A failed attempt's row says it is already in Also tested. A scan whose ports are in the port table says so ("in the port table already"). Notes and Creds stay as rail tabs.
+- The **rail** (right) is the target's log that is not in the report: `<host> log · not in the report`, grouped by phase (Service enumeration, Initial access, Privilege escalation, Post-exploitation), time order inside each group. Each row: time, the command or title, one line of what it showed, and **+ add**. A failed attempt's row says it is already in Also tested. A scan whose ports are in the port table says so ("in the port table already"). Notes and Creds stay as rail tabs.
 - **+ add** puts the entry into the **current step**, the step that holds the cursor. With no cursor in a step, it becomes a new step at the end of its phase (`endOfPhase`). ⌘↵ on a focused row does the same.
 
 ### 10.2 Target page: numbered steps (replaces the step layout of §5.1 and §5.2)
 
 - **Short draft.** Only these entries are placed: access grants, hops, flags (with their companions) and finding steps. Checklist-goal evidence and service-confirming entries no longer place an entry on the page; they stay in the rail. Port scans are not steps: the port table covers them. Screenshots still come along with a placed entry (§5.1 window).
-- **Steps.** Each finding's walkthrough is a numbered **Steps to reproduce** list (a `steps` node of `step` nodes; numbers computed at render, restarting per list). A step is the owner's sentence (one paragraph slot, hint "Say what this step does") followed by its evidence. One step per placed entry, screenshots joining the entry before them. A flag is a step ("Read local.txt"), the last step of its phase, with its companions. The old reproduce-summary slot is dropped. **+ Step** under each list adds an empty step.
-- **Evidence chips.** In the editor, evidence in a step shows collapsed as a chip: a command chip shows `$ <command>` and `N of M lines`; a screenshot chip shows a thumbnail and its caption (with figure number); an exploit chip shows the file name and `modified · N lines changed` or `unmodified · <URL>`; a moved block shows `→ Appendix A.1`. ↵ or a click opens the chip in place to the full block exactly as it prints, with **Trim**, **Highlight**, **Edit text** and **Move to appendix** in its bar, plus "N lines cut. The PDF prints exactly what's shown here." Esc or the bar's close collapses it. Collapse is editor view state only (not stored); a toolbar toggle opens or closes all. The PDF always prints every block in full (trimmed lines, captions, figures).
-- **Port table** (replaces the two-column Port Scan Results of §5.2): under Service Enumeration on every machine, standalone and AD alike. Columns: Port (`445/tcp`), Service, Version, Notes. Rows are the host's open services in port order. Version is the confirmed product and version, else nmap's. **Notes** is the owner's, typed into the cell on the page and stored on the node (`notes` keyed by service id), empty by default. The old set-wide table of the AD set is dropped.
-- **Result line** right under each machine's heading: "**Result:** <access>. <flags>." Access comes from the host's access grants in time order ("shell as `ronan`, then root"; hop-entered: "WinRM as `sam.rivera`"). Flags print as "local.txt `<value>`, proof.txt `<value>`", and a missing expected flag prints nothing. It is live; **Edit text** detaches it into an owner paragraph prefixed "Result:" (the existing detach pattern).
+- **Steps.** Each finding's walkthrough is a numbered **Steps to reproduce:** list. Since §11 a step is a plain numbered list item: the entry's sentence followed by its evidence as ordinary blocks (code blocks, figures). One step per placed entry, screenshots joining the entry before them. A flag is a step ("Read local.txt:"), the last step of its phase, with its companions.
+- **No chips.** Evidence prints on the page exactly as it prints in the PDF, and the owner edits it like any other text. The `steps`/`step` nodes, evidence chips and their **Trim**, **Highlight**, **Edit text** bar of the first rework are gone (`PAGE_NODE_TYPES` in `src/engines/report/flatten.ts`).
+- **Port table** (replaces the two-column Port Scan Results of §5.2): under Service enumeration on every machine, standalone and AD alike. Columns: Port (`445/tcp`), Service, Version, Notes. Rows are the host's open services in port order. Version is the confirmed product and version, else nmap's. **Notes** is an ordinary table cell the owner types into, empty by default. The old set-wide table of the AD set is dropped.
+- **Result line** right under each machine's heading: "**Result:** <access>. <flags>." Access comes from the host's access grants in time order ("shell as `ronan`, then root"; hop-entered: "WinRM as `sam.rivera`"). Flags print as "local.txt `<value>`, proof.txt `<value>`", and a missing expected flag prints nothing. It is a plain paragraph the owner edits; Refresh rebuilds it from the data.
 - Vulnerability lines (§5.4) stay as built (Explanation, Fix, Severity), above the steps.
 
 ### 10.3 Report-level tables (replaces the scope line of §5.5 and "no generated table here")
@@ -331,8 +321,8 @@ Checks never block export outright; export shows the open gaps in its confirm st
 ### 10.4 Appendices and free pages (replaces §5.6's "one letter per target" and §5.5's "no generated appendices")
 
 - **Move to appendix** (on plain pages, RAV-34, 2026-11-23) is in every block's ⋯ menu (the block handle) on any page except an appendix page. It turns the menu into the report's appendix pages, by letter and title, and **New appendix page**. Picking one moves the block, attrs and all (its source, a figure's entry), to the end of that page. A new page takes the default title and the next letter. Both pages are written in one backend transaction (`report_sections_save`): if either write fails, neither page changes and a notice says why. The block's entries stay in the report: the move is not the owner's removal, and the evidence column, the slash menu and Add new evidence read the appendix pages too, so the page the block left doesn't offer its entries again. A notice ("Moved to Appendix C") offers **Undo** while that page stays open. Undo puts the block back where it stood and takes it off the appendix page, again in one transaction, and deletes a page the move created. The move stays out of the page's ⌘Z, since that can't reach the other page. No reference is left in the block's place, and nothing is split.
-- **Appendix tabs:** a target's moved content is its appendix (as built). Each appears as a tab, lettered in report order.
-- **+ Page** offers **Appendix page** or **Free page**. Both are owner-written pages with an editable title. An appendix page is lettered with the other appendices (after the targets' appendices, in creation order, reorderable with ⌥←/⌥→). A free page sits after the targets and before the appendices, numbered as a body section. Stored as `report_sections` kind `page`, with `target_key` = a fresh id (keeps the unique index), and meta `{ title, placement: "appendix" | "body" }`. No migration, since `kind` is free text in the table; the Rust side adds `page` to its kind list (a key is required) and gains a section delete command. Delete is in the tab's ⋯ menu, with confirm and undo for the session.
+- **Appendix tabs:** only the owner's appendix pages, each a tab labelled "Appendix <letter>", lettered in tab order.
+- **+ Page** offers **Appendix page** or **Free page**. Both are owner-written pages with an editable title. An appendix page is lettered with the other appendix pages (in tab order, reorderable with ⌥←/⌥→). A free page sits after the targets and before the appendices, numbered as a body section. Stored as `report_sections` kind `page`, with `target_key` = a fresh id (keeps the unique index), and meta `{ title, placement: "appendix" | "body" }`. No migration, since `kind` is free text in the table; the Rust side adds `page` to its kind list (a key is required) and gains a section delete command. Delete is in the tab's ⋯ menu, with confirm and undo for the session.
 - Auto appendices (proof table, tools list) do **not** return (owner, 2026-11-12).
 
 ### 10.5 Guide notes
@@ -356,11 +346,13 @@ The owner tried the rework on real data. Their findings:
 3. Blocks sat back to back with no space. Additional findings read as one wall, and only a selection outline showed where a block ended.
 
 **Every placed block is the page's own copy (replaces §6.2 "evidence is referenced, not copied").** When a block is placed, its content is copied onto the page and is freely editable there. The log entry and the finding never change. Each block keeps its source (entry, finding, file or generated kind) and has **Refresh from log** (or "from finding" / "from Raven") in its menu. Refresh replaces the block with the source's current content, can be undone, and asks for confirmation when the block was edited. Later log edits don't reach the report unless refreshed. Blocks covered:
-- **Finding blocks:** Explanation, Fix and Severity, as editable labelled paragraphs. Pasted terminal text (diff, commit, code lines) becomes a code block instead of markdown lists or italics.
-- **Generated tables** (ports, scope, findings, attack path, Also tested, cleanup, references): real editable tables.
-- **The Result line:** an editable paragraph.
-- **Command output, HTTP, exploit code and flag proof:** editable text when the chip is open. Trim and highlight still work on the copy.
-- **Screenshots:** the image stays a reference; the caption is already editable.
+- **Finding lines:** Explanation, Fix and Severity, as plain labelled paragraphs. Pasted terminal text (diff, commit, code lines) becomes a code block instead of markdown lists or italics.
+- **Generated tables** (ports, scope, findings, attack path, Also tested, cleanup, references): ordinary tables.
+- **The Result line:** a plain paragraph.
+- **Command output, HTTP, exploit code and flag proof:** plain code blocks.
+- **Screenshots:** figures; the image stays a reference and the caption is editable.
+
+§11 finished the job: no finding or table containers remain, only paragraphs, tables, code blocks and figures.
 
 Checks read what the page prints (the copy). Gone or private sources still mark the block (§4.5).
 
@@ -410,15 +402,13 @@ Each check keeps its intent and reads `source` attrs and headings. The reading r
 
 Consecutive blocks are 12px apart on the page and inside a numbered step. Notices portal above everything, 16px right of the sidebar whether it is expanded or collapsed (§10.8).
 
-## 12. Carried into the PDF export (not built yet)
+## 12. Carried into the PDF export (built)
 
-Requirements recorded during the Plan A and rework rounds (2026-11-11 to 2026-11-13), moved here from the round's follow-up notes so they are in front of whoever builds the export. They add to §6.7. Some were written against the §10 page machinery (chips, layout 4) that §11 replaced; check each against the plain pages before relying on it.
+These requirements were recorded during the Plan A and rework rounds (2026-11-11 to 2026-11-13), for whoever built the export. The export is built (RAV-28): `src/engines/report/typst.ts` writes the pages as Typst and Rust compiles it (docs/adr/0002). Most of the classes and components the notes named (`.report-pick-hint`, `.report-cell-empty`, `StandaloneGuide`, `stepNumbers`, chips, split blocks) belonged to the §10 machinery and no longer exist. What still holds:
 
-- **What never prints:** pick hints (`.report-pick-hint`), empty-cell prompts (`.report-cell-empty`), empty slots and their labels, amber placeholders, "Not written yet." markers, and guide notes, whether editor decorations or the React-DOM `StandaloneGuide` in the appendix view (exclude `[data-guide]`). Testing considerations print only if written.
+- **What never prints:** hints of empty paragraphs and cells, guide notes and every other editor decoration; they never reach the page JSON the export reads. Testing considerations print only if written; unwritten pages and sub-sections are left out.
 - **Titles:** page titles render from the section's kind.
-- **Numbering:** step numbers are view decorations (`stepNumbers`), not document content, so the export numbers each list from 1 as the page shows it. Free pages (`page` sections) are numbered as body sections after the targets and before Closing; appendix pages are lettered after the targets' appendices, in tab order.
-- **Lists:** list nodes that contain slots must export.
-- **Evidence:** every evidence block prints open, trimmed and highlighted as set. A block moved to an appendix prints its "Full output: Appendix X.n" line; a split one prints both parts.
-- **Captions:** decide one caption fallback for screenshots inside steps, for the page, the checks and the PDF together. Never use a private entry's title as a caption.
-- **Judge the result:** "the most important thing is the RESULT" (owner, 2026-11-11). Screenshot every page of the exported PDF and judge it as a grader would, the same way the page was judged: at 1400px in WebKit on the exam fixture in `src/audit/examFixtures.ts` (three standalone machines, an AD set of three with an unexplained credential hop, the modified exploit, the long winPEAS run, a private entry, one appendix page and one free page).
-- **A page-style round comes first** (§4.3): two or three page-style mockups before the export work.
+- **Numbering:** headings and list numbers are worked out at export as the page shows them. Free pages are numbered as body sections after the targets and before Closing; appendix pages are lettered after the targets, in tab order.
+- **Evidence:** every block prints as it stands on the page. A moved block prints on its appendix page; nothing splits.
+- **Captions:** a figure prints its own caption. A figure prints only when its entry may reach the report, so a private entry's image or title never prints.
+- **Judge the result:** "the most important thing is the RESULT" (owner, 2026-11-11). Screenshot every page of the exported PDF and judge it as a grader would, on the exam fixture in `src/audit/examFixtures.ts`.

@@ -192,8 +192,7 @@ The checklist (what they've done, what their options are next) and the host fact
   - auto-lock;
   - backup retention;
   - Field Manual path, import and drift report;
-  - backups and restore;
-  - import from old Raven.
+  - backups and restore.
 - **Vault.** Local-only. The encrypted database is unlocked by a vault password, auto-locks, and makes no network calls at runtime except NIST NVD CVE lookups.
 - **Data safety.** Since 2026-10-25, stored data is real lab data. Changes need migrations and must take a backup first.
 - **Stack:** Tauri 2 (Rust backend, SQL migrations), React 19, TypeScript and Vite. Styles are SCSS, one stylesheet per feature component folder; Tailwind was removed on 2026-11-20. UI primitives are Radix, the report editor is ProseKit, data goes through TanStack Query and Zustand, and icons are Phosphor.
