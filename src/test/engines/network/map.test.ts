@@ -398,6 +398,25 @@ describe("layoutMap with segment suggestions (design spec §5.2, Segment suggest
     expect(geometry(m)).toEqual(geometry(accepted));
   });
 
+  it("NAT: a public host sits in the private subnet Accept moves it to, suggested DMZ, and Accept moves nothing", () => {
+    const pub = host("web-ext01", "203.0.113.10");
+    const output = "2: eth0: <BROADCAST,UP> mtu 1500\n    inet 172.20.10.10/24 scope global eth0";
+    const entries = [{
+      id: "l1", engagementId: "e1", kind: "command" as const, title: "ip a", titleEdited: false, ranOn: "web-ext01", hostIds: ["web-ext01"],
+      observations: null, returnedNothing: false, private: false, content: { kind: "command" as const, blocks: [{ command: "ip a", output }] },
+      at: 1, createdAt: 1, updatedAt: 1,
+    }];
+    const hops = [hop("n1", null, "web-ext01", 1)];
+    const suggestions = suggestSegments({ hosts: [pub], hops, tunnels: [], subnets: [], entries });
+    const m = layoutMap({ hosts: [pub], tunnels: [], path: buildPath([pub], hops), suggestions, size: () => undefined, kaliHeight: KALI_H });
+    expect(m.zones.map((z) => z.id)).toEqual(["172.20.10.0/24"]);
+    expect(zone(m, "172.20.10.0/24")).toMatchObject({ segment: "dmz", hostIds: ["web-ext01"], suggestions: [{ source: "nat" }] });
+    const moved = { ...pub, ip: "172.20.10.10", publishedIp: "203.0.113.10" };
+    const accepted = map([moved], hops, [], {}, [subnet("172.20.10.0/24", "dmz")]);
+    expect(at(m, "web-ext01").x).toBe(at(accepted, "web-ext01").x);
+    expect(at(m, "web-ext01").y).toBe(at(accepted, "web-ext01").y + 48);
+  });
+
   it("a set segment always wins over a suggestion", () => {
     const suggestions = suggestSegments({ hosts: NW, hops: NW_HOPS, tunnels: [NW_TUNNEL], subnets: [] });
     const subnets = [subnet("10.0.20.0/24", "dmz")];

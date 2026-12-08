@@ -163,7 +163,7 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Host> {
     conn.query_row(&format!("SELECT {} FROM hosts WHERE id = ?1", cols()), [id], from_row).optional()?.ok_or(AppError::NotFound)
 }
 
-fn ip_taken(conn: &Connection, engagement_id: &str, ip: &str, except_id: &str) -> AppResult<bool> {
+pub(crate) fn ip_taken(conn: &Connection, engagement_id: &str, ip: &str, except_id: &str) -> AppResult<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM hosts WHERE engagement_id = ?1 AND ip = ?2 AND id != ?3)",
         params![engagement_id, ip, except_id],
@@ -171,7 +171,7 @@ fn ip_taken(conn: &Connection, engagement_id: &str, ip: &str, except_id: &str) -
     )?)
 }
 
-const DUP_IP: &str = "A host with this IP already exists";
+pub(crate) const DUP_IP: &str = "A host with this IP already exists";
 
 pub fn create(conn: &Connection, engagement_id: &str, input: HostInput) -> AppResult<Host> {
     let c = normalise(input)?;

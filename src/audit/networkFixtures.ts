@@ -1,4 +1,5 @@
 import type { Host } from "../types/host";
+import type { LogEntry } from "../types/log";
 import type { Hop, Subnet, Tunnel } from "../types/network";
 import type { Settings } from "../types/settings";
 import { AUDIT_IDS, AUDIT_NOW } from "./fixtures";
@@ -50,10 +51,10 @@ const tunnels: Tunnel[] = [
 
 const subnets: Subnet[] = [{ engagementId: E, cidr: "172.16.20.0/24", segment: "internal", name: null, updatedAt: ago(80) }];
 
-interface NetworkDb { hosts: Host[]; hops: Hop[]; tunnels: Tunnel[]; subnets: Subnet[]; settings: Settings }
+interface NetworkDb { hosts: Host[]; hops: Hop[]; tunnels: Tunnel[]; subnets: Subnet[]; settings: Settings; log: LogEntry[] }
 
 /** `db` with one engagement's hosts, hops, tunnels and subnets swapped for `net`. */
-function swap<T extends NetworkDb>(db: T, engagementId: string, net: Omit<NetworkDb, "settings">): T {
+function swap<T extends NetworkDb>(db: T, engagementId: string, net: Omit<NetworkDb, "settings" | "log">): T {
   const other = <X extends { engagementId: string }>(xs: X[]) => xs.filter((x) => x.engagementId !== engagementId);
   return {
     ...db, hosts: [...other(db.hosts), ...net.hosts], hops: [...other(db.hops), ...net.hops], tunnels: [...other(db.tunnels), ...net.tunnels],
@@ -118,4 +119,45 @@ const northwindSubnets: Subnet[] = [
 export function withSegmentsNetwork<T extends NetworkDb>(db: T): T {
   const out = swap(db, C, { hosts: northwindHosts, hops: northwindHops, tunnels: northwindTunnels, subnets: northwindSubnets });
   return { ...out, settings: { ...out.settings, attackerIp: "198.51.100.23" } };
+}
+
+/*
+ * The same Northwind before the NAT suggestion is accepted (`?network=segments-nat`, RAV-316): web-ext01 and owa01 sit
+ * on the public addresses they were reached on, with no published address and no DMZ set, and each has its interfaces
+ * logged (`ip a` in a shell on web-ext01, `ipconfig` on owa01). The private subnet is suggested DMZ ("published as
+ * 203.0.113.10 and 203.0.113.11"), with both hosts drawn in it. Synthetic output only.
+ */
+const PUBLIC: Record<string, string> = { "h-nw-web": "203.0.113.10", "h-nw-owa": "203.0.113.11" };
+const natLog = (id: string, hostId: string, ranOn: string, command: string, output: string, min: number): LogEntry => ({
+  id, engagementId: C, kind: "command", title: command, titleEdited: false, ranOn, hostIds: [hostId], observations: null,
+  returnedNothing: false, private: false, content: { kind: "command", blocks: [{ command, output }] }, at: ago(min), createdAt: ago(min), updatedAt: ago(min),
+});
+const natLogs: LogEntry[] = [
+  natLog("l-nw-nat-web", "h-nw-web", "web-ext01", "ip a", [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000",
+    "    inet 127.0.0.1/8 scope host lo",
+    "2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP group default qlen 1000",
+    "    inet 172.20.10.10/24 brd 172.20.10.255 scope global eth0",
+    "3: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP group default qlen 1000",
+    "    inet 10.0.10.2/24 brd 10.0.10.255 scope global eth1",
+  ].join("\n"), 140),
+  natLog("l-nw-nat-owa", "h-nw-owa", "owa01", "ipconfig", [
+    "Windows IP Configuration",
+    "",
+    "Ethernet adapter Ethernet0:",
+    "",
+    "   IPv4 Address. . . . . . . . . . . : 172.20.10.20",
+    "   Subnet Mask . . . . . . . . . . . : 255.255.255.0",
+  ].join("\n"), 130),
+];
+
+/** `db` with Northwind before the NAT suggestion is accepted. */
+export function withSegmentsNatNetwork<T extends NetworkDb>(db: T): T {
+  const out = withSegmentsNetwork(db);
+  return {
+    ...out,
+    hosts: out.hosts.map((h) => (PUBLIC[h.id] ? { ...h, ip: PUBLIC[h.id], publishedIp: null } : h)),
+    subnets: out.subnets.filter((x) => !(x.engagementId === C && x.cidr === "172.20.10.0/24")),
+    log: [...out.log, ...natLogs],
+  };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { suggestSegments, type SuggestInput } from "../../../engines/network/suggest";
 import type { Host } from "../../../types/host";
+import type { LogEntry } from "../../../types/log";
 import type { Hop, Segment, Subnet, SubnetSegment, Tunnel } from "../../../types/network";
 
 /*
@@ -183,5 +184,131 @@ describe("suggestSegments: the path (design spec §5.2, Segment suggestions)", (
 
   it("hops and tunnels to hosts that are gone say nothing", () => {
     expect(suggest({ hosts: [FILES], hops: [hop("p1", "gone", "files01", 1)], tunnels: [tunnel("t1", "gone", ["10.0.10.0/24"])] })).toEqual([]);
+  });
+});
+
+/*
+ * NAT (design spec §5.2, source 3; owner, 2026-12-08). Synthetic `ip a` and `ipconfig` output, logged on the host.
+ */
+const ipA = (...nics: [string, string][]) =>
+  nics.map(([name, cidr], i) => `${i + 2}: ${name}: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP\n    inet ${cidr} scope global ${name}`).join("\n");
+const IPCONFIG = `Windows IP Configuration
+
+Ethernet adapter Ethernet0:
+
+   IPv4 Address. . . . . . . . . . . : 172.20.10.20(Preferred)
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+Ethernet adapter vEthernet (WSL):
+
+   IPv4 Address. . . . . . . . . . . : 172.28.0.1
+   Subnet Mask . . . . . . . . . . . : 255.255.240.0`;
+const logged = (hostId: string, output: string, command = "ip a", at = 1): LogEntry => ({
+  id: `l-${hostId}-${at}`, engagementId: "e1", kind: "command", title: command, titleEdited: false, ranOn: hostId, hostIds: [hostId],
+  observations: null, returnedNothing: false, private: false, content: { kind: "command", blocks: [{ command, output }] },
+  at, createdAt: at, updatedAt: at,
+});
+
+describe("suggestSegments: NAT (design spec §5.2, Segment suggestions)", () => {
+  const PUB_WEB = host("web-ext01", "203.0.113.10");
+  const PUB_OWA = host("owa01", "203.0.113.11", { os: "windows" });
+  const WEB_IP_A = logged("web-ext01", ipA(["eth0", "172.20.10.10/24"]));
+
+  it("a public host whose logged ip a shows one private interface puts that subnet in the DMZ", () => {
+    expect(suggest({ hosts: [PUB_WEB], entries: [WEB_IP_A] })).toEqual([
+      {
+        cidr: "172.20.10.0/24", hostId: null, segment: "dmz", source: "nat", reason: "published as 203.0.113.10",
+        evidence: ["web-ext01 reached on 203.0.113.10", "web-ext01 logged eth0 172.20.10.10/24"],
+        readdress: [{ hostId: "web-ext01", ip: "172.20.10.10", publishedIp: "203.0.113.10" }],
+      },
+    ]);
+  });
+
+  it("reads ipconfig, leaving out virtual adapters", () => {
+    const out = suggest({ hosts: [PUB_OWA], entries: [logged("owa01", IPCONFIG, "ipconfig")] });
+    expect(out.map((s) => [s.cidr, s.readdress])).toEqual([["172.20.10.0/24", [{ hostId: "owa01", ip: "172.20.10.20", publishedIp: "203.0.113.11" }]]]);
+  });
+
+  it("two hosts behind one subnet share its suggestion", () => {
+    const out = suggest({ hosts: [PUB_WEB, PUB_OWA], entries: [WEB_IP_A, logged("owa01", IPCONFIG, "ipconfig")] });
+    expect(out).toHaveLength(1);
+    expect(out[0].reason).toBe("published as 203.0.113.10 and 203.0.113.11");
+    expect(out[0].readdress!.map((r) => r.hostId)).toEqual(["web-ext01", "owa01"]);
+  });
+
+  it("only that: a private host, a public host with no private interface, or with nothing logged, gets nothing", () => {
+    expect(suggest({ hosts: [host("web-ext01", "172.20.10.10")], entries: [logged("web-ext01", ipA(["eth0", "172.20.10.10/24"]))] })).toEqual([]);
+    expect(suggest({ hosts: [PUB_WEB], entries: [logged("web-ext01", ipA(["eth0", "203.0.113.10/24"]))] })).toEqual([]);
+    expect(suggest({ hosts: [PUB_WEB], entries: [logged("web-ext01", ipA(["docker0", "172.17.0.1/16"]))] })).toEqual([]);
+    expect(suggest({ hosts: [PUB_WEB] })).toEqual([]);
+    // Output logged on Kali says nothing about the host.
+    expect(suggest({ hosts: [PUB_WEB], entries: [{ ...WEB_IP_A, ranOn: "kali" }] })).toEqual([]);
+  });
+
+  it("of two private interfaces, the one in a subnet the host is a pivot into is left out", () => {
+    const two = logged("web-ext01", ipA(["eth0", "172.20.10.10/24"], ["eth1", "10.0.10.1/24"]));
+    const byTunnel = suggest({ hosts: [PUB_WEB], tunnels: [tunnel("t1", "web-ext01", ["10.0.10.0/24"])], entries: [two] });
+    expect(byTunnel.filter((s) => s.source === "nat").map((s) => s.cidr)).toEqual(["172.20.10.0/24"]);
+    const byHop = suggest({
+      hosts: [PUB_WEB, FILES], hops: [hop("p1", null, "web-ext01", 1), hop("p2", "web-ext01", "files01", 2)], entries: [two],
+    });
+    expect(byHop.filter((s) => s.source === "nat").map((s) => s.cidr)).toEqual(["172.20.10.0/24"]);
+  });
+
+  it("with two private interfaces and neither behind it, nothing is suggested", () => {
+    const two = logged("web-ext01", ipA(["eth0", "172.20.10.10/24"], ["eth1", "10.0.10.1/24"]));
+    expect(suggest({ hosts: [PUB_WEB], entries: [two] })).toEqual([]);
+  });
+
+  it.each<[string, SubnetSegment]>([["DMZ", "dmz"], ["Internal", "internal"], ["dismissed (none)", "none"]])(
+    "a subnet already set to %s (by the scope, by hand or by Dismiss) gets no second suggestion",
+    (_why, segment) => {
+      expect(suggest({ hosts: [PUB_WEB], entries: [WEB_IP_A], subnets: [subnet("172.20.10.0/24", segment)] })).toEqual([]);
+    },
+  );
+
+  it("a subnet a labelled scope range covers gets none", () => {
+    expect(suggest({ hosts: [PUB_WEB], entries: [WEB_IP_A], subnets: [subnet("172.20.0.0/16", "dmz")] })).toEqual([]);
+  });
+
+  it("where the path already suggests the subnet, NAT adds its lines to that suggestion's evidence", () => {
+    // owa01's private subnet answers only through web-ext01, so the path suggests it Internal.
+    const inside = host("app01", "172.20.10.30");
+    const out = suggest({
+      hosts: [PUB_WEB, PUB_OWA, inside],
+      hops: [hop("p1", null, "web-ext01", 1), hop("p2", "web-ext01", "app01", 2)],
+      entries: [logged("owa01", IPCONFIG, "ipconfig")],
+    });
+    expect(out.map((s) => [s.cidr, s.segment, s.source])).toEqual([["172.20.10.0/24", "internal", "path"]]);
+    expect(out[0].evidence.slice(-2)).toEqual(["owa01 reached on 203.0.113.11", "owa01 logged Ethernet0 172.20.10.20/24"]);
+  });
+
+  it("a pivot the path suggests DMZ on its own lands in its private subnet instead, as the artboard draws web-ext01", () => {
+    const edge = host("web-ext01", "203.0.113.10", { dualHomed: true });
+    const out = suggest({
+      hosts: [edge, FILES], hops: [hop("p1", null, "web-ext01", 1), hop("p2", "web-ext01", "files01", 2)],
+      entries: [logged("web-ext01", ipA(["eth0", "172.20.10.10/24"], ["eth1", "10.0.10.1/24"]))],
+    });
+    expect(out.map((s) => [s.hostId ?? s.cidr, s.segment, s.source])).toEqual([["10.0.10.0/24", "internal", "path"], ["172.20.10.0/24", "dmz", "nat"]]);
+    expect(out[1].evidence).toEqual([
+      "web-ext01 reached on 203.0.113.10", "web-ext01 logged eth0 172.20.10.10/24",
+      "web-ext01: answers from Kali", "web-ext01: dual-homed into 10.0.10.0/24", "web-ext01: the only way into 10.0.10.0/24",
+    ]);
+    expect(out[1].replaces).toEqual(["web-ext01"]);
+  });
+
+  it("two public hosts logging the same private address (separate NATs) get none: Accept could move only one", () => {
+    const azureA = host("vm-a", "203.0.113.20");
+    const azureB = host("vm-b", "203.0.113.21");
+    const same = (id: string) => logged(id, ipA(["eth0", "10.0.0.4/24"]));
+    expect(suggest({ hosts: [azureA, azureB], entries: [same("vm-a"), same("vm-b")] })).toEqual([]);
+    // A third host behind the same subnet, on its own address, is still suggested.
+    const out = suggest({ hosts: [azureA, azureB, PUB_WEB], entries: [same("vm-a"), same("vm-b"), logged("web-ext01", ipA(["eth0", "10.0.0.5/24"]))] });
+    expect(out.map((s) => s.readdress)).toEqual([[{ hostId: "web-ext01", ip: "10.0.0.5", publishedIp: "203.0.113.10" }]]);
+  });
+
+  it("a host with a segment of its own, a dismissed suggestion, or whose private address another host has, gets none", () => {
+    expect(suggest({ hosts: [{ ...PUB_WEB, segment: "public" }], entries: [WEB_IP_A] })).toEqual([]);
+    expect(suggest({ hosts: [{ ...PUB_WEB, segmentDismissedAt: 5 }], entries: [WEB_IP_A] })).toEqual([]);
+    expect(suggest({ hosts: [PUB_WEB, host("dup", "172.20.10.10")], entries: [WEB_IP_A] })).toEqual([]);
   });
 });

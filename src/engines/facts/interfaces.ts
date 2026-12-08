@@ -78,6 +78,27 @@ export function parseInterfaces(output: string): NetInterface[] {
   return found;
 }
 
+/**
+ * Every interface this host's logged `ip a` / `ifconfig` / `ipconfig` output names, read as `readInterfaces` reads it
+ * (only blocks that speak for this host), newest entry first, one per address.
+ */
+export function loggedInterfaces(entries: LogEntry[], host: Host): NetInterface[] {
+  const out: NetInterface[] = [];
+  const seen = new Set<string>();
+  const newestFirst = entries.filter((e) => isIdentityEntryFor(e, host)).sort((a, b) => b.at - a.at);
+  for (const entry of newestFirst) {
+    for (const block of identityBlocksOf(entry)) {
+      if (!isIdentityBlockFor(entry, host, block)) continue;
+      for (const nic of parseInterfaces(block.output)) {
+        if (seen.has(nic.ip)) continue;
+        seen.add(nic.ip);
+        out.push(nic);
+      }
+    }
+  }
+  return out;
+}
+
 export interface InterfaceSuggestion {
   key: string;
   hostId: string;

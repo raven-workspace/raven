@@ -21,6 +21,14 @@ export interface SubnetInput {
   name: string | null;
 }
 
+/** Mirrors the Rust `NatReaddress`: a host a NAT suggestion's Accept moves to its private address (`ip`), with the
+ *  public one it was reached on as its published address. */
+export interface NatReaddress {
+  hostId: string;
+  ip: string;
+  publishedIp: string;
+}
+
 export type TunnelKind = "ligolo" | "chisel" | "ssh" | "socks" | "other";
 export type TunnelStatus = "up" | "down";
 

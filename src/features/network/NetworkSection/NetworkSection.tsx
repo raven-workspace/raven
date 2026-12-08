@@ -12,11 +12,12 @@ import { SEGMENTS, type Hop, type Segment, type Tunnel } from "../../../types/ne
 import { Button, IconButton, KeyText, labelClass, queryState, Tooltip, usePageShortcuts, type Hint } from "../../../ui/index";
 import { prefersReducedMotion } from "../../../ui/motion";
 import { useHosts } from "../../hosts/queries";
+import { useLog } from "../../log/queries";
 import { useSettings } from "../../settings/queries";
 import { HopForm } from "../HopForm/HopForm";
 import { HostNode, KaliNode, type NodeContext } from "../MapNode/MapNode";
 import { MapZone, SegmentBox } from "../MapZone/MapZone";
-import { useHops, useHostSegment, useSubnetSet, useSubnets, useTunnels } from "../queries";
+import { useHops, useHostSegment, useNatAccept, useSubnetSet, useSubnets, useTunnels } from "../queries";
 import { TunnelForm } from "../TunnelForm/TunnelForm";
 import { useMapViewStore } from "../useMapViewStore";
 import { useMapControls } from "./useMapControls";
@@ -91,6 +92,9 @@ export function NetworkSection() {
   const { hops, query: hopsQ } = useHops(id);
   const { subnets, query: subnetsQ } = useSubnets(id);
   const setSubnet = useSubnetSet(id);
+  const natAccept = useNatAccept(id);
+  // Logged interface output, for the NAT suggestions; the map draws without it while it loads.
+  const log = useLog(id);
   const hostSegment = useHostSegment();
   const settings = useSettings();
   const [dialog, setDialog] = useState<Dialog>();
@@ -149,8 +153,12 @@ export function NetworkSection() {
 
   const hosts = hostsQ.data;
   const path = useMemo(() => (hosts ? buildPath(hosts, hops) : undefined), [hosts, hops]);
-  // DMZ and Internal as the path suggests them, drawn where Accept would put them (design spec §5.2).
-  const suggestions = useMemo(() => (hosts ? suggestSegments({ hosts, hops, tunnels, subnets }) : []), [hosts, hops, tunnels, subnets]);
+  // DMZ and Internal as the path and NAT suggest them, drawn where Accept would put them (design spec §5.2).
+  const entries = log.data;
+  const suggestions = useMemo(
+    () => (hosts ? suggestSegments({ hosts, hops, tunnels, subnets, entries }) : []),
+    [hosts, hops, tunnels, subnets, entries],
+  );
   const map = useMemo(
     () => (hosts && path ? layoutMap({ hosts, tunnels, path, subnets, suggestions, size: (h) => sizes[h], kaliHeight: kaliH }) : undefined),
     [hosts, tunnels, path, subnets, suggestions, sizes, kaliH],
@@ -198,9 +206,12 @@ export function NetworkSection() {
 
   // Accept sets the suggested segment; Dismiss keeps the subnet (its segment `none`) or the host out of every segment
   // until one is set by hand. A subnet keeps its name either way. A part can hold several suggested hosts: each one.
+  // NAT's Accept also moves its hosts to their private addresses, in the same change. NAT's Dismiss also dismisses each
+  // pivot whose own DMZ suggestion from the path it replaced, so that one doesn't come back in its place.
   const accept = (list: SegmentSuggestion[], name: string | null) => {
     for (const s of list) {
-      if (s.hostId) hostSegment.set.mutate({ hostId: s.hostId, segment: s.segment });
+      if (s.readdress) natAccept.mutate({ cidr: s.cidr, name, hosts: s.readdress });
+      else if (s.hostId) hostSegment.set.mutate({ hostId: s.hostId, segment: s.segment });
       else setSubnet.mutate({ cidr: s.cidr, input: { segment: s.segment, name } });
     }
   };
@@ -208,6 +219,7 @@ export function NetworkSection() {
     for (const s of list) {
       if (s.hostId) hostSegment.dismiss.mutate(s.hostId);
       else setSubnet.mutate({ cidr: s.cidr, input: { segment: "none", name } });
+      for (const hostId of s.replaces ?? []) hostSegment.dismiss.mutate(hostId);
     }
   };
 

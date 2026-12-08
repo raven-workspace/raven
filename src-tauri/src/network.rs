@@ -1,6 +1,6 @@
 //! Pivot network: tunnels (how traffic reaches a subnet) and hops (who we moved from and to).
 
-use crate::db::{blank_to_none, check_in_engagement, check_scope, delete_by_id, now_ms};
+use crate::db::{atomic, blank_to_none, check_in_engagement, check_scope, delete_by_id, now_ms};
 use crate::engagements::{valid_cidr, valid_ipv4};
 use crate::error::{AppError, AppResult};
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -343,6 +343,38 @@ pub fn subnet_set(conn: &Connection, engagement_id: &str, cidr: &str, input: Sub
     Ok(Some(Subnet { engagement_id: engagement_id.to_string(), cidr: cidr.to_string(), segment, name, updated_at: now }))
 }
 
+/// One host a NAT suggestion re-addresses (design spec §5.2, Segment suggestions, source 3): its private address from
+/// its logged interfaces, and the public one it was reached on.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NatReaddress {
+    pub host_id: String,
+    pub ip: String,
+    pub published_ip: String,
+}
+
+/// Accepts a NAT suggestion as one change: the subnet goes in the DMZ under its name, and each host takes its private
+/// address as its IP and the public one as its published address. Any failure leaves everything as it was.
+pub fn nat_accept(conn: &Connection, engagement_id: &str, cidr: &str, name: Option<&str>, hosts: &[NatReaddress]) -> AppResult<Option<Subnet>> {
+    let tx = atomic(conn)?;
+    for h in hosts {
+        check_scope(&tx, engagement_id, Some(&h.host_id))?;
+        let ip = crate::hosts::single_ip(h.ip.trim()).ok_or_else(|| AppError::validation("ip", "must be a single IPv4 address"))?;
+        let published = crate::hosts::single_ip(h.published_ip.trim())
+            .ok_or_else(|| AppError::validation("publishedIp", "must be a single IPv4 address"))?;
+        if crate::hosts::ip_taken(&tx, engagement_id, &ip, &h.host_id)? {
+            return Err(AppError::validation("ip", crate::hosts::DUP_IP));
+        }
+        tx.execute(
+            "UPDATE hosts SET ip=?2, published_ip=?3, updated_at=?4 WHERE id=?1",
+            params![h.host_id, ip, published, now_ms()],
+        )?;
+    }
+    let subnet = subnet_set(&tx, engagement_id, cidr, SubnetInput { segment: Some("dmz".into()), name: name.map(Into::into) })?;
+    tx.commit()?;
+    Ok(subnet)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -552,5 +584,30 @@ mod tests {
         assert_eq!(field(hosts::set_segment(c, &h, Some("none"))), "segment");
         assert_eq!(hosts::set_segment(c, &h, None).unwrap().segment, None);
         assert_eq!(hosts::set_segment(c, "missing", Some("dmz")), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn nat_accept_moves_hosts_and_sets_the_dmz_as_one_change() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng(c);
+        let web = host(c, &e, "203.0.113.10");
+        let other = host(c, &e, "172.20.10.20");
+        let re = |id: &str, ip: &str| NatReaddress { host_id: id.into(), ip: ip.into(), published_ip: "203.0.113.10".into() };
+        let s = nat_accept(c, &e, "172.20.10.0/24", Some("Edge"), &[re(&web, "172.20.10.10")]).unwrap().unwrap();
+        assert_eq!((s.segment.as_deref(), s.name.as_deref()), (Some("dmz"), Some("Edge")));
+        let h = hosts::get(c, &web).unwrap();
+        assert_eq!((h.ip.as_deref(), h.published_ip.as_deref()), (Some("172.20.10.10"), Some("203.0.113.10")));
+
+        // A taken address, a bad one or a host from elsewhere changes nothing: not the host, not the subnet.
+        let fresh = host(c, &e, "198.51.100.7");
+        assert_eq!(field(nat_accept(c, &e, "172.20.30.0/24", None, &[re(&fresh, "172.20.10.20")])), "ip");
+        assert_eq!(field(nat_accept(c, &e, "172.20.30.0/24", None, &[re(&fresh, "nope")])), "ip");
+        assert_eq!(nat_accept(c, &e, "172.20.30.0/24", None, &[re("missing", "172.20.30.5")]), Err(AppError::NotFound));
+        assert_eq!(field(nat_accept(c, &e, "bad", None, &[re(&fresh, "172.20.30.5")])), "cidr");
+        assert_eq!(hosts::get(c, &fresh).unwrap().ip.as_deref(), Some("198.51.100.7"));
+        assert_eq!(hosts::get(c, &fresh).unwrap().published_ip, None);
+        assert!(subnets_list(c, &e).unwrap().iter().all(|s| s.cidr != "172.20.30.0/24"));
+        assert_eq!(hosts::get(c, &other).unwrap().ip.as_deref(), Some("172.20.10.20"));
     }
 }
