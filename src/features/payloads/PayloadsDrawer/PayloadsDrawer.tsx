@@ -91,7 +91,7 @@ function DrawerBody({ engagementId, hostId: routeHostId }: { engagementId: strin
         {ranked && (
           <PayloadView
             fits={ranked.fits} misfits={ranked.misfits} marks={ranked.marks} index={index} onIndex={setIndex} ordered={ranked.ordered}
-            built={built} fitsLine={s.fitsLine ? `Fits: ${s.fitsLine}` : null} {...s.blockProps}
+            built={built} shared={s.shared} msfRow={s.msfRow} fitsLine={s.fitsLine ? `Fits: ${s.fitsLine}` : null} {...s.blockProps}
           />
         )}
         {generator === "encode" && (

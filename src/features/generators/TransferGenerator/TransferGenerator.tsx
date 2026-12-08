@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useId, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "../../../lib/cx";
 import { examList } from "../../../engines/exam";
@@ -7,7 +7,7 @@ import { useLibrary } from "../../../engines/library/store";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { shortHostName } from "../../../lib/hostName";
 import { reportError } from "../../../lib/lockSignal";
-import { ChipSet, Input, Kbd, Select, labelClass, KeyText } from "../../../ui/index";
+import { Input, Kbd, Select, labelClass, KeyText } from "../../../ui/index";
 import { copyTo, useCommandCopy } from "../../commands/useCommandCopy";
 import { useSendToTerminal } from "../../terminal/sendToTerminal";
 import { CommandList } from "../../checklist/CommandList/CommandList";
@@ -21,11 +21,13 @@ import { keyLabel, matches, SHORTCUTS } from "../../../lib/shortcuts";
 
 type Os = "windows" | "linux";
 const DEFAULT_DIR: Record<Os, string> = { windows: "C:\\Windows\\Temp", linux: "/tmp" };
-/** Method pills sit under two plain labels so no row is a long run of mixed tools. */
+/** The methods list's two groups, each under its own section-label row. */
 const METHOD_GROUPS = [
   { label: "HTTP", test: isHttp },
   { label: "Other", test: (g: string) => !isHttp(g) },
 ];
+/** The status the target half's fetch shows at its right once ⌘↵ has copied and logged it. */
+const LOGGED = "Copied and logged";
 const dirKey = (os: Os) => `raven.transfer.dir.${os}`;
 const readDir = (os: Os): string => {
   try {
@@ -62,8 +64,7 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   /** Start in the File field (off while you move through the Workbench's generator tabs). */
   autoFocus?: boolean;
   /**
-   * The Workbench's Raven's read (design spec §5.5): File, Folder, then LHOST and Port side by side go there, and the
-   * "Transfer a file" title is dropped (the tab says it). The read's OS choice stands in for this one's. Undefined keeps
+   * The Workbench's Raven's read (design spec §5.5): File, Folder, then LHOST and Port side by side go there. The read's OS choice stands in for this one's. Undefined keeps
    * the fields in a row at the top, as the drawer has them.
    */
   fieldsIn?: HTMLElement | null;
@@ -83,8 +84,11 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   const [port, setPort] = useState("9000");
   const [methodId, setMethodId] = useState<string>();
   const [status, setStatus] = useState<string>();
+  /** The exact fetch ⌘↵ last copied and logged (its method and text): "Copied and logged" shows only while it is in view. */
+  const [logged, setLogged] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const uid = useId();
   const [startFocused] = useState(autoFocus);
   // In the Workbench the File field mounts once the read's slot is there.
   useEffect(() => {
@@ -116,6 +120,9 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   const toolsDirs = { windows: d.settings?.windowsToolsDir, linux: d.settings?.linuxToolsDir };
   const kali = method ? fill(method.kali.map((c) => ({ ...c, template: withToolsDirs(c.template, toolsDirs) }))) : [];
   const target = method ? fill(method.target) : [];
+  // Each command's why under its block; the fetch's is already its method's reason in the list, so it is not repeated.
+  const whys: Record<string, string> = {};
+  for (const c of method ? [...method.kali, ...method.target] : []) if (c.why && c.why !== method?.why) whys[c.id] = c.why;
 
   // The target half as one command, a line each, so the cleanup list sees every line; it runs on the target.
   const targetCmd = method && target.length > 0 ? joinCommands(`transfer:${method.id}`, method.label, target) : null;
@@ -123,13 +130,17 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
   // With a terminal panel, ⌘↵ inside a command block is Send to terminal (the block takes it first); the note says so.
   const terminal = useSendToTerminal() !== null;
   const guard = useCommandCopy({ to: copyTo({ d, host }), focusToken, repeatKey: `${keyLabel(SHORTCUTS.copyAndLog)} or Copy` });
+  // Another method, file, folder, host or LHOST is another fetch: it was never logged.
+
+  const loggedKey = targetCmd ? `${targetCmd.id}|${targetCmd.copied}` : null;
   const logTarget = async () => {
     setStatus(undefined);
+    setLogged(null);
     if (!targetCmd || !guard.canLog) return;
     try {
       const title = `Transfer ${file.trim() || "a file"} with ${targetCmd.title}`;
       if ((await guard.copy(targetCmd, { log: true, logAs: { title } })) !== "copied") return;
-      setStatus("Copied and logged");
+      setLogged(`${targetCmd.id}|${targetCmd.copied}`);
     } catch (e) {
       reportError(e);
       setStatus(RavenError.from(e).message);
@@ -141,10 +152,15 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
     void logTarget();
   });
 
-  /** ←/→ move between tabs (wrapping), Home/End jump; the tab list is one Tab stop. */
+  /**
+   * ↓ or → moves to the next method, ↑ or ← to the one before (wrapping), Home/End jump; the list is one Tab stop. ↑↓
+   * as the fit list beside it and a vertical tablist take them; ←→ as develop's chips did.
+   */
   const onTabKey = (e: KeyboardEvent, i: number) => {
     const last = methods.length - 1;
-    const next = e.key === "ArrowRight" ? (i === last ? 0 : i + 1) : e.key === "ArrowLeft" ? (i === 0 ? last : i - 1) : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
+    const fwd = e.key === "ArrowDown" || e.key === "ArrowRight";
+    const back = e.key === "ArrowUp" || e.key === "ArrowLeft";
+    const next = fwd ? (i === last ? 0 : i + 1) : back ? (i === 0 ? last : i - 1) : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
     if (next < 0) return;
     e.preventDefault();
     setMethodId(methods[next]!.id);
@@ -170,12 +186,11 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
 
   return (
     <section aria-label="Transfer a file" className="transfer-generator">
-      {!inRead && <h2 className="transfer-generator__title">Transfer a file</h2>}
       {!inRead && (
         <div className={`transfer-generator__fields transfer-generator__fields--${2 + Number(!contextOs) + Number(usesPort)}`}>
           <label className="transfer-generator__field">
             <span>File</span>
-            <FilePicker ref={fileRef} name="FILE" os={os} className="transfer-generator__file" value={file} onChange={setFile} />
+            <FilePicker ref={fileRef} name="FILE" os={os} caret className="transfer-generator__file" value={file} onChange={setFile} />
           </label>
           {!contextOs && (
             <div className="transfer-generator__field">
@@ -198,7 +213,7 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
       {fieldsIn && createPortal(
         <>
           <ReadItem field label="File">
-            <FilePicker ref={fileRef} name="FILE" os={os} className="transfer-generator__file" value={file} onChange={setFile} />
+            <FilePicker ref={fileRef} name="FILE" os={os} caret className="transfer-generator__file" value={file} onChange={setFile} />
           </ReadItem>
           {/* With no OS known, Transfer's own OS (Windows until picked) shows here, as it did beside the fields. */}
           {!contextOs && <ReadItem label="OS">{osSelect}</ReadItem>}
@@ -212,57 +227,69 @@ export function TransferGenerator({ engagementId, hostId: viewHostId, os: contex
       )}
 
       <div className="transfer-generator__methods">
-        {METHOD_GROUPS.map(({ label, test }) => {
-          const group = methods.map((m, i) => ({ m, i })).filter(({ m }) => test(m.group));
-          if (group.length === 0) return null;
-          return (
-            <div key={label} className="transfer-generator__method-group">
-              <span className={labelClass}>{label}</span>
-              <ChipSet role="tablist" aria-label={`${label} methods`}>
-                {group.map(({ m, i }) => (
-                  <button
-                    key={m.id}
-                    ref={(el) => {
-                      tabRefs.current[i] = el;
-                    }}
-                    type="button"
-                    role="tab"
-                    aria-selected={m.id === method?.id}
-                    tabIndex={m.id === method?.id ? 0 : -1}
-                    onKeyDown={(e) => onTabKey(e, i)}
-                    onClick={() => setMethodId(m.id)}
-                    className="transfer-generator__method"
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </ChipSet>
-            </div>
-          );
-        })}
+        <p className="transfer-generator__note">Methods for {os === "windows" ? "Windows" : "Linux"}</p>
+        {methods.length > 0 ? (
+          <div role="tablist" aria-label="Methods" aria-orientation="vertical" className="transfer-generator__box">
+            {METHOD_GROUPS.map(({ label, test }) => {
+              const group = methods.map((m, i) => ({ m, i })).filter(({ m }) => test(m.group));
+              if (group.length === 0) return null;
+              return (
+                <Fragment key={label}>
+                  <div role="presentation" className="transfer-generator__group"><span id={`${uid}-g${label}`} className={labelClass}>{label}</span></div>
+                  {group.map(({ m, i }) => (
+                    <button
+                      key={m.id}
+                      ref={(el) => {
+                        tabRefs.current[i] = el;
+                      }}
+                      type="button"
+                      role="tab"
+                      aria-selected={m.id === method?.id}
+                      tabIndex={m.id === method?.id ? 0 : -1}
+                      onKeyDown={(e) => onTabKey(e, i)}
+                      onClick={() => setMethodId(m.id)}
+                      title={m.why ? `${m.label}: ${m.why}` : m.label}
+                      // Named by its group and the method ("HTTP iwr"); its why describes it.
+                      aria-labelledby={`${uid}-g${label} ${uid}-m${i}`}
+                      {...(m.why ? { "aria-describedby": `${uid}-w${i}` } : {})}
+                      className="transfer-generator__method"
+                    >
+                      <span id={`${uid}-m${i}`} className="transfer-generator__method-name">{m.label}</span>
+                      {m.why && <span id={`${uid}-w${i}`} className="transfer-generator__method-why">{m.why}</span>}
+                    </button>
+                  ))}
+                </Fragment>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="transfer-generator__note">No transfer methods are allowed here.</p>
+        )}
       </div>
-      {methods.length === 0 && <p className="transfer-generator__note">No transfer methods are allowed here.</p>}
 
       {method && (
-        <div className="transfer-generator__halves">
+        <>
           {kali.length > 0 && (
             <div className="transfer-generator__half">
-              <h3 className="transfer-generator__half-title">1. On Kali</h3>
-              <CommandList commands={kali} hostName={shortName} focusToken={focusToken} />
+              <h3 className={labelClass}>1. On Kali</h3>
+              <CommandList commands={kali} hostName={shortName} focusToken={focusToken} headingTitles whys={whys} />
             </div>
           )}
           {target.length > 0 && (
             <div className="transfer-generator__half">
-              <h3 title={hostName} className="transfer-generator__half-title transfer-generator__half-title--truncate">{kali.length > 0 ? "2" : "1"}. On {hostName}</h3>
-              <CommandList commands={target} hostName={shortName} focusToken={focusToken} guard={guard} {...(targetCmd ? { guardAs: targetCmd } : {})} />
+              <h3 title={hostName} className={cx(labelClass, "transfer-generator__half-title")}>{kali.length > 0 ? "2" : "1"}. On {shortName ?? hostName}</h3>
+              <CommandList
+                commands={target} hostName={shortName} focusToken={focusToken} guard={guard} {...(targetCmd ? { guardAs: targetCmd } : {})}
+                headingTitles whys={whys} status={logged !== null && logged === loggedKey ? LOGGED : null}
+              />
               <p className="transfer-generator__note">
-                {terminal && "Outside a command block, "}<Kbd><KeyText keys={SHORTCUTS.copyAndLog} /></Kbd> copies the {host ? hostName : "target"} half and logs it{host ? "" : " (pick a host)"}.
+                {terminal && "Outside a command block, "}<Kbd><KeyText keys={SHORTCUTS.copyAndLog} /></Kbd> copies the {host ? shortName : "target"} half and logs it{host ? "" : " (pick a host)"}.
                 {terminal && " In one, it sends that command to the terminal."}
               </p>
             </div>
           )}
-          {target.length === 0 && <p className="transfer-generator__note">Kali only: nothing to run on {hostName}.</p>}
-        </div>
+          {target.length === 0 && <p className="transfer-generator__note">Kali only: nothing to run on {shortName ?? hostName}.</p>}
+        </>
       )}
       {status && <p role="status" className="transfer-generator__note">{status}</p>}
     </section>

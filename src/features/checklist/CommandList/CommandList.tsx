@@ -34,7 +34,7 @@ function keepFocus(button: HTMLElement | null) {
  * sends it anyway, ⌘↵ included from the field the guard focused. A hold-back of either with no field or chip to take
  * focus leaves it on the button pressed (`keepFocus`), so its key is the block's second press (RAV-170).
  */
-export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, number, guard: shared, guardAs, repeatKey }: {
+export function CommandList({ commands, hostName = null, focusToken = noToken, focusCred = noCred, hideDcNote = false, strongTitles = false, headingTitles = false, whys, status, number, guard: shared, guardAs, repeatKey }: {
   commands: FilledCommand[];
   /** The short name of the host in view, for "Copied for <host>". */
   hostName?: string | null;
@@ -43,6 +43,15 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
   hideDcNote?: boolean;
   /** Titles read as headings over their blocks (the Arsenal), not as quiet labels (a checklist goal's commands). */
   strongTitles?: boolean;
+  /** Titles in heading (15/22 600), as Transfer's steps have them (design spec §5.5, Transfer steps). */
+  headingTitles?: boolean;
+  /** Why to run a command, by its id: meta --muted under its block. */
+  whys?: Readonly<Record<string, string>>;
+  /**
+   * A status for the block the shared guard last spoke for ("Copied and logged"), at the right of its title. The guard's
+   * hold-back wins over it; it wins over the guard's confirmation. Null once it no longer describes the block.
+   */
+  status?: string | null;
   /**
    * A card's numbered command (design spec §5.4): the number in a 20px gutter before the title, the block and its chips
    * indented under the title. "" keeps the gutter with no number (a card's "Also in Raven" commands).
@@ -121,11 +130,14 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
   return (
     <ul className="command-list">
       {commands.map((c) => {
-        // The block's note: a held-back Send's, else the copy guard's when it belongs here. Both hold-backs warn.
+        // The block's note: a held-back Send's, else the copy guard's hold-back, else the caller's status, else the guard's
+        // confirmation, each when it belongs here. Both hold-backs warn; the caller's status never does.
         const held = heldFor(c);
-        const guarded = guard.forKey === copyKey(guardAs ?? c) && (!guardAs || statusId === c.id) ? (guard.hint ?? guard.confirm) : null;
-        const note = held ?? guarded;
-        const warn = held !== null || guard.hint !== null || c.unresolved.length > 0;
+        const mine = guard.forKey === copyKey(guardAs ?? c) && (!guardAs || statusId === c.id);
+        const hint = mine ? guard.hint : null;
+        const shown = !!status && !!guardAs && statusId === c.id && held === null && hint === null;
+        const note = held ?? hint ?? (shown ? status : mine ? guard.confirm : null);
+        const warn = !shown && (held !== null || guard.hint !== null || c.unresolved.length > 0);
         return (
           <li
             key={c.id}
@@ -133,11 +145,11 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
               if (el) items.current.set(c.id, el);
               else items.current.delete(c.id);
             }}
-            className={cx("command-list__item", number !== undefined && "command-list__item--numbered")}
+            className={cx("command-list__item", number !== undefined && "command-list__item--numbered", headingTitles && "command-list__item--spaced")}
           >
             <div className="command-list__head">
               {number !== undefined && <span aria-hidden="true" className="command-list__number">{number}</span>}
-              <span data-testid="command-desc" className={strongTitles ? "command-list__desc command-list__desc--strong" : "command-list__desc"}>{c.title}</span>
+              <span data-testid="command-desc" className={cx("command-list__desc", strongTitles && "command-list__desc--strong", headingTitles && "command-list__desc--heading")}>{c.title}</span>
               {note && <span role="status" className={cx("command-list__status", warn && "command-list__status--warn")}>{note}</span>}
             </div>
             <div data-testid="command-block" className="command-list__block">
@@ -150,6 +162,7 @@ export function CommandList({ commands, hostName = null, focusToken = noToken, f
                 {...(sendToTerminal ? { onSend: (button: HTMLButtonElement | null) => send(sendToTerminal, c, button), sendLabel: `Send to terminal: ${c.title}` } : {})}
               />
             </div>
+            {whys?.[c.id] && <p className="command-list__why">{whys[c.id]}</p>}
             {(c.msfMarker || c.viaTunnel || c.portClash || (c.dcByName && !hideDcNote)) && (
               <ChipSet className="command-list__chips">
                 {c.dcByName && !hideDcNote && <Chip title="No Kerberos/LDAP seen: the DC was picked by its host name">DC (by name)</Chip>}

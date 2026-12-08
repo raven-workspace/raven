@@ -1,0 +1,18 @@
+@use "@/styles/abstracts/index" as *;
+
+// A shortened encoded payload, then its note and "Show all" at the right (design spec §5.5, Long payloads).
+@layer features {
+  .payload-command {
+    display: grid;
+    gap: var(--space-sm);
+  }
+
+  .payload-command__more {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: center;
+    gap: var(--space-md);
+    @include type(meta);
+    color: var(--muted);
+  }
+}

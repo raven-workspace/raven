@@ -12,6 +12,11 @@
     gap: var(--space-xs);
   }
 
+  // Under a heading title, its parts 8 apart (Transfer's steps).
+  .command-list__item--spaced {
+    gap: var(--space-sm);
+  }
+
   // Description, then the copy guard's status.
   .command-list__head {
     display: grid;
@@ -53,6 +58,16 @@
     @include type(body);
     font-weight: 500;
     color: var(--fg);
+  }
+
+  .command-list__desc--heading {
+    @include type(heading);
+    color: var(--fg);
+  }
+
+  .command-list__why {
+    @include type(meta);
+    color: var(--muted);
   }
 
   .command-list__status {

@@ -1047,11 +1047,14 @@ export const WORKSPACE_SCREENS: Screen[] = [
   // The Payloads tab's three columns (design spec §5.5), one per artboard: Shell at a PowerShell prompt (Payloads),
   // SQL injection on the PostgreSQL host (Payloads-SQL), Transfer with no parts column (Payloads-Transfer) and msfvenom
   // (Payloads-msfvenom). P from the host page opens the tab with that host as Target.
+  // Transfer reads the synthetic transfer cards (src/audit/arsenalFixtures.ts), never the Field Manual's. The exam's
+  // msfvenom draws the Meterpreter rows' "uses your one Metasploit host" (amber: ms01 holds the lock).
   ...([
     { name: "shell", host: IIS, key: null, tab: "Shell" },
     { name: "sql", host: PG, key: "Alt+Digit3", tab: "SQL injection" },
-    { name: "transfer", host: IIS, key: "Alt+Digit2", tab: "Transfer" },
+    { name: "transfer", host: `${IIS}?library=synthetic`, key: "Alt+Digit2", tab: "Transfer" },
     { name: "msfvenom", host: IIS, key: "Alt+Digit4", tab: "msfvenom" },
+    { name: "msfvenom-exam", host: EXAM_DC, key: "Alt+Digit4", tab: "msfvenom" },
   ] as const).map(({ name, host, key, tab }): Screen => ({
     id: `workspace-payloads-${name}`, path: workspace(host), ready: `${WORKBENCH} >> role=tab[name='${tab}'][selected]`, widths: [1100, 1440],
     setup: async (page) => {
@@ -1062,6 +1065,38 @@ export const WORKSPACE_SCREENS: Screen[] = [
       if (key) await page.keyboard.press(key);
     },
   })),
+  {
+    // The Payloads-SQL artboard: MSSQL, the first three steps copied and the column count found, so four steps fold to
+    // one row each and step 5 is the one in focus.
+    id: "workspace-payloads-sql-steps", path: workspace(PG), ready: `${WORKBENCH} >> role=button[name='4. Count the columns: 4']`, widths: [1100, 1440],
+    setup: async (page) => {
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await chromeReady(page);
+      await openPayloads(page);
+      const w = page.locator(WORKBENCH);
+      await w.waitFor();
+      await page.keyboard.press("Alt+Digit3");
+      await w.getByRole("button", { name: "MSSQL" }).click();
+      for (const step of ["Break the query", "Boolean test", "Time test"]) await w.getByRole("button", { name: `Copy ${step}`, exact: true }).click();
+      await w.getByRole("textbox", { name: "Columns", exact: true }).fill("4");
+      await w.getByRole("textbox", { name: "Shown column", exact: true }).focus();
+    },
+  },
+  {
+    // A file picked and its fetch copied and logged with ⌘↵: "Copied and logged" at the right of the fetch's title.
+    id: "workspace-payloads-transfer-logged", path: workspace(`${IIS}?library=synthetic`), ready: `${WORKBENCH} >> text=Copied and logged`, widths: [1100, 1440],
+    setup: async (page) => {
+      // The copy before the log needs the clipboard.
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await chromeReady(page);
+      await openPayloads(page);
+      await page.locator(WORKBENCH).waitFor();
+      await page.keyboard.press("Alt+Digit2");
+      const file = page.locator(WORKBENCH).getByRole("combobox", { name: "Value for FILE" });
+      await file.fill("winPEASx64.exe");
+      await page.keyboard.press("ControlOrMeta+Enter");
+    },
+  },
   // The log entry tab (design §2.5), as on the Log entry tab artboard: an HTTP request pasted, Target linked; then a
   // screenshot (Caption and "Saved as" in the right column, the preview spanning the paste area's width from the top)
   // and a flag (local.txt / proof.txt in the right column). Each with the terminal closed, then open as the artboard

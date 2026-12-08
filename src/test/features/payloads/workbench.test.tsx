@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../../App";
 import { buildPayload } from "../../../engines/payloads/build";
 import { REVERSE_SHELLS } from "../../../engines/payloads/reverseShells";
-import { buildSql, SQL_STEPS } from "../../../engines/payloads/sql";
+import { buildSql, SQL_URL_NOTE, SQL_STEPS } from "../../../engines/payloads/sql";
 import { setImported } from "../../../engines/library/store";
 import { useArsenalStore } from "../../../features/arsenal/useArsenalStore";
 import { useLastEngagementStore } from "../../../features/arsenal/useFillScope";
@@ -384,6 +384,16 @@ describe("SQL panel folds finished steps", () => {
   const stepItems = (sql: ReturnType<typeof within>) => within(sql.getByRole("list", { name: "SQL steps" })).getAllByRole("listitem");
   /** The fold lines (folded steps): buttons that say they are collapsed. */
   const folded = (li: HTMLElement) => [...li.querySelectorAll(":scope > h3 > button[aria-expanded='false']")];
+
+  it("the URL-encoding note shows once, above step 1; the step in focus is marked current", async () => {
+    useLastEngagementStore.setState({ engagementId: "e1", hostId: "h2" });
+    mount(["/payloads?generator=sql"]);
+    const sql = await sqlIn();
+    expect(sql.getAllByText(SQL_URL_NOTE)).toHaveLength(1);
+    expect(sql.getByText(SQL_URL_NOTE).compareDocumentPosition(sql.getByRole("list", { name: "SQL steps" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(stepItems(sql)[0]).toHaveClass("sql-panel__step--current");
+    expect(stepItems(sql)[1]).not.toHaveClass("sql-panel__step--current");
+  });
 
   it("a copied step folds to its number, title and 'copied'; focus moves to the next step", async () => {
     const user = userEvent.setup();

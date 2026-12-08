@@ -201,7 +201,7 @@ function WorkbenchBody({ engagementId, hostId: scopeHostId }: { engagementId: st
           {ranked && (
             <PayloadView
               fits={ranked.fits} misfits={ranked.misfits} marks={ranked.marks} index={index} onIndex={setIndex} ordered={ranked.ordered}
-              built={built} fitsLine={s.fitsLine ? `Fits: ${s.fitsLine}` : null} numbered parts={!partsColumn} {...s.blockProps}
+              built={built} shared={s.shared} msfRow={s.msfRow} fitsLine={s.fitsLine ? `Fits: ${s.fitsLine}` : null} numbered parts={!partsColumn} {...s.blockProps}
             />
           )}
           {generator === "encode" && (
