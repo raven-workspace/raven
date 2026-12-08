@@ -1,3 +1,5 @@
+import { shortHostName } from "../../lib/hostName";
+
 /** The terminal panel's height (design spec §2.3): 360 by default, dragged between 200 and 520. */
 export const PANEL_HEIGHT = { default: 360, min: 200, max: 520 } as const;
 
@@ -26,13 +28,21 @@ export function selectedAfterClose(ids: readonly string[], selected: string | nu
 }
 
 /**
- * A session's terminal tab label (design spec §2.3): the host it is pinned to, or, pinned to the engagement alone, its
- * shell's name ("zsh"), since there is no host to name.
+ * A session's terminal tab label (design spec §2.3): the host it is pinned to, by its short name as every host label is
+ * (README, Owner overrides, host names), or, pinned to the engagement alone, its shell's name ("zsh"), since there is
+ * no host to name. `sessionTitle` is the full name, for the tooltip.
  */
 export function sessionLabel(session: { hostName: string | null; shell: string }): string {
-  if (session.hostName) return session.hostName;
-  return session.shell.split("/").filter(Boolean).at(-1) ?? "shell";
+  if (session.hostName) return shortHostName(session.hostName);
+  return shellName(session.shell);
 }
+
+/** A session's full label, for the tooltip (design spec §2.6, Long text): the pinned host's full name, or its shell's. */
+export function sessionTitle(session: { hostName: string | null; shell: string }): string {
+  return session.hostName || shellName(session.shell);
+}
+
+const shellName = (shell: string): string => shell.split("/").filter(Boolean).at(-1) ?? "shell";
 
 /**
  * The split pane's width (design spec §2.3, §1.7): 320 by default, dragged by its left edge. The main pane keeps at

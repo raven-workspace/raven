@@ -1,6 +1,6 @@
 import { X } from "@phosphor-icons/react";
 import { useEffect, useReducer, type Ref, type RefObject } from "react";
-import { maxSplitWidth, sessionLabel, SPLIT_WIDTH, SPLIT_WIDTH_STEP } from "../../../engines/terminal/panel";
+import { maxSplitWidth, sessionLabel, sessionTitle, SPLIT_WIDTH, SPLIT_WIDTH_STEP } from "../../../engines/terminal/panel";
 import { SHORTCUTS } from "../../../lib/shortcuts";
 import { IconButton } from "../../../ui/index";
 import type { SessionInfo } from "../../../types/terminal";
@@ -67,7 +67,7 @@ export function SplitPane({
         className="split-pane__edge"
       />
       <div className="split-pane__header">
-        <span className="split-pane__name" title={label}>
+        <span className="split-pane__name" title={sessionTitle(session)}>
           {label}
         </span>
         <IconButton

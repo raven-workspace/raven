@@ -11,6 +11,7 @@ import {
   selectedAfterClose,
   sessionForTarget,
   sessionLabel,
+  sessionTitle,
   SPLIT_WIDTH,
 } from "../../../engines/terminal/panel";
 
@@ -56,6 +57,14 @@ describe("sessionLabel", () => {
   it("names the shell for a session pinned to the engagement alone", () => {
     expect(sessionLabel({ hostName: null, shell: "/usr/bin/zsh" })).toBe("zsh");
     expect(sessionLabel({ hostName: null, shell: "" })).toBe("shell");
+  });
+
+  it("names a long-named host by its short name; sessionTitle keeps the full name for the tooltip", () => {
+    const long = { hostName: "web-portal-dmz-frontend-01.dmz.zz.test", shell: "/bin/zsh" };
+    expect(sessionLabel(long)).toBe("web-portal-dmz-frontend-01");
+    expect(sessionTitle(long)).toBe("web-portal-dmz-frontend-01.dmz.zz.test");
+    expect(sessionLabel({ hostName: "198.51.100.7", shell: "/bin/zsh" })).toBe("198.51.100.7");
+    expect(sessionTitle({ hostName: null, shell: "/usr/bin/zsh" })).toBe("zsh");
   });
 });
 

@@ -145,6 +145,9 @@ const host = (id: string, name: string, ip: string): Host => ({
 });
 const WEB = host("h1", "zzweb01", "198.51.100.21");
 const DB = host("h2", "zzdb02", "198.51.100.22");
+/** A long name, labelled by its first DNS label (README, Owner overrides, host names). */
+const LONG = host("h3", "zzweb-portal-dmz-frontend-01.dmz.zz.test", "198.51.100.23");
+const LONG_SHORT = "zzweb-portal-dmz-frontend-01";
 
 /** Rust's sessions, as the session manager holds them: per engagement, oldest first. */
 let rust: SessionInfo[] = [];
@@ -236,7 +239,7 @@ beforeEach(() => {
   m.ruledOutList.mockResolvedValue([]);
   m.terminalList.mockImplementation(async (engagementId) => rust.filter((s) => s.engagementId === engagementId));
   m.terminalSpawn.mockImplementation(async (engagementId, hostId) => {
-    const hostName = [WEB, DB].find((x) => x.id === hostId)?.name ?? null;
+    const hostName = [WEB, DB, LONG].find((x) => x.id === hostId)?.name ?? null;
     const info: SessionInfo = { id: `t${++seq}`, engagementId, hostId, hostName, cwd: "/tmp/zz", shell: "/bin/zsh" };
     rust.push(info);
     return info;
@@ -651,6 +654,8 @@ describe("terminal panel (design spec §2.3)", () => {
 
 describe("changing Target selects that host's terminal tab (terminal spec §5.1, RAV-138)", () => {
   const mismatch = () => within(panel()!).queryByText(/^Pinned to /);
+  /** The notice once it shows: its names are their own elements, so it is found by its opening words. */
+  const notice = () => within(panel()!).findByText(/^Pinned to /);
   const newFor = (name: string) => within(panel()!).queryByRole("button", { name: `New terminal for ${name}` });
 
   /** Shows the panel with a session on zzweb01 (t1) and one on zzdb02 (t2), zzdb02's selected, Target zzdb02. */
@@ -701,7 +706,8 @@ describe("changing Target selects that host's terminal tab (terminal spec §5.1,
     await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
     await go("/e/e1/h/h2");
     expect(await termTabs()).toEqual(["[zzweb01]"]);
-    expect(await within(panel()!).findByText("Pinned to zzweb01 · Target is zzdb02")).toHaveClass("terminal-panel__mismatch-text");
+    expect(await notice()).toHaveTextContent("Pinned to zzweb01 · Target is zzdb02");
+    expect(await notice()).toHaveClass("terminal-panel__mismatch-text");
     expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
 
     await user.click(newFor("zzdb02")!);
@@ -717,8 +723,35 @@ describe("changing Target selects that host's terminal tab (terminal spec §5.1,
     await user.click(within(await terminals()).getByRole("tab", { name: "zzweb01" }));
     expect(useTargetStore.getState().byEngagement.e1).toBe("h2");
     expect(screen.getByRole("button", { name: "Target: zzdb02" })).toBeInTheDocument();
-    expect(await within(panel()!).findByText("Pinned to zzweb01 · Target is zzdb02")).toBeInTheDocument();
+    expect(await notice()).toHaveTextContent("Pinned to zzweb01 · Target is zzdb02");
     expect(newFor("zzdb02")).toBeInTheDocument();
+  });
+
+  it("names a long-named host by its short name in the tab and the notice, the full name on hover", async () => {
+    const user = userEvent.setup();
+    m.hostsList.mockImplementation(async (id) => (id === "e1" ? [WEB, DB, LONG] : []));
+    await mount("/e/e1/h/h3");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual([`[${LONG_SHORT}]`]));
+    expect(within(await terminals()).getByRole("tab", { name: LONG_SHORT })).toHaveAttribute("title", LONG.name);
+
+    await go("/e/e1/h/h2");
+    expect(await notice()).toHaveTextContent(`Pinned to ${LONG_SHORT} · Target is zzdb02`);
+    expect(within(await notice()).getByText(LONG_SHORT)).toHaveAttribute("title", LONG.name);
+
+    await user.click(newFor("zzdb02")!);
+    await waitFor(async () => expect(await termTabs()).toEqual([LONG_SHORT, "[zzdb02]"]));
+    await go("/e/e1/h/h1");
+    await user.click(newFor("zzweb01")!);
+    await waitFor(async () => expect(await termTabs()).toEqual([LONG_SHORT, "zzdb02", "[zzweb01]"]));
+    await go("/e/e1/h/h3");
+    // The session on h3 is selected again: no notice. Selecting zzweb01's tab shows Target by its short name.
+    await waitFor(async () => expect(await termTabs()).toEqual([`[${LONG_SHORT}]`, "zzdb02", "zzweb01"]));
+    await user.click(within(await terminals()).getByRole("tab", { name: "zzweb01" }));
+    await waitFor(async () => expect(await notice()).toHaveTextContent(`Pinned to zzweb01 · Target is ${LONG_SHORT}`));
+    expect(within(await notice()).getByText(LONG_SHORT)).toHaveAttribute("title", LONG.name);
+    expect(within(await notice()).getByText("zzweb01")).toHaveAttribute("title", "zzweb01");
+    expect(newFor(LONG_SHORT)).toBeInTheDocument();
   });
 
   it("a session pinned to the engagement alone is never switched away from and never shows the notice", async () => {
@@ -852,7 +885,7 @@ describe("deleting the Target host moves Target to the one before it, and the te
     expect(useTargetStore.getState().byEngagement.e1).toBe("h1");
     await waitFor(() => expect(explorerSelected()).toEqual(["Lab Zz"]));
     expect(await termTabs()).toEqual(["[zzdb02]"]);
-    expect(await within(panel()!).findByText("Pinned to zzdb02 · Target is zzweb01")).toBeInTheDocument();
+    expect(await within(panel()!).findByText(/^Pinned to /)).toHaveTextContent("Pinned to zzdb02 · Target is zzweb01");
     expect(paneInput()).not.toHaveFocus();
 
     // Send to terminal goes to the tab shown selected, as after any Target change with no session on it (RAV-138).
