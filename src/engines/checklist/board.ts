@@ -1,5 +1,6 @@
 import type { BoardColumn, Host } from '../../types/host';
 import type { AccessGrant } from '../../types/credentials';
+import type { EngagementKind } from '../../types/engagement';
 import type { ChecklistState } from '../../types/checklist';
 import type { ChecklistGoal, ChecklistStage } from './types';
 
@@ -19,7 +20,8 @@ export function hasElevatedAccess(host: Host, grants: readonly AccessGrant[]): b
 }
 
 /**
- * The board column a host's checklist implies. Proof decides the late columns, shell goals decide privilege
+ * The board column a host's checklist implies. Proof decides the late columns (on a client engagement, which has no
+ * proof goal, elevated access does: RAV-171), shell goals decide privilege
  * escalation, elevated access (root on the host, or a root, SYSTEM or admin grant in `grants`) is at least Post-exploitation, any foothold work (or user access) is Initial foothold, and Vulnerability detection means
  * information gathering is finished (every applicable goal done or N/A, and at least one). Vulnerability
  * detection and lateral movement goals never move a host.
@@ -29,14 +31,16 @@ export function derivedColumn(
   state: ChecklistState,
   applicable: Applicable,
   grants: readonly AccessGrant[] = [],
+  kind?: EngagementKind,
 ): BoardColumn {
   const goalsOf = (stageId: string) => applicable.filter((a) => a.stage.id === stageId).flatMap((a) => a.goals);
-  if (isDone(state, 'h-pe-proof')) {
-    const late = [...goalsOf('post-exploitation'), ...goalsOf('reporting')];
-    return late.every((g) => isClosed(state, g.id)) ? 'reporting' : 'post-exploitation';
-  }
+  const lateClosed = () => [...goalsOf('post-exploitation'), ...goalsOf('reporting')].every((g) => isClosed(state, g.id));
+  const elevated = hasElevatedAccess(host, grants);
+  // A client engagement has no proof goal, so elevated access stands in for it; a hidden proof tick (a filed proof
+  // flag) plays no part there.
+  if (kind === 'client' ? elevated : isDone(state, 'h-pe-proof')) return lateClosed() ? 'reporting' : 'post-exploitation';
   // Elevated access means privilege escalation is over, whatever the ticks say; only proof and closed late goals reach Reporting.
-  if (hasElevatedAccess(host, grants)) return 'post-exploitation';
+  if (elevated) return 'post-exploitation';
   if (SHELL_GOALS.some((id) => isDone(state, id))) return 'privilege-escalation';
   if (goalsOf('initial-foothold').some((g) => isDone(state, g.id)) || host.access !== 'none') return 'initial-foothold';
   const gathering = goalsOf('information-gathering');

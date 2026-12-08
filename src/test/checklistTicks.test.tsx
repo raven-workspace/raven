@@ -577,6 +577,43 @@ describe("a host, service or access grant changed", () => {
     await sync(eng.id, { entity: "accessGrant", id: g.id, change: "created" });
     expect(await hostOf(eng.id, web07.id)).toMatchObject({ boardColumn: "post-exploitation", boardManual: false });
   });
+
+  /** Closes every post-exploitation and reporting goal that applies to the host (N/A). */
+  async function closeLateGoals(engagementId: string, hostId: string) {
+    const ctx = await loadTickContext(engagementId);
+    const host = ctx.hosts.find((h) => h.id === hostId)!;
+    const late = applicableGoals(host, ctx.engagement, ctx.hosts, ctx.servicesByHost)
+      .filter((a) => a.stage.id === "post-exploitation" || a.stage.id === "reporting")
+      .flatMap((a) => a.goals);
+    expect(late.length).toBeGreaterThan(0);
+    await put(engagementId, ...late.map((g) => ({ ownerId: hostId, goalId: g.id, status: "na" as const })));
+  }
+
+  it("client: an admin grant with every late goal closed moves the host to Reporting, with no proof goal", async () => {
+    const { eng, web07 } = await seed({ kind: "client" });
+    await closeLateGoals(eng.id, web07.id);
+    const g = await grant(eng.id, web07.id, "admin");
+    await sync(eng.id, { entity: "accessGrant", id: g.id, change: "created" });
+    expect(await hostOf(eng.id, web07.id)).toMatchObject({ boardColumn: "reporting", boardDerived: "reporting" });
+  });
+
+  it("lab: the same host and grant stays in Post-exploitation without proof", async () => {
+    const { eng, web07 } = await seed({ kind: "lab" });
+    await closeLateGoals(eng.id, web07.id);
+    const g = await grant(eng.id, web07.id, "admin");
+    await sync(eng.id, { entity: "accessGrant", id: g.id, change: "created" });
+    expect(await hostOf(eng.id, web07.id)).toMatchObject({ boardColumn: "post-exploitation" });
+  });
+
+  it("client: a card placed by hand in Reporting stays while the derived column is unchanged", async () => {
+    const { eng, web07 } = await seed({ kind: "client" });
+    const g = await grant(eng.id, web07.id, "admin");
+    await sync(eng.id, { entity: "accessGrant", id: g.id, change: "created" });
+    expect(await hostOf(eng.id, web07.id)).toMatchObject({ boardColumn: "post-exploitation" });
+    await fake.hostMove(web07.id, "reporting");
+    await sync(eng.id, { entity: "host", id: web07.id, change: "updated" });
+    expect(await hostOf(eng.id, web07.id)).toMatchObject({ boardColumn: "reporting", boardManual: true, boardDerived: "post-exploitation" });
+  });
 });
 
 function hookWrapper(qc = makeQueryClient()) {

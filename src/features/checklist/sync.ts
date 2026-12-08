@@ -333,7 +333,7 @@ async function boardStep({ ctx, grants }: Inputs, states: Map<string, ChecklistS
   for (const [i, host] of hosts.entries()) {
     if (noRows && host.boardDerived == null && host.boardManual) continue;
     const applicable = applicableGoals(host, engagement, hosts, servicesByHost);
-    const column = derivedColumn(host, states.get(host.id) ?? {}, applicable, grants);
+    const column = derivedColumn(host, states.get(host.id) ?? {}, applicable, grants, engagement.kind);
     if (column === host.boardDerived) continue;
     await api.hostSyncBoard(host.id, column);
     // Remembered, so putting a failed delete back moves the card back too.

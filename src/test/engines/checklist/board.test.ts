@@ -128,6 +128,61 @@ describe('derivedColumn', () => {
   });
 });
 
+describe('derivedColumn on a client engagement (no proof goal, RAV-171)', () => {
+  const root = { ...host, access: 'root' as const };
+  const lateClosed = closeAll('post-exploitation', 'reporting');
+
+  it('elevated access with every post-exploitation and reporting goal closed is reporting', () => {
+    expect(derivedColumn(root, lateClosed, all, [], 'client')).toBe('reporting');
+    for (const level of ['admin', 'system'] as const) {
+      expect(derivedColumn(host, lateClosed, all, [grant(level)], 'client'), level).toBe('reporting');
+    }
+  });
+
+  it('elevated access with any of those goals open stays post-exploitation', () => {
+    expect(derivedColumn(root, {}, all, [], 'client')).toBe('post-exploitation');
+    for (const id of [...ids('post-exploitation'), ...ids('reporting')]) {
+      expect(derivedColumn(root, { ...lateClosed, [id]: { status: 'todo' } }, all, [], 'client'), id).toBe('post-exploitation');
+    }
+  });
+
+  it('open pivot goals do not block reporting', () => {
+    expect(derivedColumn(root, lateClosed, all, [], 'client')).toBe('reporting');
+  });
+
+  it('without elevated access never reporting, even with a proof tick and every goal closed', () => {
+    const everything = { ...done('h-pe-proof'), ...closeAll(...cols) };
+    for (const h of [host, { ...host, access: 'user' as const }]) {
+      expect(derivedColumn(h, everything, all, [], 'client'), h.access).not.toBe('reporting');
+      expect(derivedColumn(h, everything, all, [grant('user')], 'client'), h.access).not.toBe('reporting');
+    }
+    expect(derivedColumn(host, done('h-pe-proof'), all, [], 'client')).toBe('information-gathering');
+    expect(derivedColumn(host, { ...done('h-pe-proof', 'h-foot-shell'), ...lateClosed }, all, [], 'client')).toBe('privilege-escalation');
+  });
+
+  it("another host's elevated grant does not move this host", () => {
+    expect(derivedColumn(host, { ...footholdDone(), ...lateClosed }, all, [grant('admin', 'other')], 'client')).toBe('privilege-escalation');
+  });
+
+  it('no post-exploitation or reporting goals apply: elevated access is reporting', () => {
+    const only = all.filter((a) => !['post-exploitation', 'reporting'].includes(a.stage.id));
+    expect(derivedColumn(root, {}, only, [], 'client')).toBe('reporting');
+  });
+});
+
+describe('derivedColumn on labs and exam sims: proof is still required', () => {
+  for (const kind of ['lab', 'exam-sim'] as const) {
+    it(`${kind}: elevated access with late goals closed and no proof stays post-exploitation`, () => {
+      const root = { ...host, access: 'root' as const };
+      const lateClosed = closeAll('post-exploitation', 'reporting');
+      expect(derivedColumn(root, lateClosed, all, [], kind)).toBe('post-exploitation');
+      expect(derivedColumn(host, lateClosed, all, [grant('system')], kind)).toBe('post-exploitation');
+      expect(derivedColumn(root, { ...lateClosed, ...done('h-pe-proof') }, all, [], kind)).toBe('reporting');
+      expect(derivedColumn(host, { ...lateClosed, ...done('h-pe-proof') }, all, [], kind)).toBe('reporting');
+    });
+  }
+});
+
 describe('currentStage', () => {
   it('is the first applicable stage with an open goal', () => {
     expect(currentStage({}, all)?.id).toBe('information-gathering');
