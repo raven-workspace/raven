@@ -55,9 +55,9 @@ function hostOption(h: Host) {
 
 /**
  * The Target picker: the host in view, kept on pages with no host. The button names it by its short name, as the
- * Explorer does, cut with an ellipsis past 12rem, and its tooltip gives the full name (design §6.5, §2.6); the list gives each host's full name, with its IP, and checks the current Target. Picking a host makes
- * it Target (so the Explorer selects it) and opens its page, even when it already is Target and a page with no host is
- * in view.
+ * Explorer does, cut with an ellipsis past 12rem, and its tooltip gives the full name (design §6.5, §2.6); the list
+ * gives each host's full name, with its IP, and checks the current Target. Picking a host makes it Target (so the
+ * Explorer selects it) and opens its page, even when it already is Target and a page with no host is in view.
  */
 function TargetPicker({ engagementId }: { engagementId: string }) {
   const navigate = useNavigate();
