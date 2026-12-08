@@ -216,19 +216,46 @@ describe("dashboard", () => {
     expect(within(table).queryByText("Internal")).not.toBeInTheDocument();
   });
 
-  it("shows the empty state with a New engagement button", async () => {
+  it("with no engagement at all, shows the first run and nothing else (design §4.7)", async () => {
+    list = [];
+    mount();
+    const title = await screen.findByRole("heading", { level: 1, name: "No engagements yet" });
+    const page = title.closest(".first-run") as HTMLElement;
+    expect(within(page).getByRole("img", { name: "Raven" })).toBeInTheDocument();
+    expect(within(page).getByText("An engagement holds one exam sim, lab or client job: its scope, hosts, log and findings.")).toBeInTheDocument();
+    expect(within(page).getAllByRole("button").map((b) => [b.textContent, b.getAttribute("data-variant")])).toEqual([
+      ["New engagement ⌘N", "primary"],
+      ["Open the Manual", "ghost"],
+    ]);
+    // No view header, Resume, Active or Past.
+    expect(screen.queryByRole("heading", { name: "Engagements" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Active" })).toBeNull();
+    expect(screen.queryByRole("searchbox", { name: "Search past engagements" })).toBeNull();
+  });
+
+  it("the first run's New engagement opens New engagement, and so does ⌘N", async () => {
     const user = userEvent.setup();
     list = [];
     mount();
-    expect(await screen.findByText("No engagements yet")).toBeInTheDocument();
-    const buttons = screen.getAllByRole("button", { name: /New engagement/ });
-    expect(buttons[buttons.length - 1]).toHaveAttribute("data-variant", "primary");
-    expect(buttons[buttons.length - 1]).toHaveTextContent("⌘N");
-    await user.click(buttons[buttons.length - 1]!);
+    const page = (await screen.findByRole("heading", { name: "No engagements yet" })).closest(".first-run") as HTMLElement;
+    await user.click(within(page).getByRole("button", { name: /New engagement/ }));
+    expect(await screen.findByRole("dialog", { name: "New engagement" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.keyboard("{Meta>}n{/Meta}");
     expect(await screen.findByRole("dialog", { name: "New engagement" })).toBeInTheDocument();
   });
 
-  it("the header's New engagement is the default button and the empty state's is primary, each with ⌘N (design §4.2, §4.7)", async () => {
+  it("the first run's Open the Manual opens the Manual", async () => {
+    const user = userEvent.setup();
+    list = [];
+    m.fieldManualLoad.mockResolvedValue(null);
+    mount();
+    await user.click(await screen.findByRole("button", { name: "Open the Manual" }));
+    expect(await screen.findByText(/Import your Field Manual/)).toBeInTheDocument();
+  });
+
+  it("the header's New engagement is ghost while Resume shows, with ⌘N (design §4.2)", async () => {
     mount();
     await screen.findByRole("table");
     const header = screen.getByRole("banner");

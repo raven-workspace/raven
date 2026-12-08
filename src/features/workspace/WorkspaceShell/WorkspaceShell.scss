@@ -50,9 +50,10 @@
     background-color: var(--bg);
   }
 
-  // At home (design §4.1) the frame holds only the Engagements view, and scrolls it: the window never does.
+  // At home (design §4.1) the frame holds only the Engagements view, and scrolls it: the window never does. The view
+  // fills the frame at least, so the first run (§4.7) can centre in it.
   .workspace-shell__frame--home {
-    grid-template-rows: max-content;
+    grid-template-rows: minmax(max-content, 1fr);
     overflow: auto;
   }
 

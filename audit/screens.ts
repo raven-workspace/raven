@@ -729,6 +729,8 @@ function logEntryScreen(name: string, terminal: boolean, ready: string, fill: (p
  */
 export const WORKSPACE_SCREENS: Screen[] = [
   { id: "workspace-dashboard", path: workspace("/"), ready: ".chrome-bar >> role=button[name='Search commands, cards, this engagement, the Manual']", widths: [1100, 1440] },
+  // First run (artboard Engagements-empty): no engagement at all, so the wordmark, New engagement and Open the Manual (§4.7).
+  { id: "workspace-dashboard-first-run", path: workspace("/?engagements=none"), ready: "role=heading[name='No engagements yet']", widths: [1100, 1440] },
   {
     // An active card hovered: its actions button shows at the end of the name row (design §4.4).
     id: "workspace-dashboard-card-hover", path: workspace("/"), ready: "role=region[name='Active'] >> role=button[name^='Actions for']",
