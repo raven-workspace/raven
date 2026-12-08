@@ -1,6 +1,6 @@
-// The Arsenal suggestion (design spec §2.3, RAV-220): when the line typed at a prompt ends with a tool's wordlist flag,
-// the wordlist the Arsenal passes that tool after that flag. The Arsenal's commands are the only source: a wordlist is
-// a literal path under a wordlists or SecLists folder that one of its commands passes after a flag, as
+// The Arsenal suggestion (design spec §2.3, RAV-220): when the line typed at a prompt ends with a tool's wordlist
+// flag, the wordlist the Arsenal passes that tool after that flag. The Arsenal's commands are the only source: a
+// wordlist is a literal path under a wordlists or SecLists folder that one of its commands passes after a flag, as
 // `ffuf -u http://{TARGET_IP}/FUZZ -w /usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt` passes
 // that file after ffuf's `-w`. A `{WORDLIST}` placeholder names no file, so it suggests nothing.
 //
@@ -73,7 +73,9 @@ const cache = new WeakMap<readonly LibraryCommand[], WordlistUse[]>();
 export function wordlistsFrom(commands: readonly LibraryCommand[]): WordlistUse[] {
   const cached = cache.get(commands);
   if (cached) return cached;
-  const uses = commands.flatMap((c) => c.template.split("\n").flatMap((line) => line.split(COMMAND_BREAK).flatMap(usesIn)));
+  const uses = commands.flatMap((c) =>
+    c.template.split("\n").flatMap((line) => line.split(COMMAND_BREAK).flatMap(usesIn)),
+  );
   cache.set(commands, uses);
   return uses;
 }
@@ -106,32 +108,4 @@ export function suggestWordlist(typed: string, uses: readonly WordlistUse[]): st
     }
   }
   return best?.path ?? null;
-}
-
-
-const TERMINAL_REPLIES = new RegExp(
-  "^(?:" +
-    [
-      "\\x1b\\[[IO]", // focus in, focus out
-      "\\x1b\\[\\d+;\\d+R", // cursor position (DSR 6)
-      "\\x1b\\[\\d+n", // device status (DSR 5)
-      "\\x1b\\[[?>=][\\d;]*c", // device attributes
-      "\\x1b\\[\\??[\\d;]*\\$y", // mode reports (DECRQM)
-      "\\x1b\\[<\\d+;\\d+;\\d+[Mm]", // SGR mouse
-      "\\x1b\\[M[\\s\\S]{3}", // X10 mouse
-      "\\x1b\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\)", // OSC replies (colours)
-      "\\x1bP[^\\x1b]*\\x1b\\\\", // DCS replies
-    ].join("|") +
-    ")+$",
-);
-
-/**
- * Whether `data`, as xterm.js hands it to the shell, is only the terminal's own replies rather than anything typed:
- * focus in and out (`CSI I`, `CSI O`, once a program turns on focus reporting), cursor-position and device-attribute
- * replies, mode reports, mouse reports, and OSC or DCS replies. Typing takes the suggestion away; these don't, since
- * nothing was typed. A key whose sequence looks like one (Ctrl+F3's `CSI 1;5R` in xterm's old encoding) leaves it up, and still
- * reaches the shell.
- */
-export function isTerminalReply(data: string): boolean {
-  return TERMINAL_REPLIES.test(data);
 }
