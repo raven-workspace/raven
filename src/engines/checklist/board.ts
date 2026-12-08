@@ -39,7 +39,8 @@ export function derivedColumn(
   // A client engagement has no proof goal, so elevated access stands in for it; a hidden proof tick (a filed proof
   // flag) plays no part there.
   if (kind === 'client' ? elevated : isDone(state, 'h-pe-proof')) return lateClosed() ? 'reporting' : 'post-exploitation';
-  // Elevated access means privilege escalation is over, whatever the ticks say; only proof and closed late goals reach Reporting.
+  // Elevated access means privilege escalation is over, whatever the ticks say; on a lab or exam sim only proof and closed
+  // late goals reach Reporting.
   if (elevated) return 'post-exploitation';
   if (SHELL_GOALS.some((id) => isDone(state, id))) return 'privilege-escalation';
   if (goalsOf('initial-foothold').some((g) => isDone(state, g.id)) || host.access !== 'none') return 'initial-foothold';
