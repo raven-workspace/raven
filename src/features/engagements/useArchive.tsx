@@ -25,16 +25,21 @@ export function useArchive() {
   const [closeOut, setCloseOut] = useState<CloseOut | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
+  // A failure leaves the engagement where it was, so its actions button is still there: focus goes back to it.
   const setStatus = useMutation({
-    mutationFn: ({ e, status }: { e: Engagement; status: EngagementStatus }) => api.engagementSetStatus(e.id, status),
+    mutationFn: ({ e, status }: { e: Engagement; status: EngagementStatus; trigger: HTMLElement | null }) =>
+      api.engagementSetStatus(e.id, status),
     onSuccess: (saved) => void engagementSaved(qc, saved),
-    onError: (err) => setMessage(err.message),
+    onError: (err, { trigger }) => {
+      setMessage(err.message);
+      trigger?.focus();
+    },
   });
   const readPlan = useMutation({
     mutationFn: ({ e }: { e: Engagement; trigger: HTMLElement | null }) => api.engagementCloseOutPlan(e.id),
     onSuccess: (plan, { e, trigger }) => {
       if (plan.folder) setCloseOut({ engagement: e, plan, trigger });
-      else setStatus.mutate({ e, status: "archived" });
+      else setStatus.mutate({ e, status: "archived", trigger });
     },
     onError: (err, { trigger }) => {
       setMessage(err.message);
@@ -43,15 +48,16 @@ export function useArchive() {
   });
   const busy = setStatus.isPending || readPlan.isPending;
 
+  // While one runs, another pick does nothing, and focus goes back to the button the menu closed over.
   const archive = (e: Engagement, trigger: HTMLElement | null) => {
-    if (busy) return;
+    if (busy) return void trigger?.focus();
     setMessage(null);
     readPlan.mutate({ e, trigger });
   };
-  const unarchive = (e: Engagement) => {
-    if (busy) return;
+  const unarchive = (e: Engagement, trigger: HTMLElement | null) => {
+    if (busy) return void trigger?.focus();
     setMessage(null);
-    setStatus.mutate({ e, status: "active" });
+    setStatus.mutate({ e, status: "active", trigger });
   };
 
   const dialog = closeOut && (

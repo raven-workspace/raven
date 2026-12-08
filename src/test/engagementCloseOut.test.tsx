@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -209,6 +209,22 @@ describe("engagement close-out (RAV-119)", () => {
     expect(m.engagementSetStatus).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(button).toHaveFocus();
+  });
+
+  it("a failed archive or unarchive says why and gives focus back to the actions button", async () => {
+    const user = userEvent.setup();
+    m.engagementCloseOutPlan.mockResolvedValue(plan(null));
+    m.engagementSetStatus.mockRejectedValue(new RavenError("io", "Raven couldn't save the engagement."));
+    mount();
+    let button = await archive(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Raven couldn't save the engagement.");
+    await waitFor(() => expect(button).toHaveFocus());
+    cleanup();
+
+    mount(ARCHIVED);
+    button = await pick(user, "Unarchive");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Raven couldn't save the engagement.");
+    await waitFor(() => expect(button).toHaveFocus());
   });
 
   it("unarchiving never asks", async () => {

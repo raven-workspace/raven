@@ -6,6 +6,7 @@ import { ariaKeys, shortcut, type Shortcut } from "../../../lib/shortcuts";
 import type { Engagement } from "../../../types/engagement";
 import { IconButton, KeyText } from "../../../ui/index";
 import { MENU, MENU_ITEM, walkMenuItems } from "../../../ui/menu";
+import { Separator } from "../../../ui/shadcn/separator";
 import "./EngagementActions.scss";
 
 /** Open's key: Enter, as on a focused card's link (design §4.6). */
@@ -28,8 +29,8 @@ function ActionItem({ icon: Glyph, label, keys, onPick }: { icon?: Icon; label: 
   );
 }
 
-/** Opens a dialog on an engagement from its actions menu; `trigger` is the menu's button, for focus to return to. */
-export type OpenEngagementDialog = (e: Engagement, trigger: HTMLElement | null) => void;
+/** Acts on an engagement from its actions menu; `trigger` is the menu's button, for focus to return to. */
+export type EngagementAction = (e: Engagement, trigger: HTMLElement | null) => void;
 
 /** What an engagement's actions menu does, given by the view that shows it (the Engagements view). */
 export interface EngagementActionHandlers {
@@ -37,16 +38,16 @@ export interface EngagementActionHandlers {
    * Edit…: the caller opens `EngagementDialog` on the engagement, and gives focus back to `trigger` (the button) when
    * it closes.
    */
-  onEdit: OpenEngagementDialog;
+  onEdit: EngagementAction;
   /** Duplicate as new…: the same, opening `EngagementDialog` to create, filled from the engagement. */
-  onDuplicate: OpenEngagementDialog;
+  onDuplicate: EngagementAction;
   /**
    * Archive, on an active engagement (design §4.9): the caller reads the close-out plan, opening the close-out prompt
    * when the folder has files in it and archiving at once when it hasn't.
    */
-  onArchive: OpenEngagementDialog;
+  onArchive: EngagementAction;
   /** Unarchive, on an archived one: never asks. */
-  onUnarchive: (e: Engagement) => void;
+  onUnarchive: EngagementAction;
 }
 
 export interface EngagementActionsProps {
@@ -60,9 +61,9 @@ export interface EngagementActionsProps {
  * An engagement's actions (design §4.4–4.6): the `DotsThree` button "Actions for <name>" and its menu, the same on an
  * active card, a Past row and the Resume box. Open, Edit…, Duplicate as new…, then a rule and Archive (active) or
  * Unarchive (past). Archive is here and nowhere inside an engagement, so it can't be clicked by accident mid-work
- * (design §4.9). The menu opens under the button, right
- * edges aligned; ↑↓ walk it, Enter picks, and Esc only closes it, giving focus back to the button. Until an artboard
- * draws it open, it looks like the Lock menu (owner, 2026-12-02).
+ * (design §4.9). The menu opens under the button, right edges aligned; ↑↓ walk it, Enter picks, and Esc only closes
+ * it, giving focus back to the button. Until an artboard draws it open, it looks like the Lock menu (owner,
+ * 2026-12-02).
  *
  * Clicks inside stop here: a Past row opens its engagement on a click, and React bubbles a portal's events to it.
  */
@@ -70,14 +71,15 @@ export function EngagementActions({ engagement: e, actions, className }: Engagem
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  // A pick opens a page or a dialog, which places focus itself: the menu mustn't put it back on the button.
+  // A pick opens a page or a dialog, or archives, and each places focus itself: the menu mustn't put it back on the
+  // button.
   const picked = useRef(false);
   const pick = (action: () => void) => {
     picked.current = true;
     setOpen(false);
     action();
   };
-  const openDialog = (show: OpenEngagementDialog) => pick(() => show(e, button.current));
+  const act = (action: EngagementAction) => pick(() => action(e, button.current));
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
@@ -114,13 +116,13 @@ export function EngagementActions({ engagement: e, actions, className }: Engagem
           className={`${MENU} engagement-actions__menu`}
         >
           <ActionItem label="Open" keys={OPEN_KEY} onPick={() => pick(() => void navigate(`/e/${e.id}`))} />
-          <ActionItem icon={PencilSimple} label="Edit…" onPick={() => openDialog(actions.onEdit)} />
-          <ActionItem icon={Copy} label="Duplicate as new…" onPick={() => openDialog(actions.onDuplicate)} />
-          <div role="separator" className="engagement-actions__rule" />
+          <ActionItem icon={PencilSimple} label="Edit…" onPick={() => act(actions.onEdit)} />
+          <ActionItem icon={Copy} label="Duplicate as new…" onPick={() => act(actions.onDuplicate)} />
+          <Separator decorative={false} />
           {e.status === "archived" ? (
-            <ActionItem icon={ArchiveIcon} label="Unarchive" onPick={() => pick(() => actions.onUnarchive(e))} />
+            <ActionItem icon={ArchiveIcon} label="Unarchive" onPick={() => act(actions.onUnarchive)} />
           ) : (
-            <ActionItem icon={ArchiveIcon} label="Archive" onPick={() => openDialog(actions.onArchive)} />
+            <ActionItem icon={ArchiveIcon} label="Archive" onPick={() => act(actions.onArchive)} />
           )}
         </Popover.Content>
       </Popover.Portal>

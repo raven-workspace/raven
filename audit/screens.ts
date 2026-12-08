@@ -29,12 +29,6 @@ const MOD = process.env.AUDIT_OS === "linux" ? "Control" : "Meta";
 const SCREENSHOT_KEY = process.env.AUDIT_OS === "linux" ? "Control+Alt+KeyS" : "Meta+Shift+KeyS";
 
 const E = `/e/${AUDIT_IDS.labEngagement}`;
-
-/** Archive from the Resume box's actions menu, the one place Archive lives (design §4.9). */
-async function archiveFromResume(page: Page) {
-  await page.getByRole("region", { name: "Resume" }).getByRole("button", { name: /^Actions for/ }).click();
-  await page.getByRole("menu").getByRole("menuitem", { name: "Archive" }).click();
-}
 const H = `${E}/h/${AUDIT_IDS.webHost}`;
 
 // dispatchEvent rather than click(): it switches the tab without depending on pointer hit-testing (at 900 the Order
@@ -48,6 +42,11 @@ const openGroup = (name: string) => async (page: Page) => {
   const toggle = page.getByRole("region", { name, exact: true }).locator("button.fact-group__toggle[aria-expanded='false']");
   if ((await toggle.count()) > 0) await toggle.first().click();
 };
+/** Archive from the Resume box's actions menu, the one place Archive lives (design §4.9). */
+async function archiveFromResume(page: Page) {
+  await page.getByRole("region", { name: "Resume" }).getByRole("button", { name: /^Actions for/ }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Archive" }).click();
+}
 const FS01 = `${E}/h/${AUDIT_IDS.fileHost}`;
 /** A command with a fill field the host does not answer, so the first Enter is held back by the copy guard. */
 const GUARD_QUERY = "several ports";
