@@ -16,6 +16,13 @@ import type { Settings } from "../types/settings";
 vi.mock("../lib/api");
 const m = vi.mocked(api, true);
 
+/** The listener count the bar reads: 0 until a test sets it (the real count, FR-17, isn't built yet). */
+const listenerCount = vi.hoisted(() => ({ n: 0 }));
+vi.mock("../features/workspace/queries", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../features/workspace/queries")>()),
+  useListenerCount: () => listenerCount.n,
+}));
+
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 
@@ -62,6 +69,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  listenerCount.n = 0;
   useReportCellsStore.setState({ published: null });
   setOs("mac");
   vi.restoreAllMocks();
@@ -69,9 +77,10 @@ afterEach(() => {
 
 describe("the status bar's cells", () => {
   it("shows LHOST, listeners, Rooted, Flags, Metasploit and Cleanup in order, then the timebox", async () => {
+    listenerCount.n = 2;
     const b = await bar();
     await within(b).findByRole("link", { name: "LHOST 192.0.2.10" });
-    await within(b).findByText("0 listeners");
+    await within(b).findByText("2 listeners");
     await within(b).findByRole("group", { name: "Rooted 0/3" });
     expect(within(b).getByRole("group", { name: "Flags 2/6" })).toBeInTheDocument();
     expect(within(b).getByRole("button", { name: /Metasploit/ })).toBeInTheDocument();
@@ -79,16 +88,17 @@ describe("the status bar's cells", () => {
     // No open threads: no Threads cell.
     expect(within(b).queryByRole("group", { name: /^Threads/ })).toBeNull();
     const text = b.textContent ?? "";
-    const order = ["LHOST", "0 listeners", "Rooted", "Flags", "Metasploit", "Cleanup", "Timebox"].map((t) => text.indexOf(t));
+    const order = ["LHOST", "2 listeners", "Rooted", "Flags", "Metasploit", "Cleanup", "Timebox"].map((t) => text.indexOf(t));
     expect(order).toEqual([...order].sort((a, z) => a - z));
     expect(order.every((i) => i >= 0)).toBe(true);
   });
 
   it("drops cells in the strip's order, and never LHOST or the timebox", async () => {
+    listenerCount.n = 1;
     const b = await bar();
     await within(b).findByRole("group", { name: "Cleanup 1" });
     const step = (el: Element | null) => Number((el?.closest("[data-drop]") as HTMLElement | null)?.dataset.drop ?? NaN);
-    expect(step(within(b).getByText("0 listeners"))).toBe(DROP.listeners);
+    expect(step(within(b).getByText("1 listener"))).toBe(DROP.listeners);
     const cleanup = step(within(b).getByRole("group", { name: "Cleanup 1" }));
     const msf = step(within(b).getByRole("button", { name: /Metasploit/ }));
     const flags = step(within(b).getByRole("group", { name: "Flags 2/6" }));
@@ -98,6 +108,13 @@ describe("the status bar's cells", () => {
     expect(Math.min(flags, rooted)).toBeGreaterThan(msf);
     expect(within(b).getByRole("group", { name: "LHOST" }).closest("[data-drop]")).toBeNull();
     expect(within(b).getByRole("group", { name: "Timebox" }).closest("[data-drop]")).toBeNull();
+  });
+
+  it("with no listening session there is no Listeners cell", async () => {
+    const b = await bar();
+    await within(b).findByRole("group", { name: "Cleanup 1" });
+    expect(b).not.toHaveTextContent(/listener/);
+    expect(b.querySelector(`[data-drop="${DROP.listeners}"]`)).toBeNull();
   });
 
   it("an engagement with no timebox shows its dates at the right end, and no Metasploit", async () => {

@@ -24,11 +24,11 @@ import "./StatusBar.scss";
 export const DROP = { listeners: 1, cleanup: 2, threads: 3, msf: 4, flags: 5, rooted: 6 } as const;
 const LAST_DROP = 6;
 
-/** "0 listeners", "1 listener". Shown at zero until the terminal lands (RAV-78); then a zero hides it (design §1.5). */
+/** "1 listener", "2 listeners". At zero the cell is hidden (design §1.5, cell 2). */
 const listenersText = (n: number) => `${n} ${n === 1 ? "listener" : "listeners"}`;
 
 /**
- * The status bar, the window's bottom row under the frame (design §1.5): LHOST, Listeners, the engagement's cells
+ * The status bar, the window's bottom row under the frame (design §1.5): LHOST, Listeners (hidden at zero), the engagement's cells
  * (Rooted, Flags, Metasploit, Threads, Cleanup), then the timebox, then the Bell at the right end. An engagement with
  * no timebox shows its dates there. Rooted and Flags are lab and exam-sim scores, so a client engagement leaves them
  * out (RAV-102). While the Report tab is in front, the report's cells take the engagement cells' place (ReportCells),
@@ -62,7 +62,7 @@ function Bar({ engagement: e }: { engagement: Engagement }) {
         ) : (
           <div ref={inner} className="status-bar__cells">
             <LhostCell />
-            <span data-drop={DROP.listeners}>{listenersText(listeners)}</span>
+            {listeners > 0 && <span data-drop={DROP.listeners}>{listenersText(listeners)}</span>}
             {scored && <Cell label="Rooted" value={progress ? `${progress.hostsRooted}/${progress.hostsTotal}` : dash} step={DROP.rooted} tone={tone} />}
             {scored && <Cell label="Flags" value={progress ? `${progress.flagsFound}/${progress.flagsTotal}` : dash} step={DROP.flags} tone={tone} />}
             {e.kind === "exam-sim" && <MsfLock engagement={e} step={DROP.msf} />}
