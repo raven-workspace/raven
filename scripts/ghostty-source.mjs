@@ -14,6 +14,14 @@
 // names it: redo it against the new commit.
 //
 // The patches are src-tauri/ghostty/*.patch, applied in name order with `git apply`.
+//
+// A command run through the script also gets LIBGHOSTTY_VT_SYS_OPTIMIZE, the Zig mode
+// libghostty-vt-sys builds the library in (RAV-210): ReleaseFast for a release build (`tauri build`
+// without --debug, cargo with --release), as the app ships, and ReleaseSafe for everything else.
+// Left to itself the crate picks Debug for dev and test builds, whose page-integrity checks cost about
+// a millisecond per scrolled line; ReleaseSafe drops them but keeps Zig's assertions, which CI's
+// tests build with too. A mode already in the environment wins: LIBGHOSTTY_VT_SYS_OPTIMIZE=Debug
+// npm run test:rust gives a Debug build. Each mode rebuilds the library once.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -117,6 +125,13 @@ function prepare(base) {
   return dir
 }
 
+/** Whether the command makes a release build: `tauri build` without --debug, or cargo with --release. */
+function releaseBuild(command) {
+  const at = command.findIndex((arg) => arg === 'tauri' || arg.endsWith('/tauri'))
+  if (at !== -1 && command[at + 1] === 'build') return !command.includes('--debug') && !command.includes('-d')
+  return command.includes('--release') || command.includes('-r')
+}
+
 /** Whether a process is still running: a half-made checkout of a run that ended can go. */
 function running(pid) {
   try {
@@ -141,7 +156,12 @@ if (command.length === 0) {
 } else {
   const run = spawnSync(command[0], command.slice(1), {
     stdio: 'inherit',
-    env: { ...process.env, GHOSTTY_SOURCE_DIR: source },
+    env: {
+      ...process.env,
+      GHOSTTY_SOURCE_DIR: source,
+      LIBGHOSTTY_VT_SYS_OPTIMIZE:
+        process.env.LIBGHOSTTY_VT_SYS_OPTIMIZE || (releaseBuild(command) ? 'ReleaseFast' : 'ReleaseSafe'),
+    },
   })
   if (run.error) fail(`${command[0]}: ${run.error.message}`)
   process.exit(run.status ?? 1)
