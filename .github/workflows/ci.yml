@@ -325,8 +325,8 @@ jobs:
         env:
           PATCHES: ${{ hashFiles('src-tauri/ghostty/*.patch') }}
 
-      # Saved from any run, PRs included: the key names an exact commit, Zig version and target, so
-      # every copy is identical, and it is a few MB. A PR's first run warms its own reruns; the push
+      # Saved from any run, PRs included: the key names an exact commit, patch set, Zig version and
+      # target, so every copy is identical, and it is a few MB. A PR's first run warms its own reruns; the push
       # run after the merge warms every later PR.
       - name: Restore libghostty-vt
         id: libghostty-vt-cache

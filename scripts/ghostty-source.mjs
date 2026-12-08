@@ -17,7 +17,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const GHOSTTY_REPO = 'https://github.com/ghostty-org/ghostty.git'
@@ -72,10 +72,13 @@ function prepare(base) {
   const dir = join(base, name)
 
   // Ready already: the stamp is written last, so a half-made checkout never has one.
-  if (existsSync(join(dir, STAMP)) && readFileSync(join(dir, STAMP), 'utf8') === stamp) return dir
+  const ready = () => existsSync(join(dir, STAMP)) && readFileSync(join(dir, STAMP), 'utf8') === stamp
+  if (ready()) return dir
 
   mkdirSync(base, { recursive: true })
-  const work = join(base, `${name}.partial`)
+  // Each run clones into its own folder, so two at once (tauri:overhaul and test:rust) don't
+  // delete each other's clone; the first to finish wins, below.
+  const work = join(base, `${name}.partial-${process.pid}`)
   rmSync(work, { recursive: true, force: true })
   console.error(`ghostty-source: checking out Ghostty ${commit} into ${dir}`)
   git(['clone', '--quiet', '--filter=blob:none', '--no-checkout', GHOSTTY_REPO, work])
@@ -94,14 +97,34 @@ function prepare(base) {
   }
   writeFileSync(join(work, STAMP), stamp)
 
-  // Older checkouts (another commit or other patches) go: each is a full Ghostty source tree.
+  // Older checkouts (another commit or other patches) go: each is a full Ghostty source tree. So
+  // do half-made ones whose run has ended; one still running is left to finish.
   for (const old of readdirSync(base)) {
-    if (/^[0-9a-f]{12}-[0-9a-f]{12}(\.partial)?$/.test(old) && old !== `${name}.partial`) {
-      rmSync(join(base, old), { recursive: true, force: true })
-    }
+    const match = /^[0-9a-f]{12}-[0-9a-f]{12}(?:\.partial-(\d+))?$/.exec(old)
+    if (!match || old === name || old === basename(work)) continue
+    if (match[1] && running(Number(match[1]))) continue
+    rmSync(join(base, old), { recursive: true, force: true })
   }
-  renameSync(work, dir)
+
+  try {
+    if (existsSync(dir) && !ready()) rmSync(dir, { recursive: true, force: true })
+    renameSync(work, dir)
+  } catch (error) {
+    // Another run finished the same checkout first: use it, and drop this one.
+    rmSync(work, { recursive: true, force: true })
+    if (!ready()) fail(`could not move the checkout into ${dir}: ${error.message}`)
+  }
   return dir
+}
+
+/** Whether a process is still running: a half-made checkout of a run that ended can go. */
+function running(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return error.code === 'EPERM'
+  }
 }
 
 const args = process.argv.slice(2)
