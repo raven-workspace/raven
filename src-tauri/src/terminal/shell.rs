@@ -269,8 +269,17 @@ __raven_prompt() {
   # A theme may rebuild PS1 before each prompt; put the marks back around it.
   [[ $PS1 == *$'\e]133;B'* ]] ||
     PS1=$'%{\e]133;A;raven_secret='$__raven_secret$'\a%}'$PS1$'%{\e]133;B;raven_secret='$__raven_secret$'\a%}'
-  # PS1 now holds the secret: never in the environment of what the session runs, even if a user file exported it.
+  # A right-hand prompt starts with its own mark, so Raven can tell it from what's typed (RAV-353). zsh draws it after
+  # the line, mark and all, each time it puts it back. RPS1 and RPROMPT are one prompt under two names, but the name
+  # never assigned reads as empty, so read both.
+  local right=${RPS1:-$RPROMPT}
+  [[ -z $right || $right == *$'\e]133;P'* ]] ||
+    RPROMPT=$'%{\e]133;P;k=r;raven_secret='$__raven_secret$'\a%}'$right
+  # The prompts now hold the secret: never in the environment of what the session runs, even if a user file exported
+  # one.
   [[ ${(t)PS1} == *export* ]] && typeset -g +x PS1
+  [[ ${(t)RPS1} == *export* ]] && typeset -g +x RPS1
+  [[ ${(t)RPROMPT} == *export* ]] && typeset -g +x RPROMPT
 }
 __raven_preexec() {
   # $1 is the line as typed, so zsh can always say whether it starts with a space, which keeps it out of the vault's

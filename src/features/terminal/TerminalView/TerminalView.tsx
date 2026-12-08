@@ -75,8 +75,11 @@ export type SessionCall = "attach" | "write" | "resize";
 
 type Size = { cols: number; rows: number };
 
-/** The Arsenal suggestion on show: the wordlist, where the typed line ends, and where the pane's cells are. */
-type Suggestion = { path: string; col: number; row: number; cells: CellBox };
+/**
+ * The Arsenal suggestion on show: the wordlist, where the typed line ends, the column its preview stops before, and
+ * where the pane's cells are.
+ */
+type Suggestion = { path: string; col: number; row: number; end: number; cells: CellBox };
 
 const sameSuggestion = (a: Suggestion | null, b: Suggestion | null) =>
   a === b ||
@@ -85,6 +88,7 @@ const sameSuggestion = (a: Suggestion | null, b: Suggestion | null) =>
     a.path === b.path &&
     a.col === b.col &&
     a.row === b.row &&
+    a.end === b.end &&
     a.cells.width === b.cells.width &&
     a.cells.height === b.cells.height &&
     a.cells.cols === b.cells.cols &&
@@ -362,7 +366,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       }
       const path = line && !dismissed.lines.has(line.text) ? suggestWordlist(line.text, wordlistsFrom(currentLibrary().commands)) : null;
       shown = line && path ? { path, text: line.text } : null;
-      show(line && path ? { path, col: line.col, row: line.row, cells: cells() } : null);
+      show(line && path ? { path, col: line.col, row: line.row, end: line.end, cells: cells() } : null);
     };
     let suggestFrame = 0;
     let suggestScheduled = false;
@@ -514,6 +518,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
           path={suggestion.path}
           col={suggestion.col}
           row={suggestion.row}
+          end={suggestion.end}
           cells={suggestion.cells}
           onInsert={() => suggestionActions.current.insert()}
           onDismiss={() => suggestionActions.current.dismiss()}

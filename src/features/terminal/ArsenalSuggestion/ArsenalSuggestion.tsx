@@ -20,6 +20,8 @@ export interface ArsenalSuggestionProps {
   /** The cursor's cell in the viewport, where the typed line ends. */
   col: number;
   row: number;
+  /** The column the preview stops before: short of a right-hand prompt on the row, else the pane's width. */
+  end: number;
   cells: CellBox;
   onInsert: () => void;
   onDismiss: () => void;
@@ -49,23 +51,27 @@ const keepFocus = (e: MouseEvent) => e.preventDefault();
  * it, so Tab stays the shell's completion (§3.5, question 11).
  *
  * The preview starts at the cursor, as fish's and zsh-autosuggestions' grey preview does, and is clipped at the pane's
- * right edge. The chip sits at the rows' left edge, under the prompt; when the prompt is on the pane's last rows, with
- * no room under it, it sits over the row above instead, as VS Code's terminal suggest widget flips above the cursor.
- * It never leaves the pane (`chipPlace`).
+ * right edge, or a cell short of the shell's right-hand prompt, so it never draws over it (RAV-353); with no room left
+ * before that prompt, only the chip shows. The chip sits at the rows' left edge, under the prompt; when the prompt is on
+ * the pane's last rows, with no room under it, it sits over the row above instead, as VS Code's terminal suggest widget
+ * flips above the cursor. It never leaves the pane (`chipPlace`).
  */
-export function ArsenalSuggestion({ path, col, row, cells, onInsert, onDismiss }: ArsenalSuggestionProps) {
+export function ArsenalSuggestion({ path, col, row, end, cells, onInsert, onDismiss }: ArsenalSuggestionProps) {
   const chipTop = chipPlace(row, cells);
+  const previewCells = Math.max(0, Math.min(end, cells.cols) - col);
   return (
     <div className="arsenal-suggestion">
-      <span
-        aria-hidden
-        className="arsenal-suggestion__preview"
-        data-audit-allow="overflow"
-        data-audit-reason="Design spec §2.3: the preview is cut at the pane's right edge, as fish cuts an autosuggestion at the line's end"
-        style={{ left: col * cells.width, top: row * cells.height, width: Math.max(0, cells.cols - col) * cells.width }}
-      >
-        {path}
-      </span>
+      {previewCells > 0 && (
+        <span
+          aria-hidden
+          className="arsenal-suggestion__preview"
+          data-audit-allow="overflow"
+          data-audit-reason="Design spec §2.3: the preview is cut at the pane's right edge, as fish cuts an autosuggestion at the line's end"
+          style={{ left: col * cells.width, top: row * cells.height, width: previewCells * cells.width }}
+        >
+          {path}
+        </span>
+      )}
       <div
         role="group"
         aria-label="Arsenal suggestion"
