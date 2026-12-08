@@ -35,7 +35,7 @@ const TYPEAHEAD_MS = 700;
  * (`data-flash`). In the open list the pointer moves the highlight like the arrow keys (a popup, not a pane). Until
  * the user moves it, the highlight follows `value`, so data that loads while the list is open lands on its row.
  */
-export function ChipPicker({ options, value, onPick, onMousePick, repick, label, listLabel, title, align = "end", wide, fit, check, prefix, shown, warn, ref }: {
+export function ChipPicker({ options, value, onPick, onMousePick, repick, label, listLabel, title, align = "end", wide, fit, check, prefix, shown, warn, className, ref }: {
   options: ChipOption[]; value: string | null; onPick: (id: string | null) => void;
   /** Picking the option already chosen still calls `onPick` (without the flash), for a pick that also acts. */
   repick?: boolean;
@@ -63,6 +63,8 @@ export function ChipPicker({ options, value, onPick, onMousePick, repick, label,
   shown?: string;
   /** The shown value reads amber (PickerTrigger's warn). */
   warn?: boolean;
+  /** A class on the picker's box, for its place's own rules (the chrome bar's Target cap). */
+  className?: string;
   ref?: Ref<ChipPickerHandle>;
 }) {
   const listId = useId();
@@ -169,7 +171,7 @@ export function ChipPicker({ options, value, onPick, onMousePick, repick, label,
   };
 
   return (
-    <div className={cx("chip-picker", fit && "chip-picker--fit")}>
+    <div className={cx("chip-picker", fit && "chip-picker--fit", className)}>
       <PickerTrigger
         ref={buttonRef}
         prefix={prefix}

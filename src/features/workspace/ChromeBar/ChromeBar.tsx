@@ -1,7 +1,7 @@
 import { MagnifyingGlass } from "@phosphor-icons/react";
 import { useMatch, useNavigate } from "react-router";
 import { cx } from "../../../lib/cx";
-import { shortHostLabel, shortHostName } from "../../../lib/hostName";
+import { hostLabel, shortHostLabel, shortHostName } from "../../../lib/hostName";
 import type { Host } from "../../../types/host";
 import { hasNativeTitleBar } from "../../../lib/platform";
 import { ariaKeys, SHORTCUTS } from "../../../lib/shortcuts";
@@ -55,7 +55,7 @@ function hostOption(h: Host) {
 
 /**
  * The Target picker: the host in view, kept on pages with no host. The button names it by its short name, as the
- * Explorer does; the list gives each host's full name, with its IP, and checks the current Target. Picking a host makes
+ * Explorer does, cut with an ellipsis past 12rem, and its tooltip gives the full name (design §6.5, §2.6); the list gives each host's full name, with its IP, and checks the current Target. Picking a host makes
  * it Target (so the Explorer selects it) and opens its page, even when it already is Target and a page with no host is
  * in view.
  */
@@ -71,7 +71,8 @@ function TargetPicker({ engagementId }: { engagementId: string }) {
       {...(shown ? { shown } : {})}
       label={shown ? `Target: ${shown}` : "Target"}
       listLabel="Hosts"
-      title="Pick the target host"
+      title={target ? hostLabel(target) : "Pick the target host"}
+      className="chrome-bar__target"
       align="start"
       fit
       check

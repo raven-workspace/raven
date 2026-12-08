@@ -2041,3 +2041,26 @@ test("workspace log: the entries pane never clips a focus ring or puts Delete un
     expect(room.left, `${path}: a row's ring has 4 on the left`).toBeGreaterThanOrEqual(4);
   }
 });
+
+// The Target button (design §6.5, §2.6): a short name longer than 12rem stops there with an ellipsis, and the button's
+// tooltip gives the host's full name. No audit host has a short name that long, so the test writes one into the value.
+test("workspace Target button: a long short name truncates at 12rem, the full name in its tooltip (RAV-203)", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/e/e-lab/h/h-web?workspace");
+  const button = page.locator(".chrome-bar").getByRole("button", { name: /^Target: / });
+  await button.waitFor();
+  await expect(button, "the tooltip is the host's full name").toHaveAttribute("title", "web-portal-dmz-frontend-01.dmz.acme.corp");
+  const value = button.locator(".picker-trigger__value");
+  const got = await value.evaluate((el) => {
+    el.textContent = "sql-reporting-prod-replica-02-secondary-warehouse";
+    const s = getComputedStyle(el);
+    return { width: el.getBoundingClientRect().width, scroll: el.scrollWidth, client: el.clientWidth, overflow: s.textOverflow, rem: parseFloat(getComputedStyle(document.documentElement).fontSize) };
+  });
+  expect(got.width, "the value stops at 12rem").toBeLessThanOrEqual(12 * got.rem + 0.5);
+  expect(got.width, "and fills it").toBeGreaterThan(12 * got.rem - 1);
+  expect(got.scroll, "the rest is cut").toBeGreaterThan(got.client);
+  expect(got.overflow).toBe("ellipsis");
+  // Search keeps its room beside it.
+  const search = (await page.locator(".chrome-bar__search").boundingBox())!;
+  expect(search.width).toBeGreaterThan(200);
+});

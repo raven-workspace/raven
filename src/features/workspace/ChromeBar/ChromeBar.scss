@@ -42,6 +42,12 @@
     max-width: 14rem;
   }
 
+  // The host's short name stops at 12rem, so a long one doesn't squeeze search at 1100; its tooltip gives the full name
+  // (design §6.5).
+  .chrome-bar__target .picker-trigger__value {
+    max-width: 12rem;
+  }
+
   // Looks like a field, opens the ⌘K palette. The palette's search row has the same tracks and padding, so the text
   // stays put when the field becomes the palette (design §6.3).
   .chrome-bar__search {

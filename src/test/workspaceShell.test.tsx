@@ -191,6 +191,22 @@ describe("workspace shell", () => {
     expect(within(screen.getByRole("listbox", { name: "Hosts" })).getByRole("option", { name: new RegExp(long.replace(/\./g, "\\.")) })).toBeVisible();
   });
 
+  it("the Target button's tooltip gives the host's full name; with no Target it says what the button does (design §6.5)", async () => {
+    const long = "web-portal-dmz-frontend-01.dmz.acme.corp";
+    m.hostsList.mockResolvedValue([host("h1", "forge", "10.10.11.42"), host("h3", long, "10.10.20.15"), host("h4", "", "10.10.20.16")]);
+    const { unmount } = renderAt("/e/e1/h/h3");
+    expect(await screen.findByRole("button", { name: "Target: web-portal-dmz-frontend-01" })).toHaveAttribute("title", long);
+    unmount();
+    useTargetStore.getState().reset();
+    // A host with no name is labelled by its IP, in the button and its tooltip alike.
+    const second = renderAt("/e/e1/h/h4");
+    expect(await screen.findByRole("button", { name: "Target: 10.10.20.16" })).toHaveAttribute("title", "10.10.20.16");
+    second.unmount();
+    useTargetStore.getState().reset();
+    renderAt("/e/e1");
+    expect(await screen.findByRole("button", { name: "Target" })).toHaveAttribute("title", "Pick the target host");
+  });
+
   it("the Target list keeps the short name whole, the rest of the FQDN after it, the full name as the tooltip (design §6.5)", async () => {
     const long = "web-portal-dmz-frontend-01.dmz.acme.corp";
     m.hostsList.mockResolvedValue([host("h1", "forge", "10.10.11.42"), host("h3", long, "10.10.20.15")]);
