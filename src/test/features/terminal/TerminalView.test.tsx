@@ -1169,6 +1169,17 @@ describe("TerminalView: the Arsenal suggestion (design spec §2.3, RAV-220)", ()
     expect(chip()).not.toBeNull();
   });
 
+  it("stays up through xterm.js's own replies, which type nothing: focus reports, cursor-position replies", async () => {
+    await atPrompt();
+    type(TYPED);
+    act(() => terms[0].input("\x1b[I"));
+    act(() => terms[0].input("\x1b[O"));
+    act(() => terms[0].input("\x1b[12;40R"));
+    expect(chip()).not.toBeNull();
+    // Still sent to the shell, which asked for them.
+    await waitFor(() => expect(sent().map(([, text]) => text).join("")).toBe("\x1b[I\x1b[O\x1b[12;40R"));
+  });
+
   it("leaves Tab to the shell while it shows", async () => {
     await atPrompt();
     type(TYPED);

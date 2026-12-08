@@ -24,7 +24,7 @@ import { trackCaptureMarks } from "./captureMarks";
 import { trackBracketedPaste } from "../bracketedPaste";
 import { compareEmulatorsOn, watchEmulators } from "../../../engines/terminal/emulatorCompare";
 import { activeRows, viewportRows } from "../../../engines/terminal/screenRows";
-import { suggestWordlist, wordlistsFrom } from "../../../engines/terminal/wordlistSuggestion";
+import { isTerminalReply, suggestWordlist, wordlistsFrom } from "../../../engines/terminal/wordlistSuggestion";
 import { currentLibrary } from "../../../engines/library/store";
 import { ArsenalSuggestion, type CellBox } from "../ArsenalSuggestion/ArsenalSuggestion";
 import { trackPromptInput } from "./promptInput";
@@ -392,8 +392,9 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     };
 
     term.onData((data) => {
-      // Any key takes the suggestion away; the line is read again once the shell echoes it.
-      hideSuggestion();
+      // Anything typed or pasted takes the suggestion away; the line is read again once the shell echoes it. xterm.js's
+      // own replies (a focus report, a cursor-position reply, a mouse report) type nothing, so the chip stays.
+      if (!isTerminalReply(data)) hideSuggestion();
       writes.push(textBytes(data));
     });
     term.onBinary((data) => writes.push(binaryBytes(data)));
