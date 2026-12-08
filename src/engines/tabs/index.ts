@@ -173,16 +173,29 @@ interface StoredTabs {
 /** The localStorage key for one engagement's open tabs. */
 export const tabsStorageKey = (engagementId: string) => `raven.tabs.${engagementId}`;
 
-/** The stored form: each tab's pathname, and the active one's. Search and hash stay in memory (they can hold typed text). */
-export function storedForm(tabs: readonly EditorTab[], activeKey: string | null): string {
-  const active = tabs.find((t) => t.key === activeKey);
-  const out: StoredTabs = { v: 1, tabs: tabs.map((t) => pathOf(t.route)), active: active ? pathOf(active.route) : null };
+/**
+ * Whether a page's tab comes back after a reload or an unlock. The log entry tab doesn't: its draft lives in memory and
+ * is gone by then, so it would come back empty (owner, RAV-115).
+ */
+export const isRestored = (key: string) => key !== LOG_ENTRY_KEY;
+
+/**
+ * The stored form: each restored tab's pathname, and the active one's. Search and hash stay in memory (they can hold
+ * typed text). When the active tab isn't restored, the tab active before it (`previousKey`) is stored as active, or the
+ * first stored tab when that one is closed.
+ */
+export function storedForm(tabs: readonly EditorTab[], activeKey: string | null, previousKey: string | null = null): string {
+  const kept = tabs.filter((t) => isRestored(t.key));
+  const shownKey = activeKey && !isRestored(activeKey) ? previousKey : activeKey;
+  const active = kept.find((t) => t.key === shownKey) ?? (shownKey === activeKey ? undefined : kept[0]);
+  const out: StoredTabs = { v: 1, tabs: kept.map((t) => pathOf(t.route)), active: active ? pathOf(active.route) : null };
   return JSON.stringify(out);
 }
 
 /**
  * Reads one engagement's stored tabs back. Anything that isn't a route of this engagement's pages is dropped, and so
- * is a second route to a page already listed; a value that doesn't parse gives no tabs.
+ * is a second route to a page already listed or a tab that isn't restored (stored before RAV-115); when that tab was
+ * active, the first tab is. A value that doesn't parse gives no tabs.
  */
 export function parseStored(engagementId: string, raw: string | null): { tabs: readonly EditorTab[]; active: string | null } {
   const none = { tabs: [], active: null };
@@ -198,8 +211,9 @@ export function parseStored(engagementId: string, raw: string | null): { tabs: r
   if (!Array.isArray(list)) return none;
   let tabs: readonly EditorTab[] = [];
   for (const r of list) if (typeof r === "string") tabs = visit(engagementId, tabs, pathOf(r));
+  tabs = tabs.filter((t) => isRestored(t.key));
   const activeRoute = typeof active === "string" ? pathOf(active) : null;
   const activeKey = activeRoute ? routeKey(engagementId, activeRoute) : null;
-  const shown = tabs.find((t) => t.key === activeKey);
+  const shown = activeKey && !isRestored(activeKey) ? tabs[0] : tabs.find((t) => t.key === activeKey);
   return { tabs, active: shown?.route ?? null };
 }

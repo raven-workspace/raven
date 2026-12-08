@@ -147,6 +147,25 @@ describe("restoring tabs", () => {
     expect(parseStored(E, raw)).toEqual({ tabs: open("/e/e1/h/h1"), active: null });
   });
 
+  it("leaves the log entry tab out: its draft is gone after a reload or unlock (owner, RAV-115)", () => {
+    const tabs = open("/e/e1/h/h1", "/e/e1/s/log", logEntryRoute(E));
+    expect(JSON.parse(storedForm(tabs, "h:h1"))).toEqual({ v: 1, tabs: ["/e/e1/h/h1", "/e/e1/s/log"], active: "/e/e1/h/h1" });
+  });
+
+  it("stores the tab active before the log entry tab as active, else the first tab", () => {
+    const tabs = open("/e/e1/h/h1", "/e/e1/s/log", logEntryRoute(E));
+    expect(JSON.parse(storedForm(tabs, LOG_ENTRY_KEY, "s:log")).active).toBe("/e/e1/s/log");
+    expect(JSON.parse(storedForm(tabs, LOG_ENTRY_KEY, "h:gone")).active).toBe("/e/e1/h/h1");
+    expect(JSON.parse(storedForm(tabs, LOG_ENTRY_KEY)).active).toBe("/e/e1/h/h1");
+    expect(JSON.parse(storedForm(open(logEntryRoute(E)), LOG_ENTRY_KEY))).toEqual({ v: 1, tabs: [], active: null });
+  });
+
+  it("drops a stored log entry tab, showing the first tab when it was active", () => {
+    const raw = JSON.stringify({ v: 1, tabs: ["/e/e1/h/h1", "/e/e1/log-entry", "/e/e1/s/log"], active: "/e/e1/log-entry" });
+    expect(parseStored(E, raw)).toEqual({ tabs: open("/e/e1/h/h1", "/e/e1/s/log"), active: "/e/e1/h/h1" });
+    expect(parseStored(E, JSON.stringify({ v: 1, tabs: ["/e/e1/log-entry"], active: "/e/e1/log-entry" }))).toEqual({ tabs: [], active: null });
+  });
+
   it("gives no tabs for nothing stored or a value that doesn't parse", () => {
     for (const raw of [null, "", "{", "null", "[]", '{"tabs":"x"}']) expect(parseStored(E, raw)).toEqual({ tabs: [], active: null });
   });
