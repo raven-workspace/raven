@@ -1,4 +1,4 @@
-import type { Host } from "../../types/host";
+import type { Host, HostOs } from "../../types/host";
 import type { LogEntry } from "../../types/log";
 import { escapeRegExp } from "../regex";
 
@@ -35,6 +35,9 @@ const PROMPT_DIR = /^\s*(?:\*Evil-WinRM\*\s+)?(?:PS\s+)?(?:[^\s@]+@[^\s:]+:)?(~\
 const USUAL_PATHS = [/\/root\//i, /\/home\/[^/\s]+\//i, /C:\\Users\\[^\\]+\\Desktop\\/i];
 /** A read whose argument names its folder: `/x/proof.txt`, `C:\x\proof.txt`, `~/local.txt`. */
 const ABSOLUTE = /^["']?(?:\/|~\/|[A-Za-z]:\\)/;
+
+/** Whether proof from `host` is Windows proof (`ipconfig`, `type`), as its OS says; any other OS, or none, is Linux's. */
+export const isWindowsHost = (host: { os: HostOs | null }): boolean => host.os === "windows";
 
 /** Whether `text` shows `ip` whole: not as part of a longer address (10.10.11.4 in 10.10.11.42). */
 export const hasIp = (text: string, ip: string) =>

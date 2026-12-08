@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { missingIp, proofIp, proofNoticeText, proofWarningText } from "../../../engines/capture/proofShot";
+import { missingIp, proofIp, proofNoticeText, proofOnWindows, proofWarning, proofWarningText } from "../../../engines/capture/proofShot";
 
 const hosts = [
   { id: "h1", ip: "10.10.11.42" },
@@ -46,6 +46,38 @@ describe("the proof notice's words", () => {
   });
 
   it("warns with the IP and how to fix it", () => {
-    expect(proofWarningText("10.10.11.42")).toBe("The screenshot doesn\u2019t show 10.10.11.42. Run ip a, then retake.");
+    expect(proofWarningText("10.10.11.42", false)).toBe("The screenshot doesn\u2019t show 10.10.11.42. Run ip a, then retake.");
+  });
+
+  it("names ipconfig on a Windows host (RAV-311)", () => {
+    expect(proofWarningText("10.10.11.42", true)).toBe("The screenshot doesn\u2019t show 10.10.11.42. Run ipconfig, then retake.");
+    expect(proofWarning("10.10.11.42", true).command).toBe("ipconfig");
+    expect(proofWarning("10.10.11.42", false).command).toBe("ip a");
+  });
+});
+
+describe("proofOnWindows (RAV-311)", () => {
+  const byOs = [
+    { id: "win", os: "windows" as const },
+    { id: "lin", os: "linux" as const },
+    { id: "other", os: "other" as const },
+    { id: "none", os: null },
+  ];
+
+  it("is true only for the proof host whose OS is Windows", () => {
+    expect(proofOnWindows(byOs, "win", [])).toBe(true);
+    expect(proofOnWindows(byOs, "lin", [])).toBe(false);
+    expect(proofOnWindows(byOs, "other", [])).toBe(false);
+    expect(proofOnWindows(byOs, "none", [])).toBe(false);
+  });
+
+  it("follows the same host as the IP: the Target's, else the flag entry's", () => {
+    expect(proofOnWindows(byOs, "lin", ["win"])).toBe(false);
+    expect(proofOnWindows(byOs, null, ["win"])).toBe(true);
+  });
+
+  it("is false when the host isn't known", () => {
+    expect(proofOnWindows(byOs, "gone", [])).toBe(false);
+    expect(proofOnWindows(byOs, null, [])).toBe(false);
   });
 });

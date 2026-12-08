@@ -130,7 +130,7 @@ interface NoticeView {
   icon: Icon;
   tone: "accent" | "muted" | "warn";
   text: string;
-  /** The text as it shows, when it is more than plain text (a proof warning's `ip a` in mono). */
+  /** The text as it shows, when it is more than plain text (a proof warning's `ip a` or `ipconfig` in mono). */
   shown?: ReactNode;
   /** A warning: its toast's text is in --warn and wraps to two lines rather than truncating. */
   warn?: boolean;
@@ -163,12 +163,13 @@ function CaptureView({ notice, children }: { notice: Extract<Notice, { kind: "ca
 
 /**
  * A flag Capture filed with its pane's screenshot (§2.3, Proof). The IP shown: Check in --accent, the text, then Undo.
- * The IP missing: WarningCircle in --warn, the warning with `ip a` in mono, then Retake; no Undo, as drawn.
+ * The IP missing: WarningCircle in --warn, the warning with `ip a` in mono (`ipconfig` on a Windows host), then Retake;
+ * no Undo, as drawn.
  */
 function ProofView({ notice, children }: { notice: Extract<Notice, { kind: "proof" }>; children: (view: NoticeView) => ReactNode }) {
   const proof = useProofNotice(notice);
   if (proof.missing) {
-    const warning = proofWarning(proof.missing);
+    const warning = proofWarning(proof.missing, proof.windows);
     return children({
       icon: WarningCircle,
       tone: "warn",

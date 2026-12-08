@@ -43,10 +43,10 @@ const capture = (commandId: number): NoticeBody => ({
 });
 
 /** Capture filed command `commandId`'s flag with its pane's screenshot; `missing` is the IP the shot doesn't show. */
-function recordProof(commandId: number, missing: string | null, flagKind: "local" | "proof" = "proof") {
+function recordProof(commandId: number, missing: string | null, flagKind: "local" | "proof" = "proof", windows = false) {
   const event: CaptureEvent = {
     commandId, sessionId: "s1", engagementId: "e1", outcome: "filed", entryId: `l${commandId}`, hostIds: ["h1"], summary: null, lines: [], error: null,
-    proof: { flagKind, ip: "10.10.11.42", missing },
+    proof: { flagKind, ip: "10.10.11.42", missing, windows },
   };
   act(() => useCaptureStore.getState().record(event));
 }
@@ -460,6 +460,16 @@ describe("a proof's notice (design spec §2.3, Proof)", () => {
     expect(t.querySelector(".notice-toast__text")).toHaveClass("notice-toast__text--warn");
     expect(within(t).getByText("ip a")).toHaveClass("notifications__mono");
     expect(labels(t)).toEqual(["Retake", "Dismiss"]);
+  });
+
+  it("the IP missing on a Windows host: `ipconfig` in mono instead of `ip a` (RAV-311)", () => {
+    drawPane("");
+    mount();
+    recordProof(5, "10.10.11.42", "proof", true);
+    const t = toast()!;
+    expect(t).toHaveTextContent("The screenshot doesn’t show 10.10.11.42. Run ipconfig, then retake.");
+    expect(within(t).getByText("ipconfig")).toHaveClass("notifications__mono");
+    expect(within(t).queryByText("ip a")).toBeNull();
   });
 
   it("the IP missing stays until Retake or Dismiss, instead of timing out; newer notices wait in Notifications", () => {
