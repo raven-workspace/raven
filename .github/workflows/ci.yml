@@ -318,6 +318,12 @@ jobs:
           test -n "$commit"
           echo "Ghostty $commit"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          # Where the library is installed, named after the commit and the patches. rustc bundles the
+          # static library into libghostty-vt-sys's rlib, and cargo rebuilds that crate (from the
+          # Rust cache) only when PKG_CONFIG_PATH changes, so a new library needs a new path.
+          echo "prefix=$HOME/libghostty-vt/$commit-$PATCHES" >> "$GITHUB_OUTPUT"
+        env:
+          PATCHES: ${{ hashFiles('src-tauri/ghostty/*.patch') }}
 
       # Saved from any run, PRs included: the key names an exact commit, Zig version and target, so
       # every copy is identical, and it is a few MB. A PR's first run warms its own reruns; the push
@@ -331,6 +337,8 @@ jobs:
 
       - name: Build libghostty-vt
         if: steps.libghostty-vt-cache.outputs.cache-hit != 'true'
+        env:
+          PREFIX: ${{ steps.ghostty.outputs.prefix }}
         # The same zig build libghostty-vt-sys's build.rs runs, as a release build for every
         # profile, with Zig's portable baseline CPU so the .deb runs on older machines. The source is
         # the checkout local builds use too (scripts/ghostty-source.mjs): the pinned commit with the
@@ -341,10 +349,10 @@ jobs:
           src=$(node scripts/ghostty-source.mjs --dir "$RUNNER_TEMP/ghostty")
           cd "$src"
           zig build -Demit-lib-vt=true -Doptimize=ReleaseFast -Dcpu=baseline \
-            -Demit-xcframework=false -Dapp-runtime=none --prefix "$HOME/libghostty-vt"
-          cp .raven-ghostty-patches "$HOME/libghostty-vt/"
+            -Demit-xcframework=false -Dapp-runtime=none --prefix "$PREFIX"
+          cp .raven-ghostty-patches "$PREFIX/"
           echo "libghostty-vt built in $((SECONDS - start))s"
-          ls -l "$HOME/libghostty-vt/lib"
+          ls -l "$PREFIX/lib"
 
       - name: Save libghostty-vt
         if: steps.libghostty-vt-cache.outputs.cache-hit != 'true'
@@ -354,11 +362,13 @@ jobs:
           key: ${{ steps.libghostty-vt-cache.outputs.cache-primary-key }}
 
       - name: Point cargo at libghostty-vt
+        env:
+          PREFIX: ${{ steps.ghostty.outputs.prefix }}
         # Fails here, not with a silent source build inside cargo, if the cached copy is unusable.
         run: |
           command -v pkg-config > /dev/null || brew install pkgconf
-          echo "PKG_CONFIG_PATH=$HOME/libghostty-vt/lib/pkgconfig" >> "$GITHUB_ENV"
-          PKG_CONFIG_PATH="$HOME/libghostty-vt/lib/pkgconfig" \
+          echo "PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig" >> "$GITHUB_ENV"
+          PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" \
             pkg-config --print-errors --static --libs libghostty-vt-static
 
       - name: Install npm dependencies
