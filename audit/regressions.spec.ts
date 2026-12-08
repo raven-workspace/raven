@@ -1639,7 +1639,8 @@ test("Report: dragging a screenshot's corner resizes it, and Full width puts it 
 });
 
 // The workspace status bar (design §1.7): as it narrows, cells drop in the strip's order (Listeners, Cleanup, Threads,
-// Metasploit, then Flags and Rooted); LHOST and the timebox never drop. The exam sim has every cell but Threads.
+// Metasploit, then Flags and Rooted); LHOST and the timebox never drop. The exam sim has every cell but Threads, and
+// no listening session, so no Listeners (design §1.5: zero hides it).
 // Which cells fit at a given width follows the font, so each width checks the order, not a fixed list: the cells shown
 // are always the ones that outlast the rest, and no more were dropped than the room needs. The bar only narrows here,
 // and a narrowed bar that still fits keeps the cells it has, so "fits" is the wait: a bar not yet refitted for its new
@@ -1652,7 +1653,7 @@ test("workspace status bar: cells drop in order, LHOST and the timebox never", a
   await bar.getByRole("group", { name: "Cleanup 1" }).waitFor();
   await page.evaluate(() => document.fonts.ready);
   // Each cell by the first word of its label, or of its text when it has none. Listeners has no label and its text
-  // starts with the count ("0 listeners"), so it's named by its last word.
+  // starts with the count ("2 listeners"), so it's named by its last word.
   const read = () => bar.locator(".status-bar__cells").evaluate((cells) => ({
     shown: [...cells.children].filter((e) => getComputedStyle(e).display !== "none").map((e) => {
       const text = e.getAttribute("aria-label") ?? e.textContent ?? "";
@@ -1676,15 +1677,16 @@ test("workspace status bar: cells drop in order, LHOST and the timebox never", a
     return overflows;
   });
   // In the order they outlast each other: n cells shown must be the first n of these, in the bar's own order.
-  const outlast = ["LHOST", "Rooted", "Flags", "Metasploit", "Cleanup", "Listeners"];
-  const barOrder = ["LHOST", "Listeners", "Rooted", "Flags", "Metasploit", "Cleanup"];
+  const outlast = ["LHOST", "Rooted", "Flags", "Metasploit", "Cleanup"];
+  const barOrder = ["LHOST", "Rooted", "Flags", "Metasploit", "Cleanup"];
   const expected = (n: number) => barOrder.filter((c) => outlast.slice(0, n).includes(c));
   const seen = [await settled()];
   expect(await noRoomForLastDrop(), "1100px dropped a cell it had room for").not.toBe(false);
   for (const w of [1000, 900, 800, 700, 600, 470]) {
     await page.evaluate((w) => { document.querySelector<HTMLElement>("[data-slot=status-bar]")!.style.width = `${w}px`; }, w);
     seen.push(await settled());
-    expect(await noRoomForLastDrop(), `${w}px dropped a cell it had room for`).toBe(true);
+    // Null while every cell still fits.
+    expect(await noRoomForLastDrop(), `${w}px dropped a cell it had room for`).not.toBe(false);
     await expect(bar.getByRole("group", { name: "Timebox" })).toBeVisible();
   }
   for (const s of seen) expect(s).toEqual(expected(s.length));
