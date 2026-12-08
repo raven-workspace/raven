@@ -32,8 +32,7 @@ import { commandText, type FilledCommand } from "../../commands/filledCommand";
 import { autoFill } from "../../arsenal/fillTokens";
 import { MASK } from "../../credentials/MaskedSecret/MaskedSecret";
 import { clockTime } from "../../engagements/format";
-import { openInLog } from "../../log/editInLog";
-import type { EditArrival } from "../../log/editInLog";
+import { readInLog } from "../../log/editInLog";
 import { shortHostName } from "../../../lib/hostName";
 import { WORKSPACE_SHELL } from "../../../lib/shell";
 import { PALETTE_PLACEHOLDER, usePaletteStore } from "../usePaletteStore";
@@ -277,10 +276,7 @@ function PaletteBody({ engagementId, hostId: openedHostId, remembered, onClose }
       if (!current) return;
       e.preventDefault();
       if (current.type === "recent") {
-        // The host's own log tab in the workspace shell (design §2.7), else the engagement's log, the entry open.
-        const to = host && WORKSPACE_SHELL
-          ? openInLog(engagementId, host.id, current.entry.id)
-          : { to: `/e/${engagementId}/s/log`, state: { openEntry: current.entry.id } satisfies EditArrival };
+        const to = readInLog(engagementId, host?.id ?? null, current.entry.id, WORKSPACE_SHELL);
         void navigate(to.to, { state: to.state });
         onClose({ handOff: true });
         return;

@@ -14,6 +14,8 @@ import { setImported } from "../engines/library/store";
 import type { LibraryCommand } from "../engines/library/types";
 import { useCredPickStore } from "../features/checklist/credPick";
 import { useFilePickStore } from "../features/checklist/filePick";
+import { readInLog } from "../features/log/editInLog";
+import { hostLogRoute } from "../engines/tabs";
 import { useLogEntryStore } from "../features/capture/useLogEntryStore";
 import { usePaletteStore } from "../features/palette/usePaletteStore";
 import { useArsenalStore } from "../features/arsenal/useArsenalStore";
@@ -955,13 +957,22 @@ describe("⌘K before anything is typed (design §6.3, Nothing typed)", () => {
     const l = useLocation();
     return <p data-testid="where">{l.pathname}</p>;
   }
+  /** Every arrival state the route carried: the log clears it once it has opened the entry. */
+  const arrivals: unknown[] = [];
+  function Arrival() {
+    const l = useLocation();
+    if (l.state) arrivals.push(l.state);
+    return null;
+  }
   const open = async (path: string) => {
     const user = userEvent.setup();
+    arrivals.length = 0;
     render(
       <QueryClientProvider client={makeQueryClient()}>
         <MemoryRouter initialEntries={[path]}>
           <App />
           <Where />
+          <Arrival />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -1024,6 +1035,14 @@ describe("⌘K before anything is typed (design §6.3, Nothing typed)", () => {
     await user.keyboard("{ArrowRight}");
     expect(screen.queryByRole("dialog", { name: "Search" })).not.toBeInTheDocument();
     expect(screen.getByTestId("where")).toHaveTextContent("/e/e1/s/log");
+    // The selected Recent row's entry (the newest, b), not just the log.
+    expect(arrivals).toContainEqual({ openEntry: "b" });
+  });
+
+  it("the workspace shell reads a host's entry in its own log tab, the engagement's log without a host", () => {
+    expect(readInLog("e1", "h1", "b", true)).toEqual({ to: hostLogRoute("e1", "h1"), state: { openEntry: "b" } });
+    expect(readInLog("e1", null, "c", true)).toEqual({ to: "/e/e1/s/log", state: { openEntry: "c" } });
+    expect(readInLog("e1", "h1", "b", false)).toEqual({ to: "/e/e1/s/log", state: { openEntry: "b" } });
   });
 
   it("without a host: Recent for the engagement and no Next", async () => {
