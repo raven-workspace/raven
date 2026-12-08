@@ -17,7 +17,8 @@
 //
 // A command run through the script also gets LIBGHOSTTY_VT_SYS_OPTIMIZE, the Zig mode
 // libghostty-vt-sys builds the library in (RAV-210): ReleaseFast for a release build (`tauri build`
-// without --debug, cargo with --release), as the app ships, and ReleaseSafe for everything else.
+// without --debug, cargo with --release or --profile release), as the app ships, and ReleaseSafe
+// for everything else.
 // Left to itself the crate picks Debug for dev and test builds, whose page-integrity checks cost about
 // a millisecond per scrolled line; ReleaseSafe drops them but keeps Zig's assertions, which CI's
 // tests build with too. A mode already in the environment wins: LIBGHOSTTY_VT_SYS_OPTIMIZE=Debug
@@ -125,11 +126,21 @@ function prepare(base) {
   return dir
 }
 
-/** Whether the command makes a release build: `tauri build` without --debug, or cargo with --release. */
-function releaseBuild(command) {
-  const at = command.findIndex((arg) => arg === 'tauri' || arg.endsWith('/tauri'))
-  if (at !== -1 && command[at + 1] === 'build') return !command.includes('--debug') && !command.includes('-d')
-  return command.includes('--release') || command.includes('-r')
+/**
+ * Whether the command makes a release build: `tauri build` without --debug (or `tauri dev --release`), or cargo with
+ * --release, -r or --profile release. Only the arguments before the first `--` count: cargo hands the rest to the
+ * program it runs, and tauri to cargo. src/test/ghosttySource.test.ts covers the cases.
+ */
+export function releaseBuild(command) {
+  const dash = command.indexOf('--')
+  const own = dash === -1 ? command : command.slice(0, dash)
+  // A flag on its own, or a short one among cargo's and tauri's other no-value flags (-rq, -vd).
+  const has = (long, short) =>
+    own.some((arg) => arg === long || (short !== undefined && new RegExp(`^-[qv]*${short}[qv]*$`).test(arg)))
+  const tauri = own.findIndex((arg) => arg === 'tauri' || arg.endsWith('/tauri'))
+  if (tauri !== -1) return own[tauri + 1] === 'build' ? !has('--debug', 'd') : has('--release')
+  const profile = own.indexOf('--profile')
+  return has('--release', 'r') || own.includes('--profile=release') || (profile !== -1 && own[profile + 1] === 'release')
 }
 
 /** Whether a process is still running: a half-made checkout of a run that ended can go. */
@@ -142,27 +153,31 @@ function running(pid) {
   }
 }
 
-const args = process.argv.slice(2)
-const dash = args.indexOf('--')
-const options = dash === -1 ? args : args.slice(0, dash)
-const command = dash === -1 ? [] : args.slice(dash + 1)
-const dirFlag = options.indexOf('--dir')
-const base =
-  dirFlag === -1 ? join(root, 'src-tauri/target/ghostty') : resolve(options[dirFlag + 1] ?? fail('--dir needs a path'))
+function main() {
+  const args = process.argv.slice(2)
+  const dash = args.indexOf('--')
+  const options = dash === -1 ? args : args.slice(0, dash)
+  const command = dash === -1 ? [] : args.slice(dash + 1)
+  const dirFlag = options.indexOf('--dir')
+  const base =
+    dirFlag === -1 ? join(root, 'src-tauri/target/ghostty') : resolve(options[dirFlag + 1] ?? fail('--dir needs a path'))
 
-const source = prepare(base)
-if (command.length === 0) {
-  console.log(source)
-} else {
-  const run = spawnSync(command[0], command.slice(1), {
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      GHOSTTY_SOURCE_DIR: source,
-      LIBGHOSTTY_VT_SYS_OPTIMIZE:
-        process.env.LIBGHOSTTY_VT_SYS_OPTIMIZE || (releaseBuild(command) ? 'ReleaseFast' : 'ReleaseSafe'),
-    },
-  })
-  if (run.error) fail(`${command[0]}: ${run.error.message}`)
-  process.exit(run.status ?? 1)
+  const source = prepare(base)
+  if (command.length === 0) {
+    console.log(source)
+  } else {
+    const run = spawnSync(command[0], command.slice(1), {
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        GHOSTTY_SOURCE_DIR: source,
+        LIBGHOSTTY_VT_SYS_OPTIMIZE:
+          process.env.LIBGHOSTTY_VT_SYS_OPTIMIZE || (releaseBuild(command) ? 'ReleaseFast' : 'ReleaseSafe'),
+      },
+    })
+    if (run.error) fail(`${command[0]}: ${run.error.message}`)
+    process.exit(run.status ?? 1)
+  }
 }
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main()
