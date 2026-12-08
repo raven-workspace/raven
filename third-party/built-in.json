@@ -1,13 +1,13 @@
 {
-  "$comment": "Third-party code built into Raven that no package manager lists: C and Zig libraries that Rust crates compile from source, and the fonts the exam PDF embeds. scripts/third-party-notices.mjs adds each to THIRD_PARTY_NOTICES and checks its licence against the allow-list in src-tauri/about.toml. When a pin moves (a crate's bundled source, the Ghostty commit in libghostty-vt-sys, a font), update its entry and licence file here. Ghostty lists what libghostty-vt links in deps/libghostty-vt-third-party.json at the pinned commit; only the entries marked \"use\": \"linked\" are built into Raven.",
+  "$comment": "Third-party code built into Raven that no package manager lists: C and Zig libraries that Rust crates compile from source, and the fonts the exam PDF embeds. scripts/third-party-notices.mjs adds each to THIRD_PARTY_NOTICES and checks its licence against the allow-list in src-tauri/about.toml. When a pin moves (a crate's bundled source, the Ghostty commit in libghostty-vt-sys, a font), update its entry and licence file here. Raven builds Ghostty with its own patches (src-tauri/ghostty, RAV-174), which its entry says. Ghostty lists what libghostty-vt links in deps/libghostty-vt-third-party.json at the pinned commit; only the entries marked \"use\": \"linked\" are built into Raven.",
   "components": [
     {
       "name": "libghostty-vt (Ghostty)",
-      "version": "vt-1.0.2, commit 573c4a21e023",
+      "version": "vt-1.0.2, commit 573c4a21e023, modified",
       "url": "https://github.com/ghostty-org/ghostty",
       "license": "MIT",
       "files": ["third-party/licences/ghostty.txt"],
-      "use": "Terminal state, built by libghostty-vt-sys with the terminal"
+      "use": "Terminal state, built by libghostty-vt-sys with the terminal. Raven builds it with a local patch (src-tauri/ghostty/page-allocator.patch), so the pages holding the terminal's cells come from Raven's allocator"
     },
     {
       "name": "Highway",
