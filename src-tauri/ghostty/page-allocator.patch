@@ -1,0 +1,36 @@
+diff --git a/src/terminal/PageList.zig b/src/terminal/PageList.zig
+index 122a3e6..73b6648 100644
+--- a/src/terminal/PageList.zig
++++ b/src/terminal/PageList.zig
+@@ -578,24 +578,17 @@ fn initialCapacity(cols: size.CellCountInt) Capacity {
+ 
+ /// Returns the allocator used for underlying page allocations.
+ ///
+-/// `alloc` is the caller-provided allocator. It is used on native freestanding
+-/// targets, where no OS page allocator is available. Other targets select a
+-/// platform-specific allocator below.
++/// `alloc` is the caller-provided allocator, used on every target. Raven
++/// patch: upstream uses it only on native freestanding targets and takes
++/// pages straight from the OS elsewhere. Raven's allocator locks the pages
++/// against swapping and zeroes them when they are freed, so the cells, and
++/// the scrollback in them, go through it too. It returns zeroed,
++/// page-aligned memory, as the page pool needs.
+ inline fn pageAllocator(alloc: Allocator) Allocator {
+     // In tests we use our testing allocator so we can detect leaks.
+     if (builtin.is_test) return std.testing.allocator;
+ 
+-    // Native freestanding targets don't have an OS page allocator, so use
+-    // the allocator provided by the embedder.
+-    if (native_freestanding) return alloc;
+-
+-    // On non-macOS we use our standard Zig page allocator.
+-    if (!builtin.target.os.tag.isDarwin()) return std.heap.page_allocator;
+-
+-    // On macOS we want to tag our memory so we can assign it to our
+-    // core terminal usage.
+-    const mach = @import("../os/mach.zig");
+-    return mach.taggedPageAllocator(.application_specific_1);
++    return alloc;
+ }
+ 
+ const init_tw = tripwire.module(enum {

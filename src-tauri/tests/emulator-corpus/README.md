@@ -1,6 +1,6 @@
 # The emulator corpus
 
-Recorded tool output for the emulator check (RAV-72, [ADR 0003](../../../docs/adr/0003-rust-owns-terminal-state.md)). Two emulators parse every session's bytes: libghostty-vt in Rust, which everything Raven files is read from, and xterm.js in the webview, which only draws. [`../emulator_corpus.rs`](../emulator_corpus.rs) plays each recording through both and fails on any row that differs, scrollback included. It runs in `cargo test --features terminal`, so on every CI target, and needs `npm install` first: xterm.js runs headless in Node ([`scripts/xterm-screen.ts`](../../../scripts/xterm-screen.ts)).
+Recorded tool output for the emulator check (RAV-72, [ADR 0003](../../../docs/adr/0003-rust-owns-terminal-state.md)). Two emulators parse every session's bytes: libghostty-vt in Rust, which everything Raven files is read from, and xterm.js in the webview, which only draws. [`../emulator_corpus.rs`](../emulator_corpus.rs) plays each recording through both and fails on any row that differs, scrollback included. It runs in `npm run test:rust` (`cargo test --features terminal`, through the script that builds Ghostty with Raven's patch), so on every CI target, and needs `npm install` first: xterm.js runs headless in Node ([`scripts/xterm-screen.ts`](../../../scripts/xterm-screen.ts)).
 
 Each `.raw` file is the bytes a terminal was sent, exactly. [`corpus.json`](corpus.json) lists them with the size each plays at.
 

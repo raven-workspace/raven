@@ -22,8 +22,9 @@
 #   debug build. Nightly and manual runs make Linux release builds instead, packaged and uploaded
 #   as the run's .deb artifacts (raven-deb-amd64, raven-deb-arm64), kept 14 days.
 # - cargo test runs with the `terminal` feature, so each platform also installs Zig and builds
-#   libghostty-vt, cached per Ghostty commit. The app build and the .deb leave the feature off,
-#   as plain `tauri dev` does, until the terminal ships (RAV-90).
+#   libghostty-vt from Ghostty's source with Raven's patches (src-tauri/ghostty, RAV-174), cached
+#   per Ghostty commit and patch set. The app build and the .deb leave the feature off, as plain
+#   `tauri dev` does, until the terminal ships (RAV-90).
 # - cargo test includes the emulator check (src-tauri/tests/emulator_corpus.rs, RAV-72): each
 #   recording in src-tauri/tests/emulator-corpus/ is played through libghostty-vt and through a
 #   headless xterm.js in Node, and any row that differs fails the job.
@@ -252,9 +253,10 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/develop' }}
 
       # The `terminal` Cargo feature (docs/specs/terminal.md §4-5) links libghostty-vt, which Zig
-      # builds from Ghostty's source. Each target builds it once per Ghostty commit and Zig version,
-      # caches the installed library, and cargo links that copy through libghostty-rs's pkg-config
-      # feature instead of building it again in a build script.
+      # builds from Ghostty's source with Raven's patches applied (src-tauri/ghostty, RAV-174). Each
+      # target builds it once per Ghostty commit, patch set and Zig version, caches the installed
+      # library, and cargo links that copy through libghostty-rs's pkg-config feature instead of
+      # building it again in a build script.
       # Zig itself, about 50 MB, cached by version and target and saved from any run, like the
       # library below: mirrors are sometimes slow enough to add minutes to a run.
       - name: Restore Zig
@@ -316,32 +318,41 @@ jobs:
           test -n "$commit"
           echo "Ghostty $commit"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          # Where the library is installed, named after the commit and the patches. rustc bundles the
+          # static library into libghostty-vt-sys's rlib, and cargo rebuilds that crate (from the
+          # Rust cache) only when PKG_CONFIG_PATH changes, so a new library needs a new path.
+          echo "prefix=$HOME/libghostty-vt/$commit-$PATCHES" >> "$GITHUB_OUTPUT"
+        env:
+          PATCHES: ${{ hashFiles('src-tauri/ghostty/*.patch') }}
 
-      # Saved from any run, PRs included: the key names an exact commit, Zig version and target, so
-      # every copy is identical, and it is a few MB. A PR's first run warms its own reruns; the push
+      # Saved from any run, PRs included: the key names an exact commit, patch set, Zig version and
+      # target, so every copy is identical, and it is a few MB. A PR's first run warms its own reruns; the push
       # run after the merge warms every later PR.
       - name: Restore libghostty-vt
         id: libghostty-vt-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/libghostty-vt
-          key: libghostty-vt-${{ steps.ghostty.outputs.commit }}-zig-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-ReleaseFast
+          key: libghostty-vt-${{ steps.ghostty.outputs.commit }}-patches-${{ hashFiles('src-tauri/ghostty/*.patch') }}-zig-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-ReleaseFast
 
       - name: Build libghostty-vt
         if: steps.libghostty-vt-cache.outputs.cache-hit != 'true'
         env:
-          GHOSTTY_COMMIT: ${{ steps.ghostty.outputs.commit }}
+          PREFIX: ${{ steps.ghostty.outputs.prefix }}
         # The same zig build libghostty-vt-sys's build.rs runs, as a release build for every
-        # profile, with Zig's portable baseline CPU so the .deb runs on older machines.
+        # profile, with Zig's portable baseline CPU so the .deb runs on older machines. The source is
+        # the checkout local builds use too (scripts/ghostty-source.mjs): the pinned commit with the
+        # patches applied, or a failed step if one no longer applies. Its stamp goes beside the
+        # library, where src-tauri/build.rs looks for it before linking.
         run: |
           start=$SECONDS
-          git clone --quiet --filter=blob:none --no-checkout https://github.com/ghostty-org/ghostty.git "$RUNNER_TEMP/ghostty"
-          git -C "$RUNNER_TEMP/ghostty" checkout --quiet "$GHOSTTY_COMMIT"
-          cd "$RUNNER_TEMP/ghostty"
+          src=$(node scripts/ghostty-source.mjs --dir "$RUNNER_TEMP/ghostty")
+          cd "$src"
           zig build -Demit-lib-vt=true -Doptimize=ReleaseFast -Dcpu=baseline \
-            -Demit-xcframework=false -Dapp-runtime=none --prefix "$HOME/libghostty-vt"
+            -Demit-xcframework=false -Dapp-runtime=none --prefix "$PREFIX"
+          cp .raven-ghostty-patches "$PREFIX/"
           echo "libghostty-vt built in $((SECONDS - start))s"
-          ls -l "$HOME/libghostty-vt/lib"
+          ls -l "$PREFIX/lib"
 
       - name: Save libghostty-vt
         if: steps.libghostty-vt-cache.outputs.cache-hit != 'true'
@@ -351,11 +362,13 @@ jobs:
           key: ${{ steps.libghostty-vt-cache.outputs.cache-primary-key }}
 
       - name: Point cargo at libghostty-vt
+        env:
+          PREFIX: ${{ steps.ghostty.outputs.prefix }}
         # Fails here, not with a silent source build inside cargo, if the cached copy is unusable.
         run: |
           command -v pkg-config > /dev/null || brew install pkgconf
-          echo "PKG_CONFIG_PATH=$HOME/libghostty-vt/lib/pkgconfig" >> "$GITHUB_ENV"
-          PKG_CONFIG_PATH="$HOME/libghostty-vt/lib/pkgconfig" \
+          echo "PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig" >> "$GITHUB_ENV"
+          PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" \
             pkg-config --print-errors --static --libs libghostty-vt-static
 
       - name: Install npm dependencies

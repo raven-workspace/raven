@@ -319,8 +319,12 @@ fn theme_palette() -> Vec<(usize, String)> {
 
 #[test]
 fn libghostty_vts_own_default_palette_is_ghosttys_not_ravens_theme() {
-    // The bug RAV-149 fixes: a terminal left with libghostty-vt's default redraws with Ghostty's colours.
-    let terminal = libghostty_vt::Terminal::new(80, 24).unwrap();
+    // The bug RAV-149 fixes: a terminal left with libghostty-vt's default redraws with Ghostty's colours. Made with
+    // Raven's allocator all the same: with Raven's Ghostty patch, libghostty-vt's default one can't hold cell pages
+    // (src/terminal/memory.rs).
+    let alloc = raven_lib::terminal::memory::LockedAllocator::new();
+    // SAFETY: the terminal and formatter are dropped before `alloc`, at the end of this test, in reverse order.
+    let terminal = libghostty_vt::Terminal::new_in(unsafe { alloc.ghostty() }, 80, 24).unwrap();
     let mut formatter = libghostty_vt::fmt::Formatter::new(&terminal).unwrap();
     formatter
         .set_format(libghostty_vt::fmt::Format::Vt)

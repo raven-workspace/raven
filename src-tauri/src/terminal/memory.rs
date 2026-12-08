@@ -1,17 +1,21 @@
 //! Raven's allocator for libghostty-vt (terminal spec §6, SR-5 and SR-7; RAV-83): every block a session's terminal
 //! asks for is locked against swapping (`mlock`) while it lives and zeroised before it is freed.
 //!
-//! libghostty-vt takes it through its `allocator_api` feature, as a `std::alloc::Allocator`. It covers what
-//! libghostty-vt routes through the allocator a terminal is made with (`Terminal::new_in`): its
-//! page-list nodes, tracked pins, compressed scrollback copies, and the formatter output Raven reads text and redraws
-//! from, which holds a whole copy of the scrollback. It can't reach the pages that hold the cells themselves: Ghostty
-//! takes those straight from the OS (`PageList.pageAllocator`, an `mmap` on Linux and a tagged `vm_allocate` on
-//! macOS), so they aren't locked, and Ghostty unmaps them without zeroing them first. The OS clears them before any
-//! reuse, so what's left can only linger in swap, hibernation or a crash dump (the terminal spec says how that's
-//! covered).
+//! libghostty-vt takes it through its `allocator_api` feature, as a `std::alloc::Allocator`. It covers everything
+//! libghostty-vt routes through the allocator a terminal is made with (`Terminal::new_in`): the pages that hold the
+//! cells, scrollback included, and its page-list nodes, tracked pins, compressed scrollback copies, and the formatter
+//! output Raven reads text and redraws from, which holds a whole copy of the scrollback.
 //!
-//! Locking can fail: Linux's default `RLIMIT_MEMLOCK` is small. Then the block is handed out unlocked, Raven warns
-//! once per run, and the session carries on. Opening a session never fails over it.
+//! The cell pages come through it only because Raven builds Ghostty with a patch (`src-tauri/ghostty`, RAV-174):
+//! upstream, `PageList.pageAllocator` takes them straight from the OS (an `mmap` on Linux, a tagged `vm_allocate` on
+//! macOS) and unmaps them without zeroing them. They are the page-aligned blocks (`PAGE_ALIGN` or more), and Ghostty's
+//! page pool counts on fresh ones reading as zeros, as the OS's pages did, so those are handed out zeroed. Every
+//! terminal must be made with this allocator for the same reason: libghostty-vt's default one (`Terminal::new`, which
+//! is `malloc`) doesn't zero them.
+//!
+//! Locking can fail: Linux's default `RLIMIT_MEMLOCK` is small (8 MB), and a session's cell pages are most of its
+//! memory, so a few sessions use it up. Then the block is handed out unlocked, Raven warns once per run, and the
+//! session carries on; it is still zeroised when freed. Opening a session never fails over it.
 
 use std::alloc::{AllocError, Layout};
 use std::collections::BTreeMap;
@@ -23,11 +27,16 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use libghostty_vt::alloc::Allocator;
 use zeroize::Zeroize;
 
+/// Requests aligned this much or more are Ghostty's cell pages (it aligns them to the OS's smallest page, 4 KiB or 16
+/// KiB), and are handed out zeroed.
+const PAGE_ALIGN: usize = 4096;
+
 /// What one allocator has handed out and not yet taken back.
 #[derive(Debug, Default)]
 pub struct MemoryUse {
     bytes: AtomicUsize,
     blocks: AtomicUsize,
+    pages: AtomicUsize,
 }
 
 impl MemoryUse {
@@ -39,6 +48,11 @@ impl MemoryUse {
     /// Blocks handed out and not yet freed.
     pub fn blocks(&self) -> usize {
         self.blocks.load(Ordering::Relaxed)
+    }
+
+    /// Of those blocks, the cell pages: page-aligned, for Ghostty's page pool.
+    pub fn pages(&self) -> usize {
+        self.pages.load(Ordering::Relaxed)
     }
 }
 
@@ -168,25 +182,35 @@ unsafe impl std::alloc::Allocator for Locked {
         if layout.size() == 0 {
             return Err(AllocError);
         }
-        // SAFETY: `layout` has a non-zero size.
-        let mem = NonNull::new(unsafe { std::alloc::alloc(layout) }).ok_or(AllocError)?;
+        let page = layout.align() >= PAGE_ALIGN;
+        // SAFETY: `layout` has a non-zero size. A cell page must read as zeros (the module comment says why).
+        let mem = NonNull::new(unsafe { if page { std::alloc::alloc_zeroed(layout) } else { std::alloc::alloc(layout) } })
+            .ok_or(AllocError)?;
         self.locker.hold(mem.as_ptr(), layout.size());
         self.usage.bytes.fetch_add(layout.size(), Ordering::Relaxed);
         self.usage.blocks.fetch_add(1, Ordering::Relaxed);
+        if page {
+            self.usage.pages.fetch_add(1, Ordering::Relaxed);
+        }
         Ok(NonNull::slice_from_raw_parts(mem, layout.size()))
     }
 
     unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
         // SAFETY: the trait's contract: `ptr` is a live block `allocate` handed out with `layout`, never used again.
         let block = unsafe { std::slice::from_raw_parts_mut(ptr.as_ptr(), layout.size()) };
+        let page = layout.align() >= PAGE_ALIGN;
         #[cfg(test)]
-        tests::before_zeroise(block);
+        tests::before_zeroise(block, page);
+        // Locked or not: a block whose pages couldn't be locked is zeroised all the same.
         block.zeroize();
         #[cfg(test)]
         tests::after_zeroise(block);
         self.locker.release(ptr.as_ptr(), layout.size());
         self.usage.bytes.fetch_sub(layout.size(), Ordering::Relaxed);
         self.usage.blocks.fetch_sub(1, Ordering::Relaxed);
+        if page {
+            self.usage.pages.fetch_sub(1, Ordering::Relaxed);
+        }
         // SAFETY: allocated by `allocate` from the global allocator with this layout.
         unsafe { std::alloc::dealloc(ptr.as_ptr(), layout) };
     }
@@ -243,13 +267,15 @@ pub(crate) mod tests {
     use super::*;
 
     /// What a test watching this thread's frees saw: for each freed block, whether it held `marker` before it was
-    /// zeroised, and whether it was all zeros after.
+    /// zeroised, and whether it was all zeros after; and of those blocks, the cell pages, and how many held anything.
     #[derive(Default)]
     pub(crate) struct Watch {
         marker: Vec<u8>,
         pub(crate) frees: usize,
         pub(crate) held_marker: usize,
         pub(crate) not_zeroed: usize,
+        pub(crate) page_frees: usize,
+        pub(crate) pages_held_data: usize,
     }
 
     thread_local! {
@@ -265,7 +291,7 @@ pub(crate) mod tests {
         WATCH.with(|w| w.borrow_mut().take()).expect("watching")
     }
 
-    pub(super) fn before_zeroise(block: &[u8]) {
+    pub(super) fn before_zeroise(block: &[u8], page: bool) {
         WATCH.with(|w| {
             if let Ok(mut w) = w.try_borrow_mut()
                 && let Some(w) = w.as_mut()
@@ -274,8 +300,38 @@ pub(crate) mod tests {
                 if !w.marker.is_empty() && block.windows(w.marker.len()).any(|win| win == w.marker) {
                     w.held_marker += 1;
                 }
+                if page {
+                    w.page_frees += 1;
+                    if block.iter().any(|&b| b != 0) {
+                        w.pages_held_data += 1;
+                    }
+                }
             }
         });
+    }
+
+    /// An allocator whose locker only pretends, so a test knows which way locking went: every lock taken, or every
+    /// one refused (as when `RLIMIT_MEMLOCK` is used up). Each has its own once-per-run warning.
+    pub(crate) fn pretend_locking(grant: bool) -> (LockedAllocator, &'static PageLocker) {
+        let lock = if grant { grant_lock } else { refuse };
+        let locker: &'static PageLocker = Box::leak(Box::new(PageLocker::new(lock, nothing)));
+        (LockedAllocator::with_locker(locker), locker)
+    }
+
+    unsafe fn grant_lock(_: *const c_void, _: usize) -> bool {
+        true
+    }
+
+    /// The app's locker, which really calls `mlock`, for a test that limits it.
+    pub(crate) fn os_locker() -> &'static PageLocker {
+        PageLocker::os()
+    }
+
+    impl PageLocker {
+        /// How many times locking failed.
+        pub(crate) fn refusals(&self) -> usize {
+            self.refusals.load(Ordering::Relaxed)
+        }
     }
 
     pub(super) fn after_zeroise(block: &[u8]) {
@@ -337,7 +393,7 @@ pub(crate) mod tests {
             unsafe { mem.write_bytes(0x5a, 64 * 1024) };
         }
         assert!(locker.warned());
-        assert!(locker.refusals.load(Ordering::Relaxed) >= 5, "every block tried");
+        assert!(locker.refusals() >= 5, "every block tried");
         // Warned once: `warned` flips once, and only the first refusal prints.
         for mem in blocks {
             free(&a, mem, 64 * 1024, 3);
@@ -373,6 +429,28 @@ pub(crate) mod tests {
         free(&a, second, 32, 3);
         assert_eq!(UNLOCKS.load(Ordering::Relaxed), pages.len());
         assert!(locker.pages().is_empty());
+    }
+
+    #[test]
+    fn a_page_aligned_block_is_handed_out_zeroed_and_counted_as_a_page() {
+        let a = LockedAllocator::new();
+        let usage = a.usage();
+        // Like Ghostty's page pool: whole pages, aligned to the smallest page.
+        let mem = alloc(&a, 64 * 1024, 14);
+        assert_eq!(mem as usize % (1 << 14), 0, "aligned as asked");
+        // SAFETY: a live block of 64 KiB.
+        assert!(unsafe { std::slice::from_raw_parts(mem, 64 * 1024) }.iter().all(|&b| b == 0), "zeroed");
+        assert_eq!((usage.pages(), usage.blocks()), (1, 1));
+        let small = alloc(&a, 64, 3);
+        assert_eq!((usage.pages(), usage.blocks()), (1, 2), "a small block isn't a page");
+
+        unsafe { mem.write_bytes(0x41, 64 * 1024) };
+        watch_frees(b"");
+        free(&a, mem, 64 * 1024, 14);
+        free(&a, small, 64, 3);
+        let seen = stop_watching();
+        assert_eq!((seen.page_frees, seen.pages_held_data, seen.not_zeroed), (1, 1, 0));
+        assert_eq!((usage.pages(), usage.blocks(), usage.bytes()), (0, 0, 0));
     }
 
     #[test]

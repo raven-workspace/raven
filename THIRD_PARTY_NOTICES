@@ -18,10 +18,10 @@ Generated from Cargo.lock, package-lock.json and third-party/built-in.json by
 
 Libraries compiled from source inside a Rust crate, and fonts, which no package manager lists.
 
-libghostty-vt (Ghostty) vt-1.0.2, commit 573c4a21e023
+libghostty-vt (Ghostty) vt-1.0.2, commit 573c4a21e023, modified
     Licence: MIT. Text [249]
     https://github.com/ghostty-org/ghostty
-    Terminal state, built by libghostty-vt-sys with the terminal
+    Terminal state, built by libghostty-vt-sys with the terminal. Raven builds it with a local patch (src-tauri/ghostty/page-allocator.patch), so the pages holding the terminal's cells come from Raven's allocator
 
 Highway 1.2.0
     Licence: Apache-2.0 OR BSD-3-Clause (used under Apache-2.0). Text [5]
