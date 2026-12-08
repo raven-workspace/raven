@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { boardRoute, closeTab, dropTabs, parseStored, routeKey, storedForm, tabsStorageKey, visit, type EditorTab } from "../../engines/tabs";
+import { boardRoute, closeTab, dropTabs, isRestored, parseStored, routeKey, storedForm, tabsStorageKey, visit, type EditorTab } from "../../engines/tabs";
 
 interface EditorTabsState {
   /** Each engagement's open tabs, in memory: routes with their search and hash. Cleared on lock. */
@@ -34,12 +34,20 @@ interface EditorTabsState {
 
 /** The engagement's last active route per engagement, so a return to it shows what was in view (memory only). */
 const lastActive = new Map<string, string>();
+/** The last active route whose tab is restored: what a restore shows when the active tab isn't restored (RAV-115). */
+const lastRestored = new Map<string, string>();
 
-/** Only route ids reach disk (pathnames: no labels, searches or hashes), and a storage failure only costs the restore. */
+const keyOf = (engagementId: string, route: string | undefined) => (route ? routeKey(engagementId, route) : null);
+
+/**
+ * Only route ids reach disk (pathnames: no labels, searches or hashes), and only the tabs a restore brings back. A
+ * storage failure only costs the restore.
+ */
 function save(engagementId: string, tabs: readonly EditorTab[]) {
   try {
-    const active = lastActive.get(engagementId);
-    localStorage.setItem(tabsStorageKey(engagementId), storedForm(tabs, active ? routeKey(engagementId, active) : null));
+    const active = keyOf(engagementId, lastActive.get(engagementId));
+    const previous = keyOf(engagementId, lastRestored.get(engagementId));
+    localStorage.setItem(tabsStorageKey(engagementId), storedForm(tabs, active, previous));
   } catch {
     /* private mode or a full disk: the tabs still work for this session */
   }
@@ -78,8 +86,10 @@ export const useEditorTabsStore = create<EditorTabsState>()((set, get) => ({
   visit: (engagementId, route) => {
     const before = get().byEngagement[engagementId] ?? [];
     const tabs = visit(engagementId, before, route);
-    if (!routeKey(engagementId, route)) return;
+    const key = routeKey(engagementId, route);
+    if (!key) return;
     lastActive.set(engagementId, route);
+    if (isRestored(key)) lastRestored.set(engagementId, route);
     if (tabs !== before) set((s) => ({ byEngagement: { ...s.byEngagement, [engagementId]: tabs } }));
     save(engagementId, tabs);
   },
@@ -107,6 +117,7 @@ export const useEditorTabsStore = create<EditorTabsState>()((set, get) => ({
   },
   forget: (engagementId) => {
     lastActive.delete(engagementId);
+    lastRestored.delete(engagementId);
     try {
       localStorage.removeItem(tabsStorageKey(engagementId));
     } catch {
@@ -120,6 +131,7 @@ export const useEditorTabsStore = create<EditorTabsState>()((set, get) => ({
   },
   reset: () => {
     lastActive.clear();
+    lastRestored.clear();
     set({ byEngagement: {} });
   },
 }));

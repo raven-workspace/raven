@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from "react-router";
@@ -217,6 +217,28 @@ describe("editor tabs", () => {
     // h9 is not in the vault: its tab goes once the hosts have loaded.
     await waitFor(async () => expect(await tabs()).toEqual(["[Notes: zzdb02]", "Log"]));
     expect(stored().tabs).toEqual(["/e/e1/notes/h2", "/e/e1/s/log"]);
+  });
+
+  it("doesn't restore the log entry tab: the other tabs come back, and the one active before it (owner, RAV-115)", async () => {
+    await mount("/e/e1/h/h1");
+    await go("/e/e1/s/log");
+    await go("/e/e1/log-entry");
+    await waitFor(async () => expect(await tabs()).toEqual(["zzweb01", "Log", "[New log entry]"]));
+    expect(stored()).toEqual({ v: 1, tabs: ["/e/e1/h/h1", "/e/e1/s/log"], active: "/e/e1/s/log" });
+
+    // A lock (or a reload) empties memory; the tabs come back from disk.
+    cleanup();
+    act(() => useEditorTabsStore.getState().reset());
+    await mount("/e/e1");
+    await waitFor(() => expect(nav.path).toBe("/e/e1/s/log"));
+    await waitFor(async () => expect(await tabs()).toEqual(["zzweb01", "[Log]"]));
+  });
+
+  it("a stored log entry tab is dropped, and the first tab shows when it was active", async () => {
+    localStorage.setItem(tabsStorageKey("e1"), JSON.stringify({ v: 1, tabs: ["/e/e1/h/h1", "/e/e1/log-entry", "/e/e1/s/log"], active: "/e/e1/log-entry" }));
+    await mount("/e/e1");
+    await waitFor(() => expect(nav.path).toBe("/e/e1/h/h1"));
+    await waitFor(async () => expect(await tabs()).toEqual(["[zzweb01]", "Log"]));
   });
 
   it("a deep link keeps its own page and joins the restored tabs", async () => {
