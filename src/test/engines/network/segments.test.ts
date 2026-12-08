@@ -73,7 +73,7 @@ describe("scopeSegments (the scope's labels; owner, 2026-12-04)", () => {
 });
 
 describe("storedSegment", () => {
-  const row = (cidr: string, segment: Subnet["segment"], name: string | null = null): Subnet => ({ engagementId: "e", cidr, segment, name, updatedAt: 0 });
+  const row = (cidr: string, segment: Subnet["segment"], name: string | null = null): Subnet => ({ engagementId: "e", cidr, segment, name, nameDismissedAt: null, updatedAt: 0 });
 
   it("is the subnet's own, else the narrowest wider range's", () => {
     const rows = [row("10.0.0.0/8", "internal"), row("10.1.0.0/16", "dmz"), row("10.1.2.0/24", null, "Servers"), row("10.1.3.0/24", "public")];

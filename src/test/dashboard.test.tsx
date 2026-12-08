@@ -346,8 +346,8 @@ describe("dashboard", () => {
     m.engagementCreate.mockImplementation(async (input) => eng({ id: "n1", ...input } as Engagement));
     // 10.0.10.0/24 already has a segment, set by hand: the label leaves it. 10.0.20.0/24 has only a name: kept.
     m.subnetsList.mockResolvedValue([
-      { engagementId: "n1", cidr: "10.0.10.0/24", segment: "dmz", name: null, updatedAt: 1 },
-      { engagementId: "n1", cidr: "10.0.20.0/24", segment: null, name: "Workstations", updatedAt: 1 },
+      { engagementId: "n1", cidr: "10.0.10.0/24", segment: "dmz", name: null, nameDismissedAt: null, updatedAt: 1 },
+      { engagementId: "n1", cidr: "10.0.20.0/24", segment: null, name: "Workstations", nameDismissedAt: null, updatedAt: 1 },
     ]);
     m.subnetSet.mockResolvedValue(null);
     mount();

@@ -644,6 +644,11 @@ pub async fn subnet_set(app: AppHandle, engagement_id: String, cidr: String, inp
 }
 
 #[tauri::command]
+pub async fn subnet_dismiss_name(app: AppHandle, engagement_id: String, cidr: String) -> AppResult<Subnet> {
+    with_vault(app, move |v| network::subnet_dismiss_name(v.conn()?, &engagement_id, &cidr)).await
+}
+
+#[tauri::command]
 pub async fn nat_accept(
     app: AppHandle,
     engagement_id: String,

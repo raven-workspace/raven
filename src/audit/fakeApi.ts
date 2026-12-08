@@ -23,7 +23,7 @@ import { SEGMENTS, type Segment, type SubnetSegment } from "../types/network";
 import type { Service } from "../types/service";
 import { AUDIT_NOTE_SOURCES, AUDIT_NOW, FIXTURES, type AuditFixtures } from "./fixtures";
 import { fakeTerminal } from "./fakeTerminal";
-import { withExamSimNetwork, withExamSimSuggestedNetwork, withSegmentsNatNetwork, withSegmentsNetwork } from "./networkFixtures";
+import { withExamSimNetwork, withExamSimSuggestedNetwork, withSegmentsAdNetwork, withSegmentsNatNetwork, withSegmentsNetwork } from "./networkFixtures";
 import { currentOs } from "../lib/shortcuts";
 
 export type { Api };
@@ -56,6 +56,8 @@ export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   if (network === "segments") db = withSegmentsNetwork(db);
   // The same before its NAT suggestion is accepted (`?network=segments-nat`): web-ext01 and owa01 on public addresses.
   if (network === "segments-nat") db = withSegmentsNatNetwork(db);
+  // The same before its subnets are named (`?network=segments-ad`): their names suggested from AD sites and subnets.
+  if (network === "segments-ad") db = withSegmentsAdNetwork(db);
   // The first run (`?engagements=none`, artboard Engagements-empty): no engagement at all, active or past.
   if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("engagements") === "none") {
     db = { ...db, engagements: [] };
@@ -1395,7 +1397,8 @@ const base = {
   },
   subnetsList: async (engagementId: string) =>
     clone(db.subnets.filter((s) => s.engagementId === engagementId).sort((a, b) => (a.cidr < b.cidr ? -1 : a.cidr > b.cidr ? 1 : 0))),
-  // network.rs `subnet_set`: an upsert; with neither a segment nor a name, the row goes.
+  // network.rs `subnet_set`: an upsert, where a name ends a dismissed name suggestion; with neither a segment nor a
+  // name, the row goes, unless it keeps a dismissed name suggestion.
   subnetSet: async (engagementId: string, cidr: string, input) => {
     engagementMustExist(engagementId);
     const c = cidr.trim();
@@ -1403,10 +1406,23 @@ const base = {
     const segment = cleanSubnetSegment(input.segment);
     const name = blank(input.name);
     if (name !== null && [...name].length > 40) throw invalid("name", "name must be at most 40 characters");
-    db.subnets = db.subnets.filter((s) => !(s.engagementId === engagementId && s.cidr === c));
-    if (segment === null && name === null) return null;
-    const row = { engagementId, cidr: c, segment, name, updatedAt: now() };
+    const old = db.subnets.find((s) => s.engagementId === engagementId && s.cidr === c);
+    db.subnets = db.subnets.filter((s) => s !== old);
+    const nameDismissedAt = name === null ? old?.nameDismissedAt ?? null : null;
+    if (segment === null && name === null && nameDismissedAt === null) return null;
+    const row = { engagementId, cidr: c, segment, name, nameDismissedAt, updatedAt: now() };
     db.subnets.push(row);
+    return clone(row);
+  },
+  // network.rs `subnet_dismiss_name`: the row keeps its segment and name; dismissing twice keeps the first time.
+  subnetDismissName: async (engagementId: string, cidr: string) => {
+    engagementMustExist(engagementId);
+    const c = cidr.trim();
+    if (!c.includes("/") || !validCidr(c)) throw invalid("cidr", `invalid IPv4 CIDR: ${c}`);
+    const old = db.subnets.find((s) => s.engagementId === engagementId && s.cidr === c);
+    const row = old ?? { engagementId, cidr: c, segment: null, name: null, nameDismissedAt: null, updatedAt: now() };
+    if (!old) db.subnets.push(row);
+    Object.assign(row, { nameDismissedAt: row.nameDismissedAt ?? now(), updatedAt: now() });
     return clone(row);
   },
   // network.rs `nat_accept`: every host moved and the subnet set, or nothing changed.
@@ -1427,8 +1443,10 @@ const base = {
     const named = blank(name);
     if (named !== null && [...named].length > 40) throw invalid("name", "name must be at most 40 characters");
     for (const m of moves) Object.assign(m.h, { ip: m.ip, publishedIp: m.publishedIp, updatedAt: now() });
-    db.subnets = db.subnets.filter((s) => !(s.engagementId === engagementId && s.cidr === c));
-    const row = { engagementId, cidr: c, segment: "dmz" as const, name: named, updatedAt: now() };
+    const old = db.subnets.find((s) => s.engagementId === engagementId && s.cidr === c);
+    db.subnets = db.subnets.filter((s) => s !== old);
+    const nameDismissedAt = named === null ? old?.nameDismissedAt ?? null : null;
+    const row = { engagementId, cidr: c, segment: "dmz" as const, name: named, nameDismissedAt, updatedAt: now() };
     db.subnets.push(row);
     return clone(row);
   },

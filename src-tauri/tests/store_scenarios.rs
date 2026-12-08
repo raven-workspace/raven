@@ -120,6 +120,7 @@ fn call(c: &Connection, cmd: &str, a: &[Value]) -> AppResult<Value> {
         "interfaceDismiss" => out!(network::interface_dismiss(c, &s(0), &s(1), &s(2))),
         "subnetsList" => out!(network::subnets_list(c, &s(0))),
         "subnetSet" => out!(network::subnet_set(c, &s(0), &s(1), arg(cmd, a, 2))),
+        "subnetDismissName" => out!(network::subnet_dismiss_name(c, &s(0), &s(1))),
         "hopsList" => out!(network::hops_list(c, &s(0))),
         "hopCreate" => out!(network::hop_create(c, &s(0), arg(cmd, a, 1))),
         "hopUpdate" => out!(network::hop_update(c, &s(0), arg(cmd, a, 1))),

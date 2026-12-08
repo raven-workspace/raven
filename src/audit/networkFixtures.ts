@@ -49,7 +49,7 @@ const tunnels: Tunnel[] = [
   },
 ];
 
-const subnets: Subnet[] = [{ engagementId: E, cidr: "172.16.20.0/24", segment: "internal", name: null, updatedAt: ago(80) }];
+const subnets: Subnet[] = [{ engagementId: E, cidr: "172.16.20.0/24", segment: "internal", name: null, nameDismissedAt: null, updatedAt: ago(80) }];
 
 interface NetworkDb { hosts: Host[]; hops: Hop[]; tunnels: Tunnel[]; subnets: Subnet[]; settings: Settings; log: LogEntry[] }
 
@@ -108,7 +108,7 @@ const northwindTunnels: Tunnel[] = [
     status: "up", notes: null, createdAt: ago(120), updatedAt: ago(120),
   },
 ];
-const nsubnet = (cidr: string, segment: Subnet["segment"], name: string | null): Subnet => ({ engagementId: C, cidr, segment, name, updatedAt: ago(90) });
+const nsubnet = (cidr: string, segment: Subnet["segment"], name: string | null): Subnet => ({ engagementId: C, cidr, segment, name, nameDismissedAt: null, updatedAt: ago(90) });
 const northwindSubnets: Subnet[] = [
   nsubnet("172.20.10.0/24", "dmz", null),
   nsubnet("10.0.10.0/24", "internal", "Servers"),
@@ -160,4 +160,39 @@ export function withSegmentsNatNetwork<T extends NetworkDb>(db: T): T {
     subnets: out.subnets.filter((x) => !(x.engagementId === C && x.cidr === "172.20.10.0/24")),
     log: [...out.log, ...natLogs],
   };
+}
+
+/*
+ * The same Northwind before its subnets are named (`?network=segments-ad`, RAV-317): Servers is Internal with no name,
+ * Workstations has neither, and an ldapsearch of the domain's sites and subnets is logged from a shell on dc01. Servers
+ * is suggested its name alone ("from AD sites"); Workstations is suggested Internal by the path, with its name from AD
+ * riding on that suggestion. Synthetic output only: example.test is a reserved name.
+ */
+const SITES = "CN=Subnets,CN=Sites,CN=Configuration,DC=example,DC=test";
+const adLog: LogEntry = natLog("l-nw-ad-sites", "h-nw-dc", "dc01", `ldapsearch -x -H ldap://10.0.10.5 -b "${SITES}" "(objectClass=subnet)" cn description`, [
+  "# extended LDIF",
+  "#",
+  `# base <${SITES}> with scope subtree`,
+  "",
+  `dn: CN=10.0.10.0/24,${SITES}`,
+  "cn: 10.0.10.0/24",
+  "description: Servers",
+  "",
+  `dn: CN=10.0.20.0/24,${SITES}`,
+  "cn: 10.0.20.0/24",
+  "description: Workstations",
+  "",
+  `dn: CN=10.0.30.0/24,${SITES}`,
+  "cn: 10.0.30.0/24",
+  "description: Printers",
+  "",
+  "# numEntries: 3",
+].join("\n"), 50);
+
+/** `db` with Northwind before its subnets are named from AD sites and subnets. */
+export function withSegmentsAdNetwork<T extends NetworkDb>(db: T): T {
+  const out = withSegmentsNetwork(db);
+  const unnamed = (x: Subnet): Subnet | null =>
+    x.engagementId !== C ? x : x.cidr === "10.0.10.0/24" ? { ...x, name: null } : x.cidr === "10.0.20.0/24" ? null : x;
+  return { ...out, subnets: out.subnets.flatMap((x) => unnamed(x) ?? []), log: [...out.log, adLog] };
 }

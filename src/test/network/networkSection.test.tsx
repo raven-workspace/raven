@@ -38,7 +38,7 @@ const TUNNEL: Tunnel = {
   status: "up", notes: null, createdAt: 1, updatedAt: 1,
 };
 
-const DISMISSED: Subnet = { engagementId: "e1", cidr: "172.16.5.0/24", segment: "none", name: null, updatedAt: 1 };
+const DISMISSED: Subnet = { engagementId: "e1", cidr: "172.16.5.0/24", segment: "none", name: null, nameDismissedAt: null, updatedAt: 1 };
 
 function mount({ hosts = [WEB, DB, FILES], hops = [hop("p1", null, "h1", "creds", 1), hop("p2", "h1", "h2", "exploit", 2)], tunnels = [TUNNEL], subnets = [DISMISSED] as Subnet[], entry = "/e/e1/s/network" as string | { pathname: string; state: unknown } } = {}) {
   m.engagementGet.mockResolvedValue(E1);
@@ -222,7 +222,7 @@ describe("Network section", () => {
 
 describe("Network section: segments (design spec §5.2)", () => {
   const VPN = host("h4", "vpn01", "203.0.113.2", { boardColumn: "information-gathering" });
-  const subnet = (cidr: string, segment: Subnet["segment"], name: string | null = null): Subnet => ({ engagementId: "e1", cidr, segment, name, updatedAt: 1 });
+  const subnet = (cidr: string, segment: Subnet["segment"], name: string | null = null): Subnet => ({ engagementId: "e1", cidr, segment, name, nameDismissedAt: null, updatedAt: 1 });
 
   it("a public subnet is the Public network, with Kali in it as you; the legend adds its swatch", async () => {
     mount({ hosts: [WEB, VPN], hops: [], tunnels: [] });
@@ -357,7 +357,7 @@ describe("Network section: segments (design spec §5.2)", () => {
 
 describe("Network section: segment suggestions (design spec §5.2)", () => {
   const OPEN_WEB = { ...WEB, segmentDismissedAt: null };
-  const SERVERS: Subnet = { engagementId: "e1", cidr: "172.16.9.0/24", segment: "internal", name: "Servers", updatedAt: 1 };
+  const SERVERS: Subnet = { engagementId: "e1", cidr: "172.16.9.0/24", segment: "internal", name: "Servers", nameDismissedAt: null, updatedAt: 1 };
   const twoBehind = { ...TUNNEL, subnets: ["172.16.5.0/24", "172.16.9.0/24"] };
 
   it("a subnet that answers only through a pivot sits in the Internal network, suggested, its count apart", async () => {
@@ -535,9 +535,100 @@ describe("Network section: the DMZ from NAT (design spec §5.2, source 3)", () =
   });
 });
 
+describe("Network section: names and segments from AD sites (design spec §5.2, source 4)", () => {
+  // Synthetic ldapsearch output for the Configuration partition's Subnets container, logged from a shell on a DC.
+  const SITES = "CN=Subnets,CN=Sites,CN=Configuration,DC=example,DC=test";
+  const ldif = (...objects: [string, string][]) =>
+    objects.map(([cidr, description]) => `dn: CN=${cidr},${SITES}\nobjectClass: subnet\ncn: ${cidr}\ndescription: ${description}`).join("\n\n");
+  const entry = (output: string) => ({
+    id: "l-ad", engagementId: "e1", kind: "command" as const, title: "ldapsearch", titleEdited: false, ranOn: "DB01", hostIds: ["h2"],
+    observations: null, returnedNothing: false, private: false, content: { kind: "command" as const, blocks: [{ command: "ldapsearch", output }] },
+    at: 1, createdAt: 1, updatedAt: 1,
+  });
+  // DB01's subnet reached straight from Kali: nothing from the path to settle it.
+  const reach = { hosts: [DB], hops: [hop("p1", null, "h2", "creds", 1)], tunnels: [] as Tunnel[] };
+
+  it("a name alone shows faint where the subnet's name goes: Accept sets the name, keeping the segment", async () => {
+    const user = userEvent.setup();
+    m.logList.mockResolvedValue([entry(ldif(["172.16.5.0/24", "Servers"]))]);
+    m.subnetSet.mockResolvedValue(null);
+    mount({ ...reach, subnets: [] });
+    const s = await section();
+    const zone = await within(s).findByRole("region", { name: "172.16.5.0/24" });
+    expect(zone).not.toHaveAttribute("data-suggested");
+    expect(within(zone).getByText("Servers")).toHaveClass("map-zone__meta");
+    expect(zone).toHaveTextContent("from AD sites");
+    expect(zone).not.toHaveTextContent("Suggested:");
+    expect(within(zone).queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument();
+    await user.hover(zone.querySelector<HTMLElement>(".map-zone__why")!);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent('Evidence: AD subnet 172.16.5.0/24, description "Servers"');
+    await user.click(within(zone).getByRole("button", { name: "Accept name Servers for 172.16.5.0/24" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "172.16.5.0/24", { segment: null, name: "Servers" });
+  });
+
+  it("Dismiss on a name alone dismisses the name and sets no segment", async () => {
+    const user = userEvent.setup();
+    m.logList.mockResolvedValue([entry(ldif(["172.16.5.0/24", "Servers"]))]);
+    m.subnetDismissName.mockResolvedValue({ ...DISMISSED, segment: null, nameDismissedAt: 2 });
+    mount({ ...reach, subnets: [] });
+    const s = await section();
+    const zone = await within(s).findByRole("region", { name: "172.16.5.0/24" });
+    await user.click(within(zone).getByRole("button", { name: "Dismiss suggestion" }));
+    expect(m.subnetDismissName).toHaveBeenLastCalledWith("e1", "172.16.5.0/24");
+    expect(m.subnetSet).not.toHaveBeenCalled();
+  });
+
+  it("once its name is dismissed, nothing is suggested and the menu is back", async () => {
+    m.logList.mockResolvedValue([entry(ldif(["172.16.5.0/24", "Servers"]))]);
+    mount({ ...reach, subnets: [{ ...DISMISSED, segment: null, nameDismissedAt: 2 }] });
+    const s = await section();
+    const zone = await within(s).findByRole("region", { name: "172.16.5.0/24" });
+    expect(zone).not.toHaveTextContent("Servers");
+    expect(within(zone).getByRole("button", { name: "Actions for 172.16.5.0/24" })).toBeInTheDocument();
+  });
+
+  it("a name and a segment: one Accept sets both; Dismiss stores none and dismisses the name", async () => {
+    const user = userEvent.setup();
+    m.logList.mockResolvedValue([entry(ldif(["172.16.5.0/24", "Internal servers"]))]);
+    m.subnetSet.mockResolvedValue(null);
+    m.subnetDismissName.mockResolvedValue({ ...DISMISSED, nameDismissedAt: 2 });
+    mount({ ...reach, subnets: [] });
+    const s = await section();
+    const zone = await within(s).findByRole("region", { name: "Internal network" });
+    expect(zone).toHaveAttribute("data-suggested");
+    expect(zone).toHaveTextContent(/^Internal networkInternal servers172\.16\.5\.0\/24Suggested: Internalfrom AD sites/);
+    await user.click(within(zone).getByRole("button", { name: "Accept Internal and name Internal servers for 172.16.5.0/24" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "172.16.5.0/24", { segment: "internal", name: "Internal servers" });
+    await user.click(within(zone).getByRole("button", { name: "Dismiss suggestion" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "172.16.5.0/24", { segment: "none", name: null });
+    expect(m.subnetDismissName).toHaveBeenLastCalledWith("e1", "172.16.5.0/24");
+  });
+
+  it("where the path suggests the segment, its Accept sets AD's name with it", async () => {
+    const user = userEvent.setup();
+    m.logList.mockResolvedValue([entry(ldif(["172.16.5.0/24", "Workstations"]))]);
+    m.subnetSet.mockResolvedValue(null);
+    mount({ hosts: [WEB, DB, FILES], subnets: [] });
+    const s = await section();
+    const zone = await within(s).findByRole("region", { name: "Internal network" });
+    expect(zone).toHaveTextContent("only via WEB01");
+    await user.click(within(zone).getByRole("button", { name: "Accept Internal and name Workstations for 172.16.5.0/24" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "172.16.5.0/24", { segment: "internal", name: "Workstations" });
+  });
+
+  it("a description is shown as text, never as markup", async () => {
+    m.logList.mockResolvedValue([entry(ldif(["172.16.5.0/24", "<img src=x onerror=alert(1)>"]))]);
+    mount({ ...reach, subnets: [] });
+    const s = await section();
+    const zone = await within(s).findByRole("region", { name: "172.16.5.0/24" });
+    expect(within(zone).getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+    expect(zone.querySelector("img")).toBeNull();
+  });
+});
+
 /** A subnet with no segment and a name (the row a name alone keeps). */
 function DISMISSED_NONE(cidr: string, name: string): Subnet {
-  return { engagementId: "e1", cidr, segment: null, name, updatedAt: 1 };
+  return { engagementId: "e1", cidr, segment: null, name, nameDismissedAt: null, updatedAt: 1 };
 }
 
 describe("Network section: pan and zoom (design spec §5.2)", () => {

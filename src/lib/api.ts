@@ -251,9 +251,12 @@ export const api = {
   interfaceDismiss: (engagementId: string, hostId: string, subnet: string) =>
     call<null>("interface_dismiss", { engagementId, hostId, subnet }),
   subnetsList: (engagementId: string) => call<Subnet[]>("subnets_list", { engagementId }),
-  /** Sets a subnet's segment and name; with neither, its row goes and null comes back. */
+  /** Sets a subnet's segment and name (a name ends a dismissed name suggestion); with neither, its row goes and null
+   *  comes back, unless it keeps a dismissed name suggestion. */
   subnetSet: (engagementId: string, cidr: string, input: SubnetInput) =>
     call<Subnet | null>("subnet_set", { engagementId, cidr, input }),
+  /** Dismisses the name suggested for a subnet from AD sites and subnets; its segment and name stay as they are. */
+  subnetDismissName: (engagementId: string, cidr: string) => call<Subnet>("subnet_dismiss_name", { engagementId, cidr }),
   /** Accepts a NAT suggestion as one change: the subnet in the DMZ under its name, each host at its private address
    *  with the public one as its published address. */
   natAccept: (engagementId: string, cidr: string, name: string | null, hosts: NatReaddress[]) =>

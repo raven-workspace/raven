@@ -177,6 +177,15 @@
     min-width: 0;
   }
 
+  // A suggested name alone (AD): no chip, so the reason leads.
+  .map-zone__suggest--name {
+    grid-template-columns: minmax(0, max-content) max-content max-content;
+  }
+
+  .map-zone__label--below .map-zone__suggest--name {
+    grid-template-columns: minmax(0, 1fr) max-content max-content;
+  }
+
   // Focusable, so the keyboard opens its evidence tooltip (the app's focus ring, with a small radius). Its own
   // containing block, so the hidden evidence inside it is clipped with the reason and never widens the box.
   .map-zone__why {

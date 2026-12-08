@@ -3,6 +3,7 @@ import type { LogEntry } from "../../types/log";
 import type { Hop, NatReaddress, Subnet, Tunnel, TunnelKind } from "../../types/network";
 import { shortHostLabel } from "../../lib/hostName";
 import { loggedInterfaces, type NetInterface } from "../facts/interfaces";
+import { loggedAdSubnets } from "../parse/adSubnets";
 import { ipInScope, networkOf } from "../parse/scope";
 import { NO_IP, byAddress, tunnelSubnets, zoneOf, type TunnelSubnet } from "./map";
 import { isPublic, storedSegment } from "./segments";
@@ -16,18 +17,23 @@ import { isPublic, storedSegment } from "./segments";
  *   behind them get nothing.
  * - NAT: a host reached on a public address whose logged interfaces show one private address puts that address's
  *   subnet in the DMZ, and Accept moves the host there with the public address as its published one.
+ * - AD sites and subnets: a subnet object's description suggests the subnet's name, and its segment when it says
+ *   "DMZ" or "internal".
  * A weaker source never suggests what a stronger one settles: its lines join the stronger suggestion's evidence.
  */
 
 /** Where a suggestion comes from. */
-export type SuggestionSource = "path" | "nat";
+export type SuggestionSource = "path" | "nat" | "ad";
 
 export interface SegmentSuggestion {
   /** The subnet as the map draws it: the one suggested, or the one the suggested host sits in. */
   cidr: string;
   /** Set when the suggestion is for this one host (a host segment), not its whole subnet. */
   hostId: string | null;
-  segment: "dmz" | "internal";
+  /** The segment suggested; null when only a name is (AD). */
+  segment: "dmz" | "internal" | null;
+  /** AD: the name suggested for the subnet, which Accept sets with the segment. Absent when none is. */
+  name?: string;
   source: SuggestionSource;
   /** One short line for the label ("only via web-ext01"). */
   reason: string;
@@ -46,9 +52,12 @@ export interface SuggestInput {
   hosts: Host[];
   hops: Hop[];
   tunnels: Tunnel[];
-  /** What the user set on subnets: a subnet with a segment (`none` included, which is how a dismissal is kept) gets none suggested. */
+  /**
+   * What the user set on subnets: a subnet with a segment (`none` included, which is how a dismissal is kept) gets none
+   * suggested, and one with a name, or its suggested name dismissed, gets no name suggested.
+   */
   subnets: Subnet[];
-  /** The log, for the interfaces each host's logged output shows (NAT). */
+  /** The log, for the interfaces each host's logged output shows (NAT) and the AD subnet objects it shows (AD). */
   entries?: LogEntry[];
 }
 
@@ -61,7 +70,7 @@ function list(xs: string[]): string {
 
 /**
  * The suggestions the sources make: the path's subnets first, in address order, then its hosts, then NAT's subnets in
- * address order.
+ * address order, then AD's in address order.
  */
 export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [] }: SuggestInput): SegmentSuggestion[] {
   const byId = new Map(hosts.map((h) => [h.id, h]));
@@ -118,7 +127,51 @@ export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [] }:
   const nat = natSuggestions({ hosts, valid, tsubs, entries, subnets, stronger: out });
   // A host NAT moves needs no segment of its own from the path: both say DMZ, and NAT's carries its evidence.
   const moved = new Set(nat.flatMap((s) => s.readdress ?? []).map((r) => r.hostId));
-  return [...out.filter((s) => !s.hostId || !moved.has(s.hostId)), ...nat];
+  const stronger = [...out.filter((s) => !s.hostId || !moved.has(s.hostId)), ...nat];
+  const onMap = new Set([...cidrs, ...nat.map((s) => s.cidr)]);
+  return [...stronger, ...adSuggestions({ onMap, entries, subnets, stronger })];
+}
+
+/** The longest name a subnet takes (network.rs `MAX_SUBNET_NAME`). */
+const MAX_NAME = 40;
+
+/**
+ * AD sites and subnets (design spec §5.2, source 4; owner, 2026-12-08): each subnet object in the log whose CIDR is a
+ * subnet on the map (the /24 or tunnel subnet the map draws) suggests its description as the subnet's name, and a
+ * segment when the description holds the whole word "DMZ" or "internal" (any case; both, or neither, suggest none).
+ * The name is suggested only for a subnet with no name and no dismissed name suggestion. The segment is suggested only
+ * for a private subnet with no segment of its own or a wider range's, and none from the path or NAT: where those
+ * suggest the subnet, AD's line joins their evidence and its name rides on their suggestion, so one Accept sets both.
+ * An object for a subnet that isn't on the map suggests nothing: AD adds no boxes.
+ */
+function adSuggestions({ onMap, entries, subnets, stronger }: {
+  onMap: Set<string>;
+  entries: LogEntry[];
+  subnets: Subnet[];
+  stronger: SegmentSuggestion[];
+}): SegmentSuggestion[] {
+  const out: SegmentSuggestion[] = [];
+  const ad = [...loggedAdSubnets(entries).values()].filter((s) => onMap.has(s.cidr)).sort((a, b) => byAddress(a.cidr, b.cidr));
+  for (const { cidr, description } of ad) {
+    if (!description) continue;
+    const row = subnets.find((s) => s.cidr === cidr);
+    const name = row?.name || row?.nameDismissedAt ? undefined : [...description].slice(0, MAX_NAME).join("").trim();
+    const dmz = /\bdmz\b/i.test(description);
+    const internal = /\binternal\b/i.test(description);
+    const word = dmz === internal ? null : dmz ? "dmz" : "internal";
+    const settled = isPublic(cidr) || !!row?.segment || storedSegment(cidr, subnets) !== null;
+    const line = `AD subnet ${cidr}, description "${description}"`;
+    const strong = stronger.find((s) => s.hostId === null && s.cidr === cidr);
+    if (strong) {
+      strong.evidence.push(line);
+      if (name) strong.name = name;
+      continue;
+    }
+    const segment = settled ? null : word;
+    if (!name && !segment) continue;
+    out.push({ cidr, hostId: null, segment, ...(name ? { name } : {}), source: "ad", reason: "from AD sites", evidence: [line] });
+  }
+  return out;
 }
 
 /**

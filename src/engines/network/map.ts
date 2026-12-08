@@ -130,7 +130,7 @@ export interface MapInput {
   path: NetworkPath;
   /** What the user set on subnets (segment, name); a public subnet with none is Public. */
   subnets?: Subnet[];
-  /** DMZ and Internal as suggested (`suggestSegments`): drawn where Accept would put them. */
+  /** DMZ and Internal as suggested (`suggestSegments`): drawn where Accept would put them. A suggested name rides along. */
   suggestions?: SegmentSuggestion[];
   /** A host node's measured size; NODE_H and no chips until measured. */
   size: (hostId: string) => NodeSize | undefined;
@@ -287,7 +287,9 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], suggestions = []
   const memberOfHost = new Map<string, Member>();
   for (const [cidr, ids] of zoneHosts) {
     const set = setSegmentOf(cidr);
-    const suggested = set === null ? subnetSuggestion.get(cidr) ?? null : null;
+    // A subnet with a segment set takes only a suggested name (AD); the segment's suggestion would be stale.
+    const offered = subnetSuggestion.get(cidr) ?? null;
+    const suggested = offered && (set === null || offered.segment === null) ? offered : null;
     const own = set ?? suggested?.segment ?? null;
     const home: Member = { id: cidr, cidr, hostIds: [], segment: own, part: false, suggestions: suggested ? [suggested] : [] };
     const parts = new Map<string, Member>();
@@ -598,7 +600,8 @@ export function layoutMap({ hosts, tunnels, path, subnets = [], suggestions = []
   const segments: MapSegment[] = boxes
     .filter((b) => b.segment !== null && b.members.length > 1)
     .map((b) => {
-      const suggested = b.members.filter((m) => m.suggestions.length > 0).length;
+      // A suggested name alone (AD) leaves the subnet's segment as set: it counts as set.
+      const suggested = b.members.filter((m) => m.suggestions.some((x) => x.segment !== null)).length;
       return { segment: b.segment!, ...boxPos.get(b)!, w: b.w, h: b.h, subnets: b.members.length - suggested, suggested };
     });
   return { kali, zones, segments, nodes, edges, width, height };
