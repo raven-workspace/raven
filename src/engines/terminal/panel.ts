@@ -133,7 +133,7 @@ export function sessionForTarget(
 }
 
 /**
- * The main pane's mismatch (RAV-138): the selected session is pinned to a host other than Target, so `$RHOST` in it
+ * The active pane's mismatch (RAV-138, RAV-195): its session is pinned to a host other than Target, so `$RHOST` in it
  * isn't Target. Never for a session pinned to the engagement alone, and never with no Target.
  */
 export function pinMismatch(session: { hostId: string | null } | null, target: string | null): boolean {

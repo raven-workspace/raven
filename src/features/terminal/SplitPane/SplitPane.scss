@@ -45,10 +45,11 @@
     @include truncate;
   }
 
-  // 12 round the output. The left 12 is the view's own padding, so the captured-line marks in it aren't clipped.
+  // 12 round the output. The left 12 is the view's own padding, so the captured-line marks in it aren't clipped. Under
+  // the output, the mismatch notice while this pane is the active one (RAV-195).
   .split-pane__body {
     display: grid;
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
     min-width: 0;
     min-height: 0;
     padding: var(--space-md) var(--space-md) var(--space-md) 0;
@@ -61,6 +62,10 @@
   }
 
   .split-pane__view {
+    padding-left: var(--space-md);
+  }
+
+  .split-pane__mismatch {
     padding-left: var(--space-md);
   }
 }

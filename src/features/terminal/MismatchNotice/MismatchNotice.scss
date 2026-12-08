@@ -1,0 +1,21 @@
+@use "@/styles/abstracts" as *;
+
+// The mismatch notice (RAV-138): one line under the output in the warning amber, as the ended notice is (RAV-126), then
+// its action, New terminal for the Target. The pane it sits in places it and sets its left inset.
+@layer features {
+  .mismatch-notice {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) max-content;
+    align-items: center;
+    gap: var(--space-md);
+    min-width: 0;
+    padding-top: var(--space-xs);
+  }
+
+  .mismatch-notice__text {
+    margin: 0;
+    @include type(meta);
+    @include truncate;
+    color: var(--warn);
+  }
+}

@@ -690,6 +690,24 @@ async function clearThenCaptureNmap(page: Page) {
 }
 
 /**
+ * Opens the terminal panel on the web host's session and splits it with a New terminal, focused, around making `host`
+ * Target from the Explorer: before the split with "target", so the split pane's session is pinned to it; after, with
+ * "split", so both sessions are the web host's (RAV-195).
+ */
+async function splitThenTarget(page: Page, first: "split" | "target", host: string) {
+  const makeTarget = () => page.locator("aside.explorer").getByRole("treeitem", { name: new RegExp(`^${host}`) }).locator(":scope > .explorer__row").click();
+  await chromeReady(page);
+  await focusBody(page);
+  await page.keyboard.press("Control+Backquote");
+  await page.locator(".terminal-view .xterm").waitFor();
+  if (first === "target") await makeTarget();
+  await page.getByRole("region", { name: "Terminal" }).getByRole("button", { name: "Split pane" }).click();
+  await page.getByRole("menuitem", { name: "New terminal" }).click();
+  await page.locator(".split-pane .terminal-view .xterm").waitFor();
+  if (first === "split") await makeTarget();
+}
+
+/**
  * Opens the terminal panel and runs `lines` in the audit session, the last `cat proof.txt`, which Capture files as a
  * flag with its pane's screenshot (design §2.3, Proof); its toast shows above the Bell.
  */
@@ -1239,6 +1257,31 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await page.keyboard.press("Control+Backquote");
       await page.locator(".terminal-view .xterm").waitFor();
       await page.locator("aside.explorer").getByRole("treeitem", { name: /^fs01/ }).locator(":scope > .explorer__row").click();
+    },
+  },
+  // The mismatch notice follows the active pane (RAV-195). Both sessions pinned to the web host, the split pane's active,
+  // then fs01 made Target: fs01 has no session, so the split pane stays active and the notice sits under it alone.
+  {
+    id: "workspace-terminal-mismatch-split", path: workspace(H), ready: ".split-pane__mismatch", widths: [1100, 1440],
+    setup: async (page) => {
+      await splitThenTarget(page, "split", "fs01");
+    },
+  },
+  // fs01 made Target first, then the split pane's New terminal pinned to it: the split pane is active and on Target, so
+  // no notice, though the main pane's session is the web host's (RAV-195).
+  {
+    id: "workspace-terminal-split-on-target", path: workspace(H), ready: "role=region[name^='Split pane']", widths: [1100, 1440],
+    setup: async (page) => {
+      await splitThenTarget(page, "target", "fs01");
+    },
+  },
+  // The same, then the main pane's tab selected: the main pane is active, pinned to the web host, so the notice sits
+  // under it, and the split pane, on Target, shows none (RAV-195).
+  {
+    id: "workspace-terminal-mismatch-main-split", path: workspace(H), ready: ".terminal-panel__mismatch", widths: [1100, 1440],
+    setup: async (page) => {
+      await splitThenTarget(page, "target", "fs01");
+      await page.getByRole("region", { name: "Terminal" }).getByRole("tab").first().click();
     },
   },
   // The split pane (design §2.3, RAV-87): Split pane's New terminal opens a second session pinned to the Target, shown

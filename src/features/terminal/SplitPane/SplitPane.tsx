@@ -1,5 +1,5 @@
 import { X } from "@phosphor-icons/react";
-import { useEffect, useReducer, type Ref, type RefObject } from "react";
+import { useEffect, useReducer, type ReactNode, type Ref, type RefObject } from "react";
 import { maxSplitWidth, sessionLabel, sessionTitle, SPLIT_WIDTH, SPLIT_WIDTH_STEP } from "../../../engines/terminal/panel";
 import { SHORTCUTS } from "../../../lib/shortcuts";
 import { IconButton } from "../../../ui/index";
@@ -34,12 +34,15 @@ export function SplitPane({
   width,
   room,
   viewRef,
+  children,
 }: {
   engagementId: string;
   session: SessionInfo;
   width: number;
   room: RefObject<HTMLElement | null>;
   viewRef: Ref<TerminalHandle>;
+  /** Under the output: the mismatch notice, while this pane is the active one (RAV-195). */
+  children?: ReactNode;
 }) {
   const label = sessionLabel(session);
   // The widest the pane may be, the main pane keeping its 480, and what it shows: no wider than that. A body not laid
@@ -79,6 +82,7 @@ export function SplitPane({
       </div>
       <div className="split-pane__body">
         <TerminalView key={session.id} ref={viewRef} sessionId={session.id} className="split-pane__view" />
+        {children}
       </div>
     </div>
   );

@@ -707,7 +707,7 @@ describe("changing Target selects that host's terminal tab (terminal spec §5.1,
     await go("/e/e1/h/h2");
     expect(await termTabs()).toEqual(["[zzweb01]"]);
     expect(await notice()).toHaveTextContent("Pinned to zzweb01 · Target is zzdb02");
-    expect(await notice()).toHaveClass("terminal-panel__mismatch-text");
+    expect(await notice()).toHaveClass("mismatch-notice__text");
     expect(m.terminalSpawn).toHaveBeenCalledTimes(1);
 
     await user.click(newFor("zzdb02")!);
@@ -806,6 +806,92 @@ describe("changing Target selects that host's terminal tab (terminal spec §5.1,
     await go("/e/e1/h/h1");
     await user.click(screen.getByRole("button", { name: "Terminals" }));
     expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+  });
+});
+
+describe("the mismatch notice follows the active pane (RAV-195)", () => {
+  const notices = () => within(panel()!).queryAllByText(/^Pinned to /);
+  const mainPane = () => document.getElementById("terminal-main-pane")!;
+  const splitPane = () => screen.getByRole("region", { name: /^Split pane: / });
+  const tab = async (name: string) => within(await terminals()).getByRole("tab", { name });
+
+  /**
+   * zzweb01 (t1) in the main pane and zzdb02 (t2) in the split pane, the split pane active, Target zzweb01: the session
+   * on zzweb01 is opened first, then zzdb02's from its page, then zzweb01 made Target again and zzdb02 split off.
+   */
+  async function sideBySide(user: ReturnType<typeof userEvent.setup>) {
+    m.hostsList.mockImplementation(async (id) => (id === "e1" ? [WEB, DB, LONG] : []));
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await go("/e/e1/h/h2");
+    await user.click(within(panel()!).getByRole("button", { name: "New terminal" }));
+    await waitFor(async () => expect(await termTabs()).toEqual(["zzweb01", "[zzdb02]"]));
+    await go("/e/e1/h/h1");
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]));
+    await user.click(within(panel()!).getByRole("button", { name: "Split pane" }));
+    await user.click(screen.getByRole("menuitem", { name: "zzdb02" }));
+    await waitFor(() => expect(focusedSession("e1")).toBe("t2"));
+  }
+
+  it("split pane active and off Target: under the split pane alone, naming its session", async () => {
+    const user = userEvent.setup();
+    await sideBySide(user);
+    expect(notices()).toHaveLength(1);
+    expect(within(splitPane()).getByText(/^Pinned to /)).toHaveTextContent("Pinned to zzdb02 · Target is zzweb01");
+    expect(within(splitPane()).getByRole("button", { name: "New terminal for zzweb01" })).toBeInTheDocument();
+    expect(within(mainPane()).queryByText(/^Pinned to /)).toBeNull();
+  });
+
+  it("split pane active and on Target: no notice anywhere, though the main pane's session is on another host", async () => {
+    const user = userEvent.setup();
+    await sideBySide(user);
+    await go("/e/e1/h/h2");
+    expect(useTargetStore.getState().byEngagement.e1).toBe("h2");
+    expect(focusedSession("e1")).toBe("t2");
+    expect(notices()).toEqual([]);
+    expect(within(panel()!).queryByRole("button", { name: /^New terminal for/ })).toBeNull();
+  });
+
+  it("main pane active and off Target: under the main pane alone; the split pane, on Target, shows none", async () => {
+    const user = userEvent.setup();
+    await sideBySide(user);
+    await go("/e/e1/h/h2");
+    await user.click(await tab("zzweb01"));
+    expect(focusedSession("e1")).toBe("t1");
+    expect(notices()).toHaveLength(1);
+    expect(within(mainPane()).getByText(/^Pinned to /)).toHaveTextContent("Pinned to zzweb01 · Target is zzdb02");
+    expect(within(splitPane()).queryByText(/^Pinned to /)).toBeNull();
+  });
+
+  it("moves with the active pane, by tab and by a click in a pane, when neither is on Target", async () => {
+    const user = userEvent.setup();
+    await sideBySide(user);
+    // Target the long-named host, which has no session: the split pane stays active, and the notice with it.
+    await go("/e/e1/h/h3");
+    expect(focusedSession("e1")).toBe("t2");
+    expect(within(splitPane()).getByText(/^Pinned to /)).toHaveTextContent(`Pinned to zzdb02 · Target is ${LONG_SHORT}`);
+    expect(within(mainPane()).queryByText(/^Pinned to /)).toBeNull();
+
+    await user.click(await tab("zzweb01"));
+    expect(within(mainPane()).getByText(/^Pinned to /)).toHaveTextContent(`Pinned to zzweb01 · Target is ${LONG_SHORT}`);
+    expect(within(splitPane()).queryByText(/^Pinned to /)).toBeNull();
+
+    // Focus arriving in the split pane makes it active again.
+    act(() => splitPane().querySelector<HTMLTextAreaElement>("textarea.xterm-helper-textarea")!.focus());
+    await waitFor(() => expect(focusedSession("e1")).toBe("t2"));
+    expect(within(splitPane()).getByText(/^Pinned to /)).toHaveTextContent(`Pinned to zzdb02 · Target is ${LONG_SHORT}`);
+    expect(notices()).toHaveLength(1);
+  });
+
+  it("closing the split pane leaves the main pane active, and the notice goes back under it", async () => {
+    const user = userEvent.setup();
+    await sideBySide(user);
+    await go("/e/e1/h/h3");
+    await user.click(within(splitPane()).getByRole("button", { name: "Close pane" }));
+    expect(screen.queryByRole("region", { name: /^Split pane: / })).toBeNull();
+    expect(within(mainPane()).getByText(/^Pinned to /)).toHaveTextContent(`Pinned to zzweb01 · Target is ${LONG_SHORT}`);
+    expect(notices()).toHaveLength(1);
   });
 });
 
