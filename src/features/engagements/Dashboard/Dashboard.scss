@@ -54,3 +54,44 @@
     width: 16rem;
   }
 }
+
+// First run (design §4.7, artboard Engagements-empty): centred in the frame, at most 420 wide, text centred.
+@layer features {
+  .first-run {
+    display: grid;
+    place-items: center;
+    padding: var(--space-2xl);
+  }
+
+  .first-run__content {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-lg);
+    max-width: 420px;
+    text-align: center;
+  }
+
+  .first-run__wordmark {
+    height: 40px;
+  }
+
+  // 16 more under the wordmark, on top of the gap.
+  .first-run__title {
+    @include type(title);
+    margin-top: var(--space-lg);
+    color: var(--fg);
+  }
+
+  .first-run__body {
+    @include type(body);
+    color: var(--muted-2);
+  }
+
+  // 8 more over the buttons, on top of the gap.
+  .first-run__actions {
+    display: grid;
+    grid-auto-flow: column;
+    gap: var(--space-sm);
+    margin-top: var(--space-sm);
+  }
+}

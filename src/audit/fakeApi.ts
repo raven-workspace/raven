@@ -54,6 +54,10 @@ export function resetAuditState(seed: AuditFixtures = FIXTURES): void {
   // The same before anything is accepted (`?network=exam-sim-suggested`), its segments only suggested.
   if (network === "exam-sim-suggested") db = withExamSimSuggestedNetwork(db);
   if (network === "segments") db = withSegmentsNetwork(db);
+  // The first run (`?engagements=none`, artboard Engagements-empty): no engagement at all, active or past.
+  if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("engagements") === "none") {
+    db = { ...db, engagements: [] };
+  }
   captureKeys.clear();
   interpretedIds.clear();
   seq = 0;
