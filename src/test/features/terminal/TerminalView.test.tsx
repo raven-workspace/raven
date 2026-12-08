@@ -45,23 +45,34 @@ const h = vi.hoisted(() => {
       this.modes.bracketedPasteMode = true;
       for (const f of this.writeParsed) f();
     }
-    osc = new Map<number, (data: string) => boolean>();
+    /** Like xterm.js: every handler for an OSC, newest first, until one says it handled it. */
+    osc = new Map<number, ((data: string) => boolean)[]>();
     parser = {
       registerOscHandler: (ident: number, f: (data: string) => boolean) => {
-        this.osc.set(ident, f);
-        return { dispose: () => this.osc.delete(ident) };
+        this.osc.set(ident, [f, ...(this.osc.get(ident) ?? [])]);
+        return { dispose: () => void this.osc.set(ident, (this.osc.get(ident) ?? []).filter((g) => g !== f)) };
       },
     };
     bufferChanged: (() => void)[] = [];
     /** Rows soft-wrapped from the row above. */
     wrapped = new Set<number>();
+    /** The text on each buffer row, as drawn. */
+    text = new Map<number, string>();
     buffer = {
       active: {
         type: "normal",
         cursorX: 0,
         cursorY: 0,
         baseY: 0,
-        getLine: (y: number) => ({ isWrapped: this.wrapped.has(y) }),
+        viewportY: 0,
+        getLine: (y: number) => ({
+          isWrapped: this.wrapped.has(y),
+          /** Like xterm.js: the row's cells from `start` to `end`, padded with spaces to the grid's width. */
+          translateToString: (trimRight = false, start = 0, end = this.cols) => {
+            const cells = (this.text.get(y) ?? "").padEnd(this.cols, " ").slice(start, end);
+            return trimRight ? cells.trimEnd() : cells;
+          },
+        }),
       },
       onBufferChange: (f: () => void) => {
         this.bufferChanged.push(f);
@@ -101,7 +112,7 @@ const h = vi.hoisted(() => {
     mark(data: string, row: number, col = 0) {
       this.buffer.active.cursorY = row;
       this.buffer.active.cursorX = col;
-      this.osc.get(133)?.(data);
+      (this.osc.get(133) ?? []).some((f) => f(data));
     }
     constructor(options: Record<string, unknown>) {
       this.options = options;
@@ -131,6 +142,27 @@ const h = vi.hoisted(() => {
     }
     onResize(f: (s: Size) => void) {
       this.resized.push(f);
+      return { dispose: () => void (this.resized = this.resized.filter((g) => g !== f)) };
+    }
+    cursorMoved: (() => void)[] = [];
+    onCursorMove(f: () => void) {
+      this.cursorMoved.push(f);
+      return { dispose: () => void (this.cursorMoved = this.cursorMoved.filter((g) => g !== f)) };
+    }
+    onScroll() {
+      return { dispose: () => {} };
+    }
+    /** Like xterm.js: data as if typed, to the pane's onData listeners. */
+    input(data: string) {
+      for (const f of this.data) f(data);
+    }
+    /** The shell drew `text` on `row` and left the cursor at `col`; xterm.js has parsed it. */
+    draw(row: number, text: string, col = text.length) {
+      this.text.set(row, text);
+      this.buffer.active.cursorY = row;
+      this.buffer.active.cursorX = col;
+      for (const f of this.writeParsed) f();
+      for (const f of this.cursorMoved) f();
     }
     /** What xterm does when its grid changes size. */
     resize(cols: number, rows: number) {
@@ -1048,5 +1080,125 @@ describe("TerminalView paste (Send to terminal, design spec §2.2, RAV-89)", () 
     act(() => ref.current!.paste("id"));
     await Promise.resolve();
     expect(terms[0].pasted).toEqual([]);
+  });
+});
+
+describe("TerminalView: the Arsenal suggestion (design spec §2.3, RAV-220)", () => {
+  const SIGNED_B = "B;raven_secret=0f3c";
+  const PROMPT = "kali@kali ~/forge $ ";
+  const TYPED = "ffuf -u http://forge.htb/FUZZ -w ";
+  // The built-in Arsenal's ffuf command passes this list after -w.
+  const DIRS = "/usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt";
+  const chip = () => screen.queryByRole("group", { name: "Arsenal suggestion" });
+
+  /** Mounts a view, attached, with the shell's prompt drawn on row `row` and its signed 133;B parsed at its end. */
+  async function atPrompt(row = 0, mark = SIGNED_B) {
+    const view = await mount();
+    await act(async () => {});
+    act(() => {
+      terms[0].text.set(row, PROMPT);
+      terms[0].mark(mark, row, PROMPT.length);
+    });
+    return view;
+  }
+  /** The shell echoed `typed` after the prompt on `row`, the cursor at its end. */
+  const type = (typed: string, row = 0) => act(() => terms[0].draw(row, PROMPT + typed));
+
+  it("shows the wordlist after the typed command as a preview, and the chip under the prompt", async () => {
+    await atPrompt();
+    type("ffuf -u http://forge.htb/FUZZ -w");
+    expect(chip()).toBeNull();
+    type(TYPED);
+    expect(chip()).toHaveTextContent("Wordlist from Arsenal");
+    expect(screen.getByRole("button", { name: "Insert" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dismiss suggestion" })).toBeInTheDocument();
+    expect(document.querySelector(".arsenal-suggestion__preview")).toHaveTextContent(DIRS);
+  });
+
+  it("types nothing into the shell until Insert, which types the path at the cursor and keeps focus in the pane", async () => {
+    await atPrompt();
+    type(TYPED);
+    expect(api.terminalWrite).not.toHaveBeenCalled();
+    act(() => screen.getByRole("button", { name: "Insert" }).click());
+    await waitFor(() => expect(sent()).toEqual([["s1", DIRS]]));
+    expect(terms[0].focus).toHaveBeenCalled();
+    expect(chip()).toBeNull();
+    // The shell echoes it: the line no longer asks for a wordlist.
+    type(TYPED + DIRS);
+    expect(chip()).toBeNull();
+  });
+
+  it("Dismiss takes the chip and the preview away, types nothing, and the line stays dismissed until the next prompt", async () => {
+    await atPrompt();
+    type(TYPED);
+    act(() => screen.getByRole("button", { name: "Dismiss suggestion" }).click());
+    expect(chip()).toBeNull();
+    expect(document.querySelector(".arsenal-suggestion__preview")).toBeNull();
+    expect(api.terminalWrite).not.toHaveBeenCalled();
+    type(TYPED.slice(0, -1));
+    type(TYPED);
+    expect(chip()).toBeNull();
+    // The next prompt starts afresh.
+    act(() => {
+      terms[0].text.set(1, PROMPT);
+      terms[0].mark(SIGNED_B, 1, PROMPT.length);
+    });
+    type(TYPED, 1);
+    expect(chip()).not.toBeNull();
+  });
+
+  it("typing anything else takes it away; the key still goes to the shell", async () => {
+    await atPrompt();
+    type(TYPED);
+    act(() => terms[0].input("/"));
+    expect(chip()).toBeNull();
+    await waitFor(() => expect(sent()).toEqual([["s1", "/"]]));
+    type(`${TYPED}/`);
+    expect(chip()).toBeNull();
+  });
+
+  it("reads a line that soft-wraps onto the next row", async () => {
+    await atPrompt();
+    const cut = 10;
+    act(() => {
+      terms[0].text.set(0, (PROMPT + TYPED).slice(0, terms[0].cols));
+      terms[0].wrapped.add(1);
+    });
+    terms[0].cols = PROMPT.length + cut;
+    act(() => terms[0].draw(1, TYPED.slice(cut)));
+    expect(chip()).not.toBeNull();
+  });
+
+  it("leaves Tab to the shell while it shows", async () => {
+    await atPrompt();
+    type(TYPED);
+    const tab = new KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true, cancelable: true });
+    expect(terms[0].keyHandler!(tab)).toBe(true);
+    expect(tab.defaultPrevented).toBe(false);
+  });
+
+  it("shows nothing for a prompt target output forged, without the session's secret", async () => {
+    await atPrompt(0, "B");
+    type(TYPED);
+    expect(chip()).toBeNull();
+    await atPrompt(0, "B;raven_secret=beef");
+    type(TYPED);
+    expect(chip()).toBeNull();
+  });
+
+  it("shows nothing once the command runs, while anything shows after the cursor, or in a full-screen program", async () => {
+    await atPrompt();
+    // zsh-autosuggestions' own grey text after the cursor keeps its place.
+    act(() => terms[0].draw(0, `${PROMPT}${TYPED}/usr/share/wordlists/x.txt`, (PROMPT + TYPED).length));
+    expect(chip()).toBeNull();
+    terms[0].buffer.active.type = "alternate";
+    type(TYPED);
+    expect(chip()).toBeNull();
+    terms[0].buffer.active.type = "normal";
+    type(TYPED);
+    expect(chip()).not.toBeNull();
+    act(() => terms[0].mark("C;cmdline_url=ffuf;raven_secret=0f3c", 1));
+    type(TYPED);
+    expect(chip()).toBeNull();
   });
 });
