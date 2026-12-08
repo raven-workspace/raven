@@ -42,6 +42,11 @@ const openGroup = (name: string) => async (page: Page) => {
   const toggle = page.getByRole("region", { name, exact: true }).locator("button.fact-group__toggle[aria-expanded='false']");
   if ((await toggle.count()) > 0) await toggle.first().click();
 };
+/** Archive from the Resume box's actions menu, the one place Archive lives (design §4.9). */
+async function archiveFromResume(page: Page) {
+  await page.getByRole("region", { name: "Resume" }).getByRole("button", { name: /^Actions for/ }).click();
+  await page.getByRole("menu").getByRole("menuitem", { name: "Archive" }).click();
+}
 const FS01 = `${E}/h/${AUDIT_IDS.fileHost}`;
 /** A command with a fill field the host does not answer, so the first Enter is held back by the copy guard. */
 const GUARD_QUERY = "several ports";
@@ -278,20 +283,17 @@ export const SCREENS: Screen[] = [
   },
   {
     // Engagement close-out (RAV-119): archiving the lab, whose folder holds files, offers to move them into the vault.
-    // One capture is over 200 MB, so it is listed as staying out.
-    id: "engagement-close-out", path: E, ready: "role=dialog[name^='Archive '] >> role=button[name='Move and delete']",
-    setup: async (page) => {
-      await page.getByRole("button", { name: "Archive", exact: true }).click();
-    },
+    // One capture is over 200 MB, so it is listed as staying out. Archive is in the Engagements view's actions menu
+    // only (design §4.9): the lab is the Resume box's engagement.
+    id: "engagement-close-out", path: "/", ready: "role=dialog[name^='Archive '] >> role=button[name='Move and delete']",
+    setup: archiveFromResume,
   },
   {
     // Two open sessions of the engagement (the fake reads `?sessions=2`), one idle and one running, block Move and
     // delete and are listed under the sentence, as the Archive-closeout artboard draws them (design spec §4.9, RAV-238).
-    id: "engagement-close-out-session", path: `${E}?sessions=2`,
+    id: "engagement-close-out-session", path: "/?sessions=2",
     ready: "role=dialog[name^='Archive '] >> role=status",
-    setup: async (page) => {
-      await page.getByRole("button", { name: "Archive", exact: true }).click();
-    },
+    setup: archiveFromResume,
   },
   {
     // The archived client engagement was closed out: Edit engagement lists its stored files, with Export.
@@ -758,13 +760,20 @@ export const WORKSPACE_SCREENS: Screen[] = [
     setup: async (page) => { await page.locator(".past-table__row").first().hover(); },
   },
   {
-    // An active card's actions menu, open under its button: Open ↵, Edit…, Duplicate as new… (design §4.6).
+    // An active card's actions menu, open under its button: Open ↵, Edit…, Duplicate as new…, a rule, Archive (design §4.6).
     id: "workspace-dashboard-actions-menu", path: workspace("/"), ready: "role=menu[name^='Actions for']",
     widths: [1100, 1440],
     setup: async (page) => {
       await page.locator(".active-card").first().hover();
       await page.locator(".active-card").first().getByRole("button", { name: /^Actions for/ }).click();
     },
+  },
+  {
+    // Archive from the Resume box's actions menu opens the close-out prompt over the Engagements view (artboard
+    // Archive-closeout, design §4.9), the open sessions listed.
+    id: "workspace-close-out", path: workspace("/?sessions=2"), ready: "role=dialog[name^='Archive '] >> role=status",
+    widths: [1440],
+    setup: archiveFromResume,
   },
   { id: "workspace-board", path: workspace(E), ready: "section[aria-label='Information gathering']", widths: [1100, 1440], setup: chromeReady },
   // The Report in front (artboard Report): the status bar's cells are the report's (design §1.5, §5.7), one status row.

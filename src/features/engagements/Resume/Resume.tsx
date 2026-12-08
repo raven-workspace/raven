@@ -5,7 +5,7 @@ import type { Engagement } from "../../../types/engagement";
 import { Button, Kbd, KeyText } from "../../../ui/index";
 import { useEditorTabsStore } from "../../workspace/useEditorTabsStore";
 import { useTabLabels } from "../../workspace/useTabLabels";
-import { EngagementActions, type OpenEngagementDialog } from "../EngagementActions/EngagementActions";
+import { EngagementActions, type EngagementActionHandlers } from "../EngagementActions/EngagementActions";
 import { KIND_LABEL, aboutParts, relativeTime } from "../format";
 import { ProgressStats, WhenLine } from "../Progress/Progress";
 import "./Resume.scss";
@@ -43,13 +43,11 @@ function useLeftOffOn(engagementId: string): string {
 export function Resume({
   engagement: e,
   now,
-  onEdit,
-  onDuplicate,
+  actions,
 }: {
   engagement: Engagement;
   now: number;
-  onEdit: OpenEngagementDialog;
-  onDuplicate: OpenEngagementDialog;
+  actions: EngagementActionHandlers;
 }) {
   const navigate = useNavigate();
   const leftOff = useLeftOffOn(e.id);
@@ -88,7 +86,7 @@ export function Resume({
         <Button variant="primary" size="md" onClick={() => void navigate(boardRoute(e.id))}>
           Resume <Kbd variant="inline" aria-hidden><KeyText keys={RESUME_KEY} /></Kbd>
         </Button>
-        <EngagementActions engagement={e} onEdit={onEdit} onDuplicate={onDuplicate} />
+        <EngagementActions engagement={e} actions={actions} />
       </div>
     </div>
   );

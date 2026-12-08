@@ -140,18 +140,20 @@ describe("engagement actions menu (design §4.4–4.6)", () => {
     expect(screen.queryByTestId("app-root")).not.toBeInTheDocument();
   });
 
-  it("offers Open, Edit… and Duplicate as new…, focuses the first, ↑↓ walk, and Esc only closes, back on the button", async () => {
+  it("offers Open, Edit…, Duplicate as new… and, past a rule, Archive; focuses the first, ↑↓ walk, and Esc only closes, back on the button", async () => {
     const user = userEvent.setup();
     mount();
     const { button, menu } = await openMenu(user, "Exam sim 2");
     const items = within(menu).getAllByRole("menuitem");
-    expect(items.map((i) => i.textContent)).toEqual(["Open↵", "Edit…", "Duplicate as new…"]);
+    expect(items.map((i) => i.textContent)).toEqual(["Open↵", "Edit…", "Duplicate as new…", "Archive"]);
+    // The rule sits between Duplicate as new… and Archive (design §4.6).
+    expect(within(menu).getByRole("separator").previousElementSibling).toBe(items[2]);
     expect(items[0]).toHaveAttribute("aria-keyshortcuts", "Enter");
     expect(items[0]).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(items[1]).toHaveFocus();
     await user.keyboard("{ArrowUp}{ArrowUp}");
-    expect(items[2]).toHaveFocus();
+    expect(items[3]).toHaveFocus();
 
     await user.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
@@ -181,6 +183,13 @@ describe("engagement actions menu (design §4.4–4.6)", () => {
     await user.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     await vi.waitFor(() => expect(button).toHaveFocus());
+  });
+
+  it("a past row's menu offers Unarchive in Archive's place", async () => {
+    const user = userEvent.setup();
+    mount();
+    const { menu } = await openMenu(user, "Wreath");
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open↵", "Edit…", "Duplicate as new…", "Unarchive"]);
   });
 
   it("a past row's menu opens Edit… without opening the engagement under it", async () => {

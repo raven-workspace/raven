@@ -1035,7 +1035,8 @@ test("headers: actions are icon buttons right after the title, at every width", 
     await open(page, "/e/e-lab", width);
     const edit = page.getByRole("button", { name: "Edit engagement" });
     await expect(edit).toBeVisible();
-    await expect(page.getByRole("button", { name: "Archive" })).toBeVisible();
+    // Archive lives only in the Engagements view's actions menu (design §4.9).
+    await expect(page.getByRole("button", { name: "Archive" })).toHaveCount(0);
     const title = (await page.getByRole("heading", { level: 1 }).first().boundingBox())!;
     const pencil = (await edit.boundingBox())!;
     expect(pencil.x - (title.x + title.width), `pencil follows the title at ${width}`).toBeLessThanOrEqual(8);

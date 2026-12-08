@@ -42,11 +42,14 @@ export function CloseOutDialog({
   plan: initial,
   onClose,
   onDone,
+  onCloseAutoFocus,
 }: {
   engagement: Engagement;
   plan: CloseOutPlan;
   onClose: () => void;
   onDone: (message: string | null) => void;
+  /** Where focus goes when the prompt closes, as `Dialog`'s. */
+  onCloseAutoFocus?: (e: Event) => void;
 }) {
   const qc = useQueryClient();
   const plan = useQuery({
@@ -86,6 +89,7 @@ export function CloseOutDialog({
       onOpenChange={(o) => !o && !busy && onClose()}
       title={`Archive ${e.name}`}
       size="lg"
+      {...(onCloseAutoFocus ? { onCloseAutoFocus } : {})}
       footer={
         <>
           <Button disabled={busy} onClick={onClose}>

@@ -3,7 +3,7 @@ import { cx } from "../../../lib/cx";
 import type { Engagement } from "../../../types/engagement";
 import { useProgress } from "../../hosts/queries";
 import { EMPTY_PROGRESS, KIND_LABEL, aboutParts, hasFlags, relativeTime } from "../format";
-import { EngagementActions, type OpenEngagementDialog } from "../EngagementActions/EngagementActions";
+import { EngagementActions, type EngagementActionHandlers } from "../EngagementActions/EngagementActions";
 import { ProgressStats, WhenLine, hasWhenLine } from "../Progress/Progress";
 import "./ActiveCard.scss";
 
@@ -36,13 +36,11 @@ function HostPips({ rooted, total }: { rooted: number; total: number }) {
 export function ActiveCard({
   engagement: e,
   now,
-  onEdit,
-  onDuplicate,
+  actions,
 }: {
   engagement: Engagement;
   now: number;
-  onEdit: OpenEngagementDialog;
-  onDuplicate: OpenEngagementDialog;
+  actions: EngagementActionHandlers;
 }) {
   const lastActivity = e.lastActivityAt;
   const progress = useProgress().data?.[e.id] ?? EMPTY_PROGRESS;
@@ -71,7 +69,7 @@ export function ActiveCard({
             <span title={e.name}>{e.name}</span>
           </Link>
         </h3>
-        <EngagementActions engagement={e} onEdit={onEdit} onDuplicate={onDuplicate} className="active-card__actions" />
+        <EngagementActions engagement={e} actions={actions} className="active-card__actions" />
       </div>
 
       <p

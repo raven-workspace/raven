@@ -69,9 +69,4 @@
     @include type(code);
     color: var(--fg-2);
   }
-
-  .engagement-header__error {
-    @include type(meta);
-    color: var(--warn);
-  }
 }
