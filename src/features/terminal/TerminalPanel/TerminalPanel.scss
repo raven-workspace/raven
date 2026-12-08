@@ -204,24 +204,12 @@
     padding-left: var(--space-lg);
   }
 
-  // The mismatch notice (RAV-138): the selected session is pinned to a host other than Target. One line under the
-  // output in the warning amber, as the ended notice is (RAV-126), then its action, New terminal for the Target.
+  // The mismatch notice (RAV-138, MismatchNotice) while the main pane is the active one: under the output, inset as
+  // its lines are.
   .terminal-panel__mismatch {
     grid-row: 2;
-    display: grid;
-    grid-template-columns: minmax(0, max-content) max-content;
-    align-items: center;
-    gap: var(--space-md);
     min-width: 0;
     padding-left: var(--space-lg);
-    padding-top: var(--space-xs);
-  }
-
-  .terminal-panel__mismatch-text {
-    margin: 0;
-    @include type(meta);
-    @include truncate;
-    color: var(--warn);
   }
 
   // A call that failed (listing, opening or closing a session), in the warning amber under the pane.

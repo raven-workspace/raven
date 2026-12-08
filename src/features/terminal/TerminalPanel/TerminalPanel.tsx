@@ -19,12 +19,13 @@ import {
 import { hostLabel, shortHostLabel } from "../../../lib/hostName";
 import { isDialogOpen, useKeydown } from "../../../lib/keys";
 import { matches, SHORTCUTS } from "../../../lib/shortcuts";
-import { Button, Collapse, IconButton, Toggle, useSurfaceShortcuts, type Hint } from "../../../ui/index";
+import { Collapse, IconButton, Toggle, useSurfaceShortcuts, type Hint } from "../../../ui/index";
 import { TabMarker } from "../../../ui/TabMarker";
 import { setCaptureOn } from "../../capture/terminalCapture";
 import { useEngagementToggle } from "../../engagements/useEngagementToggle";
 import { useHosts } from "../../hosts/queries";
 import { useTargetStore } from "../../workspace/useTargetStore";
+import { MismatchNotice, type Mismatch } from "../MismatchNotice/MismatchNotice";
 import { ResizeEdge } from "../ResizeEdge/ResizeEdge";
 import { SplitMenu } from "../SplitMenu/SplitMenu";
 import { SplitPane } from "../SplitPane/SplitPane";
@@ -245,17 +246,22 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
   const current = sessions.find((s) => s.id === selected) ?? null;
   const splitSession = sessions.find((s) => s.id === split) ?? null;
   const target = useTargetStore((s) => s.byEngagement[engagementId] ?? null);
-  // Named as the Target button names it: the short name, the full one in the tooltip (README, Owner overrides).
+  // The notice describes the active pane's session and sits under that pane only (RAV-195): the main pane's, or the
+  // split pane's while it is active. Named as the Target button names it: the short name, the full one in the tooltip
+  // (README, Owner overrides).
+  const inSplit = splitSession !== null && active === splitSession.id;
+  const activeOne = inSplit ? splitSession : current;
   const targetHost = hosts?.find((h) => h.id === target);
-  const mismatch =
-    current && targetHost && pinMismatch(current, target)
+  const mismatch: Mismatch | null =
+    activeOne && targetHost && pinMismatch(activeOne, target)
       ? {
-          pinned: sessionLabel(current),
-          pinnedFull: sessionTitle(current),
+          pinned: sessionLabel(activeOne),
+          pinnedFull: sessionTitle(activeOne),
           target: shortHostLabel(targetHost),
           targetFull: hostLabel(targetHost),
         }
       : null;
+  const notice = mismatch && <MismatchNotice mismatch={mismatch} onOpen={() => void openTerminal(engagementId)} />;
 
   return (
     <Collapse open={shown} fadeClose className="terminal-panel__collapse">
@@ -390,19 +396,7 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
               onFocus={() => useTerminalPanelStore.getState().setFocused(engagementId, "main")}
             >
               {current && <TerminalView key={current.id} ref={viewRef} sessionId={current.id} className="terminal-panel__view" />}
-              {mismatch && (
-                // The selected session's $RHOST isn't Target (RAV-138): Target has no session to select, or it changed
-                // while this one stayed (a command still running). Its pin never changes; the action opens one for Target.
-                <div className="terminal-panel__mismatch">
-                  <p role="status" className="terminal-panel__mismatch-text">
-                    Pinned to <span title={mismatch.pinnedFull}>{mismatch.pinned}</span> · Target is{" "}
-                    <span title={mismatch.targetFull}>{mismatch.target}</span>
-                  </p>
-                  <Button size="sm" onClick={() => void openTerminal(engagementId)}>
-                    New terminal for {mismatch.target}
-                  </Button>
-                </div>
-              )}
+              {!inSplit && notice && <div className="terminal-panel__mismatch">{notice}</div>}
               {error && (
                 <p role="alert" className="terminal-panel__error">
                   {error}
@@ -410,7 +404,14 @@ export function TerminalPanel({ engagementId }: { engagementId: string }) {
               )}
             </div>
             {splitSession && (
-              <SplitPane engagementId={engagementId} session={splitSession} width={splitWidth} room={bodyRef} viewRef={splitViewRef} />
+              <SplitPane
+                engagementId={engagementId}
+                session={splitSession}
+                width={splitWidth}
+                room={bodyRef}
+                viewRef={splitViewRef}
+                notice={inSplit ? notice : null}
+              />
             )}
           </div>
         )}
