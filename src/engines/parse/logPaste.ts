@@ -20,8 +20,11 @@ const PROMPT_RULES: Array<[RegExp, PromptRule]> = [
   // Red Hat's default (`[\u@\h \W]\$`): `[apache@web html]$`.
   [/^\[([\w.-]+@[\w.-]+) [^\]]+\][$#](?:[ \t]+(.*))?$/, (m) => m[1]],
 ]
-/** bash's built-in prompt when no rc file sets PS1 (`bash-5.1$`, `bash-4.2#`): distinctive, but names no host. */
-const BASH_PROMPT = /^bash-\d+\.\d+([$#])(?:[ \t]+(.*))?$/
+/**
+ * bash's built-in prompt when no rc file sets PS1 (`bash-5.1$`, `bash-4.2#`), with the `-` a login shell puts first
+ * (`-bash-4.2$`) and under the name `sh` when bash runs as `sh -i` (`sh-4.2$`, RAV-167): distinctive, but names no host.
+ */
+const BASH_PROMPT = /^-?(?:ba)?sh-\d+\.\d+([$#])(?:[ \t]+(.*))?$/
 const BARE_PROMPT = /^[$#](?:[ \t]+(.*))?$/
 /** Second line of Kali's default zsh prompt: `└─$ cmd` (or `└─#` as root). */
 const KALI_PROMPT = /^└─[$#](?:[ \t]+(.*))?$/

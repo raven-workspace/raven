@@ -90,10 +90,12 @@ fn red_hat_prompt(line: &str) -> Option<(&str, &str)> {
     Some((shell, command))
 }
 
-/// `^bash-\d+\.\d+[$#](?:[ \t]+(.*))?$`: bash's built-in prompt when no rc file sets PS1 (`bash-5.1$`), root when
-/// it is `#`.
+/// `^-?(?:ba)?sh-\d+\.\d+[$#](?:[ \t]+(.*))?$`: bash's built-in prompt when no rc file sets PS1 (`bash-5.1$`), with
+/// the `-` a login shell puts first (`-bash-4.2$`) and under the name `sh` when bash runs as `sh -i` (`sh-4.2$`), root
+/// when it is `#`.
 fn bash_prompt(line: &str) -> Option<(&str, bool)> {
-    let rest = line.strip_prefix("bash-")?;
+    let name = line.strip_prefix('-').unwrap_or(line);
+    let rest = name.strip_prefix("bash-").or_else(|| name.strip_prefix("sh-"))?;
     let digits = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
     let major = digits(rest);
     if major == 0 || !rest[major..].starts_with('.') {
@@ -462,6 +464,10 @@ mod tests {
         assert_eq!(distinctive_prompts(&red_hat), [(0, 0), (3, 3)]);
         let fallback = lines("bash-5.1$ id\nuid=995(svc)\nthe shell showed bash-5.1$ id\nbash-5.1$ whoami");
         assert_eq!(distinctive_prompts(&fallback), [(0, 0), (3, 3)]);
+        for prompt in ["-bash-4.2$", "sh-4.2$", "-sh-4.2#"] {
+            let caught = lines(&format!("{prompt} id\nuid=48(apache)\nthe shell showed {prompt} id\n{prompt} whoami"));
+            assert_eq!(distinctive_prompts(&caught), [(0, 0), (3, 3)], "{prompt}");
+        }
     }
 
     #[test]
@@ -475,7 +481,7 @@ mod tests {
         assert_eq!(prompt_host("www-data@forge:/var/www$").as_deref(), Some("www-data@forge"));
         assert_eq!(prompt_host("[apache@web html]$").as_deref(), Some("apache@web"));
         assert_eq!(prompt_host("┌──(kali㉿kali)-[~]\n└─$").as_deref(), Some("kali@kali"));
-        for nameless in ["bash-5.1$", "bash-5.1#", "PS C:\\Users\\carol>", "*Evil-WinRM* PS C:\\Users\\carol\\Documents>", "C:\\>", "$", ""] {
+        for nameless in ["bash-5.1$", "bash-5.1#", "-bash-4.2$", "sh-4.2$", "PS C:\\Users\\carol>", "*Evil-WinRM* PS C:\\Users\\carol\\Documents>", "C:\\>", "$", ""] {
             assert_eq!(prompt_host(nameless), None, "{nameless:?}");
         }
     }
