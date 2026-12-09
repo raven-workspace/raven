@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { suggestSegments, type SuggestInput } from "../../../engines/network/suggest";
 import type { Host } from "../../../types/host";
 import type { LogEntry } from "../../../types/log";
+import type { Service } from "../../../types/service";
 import type { Hop, Segment, Subnet, SubnetSegment, Tunnel } from "../../../types/network";
 
 /*
@@ -470,5 +471,98 @@ describe("suggestSegments: AD sites and subnets (design spec §5.2, Segment sugg
       "", "name        : 10.0.20.0/24", "description : <img src=x onerror=alert(1)>",
     ].join("\n");
     expect(suggest({ ...ws, entries: [ad(computer, "ldapsearch")] })).toEqual([]);
+  });
+});
+
+describe("suggestSegments: hints (design spec §5.2: hostnames, domain membership and the service mix)", () => {
+  const svc = (hostId: string, port: number, state = "open", protocol: "tcp" | "udp" = "tcp"): Service => ({
+    id: `${hostId}-${port}-${protocol}`, hostId, port, protocol, state, nmapService: null, nmapVersion: null, confirmedProduct: null,
+    confirmedVersion: null, confirmedEntryId: null, verdict: null, createdAt: 0, updatedAt: 0,
+  });
+  const ports = (hostId: string, ...ps: number[]) => ps.map((p) => svc(hostId, p));
+  const path = { hops: NW_HOPS, tunnels: [LIGOLO] };
+  const evidence = (p: Partial<SuggestInput>, key: string) => suggest(p).find((s) => (s.hostId ?? s.cidr) === key)!.evidence;
+  const PATH_LINES = ["no host here answers from Kali", "Ligolo tunnel through web-ext01", "hop into files01 from web-ext01"];
+
+  it("hosts with every kind of hint, and no path, NAT, AD or scope source, make no suggestion", () => {
+    const hosts = [
+      host("web-dmz01", "10.0.30.5"), host("int-files", "10.0.30.6"), host("dc01", "10.0.30.10", { adSetEffective: true }),
+      host("sql01", "10.0.30.11"), host("mx01", "10.0.30.25"),
+    ];
+    const services = [...ports("sql01", 1433, 445), ...ports("mx01", 25, 443)];
+    expect(suggest({ hosts, services })).toEqual([]);
+    expect(suggest({ hosts, services, hops: hosts.map((h, i) => hop(`p${i}`, null, h.id, i)) })).toEqual([]);
+  });
+
+  it("a path suggestion for a subnet holding a domain controller lists its Internal hint after the path's lines", () => {
+    expect(evidence({ hosts: NORTHWIND, ...path, services: ports("dc01", 88, 389) }, "10.0.10.0/24"))
+      .toEqual([...PATH_LINES, "dc01: 88 and 389 open, reads as Internal"]);
+    const inSet = NORTHWIND.map((h) => (h.id === "dc01" ? { ...h, adSetEffective: true } : h));
+    expect(evidence({ hosts: inSet, ...path, services: ports("dc01", 53, 88, 389) }, "10.0.10.0/24"))
+      .toEqual([...PATH_LINES, "dc01: in the AD set, reads as Internal"]);
+  });
+
+  it("a 'dmz' hostname, or only 80 and 443 open, adds a DMZ hint even on an Internal suggestion", () => {
+    const hosts = [...NORTHWIND, host("app-dmz-02", "10.0.10.30")];
+    expect(evidence({ hosts, ...path, services: ports("files01", 80, 443) }, "10.0.10.0/24")).toEqual([
+      ...PATH_LINES, "app-dmz-02: hostname reads as DMZ", "files01: only internet-facing ports (80, 443), reads as DMZ",
+    ]);
+  });
+
+  it("a hostname reads as Internal only for the whole word 'internal' or 'int', and as nothing with both words", () => {
+    const hosts = [
+      ...NORTHWIND, host("int-sql01.corp.local", "10.0.10.31"), host("files_internal", "10.0.10.32"),
+      host("interview01", "10.0.10.33"), host("printer", "10.0.10.34"), host("dmz-int-gw", "10.0.10.35"),
+    ];
+    expect(evidence({ hosts, ...path }, "10.0.10.0/24")).toEqual([
+      ...PATH_LINES, "files_internal: hostname reads as Internal", "int-sql01: hostname int-sql01.corp.local reads as Internal",
+    ]);
+  });
+
+  it("a mix of ports with no domain port, or a port that isn't open, adds no service hint", () => {
+    const services = [...ports("files01", 22, 80), svc("dc01", 445, "filtered"), svc("dc01", 8080)];
+    expect(evidence({ hosts: NORTHWIND, ...path, services }, "10.0.10.0/24")).toEqual(PATH_LINES);
+  });
+
+  it("any domain port open reads as Internal, whatever else is open; internet-facing ports count over UDP too", () => {
+    const services = [...ports("files01", 80, 445), svc("ws-0142", 500, "open", "udp"), svc("ws-0142", 4500, "open", "udp")];
+    expect(evidence({ hosts: NORTHWIND, ...path, services }, "10.0.10.0/24")).toEqual([...PATH_LINES, "files01: 445 open, reads as Internal"]);
+    expect(evidence({ hosts: NORTHWIND, ...path, services }, "10.0.20.0/24")).toEqual([
+      "no host here answers from Kali", "Ligolo tunnel through web-ext01", "ws-0142: only internet-facing ports (500, 4500), reads as DMZ",
+    ]);
+  });
+
+  it("a host suggestion lists only that host's hints", () => {
+    const services = [...ports("web-ext01", 80, 443), ...ports("owa01", 443)];
+    expect(evidence({ hosts: NORTHWIND, ...path, services }, "web-ext01")).toEqual([
+      "answers from Kali", "dual-homed into 10.0.10.0/24 and 10.0.20.0/24", "the only way into 10.0.10.0/24 and 10.0.20.0/24",
+      "web-ext01: only internet-facing ports (80, 443), reads as DMZ",
+    ]);
+  });
+
+  it("three or more hosts with the same hint are summarised in one line", () => {
+    const dcs = ["dc01", "dc02", "dc03"].map((id, i) => host(id, `10.0.10.${5 + i}`, { adSetEffective: true }));
+    const hosts = [WEB, FILES, ...dcs, host("web-dmz-a", "10.0.10.40"), host("web-dmz-b", "10.0.10.41")];
+    const services = ports("files01", 445, 3389);
+    expect(evidence({ hosts, ...path, services }, "10.0.10.0/24")).toEqual([
+      ...PATH_LINES, "web-dmz-a: hostname reads as DMZ", "web-dmz-b: hostname reads as DMZ",
+      "3 hosts in the AD set, read as Internal", "files01: 445 and 3389 open, reads as Internal",
+    ]);
+  });
+
+  it("hints never make, remove or change a suggestion: segment, reason, source and order stay as without them", () => {
+    const hosts = NORTHWIND.map((h) => ({ ...h, name: `${h.name}-dmz`, adSetEffective: true }));
+    const services = hosts.flatMap((h) => ports(h.id, 80, 443));
+    const strip = (xs: ReturnType<typeof suggest>) => xs.map((s) => ({ ...s, evidence: [] }));
+    expect(strip(suggest({ hosts, ...path, services }))).toEqual(strip(suggest({ hosts, ...path })));
+  });
+
+  it("a NAT suggestion lists the hints of the hosts Accept moves into its subnet", () => {
+    const vpn = host("vpn-dmz", "198.51.100.7");
+    const entries = [logged("vpn-dmz", ipA(["eth0", "172.20.30.4/24"]))];
+    const out = suggest({ hosts: [vpn], entries, services: ports("vpn-dmz", 1194, 443) });
+    expect(out.map((s) => [s.source, s.evidence.slice(2)])).toEqual([
+      ["nat", ["vpn-dmz: hostname reads as DMZ", "vpn-dmz: only internet-facing ports (443, 1194), reads as DMZ"]],
+    ]);
   });
 });
