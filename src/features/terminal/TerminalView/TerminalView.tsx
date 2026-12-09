@@ -7,7 +7,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { hasUserinfo, isWebUrl, maskPassword } from "../../../engines/terminal/webUrl";
+import { TERMINAL_URL_REGEX, hasUserinfo, isWebUrl, maskPassword } from "../../../engines/terminal/webUrl";
 import { binaryBytes, concatBytes, sendInOrder, textBytes } from "../../../engines/terminal/sendInOrder";
 import { copyPlain, copySecret } from "../../../lib/clipboard";
 import { MASK } from "../../credentials/MaskedSecret/MaskedSecret";
@@ -249,14 +249,18 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
     // Links in target output are untrusted (SR-2), so clicking one copies it and never opens it (RAV-125): the app
     // may open no web URL. Only http(s) URLs are copied, exactly as the output shows them. Without a handler the
     // addon would `window.open` it. A URL with credentials in it (`user:pass@`, or only `user@`) is copied as a secret,
-    // so the clipboard is wiped when the vault locks, and its notice hides the password (RAV-128).
+    // so the clipboard is wiped when the vault locks, and its notice hides the password (RAV-128). Raven's pattern
+    // never ends a link inside a URL's credentials, where the addon's own could link the start of a password (RAV-205).
     term.loadAddon(
-      new WebLinksAddon((_event, uri) => {
-        if (!isWebUrl(uri)) return;
-        (hasUserinfo(uri) ? copySecret(uri) : copyPlain(uri)).then(() => {
-          if (!disposed) onLinkCopiedRef.current(maskPassword(uri, MASK));
-        }, reportError);
-      }),
+      new WebLinksAddon(
+        (_event, uri) => {
+          if (!isWebUrl(uri)) return;
+          (hasUserinfo(uri) ? copySecret(uri) : copyPlain(uri)).then(() => {
+            if (!disposed) onLinkCopiedRef.current(maskPassword(uri, MASK));
+          }, reportError);
+        },
+        { urlRegex: TERMINAL_URL_REGEX },
+      ),
     );
     term.open(screen);
     try {

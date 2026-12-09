@@ -39,3 +39,21 @@ export function maskPassword(uri: string, mask: string): string {
   const passwordStart = userinfo.start + colon + 1;
   return `${uri.slice(0, passwordStart)}${mask}${uri.slice(userinfo.start + userinfo.text.length)}`;
 }
+
+/**
+ * The pattern the terminal finds links with (RAV-205): `@xterm/addon-web-links`' own `strictUrlRegex`, with two
+ * changes so a link never ends inside a URL's credentials.
+ *
+ * - Its userinfo, the part before `@`, may hold `!`, `*`, `'`, `(` and `)`, which the addon's pattern stops at. The
+ *   WHATWG URL parser keeps them as written there, so `http://admin:Winter2026!@192.0.2.10/` links whole, is copied as
+ *   a secret and has its password masked (RAV-128), where the addon linked `http://admin:1234` out of
+ *   `http://admin:1234!@192.0.2.10/` and read the start of the password as a port.
+ * - A match cut short by a character neither pattern takes (`{`, `}`, `|`, `^`, a backtick…) is no link when an `@`
+ *   follows in the same word: the text there isn't a URL as written, and the part before the cut can be the start of
+ *   a password. Every shorter match ends before the same `@`, so none of them links either.
+ *
+ * Everything else is the addon's pattern, so a URL with no userinfo links exactly as it would without this one. The
+ * addon still keeps only a match the URL parser reads back unchanged.
+ */
+export const TERMINAL_URL_REGEX =
+  /(?=((https?|HTTPS?):[/]{2}(?:[^\s"{}|\\^<>`/?#@]+@)?[^\s"'!*(){}|\\^<>`]*[^\s"':,.!?{}|\\^~[\]`()<>]))\1(?!\S*@)/;
