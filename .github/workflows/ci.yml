@@ -23,8 +23,9 @@
 #   as the run's .deb artifacts (raven-deb-amd64, raven-deb-arm64), kept 14 days.
 # - cargo test runs with the `terminal` feature, so each platform also installs Zig and builds
 #   libghostty-vt from Ghostty's source with Raven's patches (src-tauri/ghostty, RAV-174), cached
-#   per Ghostty commit and patch set. The app build and the .deb leave the feature off, as plain
-#   `tauri dev` does, until the terminal ships (RAV-90).
+#   per Ghostty commit and patch set. It builds in Zig's ReleaseSafe mode, as local dev and test
+#   builds do (RAV-210), so a failed libghostty assertion fails the tests. The app build and the
+#   .deb leave the feature off, as plain `tauri dev` does, until the terminal ships (RAV-90).
 # - cargo test includes the emulator check (src-tauri/tests/emulator_corpus.rs, RAV-72): each
 #   recording in src-tauri/tests/emulator-corpus/ is played through libghostty-vt and through a
 #   headless xterm.js in Node, and any row that differs fails the job.
@@ -176,6 +177,12 @@ jobs:
     env:
       # File and line numbers in backtraces, without full debug info: faster links, smaller cache.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # The Zig mode libghostty-vt builds in for cargo test (RAV-210). ReleaseSafe, as local dev and
+      # test builds use (scripts/ghostty-source.mjs): it skips Debug's slow page-integrity checks but
+      # keeps Zig's assertions, which ReleaseFast turns into undefined behaviour. Only cargo test
+      # links it: the app build and the .deb leave the terminal off. Once a release build here
+      # links the terminal (RAV-90), that build needs ReleaseFast, as the app ships.
+      GHOSTTY_OPTIMIZE: ReleaseSafe
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -318,29 +325,30 @@ jobs:
           test -n "$commit"
           echo "Ghostty $commit"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          # Where the library is installed, named after the commit and the patches. rustc bundles the
-          # static library into libghostty-vt-sys's rlib, and cargo rebuilds that crate (from the
-          # Rust cache) only when PKG_CONFIG_PATH changes, so a new library needs a new path.
-          echo "prefix=$HOME/libghostty-vt/$commit-$PATCHES" >> "$GITHUB_OUTPUT"
+          # Where the library is installed, named after the commit, the patches and the Zig mode.
+          # rustc bundles the static library into libghostty-vt-sys's rlib, and cargo rebuilds that
+          # crate (from the Rust cache) only when PKG_CONFIG_PATH changes, so a new library needs a
+          # new path.
+          echo "prefix=$HOME/libghostty-vt/$commit-$PATCHES-$GHOSTTY_OPTIMIZE" >> "$GITHUB_OUTPUT"
         env:
           PATCHES: ${{ hashFiles('src-tauri/ghostty/*.patch') }}
 
-      # Saved from any run, PRs included: the key names an exact commit, patch set, Zig version and
-      # target, so every copy is identical, and it is a few MB. A PR's first run warms its own reruns; the push
+      # Saved from any run, PRs included: the key names an exact commit, patch set, Zig version, Zig
+      # mode and target, so every copy is identical, and it is a few MB. A PR's first run warms its own reruns; the push
       # run after the merge warms every later PR.
       - name: Restore libghostty-vt
         id: libghostty-vt-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/libghostty-vt
-          key: libghostty-vt-${{ steps.ghostty.outputs.commit }}-patches-${{ hashFiles('src-tauri/ghostty/*.patch') }}-zig-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-ReleaseFast
+          key: libghostty-vt-${{ steps.ghostty.outputs.commit }}-patches-${{ hashFiles('src-tauri/ghostty/*.patch') }}-zig-${{ env.ZIG_VERSION }}-${{ runner.os }}-${{ runner.arch }}-${{ env.GHOSTTY_OPTIMIZE }}
 
       - name: Build libghostty-vt
         if: steps.libghostty-vt-cache.outputs.cache-hit != 'true'
         env:
           PREFIX: ${{ steps.ghostty.outputs.prefix }}
-        # The same zig build libghostty-vt-sys's build.rs runs, as a release build for every
-        # profile, with Zig's portable baseline CPU so the .deb runs on older machines. The source is
+        # The same zig build libghostty-vt-sys's build.rs runs, in GHOSTTY_OPTIMIZE mode for every
+        # profile, with Zig's portable baseline CPU so the library runs on older machines. The source is
         # the checkout local builds use too (scripts/ghostty-source.mjs): the pinned commit with the
         # patches applied, or a failed step if one no longer applies. Its stamp goes beside the
         # library, where src-tauri/build.rs looks for it before linking.
@@ -348,7 +356,7 @@ jobs:
           start=$SECONDS
           src=$(node scripts/ghostty-source.mjs --dir "$RUNNER_TEMP/ghostty")
           cd "$src"
-          zig build -Demit-lib-vt=true -Doptimize=ReleaseFast -Dcpu=baseline \
+          zig build -Demit-lib-vt=true -Doptimize="$GHOSTTY_OPTIMIZE" -Dcpu=baseline \
             -Demit-xcframework=false -Dapp-runtime=none --prefix "$PREFIX"
           cp .raven-ghostty-patches "$PREFIX/"
           echo "libghostty-vt built in $((SECONDS - start))s"
