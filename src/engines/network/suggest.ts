@@ -1,12 +1,13 @@
 import type { Host } from "../../types/host";
 import type { LogEntry } from "../../types/log";
+import type { Service } from "../../types/service";
 import type { Hop, NatReaddress, Subnet, Tunnel, TunnelKind } from "../../types/network";
 import { shortHostLabel } from "../../lib/hostName";
 import { loggedInterfaces, type NetInterface } from "../facts/interfaces";
 import { loggedAdSubnets } from "../parse/adSubnets";
 import { ipInScope, networkOf } from "../parse/scope";
 import { NO_IP, byAddress, tunnelSubnets, zoneOf, type TunnelSubnet } from "./map";
-import { isPublic, storedSegment } from "./segments";
+import { SEGMENT_SHORT, isPublic, storedSegment } from "./segments";
 
 /*
  * Segment suggestions (design spec §5.2): DMZ and Internal are only ever suggested, never set without Accept, because
@@ -20,6 +21,8 @@ import { isPublic, storedSegment } from "./segments";
  * - AD sites and subnets: a subnet object's description suggests the subnet's name, and its segment when it says
  *   "DMZ" or "internal".
  * A weaker source never suggests what a stronger one settles: its lines join the stronger suggestion's evidence.
+ * Hostnames, domain membership and the service mix are hints only (`hostHints`): listed in a suggestion's evidence,
+ * whichever way they point, but they never make, remove or change one.
  */
 
 /** Where a suggestion comes from. */
@@ -59,6 +62,8 @@ export interface SuggestInput {
   subnets: Subnet[];
   /** The log, for the interfaces each host's logged output shows (NAT) and the AD subnet objects it shows (AD). */
   entries?: LogEntry[];
+  /** Every service in the engagement, for the service-mix hints (`hostHints`). */
+  services?: Service[];
 }
 
 const TUNNEL_KIND: Record<TunnelKind, string> = { ligolo: "Ligolo", chisel: "Chisel", ssh: "SSH", socks: "SOCKS", other: "A" };
@@ -72,7 +77,7 @@ function list(xs: string[]): string {
  * The suggestions the sources make: the path's subnets first, in address order, then its hosts, then NAT's subnets in
  * address order, then AD's in address order.
  */
-export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [] }: SuggestInput): SegmentSuggestion[] {
+export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [], services = [] }: SuggestInput): SegmentSuggestion[] {
   const byId = new Map(hosts.map((h) => [h.id, h]));
   const tsubs = tunnelSubnets(tunnels.filter((t) => byId.has(t.viaHostId)));
   const subnetOf = new Map(hosts.map((h) => [h.id, zoneOf(h.ip, tsubs)]));
@@ -136,7 +141,83 @@ export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [] }:
     const join = s.hostId === null ? ad.joins.get(s.cidr) : undefined;
     return join ? { ...s, evidence: [...s.evidence, join.line], ...(join.name ? { name: join.name } : {}) } : s;
   });
-  return [...joined, ...ad.added];
+  // Last, the hints of the hosts each suggestion covers join its evidence: they never make or change one.
+  const hints = new Map(hosts.map((h) => [h.id, hostHints(h, services)]));
+  const covered = (s: SegmentSuggestion) => s.hostId !== null
+    ? [byId.get(s.hostId)!]
+    : hosts.filter((h) => subnetOf.get(h.id) === s.cidr || s.readdress?.some((r) => r.hostId === h.id));
+  return [...joined, ...ad.added].map((s) => {
+    const lines = hintLines(covered(s).flatMap((h) => hints.get(h.id)!));
+    return lines.length > 0 ? { ...s, evidence: [...s.evidence, ...lines] } : s;
+  });
+}
+
+/** Ports a domain member answers on: Kerberos, LDAP, SMB, RDP and MSSQL (owner, 2026-12-08). */
+const DOMAIN_PORTS = new Set([88, 389, 445, 3389, 1433]);
+/** Ports a host faces the internet on: SMTP, DNS, HTTP(S), IKE, OpenVPN and IPsec NAT-T (owner, 2026-12-08). */
+const INTERNET_PORTS = new Set([25, 53, 80, 443, 500, 1194, 4500]);
+
+/** What a hint rests on: the order hints are listed in, and how several hosts with the same one are summarised. */
+type HintKind = "hostname" | "adSet" | "domainPorts" | "internetPorts";
+interface Hint {
+  kind: HintKind;
+  segment: "dmz" | "internal";
+  host: Host;
+  /** The hint for this host alone ("dc01: in the AD set, reads as Internal"). */
+  line: string;
+}
+const HINT_ORDER: HintKind[] = ["hostname", "adSet", "domainPorts", "internetPorts"];
+/** Hosts with the same hint, from this many up, are summarised in one line rather than listed one by one. */
+const SUMMARISE_FROM = 3;
+const SUMMARY: Record<HintKind, (n: number, segment: string) => string> = {
+  hostname: (n, seg) => `${n} hosts' hostnames read as ${seg}`,
+  adSet: (n, seg) => `${n} hosts in the AD set, read as ${seg}`,
+  domainPorts: (n, seg) => `${n} hosts with domain ports open, read as ${seg}`,
+  internetPorts: (n, seg) => `${n} hosts with only internet-facing ports, read as ${seg}`,
+};
+
+/**
+ * A host's hints (design spec §5.2: "Hostnames, domain membership, traceroute hops and the service mix are hints only";
+ * owner, 2026-12-08). Its hostname reads as DMZ when it holds "dmz", and as Internal when "internal" or "int" is a whole
+ * part of it (split on ".", "-" and "_"); both, or neither, read as nothing. A host in the AD set, or with any domain
+ * port open, reads as Internal; failing that, one whose open ports are all internet-facing reads as DMZ; any other mix
+ * reads as nothing. Only `open` ports count, as for the AD set.
+ */
+function hostHints(h: Host, services: Service[]): Hint[] {
+  const out: Hint[] = [];
+  const short = shortHostLabel(h);
+  const name = h.name.toLowerCase();
+  const dmz = name.includes("dmz");
+  const internal = name.split(/[._-]/).some((p) => p === "internal" || p === "int");
+  if (dmz !== internal) {
+    const segment = dmz ? "dmz" : "internal";
+    const which = h.name === short ? "hostname" : `hostname ${h.name}`;
+    out.push({ kind: "hostname", segment, host: h, line: `${short}: ${which} reads as ${SEGMENT_SHORT[segment]}` });
+  }
+  const ports = [...new Set(services.filter((s) => s.hostId === h.id && s.state === "open").map((s) => s.port))].sort((a, b) => a - b);
+  const domain = ports.filter((p) => DOMAIN_PORTS.has(p));
+  if (h.adSetEffective) {
+    out.push({ kind: "adSet", segment: "internal", host: h, line: `${short}: in the AD set, reads as Internal` });
+  } else if (domain.length > 0) {
+    out.push({ kind: "domainPorts", segment: "internal", host: h, line: `${short}: ${list(domain.map(String))} open, reads as Internal` });
+  } else if (ports.length > 0 && ports.every((p) => INTERNET_PORTS.has(p))) {
+    out.push({ kind: "internetPorts", segment: "dmz", host: h, line: `${short}: only internet-facing ports (${ports.join(", ")}), reads as DMZ` });
+  }
+  return out;
+}
+
+/** The lines for a suggestion's hints: by kind, then segment, then host; a kind and segment many hosts share, summarised. */
+function hintLines(hints: Hint[]): string[] {
+  const out: string[] = [];
+  for (const kind of HINT_ORDER) {
+    for (const segment of ["dmz", "internal"] as const) {
+      const same = hints.filter((x) => x.kind === kind && x.segment === segment)
+        .sort((a, b) => shortHostLabel(a.host).localeCompare(shortHostLabel(b.host)));
+      if (same.length >= SUMMARISE_FROM) out.push(SUMMARY[kind](same.length, SEGMENT_SHORT[segment]));
+      else out.push(...same.map((x) => x.line));
+    }
+  }
+  return out;
 }
 
 /** The longest name a subnet takes (network.rs `MAX_SUBNET_NAME`). */

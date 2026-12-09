@@ -13,6 +13,7 @@ import { Button, IconButton, KeyText, labelClass, queryState, Tooltip, usePageSh
 import { prefersReducedMotion } from "../../../ui/motion";
 import { useHosts } from "../../hosts/queries";
 import { useLog } from "../../log/queries";
+import { useEngagementServices } from "../../services/queries";
 import { useSettings } from "../../settings/queries";
 import { HopForm } from "../HopForm/HopForm";
 import { HostNode, KaliNode, type NodeContext } from "../MapNode/MapNode";
@@ -96,6 +97,7 @@ export function NetworkSection() {
   const dismissName = useSubnetDismissName(id);
   // Logged interface output, for the NAT suggestions; the map draws without it while it loads.
   const log = useLog(id);
+  const { services } = useEngagementServices(id);
   const hostSegment = useHostSegment();
   const settings = useSettings();
   const [dialog, setDialog] = useState<Dialog>();
@@ -155,11 +157,11 @@ export function NetworkSection() {
   const hosts = hostsQ.data;
   const path = useMemo(() => (hosts ? buildPath(hosts, hops) : undefined), [hosts, hops]);
   // DMZ and Internal as the path, NAT and AD suggest them, drawn where Accept would put them, and names as AD suggests
-  // them (design spec §5.2).
+  // them (design spec §5.2). The hosts' hostnames, AD set and services join their evidence as hints.
   const entries = log.data;
   const suggestions = useMemo(
-    () => (hosts ? suggestSegments({ hosts, hops, tunnels, subnets, entries }) : []),
-    [hosts, hops, tunnels, subnets, entries],
+    () => (hosts ? suggestSegments({ hosts, hops, tunnels, subnets, entries, services }) : []),
+    [hosts, hops, tunnels, subnets, entries, services],
   );
   const map = useMemo(
     () => (hosts && path ? layoutMap({ hosts, tunnels, path, subnets, suggestions, size: (h) => sizes[h], kaliHeight: kaliH }) : undefined),
