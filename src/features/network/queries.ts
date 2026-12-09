@@ -102,6 +102,16 @@ export function useSubnetSet(engagementId: string) {
   });
 }
 
+/** Dismisses the name suggested for a subnet from AD sites and subnets (design spec §5.2, source 4). */
+export function useSubnetDismissName(engagementId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (cidr: string) => api.subnetDismissName(engagementId, cidr),
+    // Returned, so the mutation settles only after the refetch and the dismissed name never flashes back.
+    onSuccess: (_s, cidr) => storeChanged(qc, { entity: "subnet", id: `${engagementId}:${cidr}`, change: "updated" }),
+  });
+}
+
 /**
  * Accepts a NAT suggestion (design spec §5.2, source 3): the subnet in the DMZ, and each host at its private address
  * with the public one as its published address, all as one change.

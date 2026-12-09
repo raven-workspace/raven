@@ -14,8 +14,9 @@ import "./MapZone.scss";
 /** What a subnet's label menu writes: its segment and name, both at once. */
 export type SetSubnet = (cidr: string, input: SubnetInput) => void;
 
-/** Accepting or dismissing what a zone suggests (one subnet, or a part's hosts), with the zone's name kept. */
-export type OnSuggestion = (suggestions: SegmentSuggestion[], name: string | null) => void;
+/** Accepting or dismissing what a zone suggests (one subnet, or a part's hosts): its segment and name as set are kept
+ *  where the suggestion doesn't carry one. */
+export type OnSuggestion = (suggestions: SegmentSuggestion[], zone: Pick<Zone, "name" | "own">) => void;
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -82,6 +83,10 @@ export function MapZone({ zone, pivot, onSet, onAccept, onDismiss }: {
   };
   const suggestions = zone.suggestions;
   const suggested = suggestions.length > 0;
+  // A suggested segment draws the box as suggested; a suggested name alone (AD) leaves it as it is.
+  const segmentSuggested = suggestions.some((x) => x.segment !== null);
+  // A suggested name (AD) shows faint where the subnet's name goes until it is accepted.
+  const suggestedName = zone.name ? undefined : suggestions.find((x) => x.name)?.name;
   const lead = (
     <>
         {box && <span className="map-zone__segment">{SEGMENT_NAME[zone.segment!]}</span>}
@@ -94,8 +99,10 @@ export function MapZone({ zone, pivot, onSet, onAccept, onDismiss }: {
               if (name !== null && name !== (zone.name ?? "")) set({ name: name.trim() || null });
             }}
           />
+        ) : zone.name ? (
+          <span className="map-zone__name">{zone.name}</span>
         ) : (
-          zone.name && <span className="map-zone__name">{zone.name}</span>
+          suggestedName && <span className="map-zone__meta">{suggestedName}</span>
         )}
         <span className={cidr ? "map-zone__cidr" : "map-zone__meta"}>{cidr ?? "No IP"}</span>
         {!zone.segment && <span className="map-zone__meta">{meta}</span>}
@@ -105,12 +112,12 @@ export function MapZone({ zone, pivot, onSet, onAccept, onDismiss }: {
     <section
       aria-label={ariaLabel}
       data-segment={zone.segment && !zone.nested ? zone.segment : undefined}
-      data-suggested={suggested ? "" : undefined}
+      data-suggested={segmentSuggested ? "" : undefined}
       className={`map-zone${box ? " map-zone--segment" : ""}${zone.nested ? " map-zone--nested" : ""}`}
       style={{ left: zone.x, top: zone.y, width: zone.w, height: zone.h }}
     >
       {suggested ? (
-        // A suggested segment: Accept or Dismiss it first. The subnet's menu comes back once it is settled. Nested, the
+        // A suggested segment or name: Accept or Dismiss it first. The subnet's menu comes back once it is settled. Nested, the
         // suggestion shares the label's row, as the artboard draws Workstations; alone in its box, it takes a line
         // under the label, which the map makes room for.
         <header className={`map-zone__label ${zone.nested ? "map-zone__label--suggested" : "map-zone__label--below"}`}>
@@ -118,8 +125,9 @@ export function MapZone({ zone, pivot, onSet, onAccept, onDismiss }: {
           <Suggested
             suggestions={suggestions}
             target={zone.name ?? cidr ?? "No IP"}
-            onAccept={() => onAccept(suggestions, zone.name)}
-            onDismiss={() => onDismiss(suggestions, zone.name)}
+            name={suggestedName}
+            onAccept={() => onAccept(suggestions, zone)}
+            onDismiss={() => onDismiss(suggestions, zone)}
           />
         </header>
       ) : (
@@ -136,23 +144,27 @@ export function MapZone({ zone, pivot, onSet, onAccept, onDismiss }: {
 }
 
 /**
- * A suggested segment's part of the label row (design spec §5.2, Segment suggestions): a small chip "Suggested:
- * Internal", the reason (truncating; its tooltip lists the evidence), Accept, and Dismiss, which keeps the subnet (or
- * the host) out of every segment until one is set by hand.
+ * A suggestion's part of the label row (design spec §5.2, Segment suggestions): a small chip "Suggested: Internal",
+ * the reason (truncating; its tooltip lists the evidence), Accept, and Dismiss, which keeps the subnet (or the host)
+ * out of every segment until one is set by hand. A suggested name alone (AD; owner, 2026-12-08) has no chip: the name
+ * shows faint in the label, and Dismiss keeps it from coming back.
  */
-function Suggested({ suggestions, target, onAccept, onDismiss }: {
+function Suggested({ suggestions, target, name, onAccept, onDismiss }: {
   suggestions: SegmentSuggestion[];
   target: string;
+  /** The name suggested, shown faint in the label. */
+  name: string | undefined;
   onAccept: () => void;
   onDismiss: () => void;
 }) {
   // A part can hold more than one suggested host: the first one's reason, and everything's evidence.
   const [suggestion] = suggestions;
   const evidence = `Evidence: ${[...new Set(suggestions.flatMap((x) => x.evidence))].join("; ")}`;
-  const segment = SEGMENT_SHORT[suggestion.segment];
+  const segment = suggestion.segment ? SEGMENT_SHORT[suggestion.segment] : null;
+  const what = [segment, name !== undefined && `name ${name}`].filter(Boolean).join(" and ");
   return (
-    <span className="map-zone__suggest">
-      <Chip size="sm">Suggested: {segment}</Chip>
+    <span className={`map-zone__suggest${segment ? "" : " map-zone__suggest--name"}`}>
+      {segment && <Chip size="sm">Suggested: {segment}</Chip>}
       {/* Focusable, so the keyboard opens the evidence too; a screen reader hears it from the hidden text. */}
       <Tooltip content={evidence}>
         <span className="map-zone__why" tabIndex={0}>
@@ -160,7 +172,7 @@ function Suggested({ suggestions, target, onAccept, onDismiss }: {
           <span className="map-zone__sr-only">. {evidence}</span>
         </span>
       </Tooltip>
-      <Button size="sm" aria-label={`Accept ${segment} for ${target}`} onClick={onAccept}>Accept</Button>
+      <Button size="sm" aria-label={`Accept ${what} for ${target}`} onClick={onAccept}>Accept</Button>
       <IconButton icon={X} label="Dismiss suggestion" onClick={onDismiss} />
     </span>
   );

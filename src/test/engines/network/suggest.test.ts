@@ -19,7 +19,7 @@ const hop = (id: string, from: string | null, to: string, at: number): Hop => ({
 const tunnel = (id: string, via: string, subnets: string[], over: Partial<Tunnel> = {}): Tunnel => ({
   id, engagementId: "e1", kind: "ligolo", viaHostId: via, subnets, callbackIp: "", status: "up", notes: null, createdAt: 1, updatedAt: 1, ...over,
 });
-const subnet = (cidr: string, segment: SubnetSegment | null, name: string | null = null): Subnet => ({ engagementId: "e1", cidr, segment, name, updatedAt: 0 });
+const subnet = (cidr: string, segment: SubnetSegment | null, name: string | null = null): Subnet => ({ engagementId: "e1", cidr, segment, name, nameDismissedAt: null, updatedAt: 0 });
 const suggest = (p: Partial<SuggestInput>) => suggestSegments({ hosts: [], hops: [], tunnels: [], subnets: [], ...p });
 const brief = (p: Partial<SuggestInput>) => suggest(p).map((s) => [s.hostId ?? s.cidr, s.segment]);
 
@@ -310,5 +310,165 @@ describe("suggestSegments: NAT (design spec §5.2, Segment suggestions)", () => 
     expect(suggest({ hosts: [{ ...PUB_WEB, segment: "public" }], entries: [WEB_IP_A] })).toEqual([]);
     expect(suggest({ hosts: [{ ...PUB_WEB, segmentDismissedAt: 5 }], entries: [WEB_IP_A] })).toEqual([]);
     expect(suggest({ hosts: [PUB_WEB, host("dup", "172.20.10.10")], entries: [WEB_IP_A] })).toEqual([]);
+  });
+});
+
+/*
+ * AD sites and subnets (design spec §5.2, source 4). Synthetic output in the three shapes the engine reads: ldapsearch
+ * LDIF, PowerView's Get-DomainSubnet and Get-ADReplicationSubnet. The domain is example.test.
+ */
+const SITES = "CN=Subnets,CN=Sites,CN=Configuration,DC=example,DC=test";
+const LDIF = [
+  "# extended LDIF",
+  "# 10.0.10.0/24, Subnets, Sites, Configuration, example.test",
+  `dn: CN=10.0.10.0/24,${SITES}`,
+  "objectClass: top",
+  "objectClass: subnet",
+  "cn: 10.0.10.0/24",
+  "description: Servers",
+  "siteObject: CN=HQ,CN=Sites,CN=Configuration,DC=example,DC=test",
+  "",
+  `dn: CN=10.0.20.0/24,${SITES}`,
+  "objectClass: top",
+  "objectClass: subnet",
+  "cn: 10.0.20.0/24",
+  // "Workstations (internal)", in base64 as ldapsearch writes a value it won't print plainly.
+  `description:: ${btoa("Workstations (internal)")}`,
+  "",
+  `dn: CN=172.20.10.0/24,${SITES}`,
+  "objectClass: subnet",
+  "cn: 172.20.10.0/24",
+  "description: Perimeter DMZ",
+  "",
+  `dn: CN=10.0.99.0/24,${SITES}`,
+  "objectClass: subnet",
+  "cn: 10.0.99.0/24",
+  "description: Lab internal",
+  "",
+  "# search result",
+  "numEntries: 4",
+].join("\n");
+const POWERVIEW = [
+  "",
+  "name                     : 10.0.10.0/24",
+  "description              : Servers",
+  "siteobject               : CN=HQ,CN=Sites,CN=Configuration,DC=example,DC=test",
+  `distinguishedname        : CN=10.0.10.0/24,${SITES}`,
+  "objectclass              : {top, subnet}",
+  "",
+  "name                     : 10.0.20.0/24",
+  "description              : Internal workstations",
+  `distinguishedname        : CN=10.0.20.0/24,${SITES}`,
+  "objectclass              : {top, subnet}",
+  "",
+].join("\n");
+const AD_REPLICATION = [
+  "",
+  "Description       : Workstations",
+  `DistinguishedName : CN=10.0.20.0/24,${SITES}`,
+  "Location          :",
+  "Name              : 10.0.20.0/24",
+  "ObjectClass       : subnet",
+  "ObjectGUID        : 00000000-0000-0000-0000-000000000000",
+  "Site              : CN=HQ,CN=Sites,CN=Configuration,DC=example,DC=test",
+  "",
+].join("\n");
+
+describe("suggestSegments: AD sites and subnets (design spec §5.2, Segment suggestions)", () => {
+  const ad = (output: string, command: string, at = 1) => logged("dc01", output, command, at);
+  // Northwind's subnets with nothing set: the path suggests Workstations and Servers Internal, web-ext01 DMZ.
+  const NW = { hosts: NORTHWIND, hops: NW_HOPS, tunnels: [LIGOLO] };
+  // Only the DMZ on the map, reached from Kali: no path suggestion to settle it.
+  const EDGE = { hosts: [WEB, OWA], hops: [hop("p1", null, "web-ext01", 1)] };
+  const named = (p: Partial<SuggestInput>) => suggest(p).map((s) => [s.cidr, s.hostId, s.segment, s.name ?? null, s.source]);
+
+  it("ldapsearch: each subnet on the map suggests its description as its name, and a segment where it says one", () => {
+    expect(suggest({ ...EDGE, entries: [ad(LDIF, "ldapsearch -x -b CN=Subnets,CN=Sites,CN=Configuration,DC=example,DC=test")] })).toEqual([
+      {
+        cidr: "172.20.10.0/24", hostId: null, segment: "dmz", name: "Perimeter DMZ", source: "ad", reason: "from AD sites",
+        evidence: ['AD subnet 172.20.10.0/24, description "Perimeter DMZ"'],
+      },
+    ]);
+  });
+
+  it("a description with no segment word suggests a name only", () => {
+    const lone = { hosts: [FILES], hops: [hop("p1", null, "files01", 1)] };
+    expect(named({ ...lone, entries: [ad(LDIF, "ldapsearch")] })).toEqual([["10.0.10.0/24", null, null, "Servers", "ad"]]);
+  });
+
+  it("where the path suggests the subnet, AD's line joins its evidence and its name rides on it", () => {
+    const out = suggest({ ...NW, entries: [ad(LDIF, "ldapsearch")] });
+    expect(out.map((s) => [s.hostId ?? s.cidr, s.segment, s.name ?? null, s.source])).toEqual([
+      ["10.0.10.0/24", "internal", "Servers", "path"],
+      ["10.0.20.0/24", "internal", "Workstations (internal)", "path"],
+      ["web-ext01", "dmz", null, "path"],
+      // The DMZ subnet: the path suggests web-ext01 alone, not its subnet, so AD suggests the subnet.
+      ["172.20.10.0/24", "dmz", "Perimeter DMZ", "ad"],
+    ]);
+    expect(out[1].reason).toBe("only via web-ext01");
+    expect(out[1].evidence.at(-1)).toBe('AD subnet 10.0.20.0/24, description "Workstations (internal)"');
+  });
+
+  it("PowerView's Get-DomainSubnet: the whole word 'internal', in any case, suggests Internal", () => {
+    const set = [subnet("10.0.10.0/24", "internal")];
+    const behind = { hosts: [FILES, WS], hops: [hop("p1", null, "files01", 1), hop("p2", null, "ws-0142", 2)], subnets: set };
+    expect(named({ ...behind, entries: [ad(POWERVIEW, "Get-DomainSubnet")] })).toEqual([
+      ["10.0.10.0/24", null, null, "Servers", "ad"],
+      ["10.0.20.0/24", null, "internal", "Internal workstations", "ad"],
+    ]);
+  });
+
+  it("Get-ADReplicationSubnet with its description", () => {
+    const ws = { hosts: [WS], hops: [hop("p1", null, "ws-0142", 1)] };
+    expect(named({ ...ws, entries: [ad(AD_REPLICATION, "Get-ADReplicationSubnet -Filter * -Properties Description")] })).toEqual([
+      ["10.0.20.0/24", null, null, "Workstations", "ad"],
+    ]);
+  });
+
+  it("only the whole word, and not both: 'internalnet', 'DMZ-internal' and 'Lab' suggest no segment", () => {
+    const one = (description: string) => {
+      const ldif = `dn: CN=10.0.20.0/24,${SITES}\nobjectClass: subnet\ncn: 10.0.20.0/24\ndescription: ${description}\n`;
+      return suggest({ hosts: [WS], hops: [hop("p1", null, "ws-0142", 1)], entries: [ad(ldif, "ldapsearch")] }).map((s) => s.segment);
+    };
+    expect(one("internalnet")).toEqual([null]);
+    expect(one("DMZ-internal")).toEqual([null]);
+    expect(one("Lab")).toEqual([null]);
+    expect(one("dmz hosts")).toEqual(["dmz"]);
+    expect(one("INTERNAL")).toEqual(["internal"]);
+  });
+
+  it("an AD subnet that isn't on the map suggests nothing", () => {
+    expect(suggest({ ...EDGE, entries: [ad(LDIF, "ldapsearch")] }).some((s) => s.cidr === "10.0.99.0/24")).toBe(false);
+    expect(suggest({ entries: [ad(LDIF, "ldapsearch")] })).toEqual([]);
+  });
+
+  it("a named subnet, or one whose name was dismissed, gets no name; a set, dismissed or public one no segment", () => {
+    const e = [ad(LDIF, "ldapsearch")];
+    expect(named({ ...EDGE, subnets: [subnet("172.20.10.0/24", null, "Edge")], entries: e })).toEqual([["172.20.10.0/24", null, "dmz", null, "ad"]]);
+    const gone = { ...subnet("172.20.10.0/24", null), nameDismissedAt: 5 };
+    expect(named({ ...EDGE, subnets: [gone], entries: e })).toEqual([["172.20.10.0/24", null, "dmz", null, "ad"]]);
+    expect(named({ ...EDGE, subnets: [subnet("172.20.10.0/24", "none")], entries: e })).toEqual([["172.20.10.0/24", null, null, "Perimeter DMZ", "ad"]]);
+    expect(named({ ...EDGE, subnets: [subnet("172.20.0.0/16", "internal")], entries: e })).toEqual([["172.20.10.0/24", null, null, "Perimeter DMZ", "ad"]]);
+    expect(named({ ...EDGE, subnets: [subnet("172.20.10.0/24", "dmz", "Edge")], entries: e })).toEqual([]);
+    const pub = `dn: CN=203.0.113.0/24,${SITES}\nobjectClass: subnet\ncn: 203.0.113.0/24\ndescription: Edge DMZ\n`;
+    expect(named({ hosts: [host("vpn01", "203.0.113.2")], entries: [ad(pub, "ldapsearch")] })).toEqual([["203.0.113.0/24", null, null, "Edge DMZ", "ad"]]);
+  });
+
+  it("the newest logged object for a subnet wins; a long description is cut to a name's 40 characters", () => {
+    const ws = { hosts: [WS], hops: [hop("p1", null, "ws-0142", 1)] };
+    const long = `dn: CN=10.0.20.0/24,${SITES}\nobjectClass: subnet\ncn: 10.0.20.0/24\ndescription: ${"W".repeat(50)}\n`;
+    expect(named({ ...ws, entries: [ad(AD_REPLICATION, "Get-ADReplicationSubnet", 1), ad(POWERVIEW, "Get-DomainSubnet", 2)] })).toEqual([
+      ["10.0.20.0/24", null, "internal", "Internal workstations", "ad"],
+    ]);
+    expect(suggest({ ...ws, entries: [ad(long, "ldapsearch")] })[0].name).toBe("W".repeat(40));
+  });
+
+  it("output that only looks like it (a host's own description, an object outside Subnets) suggests nothing", () => {
+    const ws = { hosts: [WS], hops: [hop("p1", null, "ws-0142", 1)] };
+    const computer = [
+      "dn: CN=WS-0142,CN=Computers,DC=example,DC=test", "objectClass: computer", "cn: WS-0142", "description: internal workstation",
+      "", "name        : 10.0.20.0/24", "description : <img src=x onerror=alert(1)>",
+    ].join("\n");
+    expect(suggest({ ...ws, entries: [ad(computer, "ldapsearch")] })).toEqual([]);
   });
 });

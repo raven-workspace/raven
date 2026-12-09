@@ -4,7 +4,7 @@ export type Segment = (typeof SEGMENTS)[number];
 /** A subnet's stored segment: one of the three, or `none`, which clears what a wider range would give it. */
 export type SubnetSegment = Segment | "none";
 
-/** Mirrors the Rust `Subnet`: what the user set on one subnet of the map. A subnet with neither has no row. */
+/** Mirrors the Rust `Subnet`: what the user set on one subnet of the map. A subnet with none of it has no row. */
 export interface Subnet {
   engagementId: string;
   /** As the map draws it: the tunnel subnet that holds a host, else its /24. */
@@ -12,6 +12,9 @@ export interface Subnet {
   segment: SubnetSegment | null;
   /** The subnet's name ("Servers"); null when unnamed. */
   name: string | null;
+  /** When the name suggested from AD sites and subnets was dismissed (Unix ms); null when it wasn't, or a name has
+   *  been set since. */
+  nameDismissedAt: number | null;
   updatedAt: number;
 }
 

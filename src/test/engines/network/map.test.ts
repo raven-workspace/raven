@@ -20,7 +20,7 @@ const KALI_H = 64;
 function map(hosts: Host[], hops: Hop[], tunnels: Tunnel[] = [], sizes: Record<string, NodeSize> = {}, subnets: Subnet[] = []) {
   return layoutMap({ hosts, tunnels, path: buildPath(hosts, hops), subnets, size: (id) => sizes[id], kaliHeight: KALI_H });
 }
-const subnet = (cidr: string, segment: Segment | null, name: string | null = null): Subnet => ({ engagementId: "e1", cidr, segment, name, updatedAt: 0 });
+const subnet = (cidr: string, segment: Segment | null, name: string | null = null): Subnet => ({ engagementId: "e1", cidr, segment, name, nameDismissedAt: null, updatedAt: 0 });
 const at = (m: ReturnType<typeof map>, id: string) => m.nodes.find((n) => n.host.id === id)!;
 const zone = (m: ReturnType<typeof map>, id: string) => m.zones.find((z) => z.id === id)!;
 

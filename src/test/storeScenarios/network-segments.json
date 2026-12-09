@@ -1,5 +1,5 @@
 {
-  "name": "A subnet keeps a segment and a name, cleared together; a host keeps a segment, a dismissed suggestion and a published address of its own; both go with the engagement",
+  "name": "A subnet keeps a segment and a name, cleared together; a dismissed name suggestion keeps a subnet's row until a name is set; a host keeps a segment, a dismissed suggestion and a published address of its own; both go with the engagement",
   "steps": [
     { "do": "engagementCreate", "args": [{ "name": "Segment drill", "kind": "client", "client": "Example Co" }], "as": "eng" },
     { "do": "hostCreate", "args": ["$eng", { "name": "edge01", "ip": "192.0.2.10" }], "as": "edge", "expect": { "segment": null } },
@@ -38,6 +38,14 @@
     { "do": "hostSetPublishedIp", "args": ["$edge", "203.0.113.10"] },
     { "do": "hostSetPublishedIp", "args": ["$edge", null], "expect": { "publishedIp": null } },
     { "do": "hostSetPublishedIp", "args": ["no-such-host", "203.0.113.10"], "error": { "code": "not_found" } },
+    { "do": "subnetDismissName", "args": ["$eng", "10.0.20.0/24"], "expect": { "cidr": "10.0.20.0/24", "segment": null, "name": null } },
+    { "do": "subnetSet", "args": ["$eng", "10.0.20.0/24", { "segment": "none", "name": null }], "expect": { "segment": "none", "name": null } },
+    { "do": "subnetSet", "args": ["$eng", "10.0.20.0/24", { "segment": null, "name": null }], "expect": { "segment": null, "name": null } },
+    { "do": "subnetsList", "args": ["$eng"], "expect": [{ "cidr": "10.0.20.0/24", "segment": null, "name": null }, { "cidr": "203.0.113.0/24", "segment": "dmz" }] },
+    { "do": "subnetSet", "args": ["$eng", "10.0.20.0/24", { "segment": null, "name": "Workstations" }], "expect": { "name": "Workstations", "nameDismissedAt": null } },
+    { "do": "subnetSet", "args": ["$eng", "10.0.20.0/24", { "segment": null, "name": null }], "expect": null },
+    { "do": "subnetDismissName", "args": ["$eng", "10.0.20.5"], "error": { "code": "validation", "field": "cidr" } },
+    { "do": "subnetDismissName", "args": ["no-such-engagement", "10.0.20.0/24"], "error": { "code": "not_found" } },
     { "do": "engagementDelete", "args": ["$eng"] },
     { "do": "subnetsList", "args": ["$eng"], "expect": [] }
   ]

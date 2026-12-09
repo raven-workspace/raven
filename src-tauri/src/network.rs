@@ -285,7 +285,8 @@ fn clean_subnet_segment(segment: Option<&str>) -> AppResult<Option<String>> {
     }
 }
 
-/// What the user set on one subnet of the map: its segment and its name. A subnet with neither has no row.
+/// What the user set on one subnet of the map: its segment and its name, and whether its suggested name was dismissed.
+/// A subnet with none of them has no row.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Subnet {
@@ -293,6 +294,9 @@ pub struct Subnet {
     pub cidr: String,
     pub segment: Option<String>,
     pub name: Option<String>,
+    /// When the name suggested from AD sites and subnets was dismissed (Unix ms); None when it wasn't, or a name has
+    /// been set since.
+    pub name_dismissed_at: Option<i64>,
     pub updated_at: i64,
 }
 
@@ -306,41 +310,85 @@ pub struct SubnetInput {
     pub name: Option<String>,
 }
 
+const SUBNET_COLS: &str = "engagement_id, cidr, segment, name, name_dismissed_at, updated_at";
+
+fn subnet_row(r: &Row) -> rusqlite::Result<Subnet> {
+    Ok(Subnet {
+        engagement_id: r.get(0)?,
+        cidr: r.get(1)?,
+        segment: r.get(2)?,
+        name: r.get(3)?,
+        name_dismissed_at: r.get(4)?,
+        updated_at: r.get(5)?,
+    })
+}
+
 pub fn subnets_list(conn: &Connection, engagement_id: &str) -> AppResult<Vec<Subnet>> {
-    let mut st = conn.prepare(
-        "SELECT engagement_id, cidr, segment, name, updated_at FROM subnets WHERE engagement_id = ?1 ORDER BY cidr",
-    )?;
-    let rows = st
-        .query_map([engagement_id], |r| {
-            Ok(Subnet { engagement_id: r.get(0)?, cidr: r.get(1)?, segment: r.get(2)?, name: r.get(3)?, updated_at: r.get(4)? })
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut st = conn.prepare(&format!("SELECT {SUBNET_COLS} FROM subnets WHERE engagement_id = ?1 ORDER BY cidr"))?;
+    let rows = st.query_map([engagement_id], subnet_row)?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows)
 }
 
-/// Sets a subnet's segment and name. With neither, the subnet's row goes, and `None` comes back.
-pub fn subnet_set(conn: &Connection, engagement_id: &str, cidr: &str, input: SubnetInput) -> AppResult<Option<Subnet>> {
-    check_scope(conn, engagement_id, None)?;
+fn subnet_get(conn: &Connection, engagement_id: &str, cidr: &str) -> AppResult<Option<Subnet>> {
+    Ok(conn
+        .query_row(&format!("SELECT {SUBNET_COLS} FROM subnets WHERE engagement_id = ?1 AND cidr = ?2"), params![engagement_id, cidr], subnet_row)
+        .optional()?)
+}
+
+/// A subnet's CIDR as given, trimmed; anything but an IPv4 CIDR with its prefix is a validation error.
+fn clean_subnet_cidr(cidr: &str) -> AppResult<&str> {
     let cidr = cidr.trim();
     if !cidr.contains('/') || !valid_cidr(cidr) {
         return Err(AppError::validation("cidr", format!("invalid IPv4 CIDR: {cidr}")));
     }
+    Ok(cidr)
+}
+
+/// Sets a subnet's segment and name. Setting a name ends a dismissed name suggestion. With neither, the subnet's row
+/// goes and `None` comes back, unless it keeps a dismissed name suggestion: then the row stays with only that.
+pub fn subnet_set(conn: &Connection, engagement_id: &str, cidr: &str, input: SubnetInput) -> AppResult<Option<Subnet>> {
+    check_scope(conn, engagement_id, None)?;
+    let cidr = clean_subnet_cidr(cidr)?;
     let segment = clean_subnet_segment(input.segment.as_deref())?;
     let name = blank_to_none(input.name.as_deref());
     if name.as_ref().is_some_and(|n| n.chars().count() > MAX_SUBNET_NAME) {
         return Err(AppError::validation("name", format!("name must be at most {MAX_SUBNET_NAME} characters")));
     }
-    if segment.is_none() && name.is_none() {
-        conn.execute("DELETE FROM subnets WHERE engagement_id = ?1 AND cidr = ?2", params![engagement_id, cidr])?;
-        return Ok(None);
-    }
     let now = now_ms();
+    if segment.is_none() && name.is_none() {
+        conn.execute(
+            "DELETE FROM subnets WHERE engagement_id = ?1 AND cidr = ?2 AND name_dismissed_at IS NULL",
+            params![engagement_id, cidr],
+        )?;
+        conn.execute(
+            "UPDATE subnets SET segment = NULL, name = NULL, updated_at = ?3 WHERE engagement_id = ?1 AND cidr = ?2",
+            params![engagement_id, cidr, now],
+        )?;
+        return subnet_get(conn, engagement_id, cidr);
+    }
     conn.execute(
         "INSERT INTO subnets (engagement_id, cidr, segment, name, updated_at) VALUES (?1,?2,?3,?4,?5) \
-         ON CONFLICT (engagement_id, cidr) DO UPDATE SET segment = excluded.segment, name = excluded.name, updated_at = excluded.updated_at",
+         ON CONFLICT (engagement_id, cidr) DO UPDATE SET segment = excluded.segment, name = excluded.name, \
+         name_dismissed_at = CASE WHEN excluded.name IS NULL THEN subnets.name_dismissed_at END, updated_at = excluded.updated_at",
         params![engagement_id, cidr, segment, name, now],
     )?;
-    Ok(Some(Subnet { engagement_id: engagement_id.to_string(), cidr: cidr.to_string(), segment, name, updated_at: now }))
+    subnet_get(conn, engagement_id, cidr)
+}
+
+/// Dismisses the name suggested for a subnet from AD sites and subnets (design spec §5.2, Segment suggestions, source
+/// 4): it isn't suggested again until a name is set by hand. Its segment and name stay as they are; dismissing twice
+/// keeps the first time.
+pub fn subnet_dismiss_name(conn: &Connection, engagement_id: &str, cidr: &str) -> AppResult<Subnet> {
+    check_scope(conn, engagement_id, None)?;
+    let cidr = clean_subnet_cidr(cidr)?;
+    let now = now_ms();
+    conn.execute(
+        "INSERT INTO subnets (engagement_id, cidr, segment, name, name_dismissed_at, updated_at) VALUES (?1,?2,NULL,NULL,?3,?3) \
+         ON CONFLICT (engagement_id, cidr) DO UPDATE SET name_dismissed_at = COALESCE(subnets.name_dismissed_at, excluded.name_dismissed_at), \
+         updated_at = excluded.updated_at",
+        params![engagement_id, cidr, now],
+    )?;
+    subnet_get(conn, engagement_id, cidr)?.ok_or(AppError::NotFound)
 }
 
 /// One host a NAT suggestion re-addresses (design spec §5.2, Segment suggestions, source 3): its private address from
@@ -569,6 +617,36 @@ mod tests {
         assert_eq!(subnet_set(c, "missing", "10.0.10.0/24", SubnetInput { segment: Some("dmz".into()), name: None }), Err(AppError::NotFound));
         let j = serde_json::to_value(&subnets_list(c, &e).unwrap()[0]).unwrap();
         assert!(j.get("engagementId").is_some() && j.get("updatedAt").is_some());
+    }
+
+    #[test]
+    fn subnet_name_dismissal_sticks_until_a_name_is_set() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng(c);
+        let set = |cidr: &str, segment: Option<&str>, name: Option<&str>| {
+            subnet_set(c, &e, cidr, SubnetInput { segment: segment.map(Into::into), name: name.map(Into::into) })
+        };
+        // A dismissal alone keeps a row with no segment and no name, and changes neither.
+        let s = subnet_dismiss_name(c, &e, " 10.0.20.0/24 ").unwrap();
+        assert_eq!((s.cidr.as_str(), s.segment.as_deref(), s.name.as_deref(), s.name_dismissed_at.is_some()), ("10.0.20.0/24", None, None, true));
+        let first = s.name_dismissed_at;
+        assert_eq!(subnet_dismiss_name(c, &e, "10.0.20.0/24").unwrap().name_dismissed_at, first);
+        // Setting a segment, or clearing both, keeps it; the row stays.
+        let s = set("10.0.20.0/24", Some("none"), None).unwrap().unwrap();
+        assert_eq!((s.segment.as_deref(), s.name_dismissed_at), (Some("none"), first));
+        let s = set("10.0.20.0/24", None, None).unwrap().unwrap();
+        assert_eq!((s.segment, s.name, s.name_dismissed_at), (None, None, first));
+        // A name set ends it; with it cleared again, the row goes.
+        assert_eq!(set("10.0.20.0/24", None, Some("Workstations")).unwrap().unwrap().name_dismissed_at, None);
+        assert_eq!(set("10.0.20.0/24", None, None).unwrap(), None);
+        assert!(subnets_list(c, &e).unwrap().is_empty());
+        // On a set subnet it keeps the segment and the name.
+        set("10.0.10.0/24", Some("internal"), Some("Servers")).unwrap();
+        let s = subnet_dismiss_name(c, &e, "10.0.10.0/24").unwrap();
+        assert_eq!((s.segment.as_deref(), s.name.as_deref(), s.name_dismissed_at.is_some()), (Some("internal"), Some("Servers"), true));
+        assert_eq!(field(subnet_dismiss_name(c, &e, "10.0.10.5")), "cidr");
+        assert_eq!(subnet_dismiss_name(c, "missing", "10.0.10.0/24"), Err(AppError::NotFound));
     }
 
     #[test]
