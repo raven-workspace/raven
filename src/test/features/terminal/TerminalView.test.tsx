@@ -178,6 +178,7 @@ const h = vi.hoisted(() => {
     proposed: { cols: 120, rows: 30 } as Size,
     findNext: vi.fn<(term: string, options?: unknown) => boolean>(() => true),
     linkHandlers: [] as unknown[],
+    linkOptions: [] as unknown[],
     webglLoaded: vi.fn(),
     outputs: [] as Output[],
     calls: [] as string[],
@@ -231,8 +232,9 @@ vi.mock("@xterm/addon-search", () => ({
 vi.mock("@xterm/addon-serialize", () => ({ SerializeAddon: class { serialize = () => "SCREEN"; } }));
 vi.mock("@xterm/addon-web-links", () => ({
   WebLinksAddon: class {
-    constructor(handler: unknown) {
+    constructor(handler: unknown, options: unknown) {
       h.linkHandlers.push(handler);
+      h.linkOptions.push(options);
     }
   },
 }));
@@ -249,7 +251,7 @@ vi.mock("../../../lib/api", () => ({ api: h.api }));
 const clipboard = vi.hoisted(() => ({ copyPlain: vi.fn<(text: string) => Promise<void>>(async () => {}), copySecret: vi.fn<(text: string) => Promise<void>>(async () => {}) }));
 vi.mock("../../../lib/clipboard", () => clipboard);
 
-const { terms, findNext, linkHandlers, webglLoaded, outputs, calls, api } = h;
+const { terms, findNext, linkHandlers, linkOptions, webglLoaded, outputs, calls, api } = h;
 
 // The pane has a size, and ResizeObserver reports it; jsdom has neither.
 let observed: (() => void)[] = [];
@@ -264,6 +266,7 @@ class FakeResizeObserver {
 }
 
 import { PLACES_KEPT } from "../../../engines/terminal/commandBlocks";
+import { TERMINAL_URL_REGEX } from "../../../engines/terminal/webUrl";
 import { useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
 import { MASK } from "../../../features/credentials/MaskedSecret/MaskedSecret";
 import { useCaptureNoticeStore } from "../../../features/terminal/useCaptureNoticeStore";
@@ -280,6 +283,7 @@ beforeEach(() => {
   outputs.length = 0;
   calls.length = 0;
   linkHandlers.length = 0;
+  linkOptions.length = 0;
   observed = [];
   h.proposed = { cols: 120, rows: 30 };
   h.finished = [];
@@ -558,6 +562,11 @@ describe("TerminalView", () => {
     expect(clipboard.copySecret).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
     expect(screen.getByRole("status")).toHaveTextContent(`Copied ${url}`);
+  });
+
+  it("finds links with Raven's pattern, which never ends one inside a URL's credentials", async () => {
+    await mount();
+    expect(linkOptions).toEqual([{ urlRegex: TERMINAL_URL_REGEX }]);
   });
 
   it("copies a link with a username and password as a secret, exactly as shown, and hides the password in its notice", async () => {
