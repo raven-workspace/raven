@@ -1308,6 +1308,49 @@ fn a_caught_shell_with_only_bare_prompts_files_its_commands_on_the_outer_command
     }
 }
 
+/// Output that stalls right after a line-start `# ` (a slow pipe, a loaded machine) splits nothing: a bare prompt with
+/// nothing after it counts only once output has been quiet on it for longer than a stall like this (RAV-189).
+#[test]
+fn a_caught_shell_keeps_output_that_stalls_after_a_hash_in_its_command() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    let stalls = "printf 'one\\n# '; sleep 0.05; echo comment";
+    let (nested, _) = caught_session(&r, &[format!("{stalls}\r").as_bytes(), b"echo after\r"]);
+    assert_eq!(nested, pairs(&[(stalls, "one\n# comment"), ("echo after", "after"), ("exit", "exit")]));
+}
+
+/// A command typed at a bare prompt before the session thread has read it waiting there (as soon as it shows, while
+/// the thread is slow to wake for the quiet) is filed on its own: the text after the prompt is no more than the keys
+/// typed since it was printed, so it was typed at it (RAV-189). Text printed after a bare `$`, never typed, is output.
+#[test]
+fn a_caught_shell_files_each_command_typed_at_a_bare_prompt_before_it_is_read() {
+    let faults = loaded(0, 2000);
+    let r = rig_with("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")], SCROLLBACK_MAX_BYTES, faults);
+    caught_shell_folder(&r);
+    let (session, _out) = r.spawn(None);
+    r.wait_prompt(&session);
+    let at_bare = |shown: &'static str| move |text: &str| text.contains(shown) && text.trim_end().ends_with("\n$");
+    r.run(&session, &caught_shell("$"));
+    r.wait_for(&session, "the bare prompt", |text| text.trim_end().ends_with("\n$"));
+    let price = "printf '$ 5.00\\n'";
+    for (command, shown) in [("echo id", "\nid\n"), (price, "\n$ 5.00\n"), ("echo whoami", "\nwhoami\n")] {
+        r.run(&session, command);
+        r.wait_for(&session, command, at_bare(shown));
+    }
+    r.run(&session, "exit");
+    r.wait_prompt(&session);
+    filed(&r, 5);
+    let finished: Vec<FinishedCommand> = r.finished.all().into_iter().filter(|b| b.exit_code.is_none()).collect();
+    r.manager.close(&session.id).unwrap();
+    let nested: Vec<(&str, &str, String)> =
+        finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), without_setpgid_noise(&b.output))).collect();
+    assert_eq!(nested, [
+        ("$", "echo id", "id".into()),
+        ("$", price, "$ 5.00".into()),
+        ("$", "echo whoami", "whoami".into()),
+        ("$", "exit", "exit".into()),
+    ]);
+}
+
 /// A prompt printed again with no Enter (Ctrl-C at a half-typed line) takes the old one's place: the next command
 /// is read from the fresh prompt, never from `sudo -l^C`, and the half-typed line stays in the command before (RAV-168).
 #[test]
