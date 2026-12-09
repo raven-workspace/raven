@@ -47,6 +47,16 @@ describe("signedStep (the Arsenal suggestion reads the prompt's 133;B, RAV-220)"
     expect(signedStep("B;raven_secret=", "")).toBeNull();
     expect(signedStep("E;raven_secret=ab", "ab")).toBeNull();
   });
+
+  it("names the right-hand prompt's start, a signed 133;P of kind r, and no other prompt kind (RAV-353)", () => {
+    expect(signedStep("P;k=r;raven_secret=ab", "ab")).toBe("P");
+    expect(signedStep("P;k=r", "ab")).toBeNull();
+    expect(signedStep("P;k=r;raven_secret=cd", "ab")).toBeNull();
+    expect(signedStep("P;raven_secret=ab", "ab")).toBeNull();
+    expect(signedStep("P;k=s;raven_secret=ab", "ab")).toBeNull();
+    expect(signedStep("P;k=r;k=s;raven_secret=ab", "ab")).toBeNull();
+    expect(isSignedMark("P;k=r;raven_secret=ab", "ab")).toBe(false);
+  });
 });
 
 describe("isSignedMark (as Rust's SignedMarks::finish reads the secret)", () => {

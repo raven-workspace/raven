@@ -797,6 +797,44 @@ fn bash_capture_takes_only_the_integrations_own_prompt_input_and_finished_marks(
     forged_boundaries_never_split_or_relabel_a_command(&r);
 }
 
+/// A right-hand prompt starts with a signed `133;P;k=r`, which zsh draws after the line's `133;B`, so the pane can
+/// tell the prompt from what's typed (RAV-353). A user file that exports RPROMPT doesn't put the secret, which the mark
+/// now carries, into what the session runs, and a finished command's prompt doesn't take the right prompt in. Users
+/// set it as RPROMPT or RPS1, which zsh keeps as one prompt.
+#[test]
+fn zsh_right_prompt_starts_with_a_signed_mark_after_the_line() {
+    for name in ["RPROMPT", "RPS1"] {
+        right_prompt_starts_with_a_signed_mark_after_the_line(&format!("bindkey -e\nPS1='test$ '\nexport {name}='%(?..%? X)'\n"));
+    }
+}
+
+fn right_prompt_starts_with_a_signed_mark_after_the_line(zshrc: &str) {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", zshrc)]);
+    let (session, _spawned) = r.spawn(None);
+    r.wait_prompt(&session);
+    let pane = Buffer::default();
+    let attached = r.manager.attach(&session.id, Box::new(pane.clone())).unwrap();
+    r.run(&session, "false");
+    r.wait_for(&session, "the exit code on the right", |text| text.trim_end().ends_with("1 X"));
+    r.run(&session, "env | grep -c raven_secret");
+    let start = Instant::now();
+    while r.finished.all().len() < 2 {
+        assert!(start.elapsed() < Duration::from_secs(5), "filed {:#?}", r.finished.all());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let live = String::from_utf8_lossy(&pane.messages()[1..].concat()).into_owned();
+    let input = format!("\x1b]133;B;raven_secret={}\x07", attached.mark_secret);
+    let right = format!("\x1b]133;P;k=r;raven_secret={}\x071 X", attached.mark_secret);
+    let at = live.find(&right).unwrap_or_else(|| panic!("a signed right prompt with {zshrc:?}: {live:?}"));
+    assert!(live[..at].contains(&input), "the right prompt comes after the line's 133;B: {live:?}");
+    let finished = r.finished.all();
+    let summary: Vec<(&str, &str, &str, Option<i32>)> =
+        finished.iter().map(|b| (b.prompt.as_str(), b.command.as_str(), b.output.as_str(), b.exit_code)).collect();
+    assert_eq!(summary, [("test$", "false", "", Some(1)), ("test$", "env | grep -c raven_secret", "0", Some(1))]);
+    r.manager.close(&session.id).unwrap();
+}
+
 /// A finished command says where its signed `133;C` and `133;D` end in the output the attached renderer got after
 /// its redraw, so the pane can mark its rows from Rust's word alone (RAV-130). Forged marks in its output, and the
 /// spawn's own sink, which no renderer reads, name nothing.

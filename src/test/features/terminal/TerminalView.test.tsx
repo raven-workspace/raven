@@ -1212,4 +1212,81 @@ describe("TerminalView: the Arsenal suggestion (design spec §2.3, RAV-220)", ()
     type(TYPED);
     expect(chip()).toBeNull();
   });
+
+  describe("with a right-hand prompt (RPROMPT, RAV-353)", () => {
+    const SIGNED_P = "P;k=r;raven_secret=0f3c";
+    // zsh draws the right prompt at the row's right, a cell short of its edge, after the line: an 80-column pane.
+    const RIGHT = "1 X";
+    const RIGHT_COL = 76;
+    const preview = () => document.querySelector<HTMLElement>(".arsenal-suggestion__preview");
+
+    /** At a prompt whose right prompt's mark (signed unless `mark` says otherwise) was parsed at `at`, on `row`. */
+    async function atRightPrompt(at = RIGHT_COL, mark = SIGNED_P, row = 0) {
+      const view = await atPrompt(row);
+      // 10px cells: the screen is 800px wide for 80 columns.
+      terms[0].cols = 80;
+      const drawn = document.createElement("div");
+      drawn.className = "xterm-screen";
+      terms[0].opened!.append(drawn);
+      act(() => terms[0].mark(mark, row, at));
+      return view;
+    }
+    /** The shell echoed `typed`, with the right prompt still drawn at `at`, the cursor after what was typed. */
+    const typeBeside = (typed: string, at = RIGHT_COL, row = 0) =>
+      act(() => terms[0].draw(row, (PROMPT + typed).padEnd(at, " ") + RIGHT, (PROMPT + typed).length));
+
+    it("shows the chip with only the right prompt after the cursor, its preview stopping a cell short of it", async () => {
+      await atRightPrompt();
+      typeBeside(TYPED);
+      expect(chip()).not.toBeNull();
+      expect(preview()).toHaveTextContent(DIRS);
+      // From the cursor's column to the one before the gap: never over the right prompt.
+      expect(preview()!.style.width).toBe(`${(RIGHT_COL - 1 - (PROMPT + TYPED).length) * 10}px`);
+    });
+
+    it("shows the chip without the preview when the right prompt leaves no room for it", async () => {
+      await atRightPrompt((PROMPT + TYPED).length + 1);
+      typeBeside(TYPED, (PROMPT + TYPED).length + 1);
+      expect(chip()).not.toBeNull();
+      expect(preview()).toBeNull();
+    });
+
+    it("still hides it for zsh-autosuggestions' text, with the right prompt beside it or not", async () => {
+      await atRightPrompt();
+      act(() => terms[0].draw(0, `${PROMPT}${TYPED}raft-small.txt`.padEnd(RIGHT_COL, " ") + RIGHT, (PROMPT + TYPED).length));
+      expect(chip()).toBeNull();
+      // zsh took the right prompt away for a longer suggestion; what's left of it after the cursor still hides it.
+      act(() => terms[0].draw(0, `${PROMPT}${TYPED}/usr/share/wordlists/dirbuster/directory-list-2.3-medium.txt`, (PROMPT + TYPED).length));
+      expect(chip()).toBeNull();
+    });
+
+    it("counts the right prompt's cells only while the cursor is before it, on its row", async () => {
+      // The line reached where the right prompt was, so zsh took it away: whatever is after the cursor is the line's.
+      await atRightPrompt(PROMPT.length + 4);
+      act(() => terms[0].draw(0, `${PROMPT}${TYPED}${RIGHT}`, (PROMPT + TYPED).length));
+      expect(chip()).toBeNull();
+      type(TYPED);
+      expect(chip()).not.toBeNull();
+      expect(preview()!.style.width).toBe(`${(80 - (PROMPT + TYPED).length) * 10}px`);
+    });
+
+    it("never counts a right prompt target output forged, or another prompt kind", async () => {
+      await atRightPrompt(RIGHT_COL, "P;k=r");
+      for (const forged of ["P;k=r", "P;k=r;raven_secret=beef", "P;k=s;raven_secret=0f3c"]) {
+        act(() => terms[0].mark(forged, 0, RIGHT_COL));
+        typeBeside(TYPED);
+        expect(chip()).toBeNull();
+      }
+    });
+
+    it("forgets the right prompt at the next prompt, so text there hides it as before", async () => {
+      await atRightPrompt();
+      act(() => {
+        terms[0].text.set(1, PROMPT);
+        terms[0].mark(SIGNED_B, 1, PROMPT.length);
+      });
+      typeBeside(TYPED, RIGHT_COL, 1);
+      expect(chip()).toBeNull();
+    });
+  });
 });

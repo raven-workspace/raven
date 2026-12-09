@@ -74,14 +74,16 @@ export function isSignedMark(data: string, secret: string): boolean {
 }
 
 /**
- * Which step of Raven's own integration an OSC 133's text (after `133;`) is, `A` to `D`, or null when it isn't one
- * signed with `secret`: its `raven_secret` option given once and equal to the secret. A `133;D`'s first field is its
- * exit code, never an option.
+ * Which step of Raven's own integration an OSC 133's text (after `133;`) is, `A` to `D`, or `P` for the right-hand
+ * prompt's start (`133;P;k=r`, the prompt kind kitty's, WezTerm's and Ghostty's marks use for it, RAV-353), or null
+ * when it isn't one signed with `secret`: its `raven_secret` option given once and equal to the secret. A `133;D`'s
+ * first field is its exit code, never an option. Rust's `SignedMarks` reads only `A` to `D`: `P` is the pane's alone.
  */
-export function signedStep(data: string, secret: string): "A" | "B" | "C" | "D" | null {
+export function signedStep(data: string, secret: string): "A" | "B" | "C" | "D" | "P" | null {
   const [step, ...fields] = data.split(";");
-  if (step !== "A" && step !== "B" && step !== "C" && step !== "D") return null;
+  if (step !== "A" && step !== "B" && step !== "C" && step !== "D" && step !== "P") return null;
   const options = step === "D" ? fields.slice(1) : fields;
+  if (step === "P" && (options.filter((o) => o.startsWith("k=")).length !== 1 || !options.includes("k=r"))) return null;
   const secrets = options.filter((o) => o.startsWith("raven_secret=")).map((o) => o.slice("raven_secret=".length));
   return secrets.length === 1 && secrets[0] === secret && secret !== "" ? step : null;
 }
