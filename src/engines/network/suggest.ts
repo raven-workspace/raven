@@ -129,7 +129,14 @@ export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [] }:
   const moved = new Set(nat.flatMap((s) => s.readdress ?? []).map((r) => r.hostId));
   const stronger = [...out.filter((s) => !s.hostId || !moved.has(s.hostId)), ...nat];
   const onMap = new Set([...cidrs, ...nat.map((s) => s.cidr)]);
-  return [...stronger, ...adSuggestions({ onMap, entries, subnets, stronger })];
+  const suggested = new Set(stronger.filter((s) => s.hostId === null).map((s) => s.cidr));
+  const ad = adSuggestions({ onMap, entries, subnets, suggested });
+  // Where the path or NAT suggests the subnet, AD's line joins its evidence and AD's name rides on it.
+  const joined = stronger.map((s) => {
+    const join = s.hostId === null ? ad.joins.get(s.cidr) : undefined;
+    return join ? { ...s, evidence: [...s.evidence, join.line], ...(join.name ? { name: join.name } : {}) } : s;
+  });
+  return [...joined, ...ad.added];
 }
 
 /** The longest name a subnet takes (network.rs `MAX_SUBNET_NAME`). */
@@ -141,16 +148,19 @@ const MAX_NAME = 40;
  * segment when the description holds the whole word "DMZ" or "internal" (any case; both, or neither, suggest none).
  * The name is suggested only for a subnet with no name and no dismissed name suggestion. The segment is suggested only
  * for a private subnet with no segment of its own or a wider range's, and none from the path or NAT: where those
- * suggest the subnet, AD's line joins their evidence and its name rides on their suggestion, so one Accept sets both.
- * An object for a subnet that isn't on the map suggests nothing: AD adds no boxes.
+ * suggest the subnet (`suggested`), AD makes none of its own: its line and name come back in `joins`, for the caller
+ * to fold into their suggestion, so one Accept sets both. An object for a subnet that isn't on the map suggests
+ * nothing: AD adds no boxes.
  */
-function adSuggestions({ onMap, entries, subnets, stronger }: {
+function adSuggestions({ onMap, entries, subnets, suggested }: {
   onMap: Set<string>;
   entries: LogEntry[];
   subnets: Subnet[];
-  stronger: SegmentSuggestion[];
-}): SegmentSuggestion[] {
+  /** The subnets the path or NAT already suggests. */
+  suggested: Set<string>;
+}): { added: SegmentSuggestion[]; joins: Map<string, { line: string; name?: string }> } {
   const out: SegmentSuggestion[] = [];
+  const joins = new Map<string, { line: string; name?: string }>();
   const ad = [...loggedAdSubnets(entries).values()].filter((s) => onMap.has(s.cidr)).sort((a, b) => byAddress(a.cidr, b.cidr));
   for (const { cidr, description } of ad) {
     if (!description) continue;
@@ -161,17 +171,15 @@ function adSuggestions({ onMap, entries, subnets, stronger }: {
     const word = dmz === internal ? null : dmz ? "dmz" : "internal";
     const settled = isPublic(cidr) || !!row?.segment || storedSegment(cidr, subnets) !== null;
     const line = `AD subnet ${cidr}, description "${description}"`;
-    const strong = stronger.find((s) => s.hostId === null && s.cidr === cidr);
-    if (strong) {
-      strong.evidence.push(line);
-      if (name) strong.name = name;
+    if (suggested.has(cidr)) {
+      joins.set(cidr, { line, ...(name ? { name } : {}) });
       continue;
     }
     const segment = settled ? null : word;
     if (!name && !segment) continue;
     out.push({ cidr, hostId: null, segment, ...(name ? { name } : {}), source: "ad", reason: "from AD sites", evidence: [line] });
   }
-  return out;
+  return { added: out, joins };
 }
 
 /**
