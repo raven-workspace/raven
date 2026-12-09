@@ -28,6 +28,7 @@ use zeroize::Zeroizing;
 
 use super::output_filter::OutputFilter;
 use super::{listener, prompts};
+use super::prompts::Quiet;
 use super::shell::{self, SessionEnv, ShellKind};
 use super::signed_marks::{SessionSecret, SignedMark, SignedMarkKind, SignedMarks};
 use super::memory::MemoryUse;
@@ -44,6 +45,10 @@ const WIPE_WAIT: Duration = Duration::from_secs(5);
 /// A caught shell's command held back (`Nested`) is filed once output has been quiet this long at its last prompt, so
 /// quitting Raven doesn't lose it; a typed-ahead command still to come is then filed on its own.
 const HELD_QUIET: Duration = Duration::from_secs(1);
+/// A bare `$` or `#` with nothing after it counts as a caught shell's prompt once output has been quiet on the cursor's
+/// line this long, not one batch interval as a distinctive prompt does: output that stalls right after a line-start
+/// `# ` is not split there (RAV-189).
+const BARE_PROMPT_QUIET: Duration = Duration::from_millis(250);
 
 /// Where a session's output goes: the webview's binary channel, or a test's buffer. `false` means it is gone.
 pub trait OutputSink: Send + 'static {
@@ -821,8 +826,9 @@ struct OpenCommand {
 /// A caught shell inside the open command's output (terminal spec §7, RAV-85). OSC 133 marks come only from Raven's
 /// own shell, so `nc -lvnp 4444`, `ssh` or `evil-winrm` is one command that never ends while everything done in it is
 /// its output. Its output is read for prompts (`prompts::caught_shell_prompts`), and each command a prompt starts is
-/// filed when the next prompt appears. A distinctive prompt counts on any line; a bare `$` or `#` only as the cursor's
-/// line, waiting for input once output has gone quiet (RAV-161), so `# comment` lines in output split nothing.
+/// filed when the next prompt appears. A distinctive prompt counts on any line; a bare `$` or `#` only where it waits
+/// for input (RAV-161): as the cursor's line once output has been quiet there for `BARE_PROMPT_QUIET`, or with only
+/// keys typed after it was printed following it (RAV-189). So `# comment` lines in output split nothing.
 ///
 /// A prompt ends the command before it only if Enter was typed after that one's prompt appeared. Otherwise it is the
 /// same prompt printed again (after Ctrl-C, or Tab-Tab's list), and takes its place, with the text before it kept in
@@ -954,7 +960,7 @@ impl SessionThread {
         let mut fed = 0;
         for mark in marks {
             self.screen.feed(&bytes[fed..mark.end]);
-            self.scan_nested(false, self.read_typed);
+            self.scan_nested(Quiet::No, self.read_typed);
             // The filter passes OSC 133 as it is, so the signed mark's bytes are all out by its end.
             self.filter.filter_into(&bytes[fed..mark.end], out);
             fed = mark.end;
@@ -962,7 +968,7 @@ impl SessionThread {
             self.on_mark(mark, shown);
         }
         self.screen.feed(&bytes[fed..]);
-        self.scan_nested(false, self.read_typed);
+        self.scan_nested(Quiet::No, self.read_typed);
         self.filter.filter_into(&bytes[fed..], out);
         if let Some((_, sent)) = &mut self.stream {
             *sent += (out.len() - base) as u64;
@@ -1144,22 +1150,23 @@ impl SessionThread {
     }
 
     /// Read what the open command printed since the last scan for a caught shell's prompts, and file each nested
-    /// command the next prompt ends. `cursor_line`: the cursor's own line is read too, as output has gone quiet.
+    /// command the next prompt ends. `quiet`: how long output has been quiet; unless `Quiet::No`, the cursor's own line
+    /// is read too.
     /// Nothing is read while a full-screen program has the alternate screen up.
     ///
     /// `now` is what had been typed by the moment the screen is read as of: when the output just fed was read from the
     /// PTY, or, read with none waiting, now. So every count compared here, and the one `end_nested` compares them with,
     /// is taken at the same point in the output, however late this thread gets to it (RAV-191).
-    fn scan_nested(&mut self, cursor_line: bool, now: Typed) {
+    fn scan_nested(&mut self, quiet: Quiet, now: Typed) {
         let Some(mut nested) = self.open.nested.take() else { return };
         if !self.screen.is_alternate().unwrap_or(true) {
             // Positions only fail on a screen too broken to read: then nothing more is split.
-            let _ = self.scan_lines(&mut nested, cursor_line, now);
+            let _ = self.scan_lines(&mut nested, quiet, now);
         }
         self.open.nested = Some(nested);
     }
 
-    fn scan_lines(&mut self, nested: &mut Nested, cursor_line: bool, now: Typed) -> TerminalResult<()> {
+    fn scan_lines(&mut self, nested: &mut Nested, quiet: Quiet, now: Typed) -> TerminalResult<()> {
         let cursor = self.screen.cursor()?;
         // The scan's start trimmed away: read what's left.
         let scanned = self.screen.row_of(&nested.scan)?.unwrap_or(0);
@@ -1187,7 +1194,7 @@ impl SessionThread {
             lines.pop();
         }
         let complete = lines.len();
-        if cursor_line && !long {
+        if quiet != Quiet::No && !long {
             lines.extend(self.screen.lines(start, cursor.row + 1)?.into_iter().take(1));
         }
         // The cursor's line when last seen, if text had been printed on it by then.
@@ -1195,7 +1202,11 @@ impl SessionThread {
             Some(line) if !line.blank => self.screen.row_of(&line.at)?.map(|row| (row, line.typed)),
             _ => None,
         };
-        let found = prompts::caught_shell_prompts(&lines, lines.len() > complete);
+        // Keys typed since the cursor's line, when last seen, got its first text: text after a bare prompt there that
+        // they cover was typed at it (RAV-189).
+        let typed = seen_line.map(|(row, at)| (row, now.keys.saturating_sub(at.keys)));
+        let quiet = if lines.len() > complete { quiet } else { Quiet::No };
+        let found = prompts::caught_shell_prompts(&lines, quiet, typed);
         // A listener says where the shell connected from before the shell's first prompt: only the outer command's own
         // output is read for it, never what the caught shell prints.
         if !nested.outer_read {
@@ -1357,7 +1368,7 @@ impl SessionThread {
     /// The session is ending, and no more output comes: a prompt waiting on the cursor's line is read now, though a slow
     /// session thread hasn't read it yet (RAV-191), and the held command, with whatever that prompt ended, is filed.
     fn end_session(&mut self) {
-        self.scan_nested(true, self.typed());
+        self.scan_nested(Quiet::ForABarePrompt, self.typed());
         self.release_held();
     }
 
@@ -1399,6 +1410,8 @@ fn run(mut session: SessionThread) {
     // When output last arrived while a command runs: once it has been quiet for a batch interval, the cursor's line is
     // read for a caught shell's prompt waiting there.
     let mut quiet_since: Option<Instant> = None;
+    // The same, until the cursor's line is read for a bare prompt waiting there: quiet for `BARE_PROMPT_QUIET`.
+    let mut bare_quiet_since: Option<Instant> = None;
     // When output last arrived while a caught shell's command is held back (`Nested`): quiet for `HELD_QUIET`, it is
     // filed.
     let mut held_since: Option<Instant> = None;
@@ -1411,6 +1424,7 @@ fn run(mut session: SessionThread) {
             batch_started.map(|t| t + BATCH_INTERVAL),
             exit.map(|(_, t)| t + EXIT_DRAIN),
             quiet_since.map(|t| t + BATCH_INTERVAL + late),
+            bare_quiet_since.map(|t| t + BARE_PROMPT_QUIET + late),
             held_since.map(|t| t + HELD_QUIET + late),
         ];
         let wait = deadlines.into_iter().flatten().min().map(|t| t.saturating_duration_since(now));
@@ -1432,8 +1446,11 @@ fn run(mut session: SessionThread) {
                 // Quiet is timed by when output was read, not by when this thread got to it: one that wakes late, on a
                 // loaded machine, with more output already waiting, still reads what waited through the quiet before it
                 // (RAV-191).
-                if quiet_since.is_some_and(|t| read_at.saturating_duration_since(t) >= BATCH_INTERVAL) {
-                    session.scan_nested(true, typed);
+                let quiet_for = |since: Option<Instant>, wait| since.is_some_and(|t| read_at.saturating_duration_since(t) >= wait);
+                if quiet_for(bare_quiet_since, BARE_PROMPT_QUIET) {
+                    session.scan_nested(Quiet::ForABarePrompt, typed);
+                } else if quiet_for(quiet_since, BATCH_INTERVAL) {
+                    session.scan_nested(Quiet::ForABatch, typed);
                 }
                 if held_since.is_some_and(|t| read_at.saturating_duration_since(t) >= HELD_QUIET) {
                     session.release_held();
@@ -1441,6 +1458,7 @@ fn run(mut session: SessionThread) {
                 session.feed(&bytes, &mut pending);
                 batch_started.get_or_insert_with(Instant::now);
                 quiet_since = session.open.nested.is_some().then_some(read_at);
+                bare_quiet_since = quiet_since;
                 held_since = None;
                 last_read = read_at;
             }
@@ -1485,6 +1503,7 @@ fn run(mut session: SessionThread) {
                 session.stream = None;
                 batch_started = None;
                 quiet_since = None;
+                bare_quiet_since = None;
                 held_since = None;
                 session.wipe();
             }
@@ -1495,9 +1514,13 @@ fn run(mut session: SessionThread) {
             Err(RecvTimeoutError::Timeout) => {}
         }
 
-        if timed_out && quiet_since.is_some_and(|t| t.elapsed() >= BATCH_INTERVAL + late) {
+        if timed_out && bare_quiet_since.is_some_and(|t| t.elapsed() >= BARE_PROMPT_QUIET + late) {
             quiet_since = None;
-            session.scan_nested(true, session.typed());
+            bare_quiet_since = None;
+            session.scan_nested(Quiet::ForABarePrompt, session.typed());
+        } else if timed_out && quiet_since.is_some_and(|t| t.elapsed() >= BATCH_INTERVAL + late) {
+            quiet_since = None;
+            session.scan_nested(Quiet::ForABatch, session.typed());
         }
         if timed_out && held_since.is_some_and(|t| t.elapsed() >= HELD_QUIET + late) {
             session.release_held();

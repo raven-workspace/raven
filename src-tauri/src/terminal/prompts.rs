@@ -223,27 +223,51 @@ fn distinctive_prompts(lines: &[Line]) -> Vec<(u32, u32)> {
     prompts_in(lines).into_iter().filter(|p| p.1).map(|(row, _, line_row)| (row, line_row)).collect()
 }
 
-/// A bare prompt waiting for input: `$` or `#`, or Kali's `└─$` or `└─#` with no header above it, and nothing typed
-/// after it.
-fn waiting_bare_prompt(line: &str) -> bool {
-    detect_prompt(line).is_some_and(|p| p.shell == "sh" && p.command.is_empty())
+/// A bare prompt: `$` or `#`, or Kali's `└─$` or `└─#` with no header above it. What follows it, if it is one.
+fn bare_prompt_command(line: &str) -> Option<String> {
+    detect_prompt(line).filter(|p| p.shell == "sh").map(|p| p.command)
+}
+
+/// How long output had been quiet when the cursor's line, the last of the lines read, was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quiet {
+    /// It wasn't: the cursor's line isn't among the lines read.
+    No,
+    /// For a batch interval: long enough for a distinctive prompt waiting there.
+    ForABatch,
+    /// For `BARE_PROMPT_QUIET`: long enough for a bare one with nothing after it.
+    ForABarePrompt,
 }
 
 /// The prompts among `lines` that split a caught shell: the row each starts on, and the row of the line it was typed
-/// at (the next, for Kali's two-line prompt). `waiting`: the last line is the cursor's, read once output has gone
-/// quiet.
+/// at (the next, for Kali's two-line prompt). `quiet`: how long output had been quiet when the last line, the cursor's,
+/// was read with them. `typed`: the line the cursor was on when last seen, and how many keys have been typed since
+/// its first text was printed.
 ///
-/// A distinctive prompt splits wherever it is. A bare `$` or `#` splits only as the cursor's line, waiting with nothing
-/// typed after it (RAV-161): output is full of lines like it (`# comment` in any config file `cat` prints), but output
-/// that has gone quiet on one is a shell waiting for input. So after `sudo sh`, each command typed at its `# ` is a
-/// command of its own, and a `# ` line output has moved past splits nothing. `splitPaste` counts bare prompts its own
-/// way, as pasted text has no cursor (`prompt_rows`).
-pub fn caught_shell_prompts(lines: &[Line], waiting: bool) -> Vec<(u32, u32)> {
+/// A distinctive prompt splits wherever it is. A bare `$` or `#` splits only where it waits for input (RAV-161), as
+/// output is full of lines like it (`# comment` in any config file `cat` prints). So after `sudo sh`, each command
+/// typed at its `# ` is a command of its own, and a `# ` line output has moved past splits nothing. It waits for input
+/// as the cursor's line with nothing after it once output has been quiet there for `BARE_PROMPT_QUIET`, longer than a
+/// distinctive prompt waits, so output that stalls right after a line-start `# ` (a slow pipe, a loaded machine) isn't
+/// split there (RAV-189). It waits for input too, on the cursor's line or one the cursor has left, when no more text
+/// follows it than keys were typed after it was printed: the text is the owner's, typed at it before it was read. Text
+/// printed after it, `$ 5.00` in a price list, never counts. `splitPaste` counts bare prompts its own way, as pasted
+/// text has no cursor (`prompt_rows`).
+pub fn caught_shell_prompts(lines: &[Line], quiet: Quiet, typed: Option<(u32, u64)>) -> Vec<(u32, u32)> {
     let mut found = distinctive_prompts(lines);
-    if waiting
+    let counted = |found: &[(u32, u32)], row: u32| found.iter().any(|&(_, line_row)| line_row == row);
+    if let Some((row, keys)) = typed
+        && let Some(line) = lines.iter().find(|line| line.row == row)
+        && !counted(&found, row)
+        && bare_prompt_command(&line.text).is_some_and(|command| !command.is_empty() && command.chars().count() as u64 <= keys)
+    {
+        let at = found.partition_point(|&(start, _)| start < row);
+        found.insert(at, (row, row));
+    }
+    if quiet == Quiet::ForABarePrompt
         && let Some(last) = lines.last()
-        && found.last().is_none_or(|&(_, line_row)| line_row != last.row)
-        && waiting_bare_prompt(&last.text)
+        && !counted(&found, last.row)
+        && bare_prompt_command(&last.text).is_some_and(|command| command.is_empty())
     {
         found.push((last.row, last.row));
     }
@@ -373,7 +397,31 @@ mod tests {
     #[test]
     fn only_distinctive_prompts_split_a_caught_shell_on_complete_lines() {
         let crontab = lines("www-data@forge:/var/www$ cat /etc/crontab\n# /etc/crontab: system-wide crontab\n$ not a prompt\nPS C:\\> whoami\n┌──(kali㉿kali)-[~]\n└─$ id\n#");
-        assert_eq!(caught_shell_prompts(&crontab, false), [(0, 0), (3, 3), (4, 5)]);
+        assert_eq!(caught_shell_prompts(&crontab, Quiet::No, None), [(0, 0), (3, 3), (4, 5)]);
+    }
+
+    #[test]
+    fn a_bare_prompt_with_nothing_after_it_waits_longer_than_a_batch_interval() {
+        let stalled = lines("www-data@forge:~$ sudo sh\n# id\nuid=0(root)\n#");
+        assert_eq!(caught_shell_prompts(&stalled, Quiet::ForABatch, None), [(0, 0)], "a stall after `# ` splits nothing");
+        assert_eq!(caught_shell_prompts(&stalled, Quiet::ForABarePrompt, None), [(0, 0), (3, 3)]);
+        let distinctive = lines("# id\nuid=0(root)\nwww-data@forge:~$");
+        assert_eq!(caught_shell_prompts(&distinctive, Quiet::ForABatch, None), [(2, 2)], "a distinctive one waits a batch interval");
+    }
+
+    #[test]
+    fn a_bare_prompt_counts_at_once_when_what_follows_it_was_typed() {
+        let typed = lines("www-data@forge:~$ sudo sh\n# id\nuid=0(root)\n# whoami");
+        // `# id` was the cursor's line when last seen, printed before `id⏎` was typed: it counts, wherever it is now.
+        assert_eq!(caught_shell_prompts(&typed, Quiet::No, Some((1, 3))), [(0, 0), (1, 1)]);
+        assert_eq!(caught_shell_prompts(&typed, Quiet::No, Some((1, 2))), [(0, 0), (1, 1)], "keys covering the text are enough");
+        assert_eq!(caught_shell_prompts(&typed, Quiet::No, Some((1, 1))), [(0, 0)], "more text than keys was printed");
+        assert_eq!(caught_shell_prompts(&typed, Quiet::ForABatch, Some((3, 6))), [(0, 0), (3, 3)], "the cursor's line, quiet for a batch");
+        let price = lines("output\n$ 5.00");
+        assert_eq!(caught_shell_prompts(&price, Quiet::ForABarePrompt, Some((1, 0))), [], "printed after it, not typed");
+        assert_eq!(caught_shell_prompts(&price, Quiet::ForABarePrompt, None), []);
+        let distinctive = lines("www-data@forge:~$ id");
+        assert_eq!(caught_shell_prompts(&distinctive, Quiet::No, Some((0, 3))), [(0, 0)], "counted once");
     }
 
     #[test]
@@ -381,7 +429,13 @@ mod tests {
         for case in rules()["caughtShell"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
             let lines = lines(case["text"].as_str().unwrap());
-            let got: Vec<Value> = caught_shell_prompts(&lines, case["cursorLine"] == true)
+            let quiet = match case["quiet"].as_str() {
+                Some("batch") => Quiet::ForABatch,
+                Some("bare") => Quiet::ForABarePrompt,
+                _ => Quiet::No,
+            };
+            let typed = case["typed"].as_array().map(|t| (t[0].as_u64().unwrap() as u32, t[1].as_u64().unwrap()));
+            let got: Vec<Value> = caught_shell_prompts(&lines, quiet, typed)
                 .into_iter()
                 .map(|(row, line_row)| serde_json::json!([row, line_row]))
                 .collect();
@@ -397,7 +451,7 @@ mod tests {
             let name = case["name"].as_str().unwrap();
             let lines = lines(case["text"].as_str().unwrap());
             let pasted = prompt_rows(&lines, &mut false);
-            let caught: Vec<u32> = caught_shell_prompts(&lines, false).into_iter().map(|(row, _)| row).collect();
+            let caught: Vec<u32> = caught_shell_prompts(&lines, Quiet::No, None).into_iter().map(|(row, _)| row).collect();
             assert_eq!(pasted != caught, case["pasteOnly"] == true, "{name}: pasted {pasted:?}, caught {caught:?}");
         }
     }

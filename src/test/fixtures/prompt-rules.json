@@ -1,5 +1,5 @@
 {
-  "about": "The shell prompt rules, held to one set of answers on both sides: detectPrompt, kaliPromptHeader and splitPaste in src/engines/parse/logPaste.ts (src/test/engines/parse/promptRules.test.ts), and their Rust port that splits a caught shell's output by prompt (src-tauri/src/terminal/prompts.rs). A change to either side's rules changes this file, and both suites run it. A transcript marked pasteOnly splits only as pasted text: a caught shell counts a bare $ or # prompt only as the cursor's line, waiting for input (RAV-161), so its complete lines split there only at distinctive prompts. The caughtShell cases are the caught shell's alone, run by the Rust suite only, as pasted text has no cursor.",
+  "about": "The shell prompt rules, held to one set of answers on both sides: detectPrompt, kaliPromptHeader and splitPaste in src/engines/parse/logPaste.ts (src/test/engines/parse/promptRules.test.ts), and their Rust port that splits a caught shell's output by prompt (src-tauri/src/terminal/prompts.rs). A change to either side's rules changes this file, and both suites run it. A transcript marked pasteOnly splits only as pasted text: a caught shell counts a bare $ or # prompt only where it waits for input (RAV-161), so its complete lines split there only at distinctive prompts. The caughtShell cases are the caught shell's alone, run by the Rust suite only, as pasted text has no cursor: quiet says how long output had been quiet when the last line, the cursor's, was read with the others (none: it wasn't read; batch: one batch interval; bare: long enough for a bare prompt with nothing after it, RAV-189), and typed gives the row the cursor was on when last seen and the keys typed since that line's first text was printed.",
   "prompts": [
     { "line": "www-data@forge:/var/www$ id", "prompt": { "shell": "www-data@forge", "command": "id" } },
     { "line": "www-data@forge:/var/www$", "prompt": { "shell": "www-data@forge", "command": "" } },
@@ -122,13 +122,19 @@
     }
   ],
   "caughtShell": [
-    { "name": "a root shell from sudo sh, waiting at its bare prompt", "text": "www-data@forge:~$ sudo sh\n# id\nuid=0(root)\n# ", "cursorLine": true, "prompts": [[0, 0], [3, 3]] },
-    { "name": "the same, its last line not read as the cursor's", "text": "www-data@forge:~$ sudo sh\n# id\nuid=0(root)\n# ", "cursorLine": false, "prompts": [[0, 0]] },
-    { "name": "a crontab's comments", "text": "www-data@forge:~$ cat /etc/crontab\n# /etc/crontab: system-wide crontab\n$5 a month\n# m h dom mon dow user command\nwww-data@forge:~$", "cursorLine": true, "prompts": [[0, 0], [4, 4]] },
-    { "name": "a bare prompt with something typed after it", "text": "www-data@forge:~$ sudo sh\n# id", "cursorLine": true, "prompts": [[0, 0]] },
-    { "name": "a comment output stopped on", "text": "www-data@forge:~$ ./setup.sh\n# Nmap 7.94 scan initiated", "cursorLine": true, "prompts": [[0, 0]] },
-    { "name": "a bare $ waiting", "text": "output\n$", "cursorLine": true, "prompts": [[1, 1]] },
-    { "name": "Kali's prompt line with no header, waiting", "text": "output\n└─#", "cursorLine": true, "prompts": [[1, 1]] },
-    { "name": "Kali's two-line prompt, waiting, counted once", "text": "┌──(kali㉿kali)-[~]\n└─$", "cursorLine": true, "prompts": [[0, 1]] }
+    { "name": "a root shell from sudo sh, waiting at its bare prompt", "text": "www-data@forge:~$ sudo sh\n# id\nuid=0(root)\n# ", "quiet": "bare", "prompts": [[0, 0], [3, 3]] },
+    { "name": "the same, its last line not read as the cursor's", "text": "www-data@forge:~$ sudo sh\n# id\nuid=0(root)\n# ", "quiet": "none", "prompts": [[0, 0]] },
+    { "name": "a crontab's comments", "text": "www-data@forge:~$ cat /etc/crontab\n# /etc/crontab: system-wide crontab\n$5 a month\n# m h dom mon dow user command\nwww-data@forge:~$", "quiet": "bare", "prompts": [[0, 0], [4, 4]] },
+    { "name": "a bare prompt with text after it, no keys typed since it was printed", "text": "www-data@forge:~$ sudo sh\n# id", "quiet": "bare", "prompts": [[0, 0]] },
+    { "name": "a comment output stopped on", "text": "www-data@forge:~$ ./setup.sh\n# Nmap 7.94 scan initiated", "quiet": "bare", "prompts": [[0, 0]] },
+    { "name": "a bare $ waiting", "text": "output\n$", "quiet": "bare", "prompts": [[1, 1]] },
+    { "name": "Kali's prompt line with no header, waiting", "text": "output\n└─#", "quiet": "bare", "prompts": [[1, 1]] },
+    { "name": "Kali's two-line prompt, waiting, counted once", "text": "┌──(kali㉿kali)-[~]\n└─$", "quiet": "bare", "prompts": [[0, 1]] },
+    { "name": "a bare prompt output stalled on for a batch interval", "text": "output\n# ", "quiet": "batch", "prompts": [] },
+    { "name": "a distinctive prompt waiting a batch interval", "text": "output\nwww-data@forge:~$", "quiet": "batch", "prompts": [[1, 1]] },
+    { "name": "a bare prompt with what was typed after it, read once output has moved on", "text": "# id\nuid=0(root)", "quiet": "none", "typed": [0, 3], "prompts": [[0, 0]] },
+    { "name": "a bare prompt with what was typed after it, on the cursor's line", "text": "output\n$ id", "quiet": "batch", "typed": [1, 2], "prompts": [[1, 1]] },
+    { "name": "a price printed after a bare $, nothing typed", "text": "output\n$ 5.00", "quiet": "bare", "typed": [1, 0], "prompts": [] },
+    { "name": "a comment printed after a stall at its #, fewer keys typed than its text", "text": "# comment\nmore", "quiet": "none", "typed": [0, 3], "prompts": [] }
   ]
 }
