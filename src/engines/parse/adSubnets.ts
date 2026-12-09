@@ -49,8 +49,9 @@ function records(output: string): Map<string, string[]>[] {
     // A folded LDIF line, or a long PowerShell value wrapped onto the next line under its column.
     if (/^\s/.test(line) && cur && last) {
       const vals = cur.get(last.key)!;
-      // LDIF folds after one space; PowerShell indents to the value's column.
-      vals[vals.length - 1] += /^ \S/.test(line) ? line.slice(1) : line.trimStart();
+      // An LDIF record (it has a `dn:`) folds after exactly one space, which may be followed by a space of the value's
+      // own (RFC 2849); PowerShell's list view indents to the value's column.
+      vals[vals.length - 1] += cur.has("dn") ? line.slice(1) : line.trimStart();
       continue;
     }
     if (line.startsWith("#")) continue;
