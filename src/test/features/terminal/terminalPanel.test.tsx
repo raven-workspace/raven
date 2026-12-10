@@ -13,6 +13,7 @@ import {
   PANEL_HEIGHT_KEY,
   PANEL_MINIMIZED_KEY,
   PANEL_SHOWN_KEY,
+  SPLIT_SESSIONS_KEY,
   SPLIT_WIDTH_KEY,
   useTerminalPanelStore,
 } from "../../../features/terminal/useTerminalPanelStore";
@@ -1237,6 +1238,120 @@ describe("split pane (FR-15, design spec §2.3, RAV-87)", () => {
     await user.keyboard("{Control>}{Alt>}w{/Alt}{/Control}");
     expect(split()).toBeNull();
     expect(h.terms.flatMap((t) => t.typed)).toEqual([]);
+  });
+});
+
+describe("the split pane comes back after a reload or a lock (owner decision, RAV-151)", () => {
+  const split = () => screen.queryByRole("region", { name: /^Split pane/ });
+  const state = (id = "e1") => useTerminalPanelStore.getState().byEngagement[id]!;
+  const remembered = () => JSON.parse(localStorage.getItem(SPLIT_SESSIONS_KEY) ?? "{}") as Record<string, string>;
+  /** A reload or a lock and unlock: the tabs are forgotten, then read again from Rust, whose sessions ran on. */
+  async function relist(...ids: string[]) {
+    act(() => useTerminalPanelStore.getState().reset());
+    for (const id of ids.length ? ids : ["e1"]) await act(() => useTerminalPanelStore.getState().load(id));
+  }
+  /** Tabs t1 (zzweb01) and t2 (zzdb02) in e1, the main pane on t1 and the split pane on t2, the newest tab. */
+  async function splitOpen() {
+    const panel = useTerminalPanelStore.getState();
+    await act(() => panel.open("e1", "h1"));
+    await act(() => panel.split("e1", null, "h2"));
+    expect(state()).toMatchObject({ selected: "t1", split: "t2" });
+  }
+
+  it("comes back on the same session, the main pane on its own, though the split pane's is the newest tab", async () => {
+    await splitOpen();
+    expect(remembered()).toEqual({ e1: "t2" });
+    await relist();
+    expect(state()).toMatchObject({ selected: "t1", split: "t2", focused: "main", error: null });
+    // Only the session id is stored, where the split pane's width is.
+    expect(localStorage.getItem(SPLIT_SESSIONS_KEY)).toBe('{"e1":"t2"}');
+  });
+
+  it("shows again in the panel after the lock, beside the main pane", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1/h/h1");
+    await user.keyboard(toggleKey);
+    await waitFor(async () => expect(await termTabs()).toEqual(["[zzweb01]"]));
+    await act(() => useTerminalPanelStore.getState().split("e1", null, "h2"));
+    await waitFor(() => expect(split()).toHaveAccessibleName("Split pane: zzdb02"));
+    // The lock unmounts the workspace, and the unlock mounts it again, reading the sessions afresh.
+    await relist();
+    await waitFor(() => expect(split()).toHaveAccessibleName("Split pane: zzdb02"));
+    expect(screen.getByRole("tabpanel", { name: "zzweb01" })).toBeInTheDocument();
+    expect(await termTabs()).toEqual(["[zzweb01]", "zzdb02"]);
+  });
+
+  it("never swaps on restore: selecting the split pane's session afterwards focuses it in place", async () => {
+    await splitOpen();
+    await relist();
+    act(() => useTerminalPanelStore.getState().select("e1", "t2"));
+    expect(state()).toMatchObject({ selected: "t1", split: "t2", focused: "split" });
+    act(() => useTerminalPanelStore.getState().select("e1", "t1"));
+    expect(state()).toMatchObject({ selected: "t1", split: "t2", focused: "main" });
+  });
+
+  it("a session that ended while locked: the main pane only, no error, and the entry is cleared", async () => {
+    await splitOpen();
+    act(() => useTerminalPanelStore.getState().reset());
+    rust = rust.filter((s) => s.id !== "t2");
+    await act(() => useTerminalPanelStore.getState().load("e1"));
+    expect(state()).toMatchObject({ selected: "t1", split: null, focused: "main", error: null });
+    expect(remembered()).toEqual({});
+  });
+
+  it("the main pane's session ended, leaving only the split pane's: it shows in the main pane and the split stays closed", async () => {
+    await splitOpen();
+    act(() => useTerminalPanelStore.getState().reset());
+    rust = rust.filter((s) => s.id !== "t1");
+    await act(() => useTerminalPanelStore.getState().load("e1"));
+    expect(state()).toMatchObject({ selected: "t2", split: null, focused: "main" });
+    expect(remembered()).toEqual({});
+  });
+
+  it("closing the split pane, or its session, clears the entry, so no split comes back", async () => {
+    await splitOpen();
+    act(() => useTerminalPanelStore.getState().closeSplit("e1"));
+    expect(remembered()).toEqual({});
+    await relist();
+    // No split to pass over: the main pane takes the newest tab, as it always has.
+    expect(state()).toMatchObject({ selected: "t2", split: null });
+
+    act(() => useTerminalPanelStore.getState().select("e1", "t1"));
+    await act(() => useTerminalPanelStore.getState().split("e1", "t2"));
+    expect(remembered()).toEqual({ e1: "t2" });
+    await act(() => useTerminalPanelStore.getState().close("e1", "t2"));
+    expect(remembered()).toEqual({});
+    await relist();
+    expect(state()).toMatchObject({ selected: "t1", split: null });
+    expect(rust.map((s) => s.id)).toEqual(["t1"]);
+  });
+
+  it("each engagement restores its own split", async () => {
+    await splitOpen();
+    const panel = useTerminalPanelStore.getState();
+    await act(() => panel.open("e2", null));
+    await act(() => panel.open("e2", null));
+    await act(() => panel.select("e2", "t3"));
+    await act(() => panel.split("e2", "t4"));
+    expect(remembered()).toEqual({ e1: "t2", e2: "t4" });
+    await relist("e1", "e2");
+    expect(state("e1")).toMatchObject({ selected: "t1", split: "t2" });
+    expect(state("e2")).toMatchObject({ selected: "t3", split: "t4" });
+
+    act(() => useTerminalPanelStore.getState().closeSplit("e2"));
+    await relist("e1", "e2");
+    expect(state("e1")).toMatchObject({ split: "t2" });
+    expect(state("e2")).toMatchObject({ split: null });
+  });
+
+  it("a listing that fails keeps the entry for the next one", async () => {
+    await splitOpen();
+    act(() => useTerminalPanelStore.getState().reset());
+    m.terminalList.mockRejectedValueOnce(new RavenError("io", "list failed"));
+    await act(() => useTerminalPanelStore.getState().load("e1"));
+    expect(remembered()).toEqual({ e1: "t2" });
+    await act(() => useTerminalPanelStore.getState().load("e1"));
+    expect(state()).toMatchObject({ selected: "t1", split: "t2" });
   });
 });
 

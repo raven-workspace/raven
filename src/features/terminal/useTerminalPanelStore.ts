@@ -22,6 +22,11 @@ export const PANEL_HEIGHT_KEY = "raven.terminal.height";
 export const SPLIT_WIDTH_KEY = "raven.terminal.splitWidth";
 /** The engagements whose panel is minimized, as a JSON list of ids. */
 export const PANEL_MINIMIZED_KEY = "raven.terminal.minimized";
+/**
+ * The session each engagement's split pane shows, as a JSON object of engagement id to session id (RAV-151): only ids,
+ * so a reload or an unlock can open the split pane again while Rust still has the session.
+ */
+export const SPLIT_SESSIONS_KEY = "raven.terminal.splitSessions";
 /** The panel's section: `hide` reads from it whether focus was inside. */
 export const TERMINAL_PANEL_ID = "terminal-panel";
 /** The split pane: `closeSplit` reads from it whether focus was inside. */
@@ -58,7 +63,10 @@ export interface EngagementSessions {
   sessions: SessionInfo[];
   /** The session the main pane shows: the selected terminal tab's while the main pane is the active one. */
   selected: string | null;
-  /** The session the split pane shows, never the main pane's; null while there is no split pane. */
+  /**
+   * The session the split pane shows, never the main pane's; null while there is no split pane. Remembered per
+   * engagement (`SPLIT_SESSIONS_KEY`), so a reload or a lock brings it back while Rust still has the session (RAV-151).
+   */
   split: string | null;
   /**
    * The active pane: the one that last had focus or whose session was last selected, which keeps it while focus is
@@ -95,6 +103,26 @@ function storedMinimized(): Record<string, true> {
 
 function persistMinimized(minimized: Record<string, true>) {
   store(PANEL_MINIMIZED_KEY, JSON.stringify(Object.keys(minimized)));
+}
+
+/** Each engagement's remembered split pane session. Anything unreadable is none. */
+function storedSplits(): Record<string, string> {
+  try {
+    const splits: unknown = JSON.parse(stored(SPLIT_SESSIONS_KEY) ?? "{}");
+    if (typeof splits !== "object" || splits === null || Array.isArray(splits)) return {};
+    return Object.fromEntries(Object.entries(splits).filter((e): e is [string, string] => typeof e[1] === "string"));
+  } catch {
+    return {};
+  }
+}
+
+/** Remember the session the engagement's split pane shows, or, for null, that it has none. */
+function rememberSplit(engagementId: string, sessionId: string | null) {
+  const splits = storedSplits();
+  if ((splits[engagementId] ?? null) === sessionId) return;
+  if (sessionId === null) delete splits[engagementId];
+  else splits[engagementId] = sessionId;
+  store(SPLIT_SESSIONS_KEY, JSON.stringify(splits));
 }
 
 const EMPTY: EngagementSessions = { sessions: [], selected: null, split: null, focused: "main", loaded: false, error: null };
@@ -202,10 +230,14 @@ const message = (raw: unknown) => RavenError.from(raw).message;
 export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => {
   const patch = (engagementId: string, change: (s: EngagementSessions) => Partial<EngagementSessions>, gen = generation) => {
     if (gen !== generation) return;
+    const before = get().byEngagement[engagementId]?.split ?? null;
     set((state) => {
       const was = state.byEngagement[engagementId] ?? EMPTY;
       return { byEngagement: { ...state.byEngagement, [engagementId]: { ...was, ...change(was) } } };
     });
+    // The split pane opened, closed or changed session: remembered, so a reload or an unlock brings it back (RAV-151).
+    const now = get().byEngagement[engagementId]?.split ?? null;
+    if (now !== before) rememberSplit(engagementId, now);
   };
 
   /**
@@ -298,9 +330,20 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
             // A session opened while the list was out is already in it; one it doesn't know keeps its place at the end.
             const known = new Set(sessions.map((s) => s.id));
             const merged = [...sessions, ...was.sessions.filter((s) => !known.has(s.id))];
-            const selected = was.selected && merged.some((s) => s.id === was.selected) ? was.selected : (merged.at(-1)?.id ?? null);
-            return { sessions: merged, selected, loaded: true, error: null };
+            const open = (id: string | null | undefined): id is string => !!id && merged.some((s) => s.id === id);
+            // The split pane comes back on the session it showed before the reload or the lock, if it is still open.
+            const kept = storedSplits()[engagementId];
+            const remembered = open(was.split) ? was.split : open(kept) ? kept : null;
+            // Each session comes back in the pane it was in: the main pane passes over the split pane's session.
+            const selected = open(was.selected)
+              ? was.selected
+              : (merged.filter((s) => s.id !== remembered).at(-1)?.id ?? merged.at(-1)?.id ?? null);
+            // The main pane shows it (it is the only session left): the split pane stays closed rather than mirror it.
+            const split = remembered === selected ? null : remembered;
+            return { sessions: merged, selected, split, focused: split === null ? "main" : was.focused, loaded: true, error: null };
           }, gen);
+          // A session that has ended is forgotten, so a later reload doesn't look for it again.
+          if (gen === generation) rememberSplit(engagementId, get().byEngagement[engagementId]?.split ?? null);
         } catch (raw) {
           patch(engagementId, () => ({ error: `Couldn't list this engagement's terminals: ${message(raw)}` }), gen);
         } finally {
