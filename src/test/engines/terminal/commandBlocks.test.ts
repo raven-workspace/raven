@@ -118,6 +118,17 @@ describe("ShownBlocks", () => {
     expect(paired.at(-1)).toEqual([2, { start: at(5), end: at(8) }]);
   });
 
+  it("gives the place of a mark waiting to be named, for a caught shell's commands, and keeps it waiting (RAV-158)", () => {
+    const { blocks, paired } = setup();
+    blocks.place(10, at(1));
+    expect(blocks.placeAt(10)).toEqual(at(1));
+    expect(blocks.placeAt(11)).toBeUndefined();
+    blocks.place(40, at(4));
+    blocks.finished({ commandId: 1, outputStart: 10, outputEnd: 40 });
+    expect(paired).toEqual([[1, { start: at(1), end: at(4) }]]);
+    expect(blocks.placeAt(10)).toBeUndefined();
+  });
+
   it("ignores places Rust never names, whatever order they come in", () => {
     const { blocks, paired } = setup();
     // Forged marks inside the output, and an orphan block before it.

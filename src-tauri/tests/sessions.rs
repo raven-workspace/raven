@@ -1016,6 +1016,49 @@ fn bash_a_caught_shell_files_each_command_by_prompt() {
     a_caught_shell_files_each_command_by_prompt(&r);
 }
 
+/// A caught shell's command says where it is in the output the attached renderer got (RAV-158): from its outer
+/// command's signed `133;C`, the logical line its output starts on. Played from that mark into a fresh terminal, the
+/// line before it is the command's prompt line, a soft-wrapped line before it counting once. The outer command, filed
+/// when it ends, says where its own signed marks are, as any command does.
+#[test]
+fn a_caught_shells_commands_say_where_their_output_is_in_the_attached_output() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", "bindkey -e\nexport PS1='test$ '\n")]);
+    caught_shell_folder(&r);
+    let (session, _spawned) = r.spawn(Some(forge()));
+    r.wait_prompt(&session);
+    let pane = Buffer::default();
+    let attached = r.manager.attach(&session.id, Box::new(pane.clone())).unwrap();
+    r.run(&session, &format!("echo listening on 4444; {}", caught_shell(FORGE_PROMPT)));
+    // A line wider than the session's 100 columns: it soft-wraps.
+    std::fs::write(r.folder.join("wide.txt"), format!("{}\nafter the wide line\n", "w".repeat(150))).unwrap();
+    let commands = ["id", "cat wide.txt", "sudo -l", "exit"];
+    for (count, command) in commands.into_iter().enumerate() {
+        wait_caught_prompt(&r, &session, count + 1);
+        r.run(&session, command);
+    }
+    let finished = filed(&r, commands.len() + 1);
+    std::thread::sleep(Duration::from_millis(200));
+    let live: Vec<u8> = pane.messages()[1..].concat();
+    let outer = finished[commands.len()].shown.expect("the outer command's signed marks");
+    let outer_start = outer.output_start.expect("its 133;C was sent to the pane");
+    for (nested, command) in finished[..commands.len()].iter().zip(commands) {
+        assert_eq!(nested.command, command);
+        assert_eq!(nested.shown, None, "a caught shell's command has no signed marks");
+        let place = nested.shown_nested.unwrap_or_else(|| panic!("{command}: no place"));
+        assert_eq!((place.attach, place.outer_start), (attached.attach, outer_start), "{command}");
+        assert!(place.drawn_by as usize <= live.len(), "{command}: drawn by output the pane was sent");
+        let mut replay = Screen::new(100, 30).unwrap();
+        replay.feed(&live[outer_start as usize..place.drawn_by as usize]);
+        let text = replay.plain_text().unwrap();
+        let lines: Vec<&str> = text.split('\n').collect();
+        let first = place.first_line as usize;
+        assert_eq!(lines.get(first - 1).copied(), Some(format!("{FORGE_PROMPT} {command}").as_str()), "{command}: {lines:#?}");
+        let output: Vec<&str> = nested.output.split('\n').collect();
+        assert_eq!(lines.get(first..first + output.len()).map(|l| l.join("\n")), Some(nested.output.clone()), "{command}");
+    }
+    r.manager.close(&session.id).unwrap();
+}
+
 /// Run `steps` in a caught shell started in a zsh session, one at a time, each at a fresh prompt, then leave it with
 /// `exit`. A step ending in `?` asks for input: the next one is typed once the screen ends in what it asks, without
 /// waiting for a prompt. Returns the commands filed from the caught shell, oldest first, and the outer command's

@@ -78,11 +78,23 @@ struct FinishedEvent {
     session_id: SessionId,
     engagement_id: String,
     command_id: u64,
-    /// Which attach `output_start` and `output_end` count in (`FinishedCommand::shown`); all three are `None` when
-    /// no renderer was attached.
+    /// Which attach `output_start` and `output_end`, or `nested`, count in (`FinishedCommand::shown`); all are `None`
+    /// when no renderer was attached.
     attach: Option<u64>,
     output_start: Option<u64>,
     output_end: Option<u64>,
+    /// For a command a caught shell ran, where it is (`FinishedCommand::shown_nested`, RAV-158); `attach` names the
+    /// attach it counts in.
+    nested: Option<NestedPlace>,
+}
+
+/// `ShownNested`, less the attach `FinishedEvent` gives.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct NestedPlace {
+    outer_start: u64,
+    first_line: u64,
+    drawn_by: u64,
 }
 
 impl CaptureSink for AppCapture {
@@ -94,9 +106,14 @@ impl CaptureSink for AppCapture {
                 session_id: info.id.clone(),
                 engagement_id: info.engagement_id.clone(),
                 command_id,
-                attach: command.shown.map(|s| s.attach),
+                attach: command.shown.map(|s| s.attach).or(command.shown_nested.map(|s| s.attach)),
                 output_start: command.shown.and_then(|s| s.output_start),
                 output_end: command.shown.map(|s| s.output_end),
+                nested: command.shown_nested.map(|s| NestedPlace {
+                    outer_start: s.outer_start,
+                    first_line: s.first_line,
+                    drawn_by: s.drawn_by,
+                }),
             },
         );
     }
