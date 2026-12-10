@@ -63,7 +63,15 @@ Recorded in ADR 0003. **Rust owns each terminal; xterm.js only draws it.**
 - **PTY:** `portable-pty` 0.9.
 - **State:** libghostty-vt, the MIT C library from Ghostty with a stable C ABI since 1.0. It is used through `libghostty-vt-sys` (the libghostty-rs repo), pinned to a git commit that supports vt-1.0.2, because the crates.io release (0.2.2) predates 1.0. Building it needs Zig 0.17, pinned and cached per target in CI. libghostty-vt holds the screen, scrollback and OSC 133 marks, and everything Raven files is read from it as plain text.
 - **Renderer:** xterm.js with the `webgl`, `fit`, `search`, `serialize` and `web-links` addons, fed the filtered byte stream over a binary Tauri Channel batched every 5–16 ms. Options and the ANSI palette are in design §2.4. Red is allowed inside the terminal only, and green is kept distinct from Raven's accent, so tool output never reads as something Raven confirmed.
-- **IPC** (`src-tauri/src/terminal/ipc.rs`): `terminal_spawn(engagement_id, host_id, cols, rows, on_output)` opens a session pinned to the Target (or the engagement alone) at its first size, with its output channel; `terminal_list(engagement_id)` and `terminal_attach(session_id, on_output)` let a reloaded webview find its sessions and reattach, starting with a redraw; `terminal_write`, `terminal_resize` and `terminal_close` do what they say; `terminal_finished_pending` and `terminal_finished_ack` hand finished commands to Capture and take them off its queue once filed or skipped. A debug build also has `terminal_screen_rows(session_id)`, which reads libghostty-vt's screen for the emulator check's developer setting (RAV-72); a release build doesn't register it. The shell comes from Rust (the user's login `$SHELL`), never from the frontend.
+- **IPC** (`src-tauri/src/terminal/ipc.rs`), and nothing else (SR-1):
+  - `terminal_spawn(engagement_id, host_id, cols, rows, on_output)` opens a session pinned to the Target (or the engagement alone) at its first size, with its output channel. The shell comes from Rust (the user's login `$SHELL`), never from the frontend.
+  - `terminal_write` types bytes into a session.
+  - `terminal_resize` sets a session's size.
+  - `terminal_close` ends a session: its shell is hung up and its state dropped.
+  - `terminal_list(engagement_id)` returns the engagement's open sessions (id, pinned host, folder and shell), so a reloaded webview can find them. It starts nothing and reaches no shell's input.
+  - `terminal_attach(session_id, on_output)` gives a session a new output channel, starting with a redraw of the screen and scrollback Rust holds. It starts nothing and reaches no shell's input.
+  - `terminal_finished_pending` and `terminal_finished_ack` hand finished commands to Capture and take them off its queue once filed or skipped.
+  - A debug build also has `terminal_screen_rows(session_id)`, which reads libghostty-vt's screen for the emulator check's developer setting (RAV-72); a release build doesn't register it.
 - **Two emulators can disagree.** Evidence follows libghostty-vt. CI plays recorded tool output (nmap, linPEAS, msfconsole menus, vim, htop) through both and fails on any difference (RAV-72, `src-tauri/tests/emulator-corpus/`). A hidden developer setting compares the two at runtime too (`src/engines/terminal/emulatorCompare.ts`).
 
 ### 5.1 Sessions
