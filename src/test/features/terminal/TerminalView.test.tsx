@@ -125,10 +125,14 @@ const h = vi.hoisted(() => {
     open(el: HTMLElement) {
       this.opened = el;
     }
-    /** Like xterm.js: parses the bytes, then calls back, in order. */
+    /** Like xterm.js: parses the bytes, then calls back, in order. With `parseLater` set, the callbacks wait in
+     *  `unparsed` for the test to run them, as when xterm.js parses a batch after other events. */
+    parseLater = false;
+    unparsed: (() => void)[] = [];
     write(bytes: Uint8Array, parsed?: () => void) {
       this.written.push(bytes);
-      parsed?.();
+      if (parsed && this.parseLater) this.unparsed.push(parsed);
+      else parsed?.();
     }
     dispose() {
       this.disposed = true;
@@ -1019,6 +1023,26 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
       record(9, "filed", "s1", [1]);
       record(10, "filed", "s1", []);
       expect(marked()).toEqual([9]);
+    });
+
+    it("places the last command though its outer command failed or was undone before its end was parsed", async () => {
+      const { outerStart } = await caught();
+      prints(1, 11);
+      const d = osc(`D;0;${SECRET}`);
+      const end = sent + enc(d).length;
+      filedNested(9, outerStart, 5, end);
+      finish(10, { start: outerStart, end });
+      record(9, "filed", "s1", [1]);
+      // nc's capture settled as skipped before xterm.js parsed the batch with its 133;D: pairing it forgets it, and
+      // its 133;C place, mid-parse, before the write's callback places `sudo -l`.
+      record(10, "skipped");
+      terms[0].parseLater = true;
+      send(d);
+      terms[0].mark(`D;0;${SECRET}`, 12);
+      act(() => terms[0].unparsed.splice(0).forEach((f) => f()));
+      expect(marked()).toEqual([9]);
+      // Placed, it no longer needs nc's start: that place is let go.
+      expect(terms[0].markers.find((m) => m.line === 2)?.isDisposed).toBe(true);
     });
 
     it("an Undo takes away only that command's marks", async () => {

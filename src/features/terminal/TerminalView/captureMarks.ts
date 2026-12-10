@@ -84,7 +84,26 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
       },
     };
   };
-  const letGo = (place: MarkerPlace) => place.marker.dispose();
+  // Caught shells' commands waiting for their output to be drawn, oldest first (RAV-158).
+  let nested: WaitingNested[] = [];
+  /** Outer commands' `133;C` places let go while a waiting caught-shell command still names them: kept until none
+   *  does, so an outer command that failed or was undone before its last nested command was drawn can't take that
+   *  command's place with it. */
+  const kept = new Set<MarkerPlace>();
+  const named = (place: MarkerPlace) =>
+    nested.some((waiting) => waiting.outer === place || (place.at !== null && waiting.place.outerStart === place.at));
+  const letGo = (place: MarkerPlace) => {
+    if (named(place)) kept.add(place);
+    else place.marker.dispose();
+  };
+  /** Lets go of the kept places no waiting command names any more. */
+  const releaseKept = () => {
+    for (const place of kept) {
+      if (named(place)) continue;
+      kept.delete(place);
+      place.marker.dispose();
+    }
+  };
 
   /** Marks the rows of the block's output lines `lines` (0-based, as Rust's text counts them: a soft-wrapped line is
    *  one line, and each of its rows is marked). Lines are counted from the block's first row, so once the scrollback
@@ -163,9 +182,7 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
     return null;
   };
 
-  // Caught shells' commands waiting for their output to be drawn, oldest first, and how much output xterm.js has
-  // parsed: each batch's end, past the redraw, in the order the batches were written.
-  let nested: WaitingNested[] = [];
+  // How much output xterm.js has parsed: each batch's end, past the redraw, in the order the batches were written.
   let parsed = 0;
   const writes: number[] = [];
 
@@ -183,6 +200,7 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
       }
       return false;
     });
+    releaseKept();
     sync();
   };
 
@@ -190,6 +208,7 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
     nested.push({ commandId, place, outer: outerStart(place.outerStart) });
     if (nested.length > NESTED_KEPT) nested.shift();
     placeNested();
+    releaseKept();
   };
 
   // The signed 133;C and 133;D marks in the output past the redraw, oldest first, waiting for xterm.js to parse
@@ -234,6 +253,7 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
     if (state.events.length === 0 && prev.events.length > 0) {
       for (const commandId of [...paired.keys()]) forget(commandId);
       nested = [];
+      releaseKept();
     }
     sync();
   });
@@ -277,9 +297,10 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
       unsubscribeNotices();
       bufferChange.dispose();
       osc.dispose();
-      blocks.dispose();
       nested = [];
+      blocks.dispose();
       for (const commandId of [...paired.keys()]) forget(commandId);
+      releaseKept();
     },
   };
 }
