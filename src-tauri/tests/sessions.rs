@@ -1896,7 +1896,7 @@ const HOSTILE_OSC: &[u8] = b"start\n\
     end\n";
 
 /// What of `HOSTILE_OSC` must never reach the webview. The 8-bit OSC 52's payload is checked apart: libghostty-vt
-/// reads it as text, so a redraw shows it as text.
+/// reads it as text, so the pane shows it as text (RAV-145).
 const HOSTILE_PARTS: &[&str] =
     &["]52;", "\u{9d}", "cm0gLXJmIH4K", "javascript:", "file:///etc/passwd", "]8;", "onerror", "pwned-title", "]10;?", ";?"];
 
@@ -1930,9 +1930,11 @@ fn hostile_osc_never_reaches_the_webview(r: &Rig) {
     let live: Vec<u8> = pane.messages()[1..].concat();
     assert_none_hostile("the live output", &live);
     assert_none_hostile("the spawn's sink", &spawned.messages().concat());
-    // libghostty-vt prints the 8-bit OSC as text, but xterm.js would run it: it is never sent live.
-    assert!(!String::from_utf8_lossy(&live).contains("52;p;cGFzdGU="), "the live output carries the 8-bit OSC 52");
+    // libghostty-vt prints the 8-bit OSC as text, and the pane shows the same text Capture files, its controls
+    // (U+009D, among `HOSTILE_PARTS`, and U+009C) dropped so xterm.js can't run it (RAV-145).
     let text = String::from_utf8_lossy(&live);
+    assert!(finished[0].output.contains("52;p;cGFzdGU="), "{:?}", finished[0].output);
+    assert!(text.contains("52;p;cGFzdGU=") && !text.contains('\u{9c}'), "{text:?}");
     assert!(text.contains("js-link") && text.contains("file-link") && text.contains("end"), "{text:?}");
 
     let shown = finished[0].shown.expect("an attached renderer");
