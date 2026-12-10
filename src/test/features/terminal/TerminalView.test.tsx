@@ -1045,6 +1045,29 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
       expect(terms[0].markers.find((m) => m.line === 2)?.isDisposed).toBe(true);
     });
 
+    it("places a command filed before its outer command's 133;C was parsed, though that command was forgotten first", async () => {
+      await live();
+      // A short caught shell: nc's 133;C, `sudo -l`'s prompt and output, the next prompt and nc's 133;D come in one
+      // batch, and Rust's events for `sudo -l` and nc arrive before xterm.js has parsed it.
+      const c = osc(C);
+      const d = osc(`D;0;${SECRET}`);
+      const outerStart = sent + enc(c).length;
+      const body = "x\r\n".repeat(5);
+      const end = outerStart + enc(body + d).length;
+      filedNested(9, outerStart, 3, end);
+      finish(10, { start: outerStart, end });
+      record(9, "filed", "s1", [1]);
+      record(10, "skipped");
+      terms[0].parseLater = true;
+      send(`${c}${body}${d}`);
+      terms[0].mark(C, 2);
+      terms[0].buffer.active.cursorY = 7;
+      terms[0].mark(`D;0;${SECRET}`, 7);
+      act(() => terms[0].unparsed.splice(0).forEach((f) => f()));
+      expect(marked()).toEqual([6]);
+      expect(terms[0].markers.find((m) => m.line === 2)?.isDisposed).toBe(true);
+    });
+
     it("an Undo takes away only that command's marks", async () => {
       const { outerStart, drawnBy } = await caught();
       filedNested(8, outerStart, 3, drawnBy);

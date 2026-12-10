@@ -162,11 +162,14 @@ export function trackCaptureMarks(term: Terminal, sessionId: string): CaptureMar
     sync();
   }, letGo);
 
-  /** The outer command's signed `133;C` ending at `at`: waiting for its command to end, or in its block once it has. */
+  /** The outer command's signed `133;C` ending at `at`: waiting for its command to end, in its block once it has, or
+   *  kept for a waiting caught-shell command after its command was forgotten. */
   const outerStart = (at: number): MarkerPlace | null => {
     const waiting = blocks.placeAt(at);
     if (waiting) return waiting;
     for (const { block } of paired.values()) if (block.start?.at === at) return block.start;
+    // Let go of while a waiting command named it, before that command had found it.
+    for (const place of kept) if (place.at === at) return place;
     return null;
   };
 
