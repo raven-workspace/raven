@@ -1930,11 +1930,11 @@ fn hostile_osc_never_reaches_the_webview(r: &Rig) {
     let live: Vec<u8> = pane.messages()[1..].concat();
     assert_none_hostile("the live output", &live);
     assert_none_hostile("the spawn's sink", &spawned.messages().concat());
-    // libghostty-vt prints the 8-bit OSC as text, and the pane shows the same text Capture files, its controls
-    // (U+009D, among `HOSTILE_PARTS`, and U+009C) dropped so xterm.js can't run it (RAV-145).
+    // libghostty-vt prints the 8-bit OSC as text, and the pane shows the same text Capture files, its U+009D (among
+    // `HOSTILE_PARTS`) sent as a CAN so xterm.js can't run it (RAV-145).
     let text = String::from_utf8_lossy(&live);
     assert!(finished[0].output.contains("52;p;cGFzdGU="), "{:?}", finished[0].output);
-    assert!(text.contains("52;p;cGFzdGU=") && !text.contains('\u{9c}'), "{text:?}");
+    assert!(text.contains("\x1852;p;cGFzdGU="), "{text:?}");
     assert!(text.contains("js-link") && text.contains("file-link") && text.contains("end"), "{text:?}");
 
     let shown = finished[0].shown.expect("an attached renderer");

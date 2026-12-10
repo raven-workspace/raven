@@ -17,8 +17,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use raven_lib::terminal::Screen;
-use raven_lib::terminal::output_filter::OutputFilter;
+use raven_lib::terminal::output_filter::{OutputFilter, libghostty_vt_rows};
 use serde::Deserialize;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -62,18 +61,29 @@ fn allowed(osc: &(u32, String)) -> bool {
         && !([4, 10, 11, 12].contains(&osc.0) && osc.1.contains('?'))
 }
 
-/// What libghostty-vt shows after the raw bytes, at xterm-dispatch.ts's size: every row, scrollback first.
-fn libghostty_vt_rows(screen: &mut Option<Screen>, bytes: &[u8]) -> Vec<String> {
-    // A full reset between streams, after a CAN that ends whatever the last one left open.
-    let screen = screen.get_or_insert_with(|| Screen::with_scrollback(40, 4, 64 * 1024).expect("a screen"));
-    screen.feed(b"\x18\x1bc");
-    screen.feed(bytes);
-    screen.all_rows().expect("libghostty-vt's rows")
+/// Whether every item of `some` is in `all`, counting repeats.
+fn within(some: &[String], all: &[String]) -> bool {
+    let mut left: Vec<&String> = all.iter().collect();
+    some.iter().all(|item| match left.iter().position(|other| *other == item) {
+        Some(at) => {
+            left.swap_remove(at);
+            true
+        }
+        None => false,
+    })
+}
+
+/// libghostty-vt's rows and xterm.js's can't agree on these, whatever the filter sends: an 8-bit DCS xterm.js runs
+/// and libghostty-vt ignores (RAV-371), a BOM libghostty-vt prints and xterm.js drops (RAV-372), and a prompt mark
+/// at which libghostty-vt starts a fresh line and xterm.js doesn't.
+fn rows_differ_anyway(raw: &[u8]) -> bool {
+    [&b"\xc2\x90"[..], b"\xef\xbb\xbf", b"133;A"].iter().any(|part| raw.windows(part.len()).any(|w| w == *part))
 }
 
 /// Plays every case raw and filtered, and fails with the first cases where xterm.js does something unsafe with the
-/// filtered bytes, or shows rows libghostty-vt doesn't (for bytes that aren't 7-bit), or, for 7-bit cases, does
-/// something it wouldn't with the raw bytes less the dropped OSCs.
+/// filtered bytes (an OSC the filter drops, a title, a colour answer, or a DCS or reply the raw bytes wouldn't make
+/// it run or type), or shows rows libghostty-vt doesn't (for bytes that aren't 7-bit), or, for 7-bit cases, does
+/// anything it wouldn't with the raw bytes less the dropped OSCs.
 fn check(cases: Vec<Vec<u8>>) {
     let mut streams: Vec<Vec<u8>> = Vec::new();
     let mut index: HashMap<Vec<u8>, usize> = HashMap::new();
@@ -102,31 +112,38 @@ fn check(cases: Vec<Vec<u8>>) {
                 "{raw:?}\n  filtered to {sent:?}\n  {what}\n  xterm.js ran {on_sent:?}\n  wanted       {wanted:?}"
             ))
         };
+        // Answers to colour queries start with an OSC; the filter drops the queries.
+        let replies: Vec<String> = on_raw.replies.iter().filter(|reply| !reply.starts_with("\x1b]")).cloned().collect();
         let safe = on_sent.oscs.iter().all(allowed)
             && on_sent.titles.is_empty()
-            && !on_sent.replies.iter().any(|reply| reply.starts_with("\x1b]"));
+            && within(&on_sent.dcss, &on_raw.dcss)
+            && within(&on_sent.replies, &replies);
         if !safe {
-            fail("runs what the filter drops", &"only allowed OSCs, no title, no colour answer");
+            fail(
+                "runs what the filter drops, or more than the raw bytes",
+                &"only allowed OSCs, no title, and only DCSs and replies the raw bytes make",
+            );
             continue;
         }
-        // Where the raw bytes aren't 7-bit, xterm.js must show libghostty-vt's rows. libghostty-vt takes about 3 ms to
-        // reset and read, so it reads every third such case; and it starts a fresh line at a `133;A` prompt mark,
-        // which xterm.js never does. 7-bit cases must show the rows xterm.js shows for the raw bytes, below.
+        // Where the raw bytes aren't 7-bit, xterm.js must show libghostty-vt's rows, but where they can't agree.
+        // libghostty-vt takes about 3 ms to reset and read, so it reads every third such case. 7-bit cases must show
+        // the rows xterm.js shows for the raw bytes, below.
         sampled += usize::from(!raw.is_ascii());
-        if !raw.is_ascii() && sampled % 3 == 0 && !raw.windows(5).any(|w| w == b"133;A") {
+        if !raw.is_ascii() && sampled % 3 == 0 && !rows_differ_anyway(raw) {
             let rows = libghostty_vt_rows(&mut screen, raw);
             if on_sent.rows != rows {
                 fail("shows rows libghostty-vt doesn't", &rows);
                 continue;
             }
         }
-        if raw.is_ascii() {
+        // 7-bit, or 7-bit after an 8-bit DCS that U+009C ends, which the filter passes as RAV-81's did.
+        if raw.strip_prefix(CLOSED_8_BIT_DCS).unwrap_or(raw).is_ascii() {
             let want = Ran {
                 oscs: on_raw.oscs.iter().filter(|osc| allowed(osc)).cloned().collect(),
                 dcss: on_raw.dcss.clone(),
                 titles: Vec::new(),
                 // Answers to colour queries start with an OSC; the filter drops the queries.
-                replies: on_raw.replies.iter().filter(|reply| !reply.starts_with("\x1b]")).cloned().collect(),
+                replies,
                 rows: on_raw.rows.clone(),
             };
             if *on_sent != want {
@@ -145,8 +162,8 @@ const OSCS: &[&str] = &[
 ];
 const INTROS: &[&[u8]] = &[b"\x1b]", b"\xc2\x9d"];
 const ENDS: &[&[u8]] = &[b"\x07", b"\x1b\\", b"\xc2\x9c", b""];
-/// What comes before: nothing, stray ESCs, an open CSI, and an allowed OSC, a query, a title or a DCS left open. The
-/// 8-bit DCS is left out: xterm.js runs it and libghostty-vt doesn't, so the two show different rows (RAV-371).
+/// What comes before: nothing, stray ESCs, an open CSI, and an allowed OSC, a query, a title or a DCS left open, the
+/// 8-bit one among them.
 const BEFORES: &[&[u8]] = &[
     b"",
     b"\x1b",
@@ -158,8 +175,12 @@ const BEFORES: &[&[u8]] = &[
     b"\x1b]10;?",
     b"\x1b]0;t",
     b"\x1bP$qm",
+    b"\xc2\x90$qm",
+    CLOSED_8_BIT_DCS,
     b"\x1b]11;#000000\x1b\n",
 ];
+/// An 8-bit DCS U+009C ends, with text after it: xterm.js shows that text, as it did before RAV-145.
+const CLOSED_8_BIT_DCS: &[u8] = b"\xc2\x90$qm\xc2\x9cvisible";
 /// What comes after: text that would be an OSC 52 or a CSI if joined to what came before, an OSC that ends it, and an
 /// 8-bit OSC.
 const TAILS: &[&[u8]] = &[b"]52;c;eA==\x07ok", b"52;c", b"\x1b]0;t2\x07ok", b"\xc2\x9d52;c;eA==\xc2\x9cok"];
@@ -187,7 +208,8 @@ fn xterm_js_runs_nothing_the_filter_drops_and_shows_libghostty_vt_rows() {
 #[test]
 fn xterm_js_runs_nothing_dropped_and_shows_libghostty_vt_rows_with_bytes_that_are_not_utf8_anywhere() {
     let junk: &[&[u8]] = &[
-        b"\x80", b"\xff", b"\xc0", b"\xc1\x9d", b"\xc2", b"\xe2\x80", b"\xf0\x9f", b"\xed\xa0\x80", b"\xf4\x90\x80\x80",
+        b"\x80", b"\xff", b"\xc0", b"\xc1\x9d", b"\xc2", b"\xe2\x80", b"\xf0\x9f", b"\xed\xa0\x80", b"\xef\xbb\xbf",
+        b"\xf4\x90\x80\x80",
     ];
     let oscs = ["0;t", "8;;javascript:alert(1)", "10;?", "52;c;eA==", "11;#000", "133;A"];
     let befores: &[&[u8]] = &[b"", b"\x1b", b"\x1b]11;#000000"];
