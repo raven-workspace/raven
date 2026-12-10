@@ -13,29 +13,47 @@
 //! never answers a query (RAV-69). Everything else between the OSC's start and its end goes, the text a link wrapped
 //! staying as plain text: the pane still copies an http(s) URL it shows on a click (RAV-125).
 //!
-//! It reads the stream as xterm.js's parser does, after decoding UTF-8 as xterm.js's `Utf8ToUtf32` does (`Utf8`
-//! below): a byte that decoder throws away, a stray continuation, a lead whose continuation is wrong, an overlong
-//! form, a surrogate or a BOM, never reaches the state machine, and never reaches the webview either. So the filter
-//! sends only whole characters it decoded, and xterm.js parses exactly the characters the filter parsed: `ESC 0x80 ]`
-//! is `ESC ]` to both. An OSC starts at `ESC ]`, with any C0 controls between them, or at the C1 control U+009D, from
-//! any state; its number is the
-//! digits before its first `;`, C0 controls ignored, leading zeros allowed; and it ends at BEL, ESC, CAN, SUB or
-//! U+009C, or is left at any other C1 control. Reading it any other way would let a target hide an OSC from this
-//! filter that xterm.js still acts on.
+//! Evidence follows libghostty-vt (docs/adr/0003), so the pane does too where the two read bytes differently
+//! (RAV-145): the filter reads the stream as libghostty-vt's parser does (Ghostty's stream.zig and parse_table.zig)
+//! and sends xterm.js only what reads the same to both.
 //!
-//! What goes to the webview is the raw stream minus each dropped OSC, and the pane must end up in the same parser
-//! state it would reach on that, so dropping bytes never joins what came before them to what comes after into a
-//! sequence the target never sent (`ESC ESC ]0;t BEL ]52;…` is a title and then text, but without the title, read
-//! naively, `ESC ]52;…`). So an ESC goes out the moment it arrives, as on the raw stream: it ends whatever was open
-//! there the way the raw ESC did (an OSC or a DCS successfully, a CSI aborted), and the C0 controls after it run after
-//! it. Only the rest of a dropped OSC is held back, its `]`, number and text, and one CAN goes out in its place.
-//! xterm.js runs CAN as nothing, but it cancels the escape the ESC left open, so `ESC CAN ]52;…` is text. A dropped OSC
-//! started by the 8-bit U+009D is a bare CAN, which ends what was open as U+009D did: an OSC or DCS it cuts off is
-//! abandoned, which xterm.js handles as aborted.
+//! - In plain output libghostty-vt decodes UTF-8, and prints U+FFFD for each maximal invalid subpart (`Utf8` below),
+//!   where xterm.js would drop the bytes: the filter sends that U+FFFD, so `a 0x80 b` reads `a�b` in both. It ignores
+//!   a C1 control decoded from UTF-8, so an 8-bit OSC, U+009D … U+009C, is text to it. The filter sends a CAN for
+//!   U+009D, which ends what xterm.js has open as U+009D would but starts nothing, so xterm.js shows the same text and
+//!   runs none of it. U+009C goes through: xterm.js does nothing with it in plain output, and it still ends an 8-bit
+//!   DCS or string xterm.js was sent. Other decoded C1 controls still go through (RAV-371).
+//! - Inside a sequence libghostty-vt reads raw bytes, not UTF-8. A byte from 0xA0 does nothing there, and is dropped.
+//!   A byte from 0x80 to 0x9F is a C1 control: most end the sequence, and a CAN goes out in their place, so what
+//!   follows reaches xterm.js as text, as libghostty-vt prints it: `ESC 0x80 ]52;…` is text to both. (libghostty-vt
+//!   runs the control as its ESC form, so 0x85 is a NEL there; the pane only ends the sequence.) 0x90, 0x98,
+//!   0x9B, 0x9D, 0x9E and 0x9F start a sequence of their own; nothing of it is sent, a CAN ending what was open, so
+//!   nothing in the 8-bit form runs in the pane. The filter only ever turns a sequence into text or nothing, never
+//!   text into a sequence.
+//! - In an OSC or a DCS's data, bytes from 0x80 are data to libghostty-vt, so U+009C doesn't end them. The filter
+//!   drops those bytes, keeping xterm.js in the sequence until BEL (an OSC), ESC, CAN or SUB ends it for both. An
+//!   allowed OSC or a DCS whose text has one is aborted for xterm.js, by a CAN: the filter sends only 7-bit inside a
+//!   sequence, so it can't give xterm.js the text libghostty-vt reads, and xterm.js runs neither part of it nor more
+//!   than the raw bytes would make it run. libghostty-vt may still run it: an OSC 133 keeps its options unchecked.
 //!
-//! What it holds back is bounded: at most an OSC's start and number (4 bytes), and the text of a colour OSC up to
-//! `MAX_COLOUR_BYTES`. C0 controls inside an OSC's number or a colour OSC's text are dropped, since xterm.js ignores
-//! them there. A colour OSC longer than the cap is dropped.
+//! So everything the filter sends is 7-bit inside a sequence and valid UTF-8 outside one, and the two parsers read it
+//! alike, but for three cases where the pane still differs from libghostty-vt: a decoded C1 control other than U+009D
+//! and U+009C (RAV-371); a C1 byte inside a sequence that libghostty-vt runs as its ESC form, such as 0x85 as NEL,
+//! where the pane only ends the sequence (RAV-373); and an allowed OSC or DCS with a byte from 0x80 in its text, which
+//! the pane drops. An OSC starts at `ESC ]`, with any C0 controls between them; its number is the digits before its
+//! first `;`, C0 controls ignored, leading zeros allowed, as xterm.js reads it; and it ends at BEL, ESC, CAN or SUB.
+//!
+//! What goes to the webview must leave the pane in the parser state libghostty-vt reaches, so dropping bytes never
+//! joins what came before them to what comes after into a sequence the target never sent (`ESC ESC ]0;t BEL ]52;…`
+//! is a title and then text, but without the title, read naively, `ESC ]52;…`). So an ESC goes out the moment it
+//! arrives, as on the raw stream: it ends whatever was open there the way the raw ESC did (an OSC or a DCS
+//! successfully, a CSI aborted), and the C0 controls after it run after it. Only the rest of a dropped OSC is held
+//! back, its `]`, number and text, and one CAN goes out in its place. xterm.js runs CAN as nothing, but it cancels the
+//! escape the ESC left open, so `ESC CAN ]52;…` is text.
+//!
+//! What it holds back is bounded: at most an OSC's start and number (4 bytes), the text of a colour OSC up to
+//! `MAX_COLOUR_BYTES`, and a character not yet finished. C0 controls inside an OSC's number or a colour OSC's text are
+//! dropped, since xterm.js ignores them there. A colour OSC longer than the cap is dropped.
 
 /// The OSCs that reach the webview: indexed colours (4, 104), foreground, background and cursor colour (10–12,
 /// 110–112), and the command marks (133). Each paints the pane or marks rows, nothing more.
@@ -55,39 +73,43 @@ const ESC: u8 = 0x1b;
 const BEL: u8 = 0x07;
 const CAN: u8 = 0x18;
 const SUB: u8 = 0x1a;
-const DEL: u8 = 0x7f;
-/// UTF-8 for U+0080–U+00BF starts with this byte; U+0080–U+009F are the C1 controls.
-const C1_LEAD: u8 = 0xc2;
-/// The C1 controls, by their code point: U+009C (ST) ends an OSC, U+009D (OSC) starts one.
-const C1_ST: u8 = 0x9c;
-const C1_OSC: u8 = 0x9d;
+/// The C1 control that starts an 8-bit OSC, U+009D, by its code point.
+const C1_OSC: u32 = 0x9d;
+/// U+FFFD in UTF-8: what libghostty-vt prints for a byte that isn't valid UTF-8.
+const REPLACEMENT: &[u8] = "\u{fffd}".as_bytes();
 
-/// A UTF-8 decoder that keeps and throws away exactly what xterm.js 6.0.0's `Utf8ToUtf32.decode` does on a whole
-/// stream (src/common/input/TextDecoder.ts): a byte that starts nothing is skipped; a lead followed by a byte that
-/// doesn't continue it is dropped, and that byte read again; an overlong form, a surrogate, U+FEFF or a code point
-/// past U+10FFFF is dropped whole. A character split across reads is kept and finished by the next read, so where the
-/// PTY's reads split makes no difference. (xterm.js's own carry-over between writes drops `E2 80 | A6`; the pane never
-/// meets it, because the filter only ever sends whole characters.)
+/// A UTF-8 decoder that reads plain output as libghostty-vt's does (UTF8Decoder.zig, and simd/vt.cpp's
+/// `DecodeUTF8`): "U+FFFD substitution of maximal subparts". A byte that can't start a character (a continuation,
+/// 0xC0, 0xC1, 0xF5–0xFF) is one invalid unit; a lead whose next byte is out of its range (Unicode table 3-7, which
+/// rules out overlong forms, surrogates and code points past U+10FFFF) is one invalid unit with the bytes it had, and
+/// that byte is read again. A character split across reads is kept and finished by the next read, so where the PTY's
+/// reads split makes no difference.
 #[derive(Default)]
 struct Utf8 {
     bytes: [u8; 4],
     len: usize,
     need: usize,
+    /// The range the next continuation byte must fall in.
+    lo: u8,
+    hi: u8,
 }
 
+/// What `Utf8` makes of a byte: up to two units, an invalid one for the bytes before it, then its own.
+type Decoded = [Option<Unit>; 2];
+
 impl Utf8 {
-    /// The character `b` finishes, if any.
-    fn push(&mut self, b: u8) -> Option<Unit> {
+    fn push(&mut self, b: u8) -> Decoded {
         if self.len > 0 {
-            if b & 0xc0 != 0x80 {
-                // The lead had a wrong continuation: it goes, and `b` is read again.
+            if !(self.lo..=self.hi).contains(&b) {
+                // The bytes so far are one invalid unit, and `b` is read again.
                 self.len = 0;
-                return self.push(b);
+                return [Some(Unit::Invalid), self.push(b)[1]];
             }
             self.bytes[self.len] = b;
             self.len += 1;
+            (self.lo, self.hi) = (0x80, 0xbf);
             if self.len < self.need {
-                return None;
+                return [None, None];
             }
             let n = std::mem::take(&mut self.len);
             let cont = |i: usize| u32::from(self.bytes[i] & 0x3f);
@@ -96,26 +118,23 @@ impl Utf8 {
                 3 => u32::from(self.bytes[0] & 0x0f) << 12 | cont(1) << 6 | cont(2),
                 _ => u32::from(self.bytes[0] & 0x07) << 18 | cont(1) << 12 | cont(2) << 6 | cont(3),
             };
-            let legal = match n {
-                2 => cp >= 0x80,
-                3 => cp >= 0x800 && !(0xd800..=0xdfff).contains(&cp) && cp != 0xfeff,
-                _ => (0x1_0000..=0x10_ffff).contains(&cp),
-            };
-            // An overlong two-byte form drops its lead and reads its second byte again, which, a continuation,
-            // starts nothing: both go, as here.
-            return legal.then_some(if cp < 0xa0 { Unit::C1(cp as u8) } else { Unit::Char(self.bytes, n as u8) });
+            return [None, Some(Unit::Char(cp, self.bytes, n as u8))];
         }
-        self.need = match b {
-            0x00..=0x7f => return Some(Unit::Byte(b)),
-            _ if b & 0xe0 == 0xc0 => 2,
-            _ if b & 0xf0 == 0xe0 => 3,
-            _ if b & 0xf8 == 0xf0 => 4,
-            // A continuation with no lead, or 0xf8–0xff: skipped.
-            _ => return None,
+        let (need, lo, hi) = match b {
+            0x00..=0x7f => return [None, Some(Unit::Char(u32::from(b), [b, 0, 0, 0], 1))],
+            0xc2..=0xdf => (2, 0x80, 0xbf),
+            0xe0 => (3, 0xa0, 0xbf),
+            0xed => (3, 0x80, 0x9f),
+            0xe1..=0xef => (3, 0x80, 0xbf),
+            0xf0 => (4, 0x90, 0xbf),
+            0xf4 => (4, 0x80, 0x8f),
+            0xf1..=0xf3 => (4, 0x80, 0xbf),
+            _ => return [None, Some(Unit::Invalid)],
         };
+        (self.need, self.lo, self.hi) = (need, lo, hi);
         self.bytes[0] = b;
         self.len = 1;
-        None
+        [None, None]
     }
 
     /// The bytes of a character not yet finished.
@@ -125,35 +144,13 @@ impl Utf8 {
     }
 }
 
-/// One character of the stream, as xterm.js's parser sees it.
+/// One unit of plain output, as libghostty-vt decodes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Unit {
-    /// U+0000–U+007F.
-    Byte(u8),
-    /// A C1 control, U+0080–U+009F, by its code point's low byte; `C2 80`–`C2 9F` in UTF-8.
-    C1(u8),
-    /// Any other character, from U+00A0, as its UTF-8 bytes and their count.
-    Char([u8; 4], u8),
-}
-
-impl Unit {
-    fn push_to(self, out: &mut Vec<u8>) {
-        match self {
-            Unit::Byte(b) => out.push(b),
-            Unit::C1(b) => out.extend_from_slice(&[C1_LEAD, b]),
-            Unit::Char(bytes, n) => out.extend_from_slice(&bytes[..usize::from(n)]),
-        }
-    }
-
-    /// CAN, SUB or a C1 control: what makes xterm.js leave any sequence. ST and U+009D are matched before.
-    fn leaves(self) -> bool {
-        matches!(self, Unit::Byte(CAN | SUB) | Unit::C1(_))
-    }
-
-    /// BEL or ST: the end of an OSC.
-    fn ends_osc(self) -> bool {
-        matches!(self, Unit::Byte(BEL) | Unit::C1(C1_ST))
-    }
+    /// A character, by its code point, UTF-8 bytes and their count.
+    Char(u32, [u8; 4], u8),
+    /// Bytes that aren't valid UTF-8: libghostty-vt prints one U+FFFD for them.
+    Invalid,
 }
 
 /// A C0 control that xterm.js runs, or ignores, without leaving the sequence it is in: all of them but CAN, SUB and
@@ -162,14 +159,27 @@ fn is_quiet_c0(b: u8) -> bool {
     b < 0x20 && !matches!(b, CAN | SUB | ESC)
 }
 
+/// Where libghostty-vt's parser is, as far as the filter needs to know (parse_table.zig).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
-    /// Plain output: it goes through.
+    /// Plain output: decoded as UTF-8, and sent.
     Ground,
     /// After an ESC, which has gone out, with only C0 controls or DEL since: a `]` here starts an OSC.
     Escape,
-    /// In an OSC, reading its number; its start (`]` after a sent ESC, or U+009D) and number so far are held. `None`
-    /// until a digit.
+    /// After an ESC and an intermediate (0x20–0x2F).
+    EscapeIntermediate,
+    /// In a CSI, up to its final byte.
+    Csi,
+    /// In a DCS before its final byte: after its start, its parameters or its intermediates.
+    DcsEntry,
+    DcsParam,
+    DcsIntermediate,
+    /// In a DCS's data, passed through or ignored: only ESC, CAN and SUB end it.
+    DcsData,
+    /// In an SOS, PM or APC string.
+    String,
+    /// In an OSC, reading its number; its start (`]` after a sent ESC) and number so far are held. `None` until a
+    /// digit.
     Id(Option<u32>, usize),
     /// In an allowed OSC that is never a query: it goes through to its end.
     Pass,
@@ -183,6 +193,9 @@ enum State {
 /// is still read whole. Bytes that might start a dropped OSC wait inside it until the next call decides them.
 pub struct OutputFilter {
     state: State,
+    /// Whether the CSI, DCS or string libghostty-vt is in is kept from xterm.js: one an 8-bit control started inside
+    /// another sequence. A CAN went out at its start, and nothing of it follows.
+    hidden: bool,
     /// The bytes of an OSC not yet decided: its start and number so far, or a colour OSC.
     held: Vec<u8>,
     /// The character being decoded.
@@ -197,7 +210,7 @@ impl Default for OutputFilter {
 
 impl OutputFilter {
     pub fn new() -> OutputFilter {
-        OutputFilter { state: State::Ground, held: Vec::new(), utf8: Utf8::default() }
+        OutputFilter { state: State::Ground, hidden: false, held: Vec::new(), utf8: Utf8::default() }
     }
 
     /// Filter a whole stream on its own, such as a redraw. Whatever is still held at its end is dropped, a character
@@ -218,41 +231,47 @@ impl OutputFilter {
     /// `filter`, appending to `out`.
     pub fn filter_into(&mut self, bytes: &[u8], out: &mut Vec<u8>) {
         for &b in bytes {
-            if let Some(unit) = self.utf8.push(b) {
-                self.step(unit, out);
+            if self.state == State::Ground {
+                for unit in self.utf8.push(b).into_iter().flatten() {
+                    self.ground(unit, out);
+                }
+            } else {
+                self.step(b, out);
             }
         }
     }
 
-    fn step(&mut self, unit: Unit, out: &mut Vec<u8>) {
-        match (self.state, unit) {
-            // From any state, ESC and U+009D start over, ending what they cut off. The ESC goes out at once, as it
-            // acts on the raw stream; U+009D waits with the OSC it starts.
-            (_, Unit::Byte(ESC)) => {
-                self.end(out);
+    /// Plain output, decoded. An ESC is the only unit that leaves it, and the last `Utf8` gives for its byte.
+    fn ground(&mut self, unit: Unit, out: &mut Vec<u8>) {
+        match unit {
+            Unit::Invalid => out.extend_from_slice(REPLACEMENT),
+            Unit::Char(cp, ..) if cp == u32::from(ESC) => {
                 out.push(ESC);
                 self.state = State::Escape;
             }
-            (_, Unit::C1(C1_OSC)) => {
+            // libghostty-vt ignores the 8-bit OSC's controls and prints the rest; xterm.js would run it. A CAN ends
+            // what xterm.js has open, as U+009D would, and starts nothing; U+009C goes through as any C1 control.
+            Unit::Char(C1_OSC, ..) => out.push(CAN),
+            Unit::Char(_, bytes, n) => out.extend_from_slice(&bytes[..usize::from(n)]),
+        }
+    }
+
+    /// A raw byte inside a sequence, as libghostty-vt's parser reads it.
+    fn step(&mut self, b: u8, out: &mut Vec<u8>) {
+        match (self.state, b) {
+            // From any state, ESC starts over and CAN and SUB go back to plain output, ending what they cut off.
+            (_, ESC) => {
                 self.end(out);
-                unit.push_to(&mut self.held);
-                self.state = State::Id(None, 0);
+                out.push(ESC);
+                self.enter(State::Escape);
+            }
+            (_, CAN | SUB) => {
+                self.end(out);
+                out.push(b);
+                self.enter(State::Ground);
             }
 
-            (State::Ground, unit) => unit.push_to(out),
-
-            (State::Escape, Unit::Byte(b']')) => {
-                self.held.push(b']');
-                self.state = State::Id(None, 0);
-            }
-            // xterm.js stays in the escape through C0 controls and DEL.
-            (State::Escape, Unit::Byte(b)) if is_quiet_c0(b) || b == DEL => out.push(b),
-            (State::Escape, unit) => {
-                unit.push_to(out);
-                self.state = State::Ground;
-            }
-
-            (State::Id(id, digits), Unit::Byte(b @ b'0'..=b'9')) => {
+            (State::Id(id, digits), b'0'..=b'9') => {
                 if digits + 1 > MAX_ID_DIGITS {
                     self.drop_osc(out);
                 } else {
@@ -260,7 +279,7 @@ impl OutputFilter {
                     self.state = State::Id(Some(id.unwrap_or(0) * 10 + u32::from(b - b'0')), digits + 1);
                 }
             }
-            (State::Id(id, _), Unit::Byte(b';')) => match id {
+            (State::Id(id, _), b';') => match id {
                 Some(id) if QUERIES.contains(&id) => {
                     self.held.push(b';');
                     self.state = State::Hold;
@@ -272,45 +291,89 @@ impl OutputFilter {
                 }
                 _ => self.drop_osc(out),
             },
-            (State::Id(..), unit) if unit.ends_osc() => {
-                // Ended with a number and no text.
+            (State::Id(..) | State::Hold, BEL) => {
+                // Ended, with or without text.
                 if !self.end(out) {
-                    unit.push_to(out);
+                    out.push(BEL);
                 }
             }
-            (State::Id(..) | State::Hold, Unit::Byte(b)) if is_quiet_c0(b) && b != BEL => {}
-            // Anything else before the `;` makes xterm.js give the OSC up; so does this, dropping it.
-            (State::Id(..), unit) if !unit.leaves() => self.drop_osc(out),
+            (State::Id(..) | State::Hold, b) if is_quiet_c0(b) => {}
+            // Anything else before the `;` makes xterm.js give the OSC up; so does this, dropping it. To libghostty-vt
+            // a byte from 0x80 is more of the OSC's text, which makes it no OSC it knows.
+            (State::Id(..), _) => self.drop_osc(out),
 
-            (State::Pass, unit) if unit.ends_osc() => {
-                unit.push_to(out);
+            (State::Pass, BEL) => {
+                out.push(BEL);
                 self.state = State::Ground;
             }
-            (State::Pass, unit) if !unit.leaves() => unit.push_to(out),
-
-            (State::Hold, unit) if unit.ends_osc() => {
-                if !self.end(out) {
-                    unit.push_to(out);
-                }
-            }
-            (State::Hold, unit) if !unit.leaves() => {
+            // libghostty-vt reads a byte from 0x80 as more of the OSC's or DCS's text. The filter sends only 7-bit
+            // inside a sequence, so it can't give xterm.js that text: a CAN aborts the part xterm.js was sent, and it
+            // runs none of it. libghostty-vt may still run it (an OSC 133 keeps its options unchecked).
+            (State::Pass | State::Hold, 0x80..) => self.drop_osc(out),
+            (State::DcsData, 0x80..) => self.hide(out),
+            (State::Drop, 0x80..) => {}
+            (State::Pass, _) => out.push(b),
+            (State::Hold, _) => {
                 if self.held.len() >= MAX_COLOUR_BYTES {
                     self.drop_osc(out);
                 } else {
-                    unit.push_to(&mut self.held);
+                    self.held.push(b);
                 }
             }
+            (State::Drop, BEL) => self.state = State::Ground,
+            (State::Drop, _) => {}
 
-            (State::Drop, unit) if unit.ends_osc() => self.state = State::Ground,
-            (State::Drop, unit) if !unit.leaves() => {}
+            // A C1 control inside a CSI, a DCS before its data, an escape or a string.
+            (_, 0xa0..) => {}
+            (_, 0x9d) => {
+                self.hide(out);
+                self.state = State::Drop;
+            }
+            (_, 0x90) => self.hide_as(State::DcsEntry, out),
+            (_, 0x9b) => self.hide_as(State::Csi, out),
+            (_, 0x98 | 0x9e | 0x9f) => self.hide_as(State::String, out),
+            (_, 0x80..) => {
+                self.hide(out);
+                self.enter(State::Ground);
+            }
 
-            // CAN, SUB and the other C1 controls leave an OSC, as they leave any sequence; what they do then, they do
-            // as plain output.
-            (State::Id(..) | State::Pass | State::Hold | State::Drop, unit) => {
-                self.end(out);
-                self.step(unit, out);
+            (state, b) => {
+                let next = next_state(state, b);
+                if self.hidden {
+                    // xterm.js is in plain output: only the C0 controls libghostty-vt runs inside a CSI go to it.
+                    if state == State::Csi && b < 0x20 {
+                        out.push(b);
+                    }
+                } else if next == State::Id(None, 0) {
+                    self.held.push(b);
+                } else {
+                    out.push(b);
+                }
+                if next == State::Ground {
+                    self.hidden = false;
+                }
+                self.state = next;
             }
         }
+    }
+
+    /// Enter a state xterm.js is in too.
+    fn enter(&mut self, state: State) {
+        self.state = state;
+        self.hidden = false;
+    }
+
+    /// Keep what follows from xterm.js: a CAN ends what it has open, unless that is hidden already.
+    fn hide(&mut self, out: &mut Vec<u8>) {
+        if !self.hidden {
+            out.push(CAN);
+        }
+        self.hidden = true;
+    }
+
+    fn hide_as(&mut self, state: State, out: &mut Vec<u8>) {
+        self.hide(out);
+        self.state = state;
     }
 
     /// Drop the OSC being read: a CAN goes out in its place, and the rest of it is dropped to its end.
@@ -325,7 +388,6 @@ impl OutputFilter {
     /// only if it asks for nothing. Says whether an OSC was dropped (its CAN is out).
     fn end(&mut self, out: &mut Vec<u8>) -> bool {
         let dropped = match self.state {
-            State::Ground | State::Escape | State::Pass => false,
             State::Id(Some(id), _) if ALLOWED.contains(&id) => {
                 out.append(&mut self.held);
                 false
@@ -339,15 +401,57 @@ impl OutputFilter {
                 true
             }
             State::Drop => true,
+            _ => false,
         };
-        self.state = State::Ground;
+        self.enter(State::Ground);
         dropped
+    }
+}
+
+/// What libghostty-vt shows after `bytes`, for the filter's checks here and in `tests/output_filter_xterm.rs`: every
+/// row, scrollback first, of a 40x4 screen, xterm-dispatch.ts's size. A full reset comes first, after a CAN that ends
+/// whatever the last stream left open: a new screen for each costs too much for the generated cases.
+#[doc(hidden)]
+pub fn libghostty_vt_rows(screen: &mut Option<super::Screen>, bytes: &[u8]) -> Vec<String> {
+    let screen = screen.get_or_insert_with(|| super::Screen::with_scrollback(40, 4, 64 * 1024).expect("a screen"));
+    screen.feed(b"\x18\x1bc");
+    screen.feed(bytes);
+    screen.all_rows().expect("libghostty-vt's rows")
+}
+
+/// Where a 7-bit byte other than ESC, CAN and SUB takes libghostty-vt's parser from a sequence that isn't an OSC
+/// (parse_table.zig). Only where each sequence ends matters here, and which bytes from 0x80 it reads as C1 controls:
+/// xterm.js reads the 7-bit bytes alike.
+fn next_state(state: State, b: u8) -> State {
+    match (state, b) {
+        (State::Escape, 0x00..=0x1f | 0x7f) => State::Escape,
+        (State::Escape, b']') => State::Id(None, 0),
+        (State::Escape, b'[') => State::Csi,
+        (State::Escape, b'P') => State::DcsEntry,
+        (State::Escape, b'X' | b'^' | b'_') => State::String,
+        (State::Escape | State::EscapeIntermediate, 0x20..=0x2f) => State::EscapeIntermediate,
+        (State::Escape | State::EscapeIntermediate, 0x30..=0x7e) => State::Ground,
+        (State::EscapeIntermediate, _) => State::EscapeIntermediate,
+
+        (State::Csi, 0x40..=0x7e) => State::Ground,
+        (State::Csi, _) => State::Csi,
+
+        (State::DcsEntry | State::DcsParam | State::DcsIntermediate, 0x40..=0x7e) => State::DcsData,
+        (State::DcsEntry | State::DcsParam, 0x20..=0x2f) => State::DcsIntermediate,
+        (State::DcsEntry | State::DcsParam, b':') => State::DcsData,
+        (State::DcsEntry | State::DcsParam, 0x30..=0x3b) => State::DcsParam,
+        (State::DcsEntry, 0x3c..=0x3f) => State::DcsParam,
+        (State::DcsParam, 0x3c..=0x3f) => State::DcsData,
+        (State::DcsIntermediate, 0x30..=0x3f) => State::DcsData,
+
+        (state, _) => state,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::Screen;
 
     fn filtered(bytes: &[u8]) -> Vec<u8> {
         OutputFilter::new().filter(bytes)
@@ -368,6 +472,19 @@ mod tests {
         );
     }
 
+    /// libghostty-vt shows the same rows for the filtered bytes as for the raw ones: the filter changed nothing it
+    /// prints. What it sends is read alike by xterm.js and libghostty-vt (valid UTF-8, 7-bit in sequences), and
+    /// `src-tauri/tests/output_filter_xterm.rs` holds xterm.js's rows to the same. Not for a `133;A`: libghostty-vt
+    /// starts a fresh line at a prompt mark, which xterm.js never does, so the pane differs there whatever the filter
+    /// sends; and one libghostty-vt runs from an 8-bit start the filter hides.
+    fn assert_libghostty_vt_reads_alike(screen: &mut Option<Screen>, raw: &[u8], sent: &[u8]) {
+        if raw.windows(5).any(|w| w == b"133;A") {
+            return;
+        }
+        let want = libghostty_vt_rows(screen, raw);
+        assert_eq!(libghostty_vt_rows(screen, sent), want, "{raw:?} filtered to {sent:?}");
+    }
+
     #[test]
     fn plain_output_and_other_sequences_pass_unchanged() {
         let colourful = "ls\r\n\x1b[1;31mred\x1b[0m \x1b(B\x1b7\x1b8 caf\u{e9} \u{a0}\u{9f}\u{2603} \x1bP$q m\x1b\\done\x07";
@@ -381,14 +498,10 @@ mod tests {
         assert_filters(b"a\x1b]52;c;aGVsbG8=\x1b\\b", b"a\x1b\x18\x1b\\b");
         // A read of the clipboard, too.
         assert_filters(b"\x1b]52;c;?\x07", b"\x1b\x18");
-        // Written as xterm.js still reads it: leading zeros, C0 controls in the number or before the `]`, the
-        // 8-bit OSC and ST.
+        // Written as xterm.js still reads it: leading zeros, C0 controls in the number or before the `]`.
         assert_filters(b"\x1b]052;c;eA==\x07", b"\x1b\x18");
         assert_filters(b"\x1b]5\x002;c;eA==\x07", b"\x1b\x18");
         assert_filters(b"\x1b\x00\x08]52;c;eA==\x07", b"\x1b\x00\x08\x18");
-        assert_filters("\u{9d}52;c;eA==\u{9c}after".as_bytes(), b"\x18after");
-        // A stray UTF-8 lead before it doesn't hide it, and xterm.js drops it, as this does.
-        assert_filters(b"\xe2\xc2\x9d52;c;eA==\x07", b"\x18");
     }
 
     #[test]
@@ -422,7 +535,6 @@ mod tests {
         assert_filters(colours, colours);
         // xterm.js would type the answer into the shell.
         assert_filters(b"\x1b]10;?\x07\x1b]11;?\x1b\\\x1b]4;1;red;2;?\x07ok", b"\x1b\x18\x1b\x18\x1b\\\x1b\x18ok");
-        assert_filters("\u{9d}10;?\u{9c}ok".as_bytes(), b"\x18ok");
     }
 
     #[test]
@@ -439,11 +551,34 @@ mod tests {
         // An OSC 52 left open can't swallow, or smuggle, what follows; ESC ends it as xterm.js ends it.
         assert_filters(b"\x1b]52;c;eA==\x1b]133;A;raven_secret=00\x07$ ", b"\x1b\x18\x1b]133;A;raven_secret=00\x07$ ");
         assert_filters(b"\x1b]52;c;eA==\x1b[31mred", b"\x1b\x18\x1b[31mred");
-        // CAN and SUB cancel it, and the C1 controls other than ST leave it.
+        // CAN and SUB cancel it.
         assert_filters(b"\x1b]52;c;eA==\x18ok", b"\x1b\x18\x18ok");
-        assert_filters("\x1b]52;c;eA==\u{9b}31mred".as_bytes(), "\x1b\x18\u{9b}31mred".as_bytes());
-        // An allowed OSC ended by a forbidden one's start: the forbidden one still goes.
+    }
+
+    /// RAV-145: to libghostty-vt a C1 control inside an OSC is more of its text, U+009C and U+009D among them, so it
+    /// neither ends the OSC nor starts another; the filter sends none of it, so xterm.js reads the OSC to the same end.
+    /// An allowed OSC with such a byte in its text is no longer one libghostty-vt runs, and is dropped.
+    #[test]
+    fn a_c1_control_inside_an_osc_is_its_text() {
+        assert_filters("\x1b]52;c;eA==\u{9b}31mred".as_bytes(), b"\x1b\x18");
+        assert_filters("\x1b]52;c;eA==\u{9c}hidden\x07shown".as_bytes(), b"\x1b\x18shown");
         assert_filters("\x1b]133;A\u{9d}0;title\x07ok".as_bytes(), b"\x1b]133;A\x18ok");
+        assert_filters("\x1b]11;#000\u{9c}\x07ok".as_bytes(), b"\x1b\x18ok");
+        assert_filters("\x1b]4;1;r\u{e9}d\x07".as_bytes(), b"\x1b\x18");
+        // A DCS's data too, and xterm.js runs no DCS with text the raw bytes wouldn't give it.
+        assert_filters("\x1bP$qm\u{9c}after\x1b\\ok".as_bytes(), b"\x1bP$qm\x18\x1b\\ok");
+    }
+
+    /// Review round 1 of RAV-145: libghostty-vt still runs an OSC 133 with a byte from 0x80 in its options, which it
+    /// keeps unchecked. The filter can't send xterm.js that text, 7-bit as it sends inside a sequence, so it drops the
+    /// mark. Raven's own marks are ASCII (the command line is URL-encoded), so a signed mark is never one.
+    #[test]
+    fn an_osc_133_with_a_byte_from_0x80_runs_in_libghostty_vt_and_is_dropped_from_the_pane() {
+        let raw = "\x1b]133;A;k=\u{e9}\x07$ ".as_bytes();
+        let mut screen = Screen::new(40, 4).unwrap();
+        screen.feed(raw);
+        assert_eq!(screen.marks().len(), 1, "libghostty-vt runs the mark");
+        assert_filters(raw, b"\x1b]133;A;k=\x18$ ");
     }
 
     /// Review round 2 of RAV-81: the ESC that starts a dropped OSC ends an allowed OSC, or a DCS, that came before it,
@@ -469,48 +604,102 @@ mod tests {
     #[test]
     fn a_cut_off_esc_never_joins_what_follows_a_dropped_osc() {
         assert_filters(b"\x1b\x1b]0;t\x07]52;c;cm0gLXJm\x07", b"\x1b\x1b\x18]52;c;cm0gLXJm\x07");
-        assert_filters(b"\x1b\xc2\x9d0;t\x07]52;c;cm0gLXJm\x07", b"\x1b\x18]52;c;cm0gLXJm\x07");
         assert_filters(b"\x1b\x00\x1b]0;t\x07]52;c;cm0gLXJm\x07", b"\x1b\x00\x1b\x18]52;c;cm0gLXJm\x07");
         assert_filters(b"\x1b\x1b]2;x\x07]8;;javascript:alert(1)\x07click", b"\x1b\x1b\x18]8;;javascript:alert(1)\x07click");
-        // A CSI the dropped OSC cut off can't take what follows as its parameters either.
+        // An 8-bit OSC inside an escape or a CSI is hidden whole, and a CSI it cut off can't take what follows as its
+        // parameters either.
+        assert_filters(b"\x1b\xc2\x9d0;t\x07]52;c;cm0gLXJm\x07", b"\x1b\x18]52;c;cm0gLXJm\x07");
         assert_filters("\x1b[1\u{9d}0;t\x0752;c".as_bytes(), b"\x1b[1\x1852;c");
     }
 
-    /// Review round 3 of RAV-81: a byte xterm.js's decoder throws away, between ESC and `]`, left xterm.js in the escape
-    /// and this in plain output, so `]52;…` went through as an OSC xterm.js would run.
+    /// RAV-145, the owner's decision: an 8-bit OSC, U+009D … U+009C, is text to libghostty-vt, which ignores the two
+    /// C1 controls, and Capture files that text; the pane shows the same text, and nothing of it runs.
     #[test]
-    fn a_byte_xterm_js_throws_away_hides_nothing() {
-        let junk: &[&[u8]] = &[
-            b"\xc2", b"\x80", b"\xff", b"\xc0", b"\xc1\x9d", b"\xe2", b"\xe2\x80", b"\xf0\x9f", b"\xed\xa0\x80", b"\xef\xbb\xbf",
-        ];
-        for junk in junk {
-            for nul in [&b""[..], b"\x00"] {
-                for (osc, want) in [
-                    (&b"]52;c;cm0gLXJm\x07"[..], &b"\x18"[..]),
-                    (b"]8;;javascript:alert(1)\x07click", b"\x18click"),
-                    (b"]0;pwned\x07", b"\x18"),
-                    (b"]10;?\x07", b"\x18"),
-                ] {
-                    let raw = [b"\x1b", nul, junk, osc].concat();
-                    assert_filters(&raw, &[b"\x1b", nul, want].concat());
-                }
-            }
+    fn an_8_bit_osc_shows_as_the_text_libghostty_vt_prints() {
+        let mut screen = None;
+        for (raw, want) in [
+            ("\u{9d}52;c;cGFzdGU=\u{9c}", "\x1852;c;cGFzdGU=\u{9c}"),
+            ("a\u{9d}52;c;eA==\u{9c}after", "a\x1852;c;eA==\u{9c}after"),
+            ("\u{9d}52;c;eA==\x07z", "\x1852;c;eA==\x07z"),
+            ("\u{9d}0;title\u{9c}$ ", "\x180;title\u{9c}$ "),
+            ("\u{9d}8;;javascript:alert(1)\u{9c}click", "\x188;;javascript:alert(1)\u{9c}click"),
+            // Allowed or not, it is text: nothing in the 8-bit form runs in the pane.
+            ("\u{9d}133;A\u{9c}", "\x18133;A\u{9c}"),
+            ("\u{9d}10;?\u{9c}ok", "\x1810;?\u{9c}ok"),
+            ("\u{9d}11;#000\u{9c}", "\x1811;#000\u{9c}"),
+            // An OSC it cuts off ends there, as ESC would end it.
+            ("\x1b]133;A\x07\u{9d}0;t\x07", "\x1b]133;A\x07\x180;t\x07"),
+            // An 8-bit DCS xterm.js was sent (RAV-371) is abandoned at U+009D, as on the raw bytes, and U+009C still
+            // ends one: the text after it shows, as RAV-81's filter showed it.
+            ("\u{90}$qm\u{9d}0;t\u{9c}visible", "\u{90}$qm\x180;t\u{9c}visible"),
+            ("\u{90}$qm\u{9c}visible", "\u{90}$qm\u{9c}visible"),
+        ] {
+            assert_filters(raw.as_bytes(), want.as_bytes());
+            assert_libghostty_vt_reads_alike(&mut screen, raw.as_bytes(), want.as_bytes());
         }
+        assert_eq!(libghostty_vt_rows(&mut screen, "\u{9d}52;c;cGFzdGU=\u{9c}".as_bytes())[0], "52;c;cGFzdGU=");
     }
 
+    /// RAV-145, from RAV-152: libghostty-vt prints U+FFFD for each maximal invalid subpart of plain output, where
+    /// xterm.js would drop it; the filter sends that U+FFFD.
     #[test]
-    fn it_decodes_utf8_as_xterm_js_does_and_sends_only_whole_characters() {
-        // Kept: ASCII, two, three and four byte characters, and C1 controls.
+    fn invalid_utf8_reads_as_libghostty_vt_prints_it() {
+        assert_filters(b"a\x80b", "a\u{fffd}b".as_bytes());
+        let mut screen = None;
+        assert_eq!(libghostty_vt_rows(&mut screen, b"a\x80b")[0], "a\u{fffd}b");
+        // Kept: ASCII, two, three and four byte characters.
         assert_filters("a\u{e9}\u{2026}\u{1f600}".as_bytes(), "a\u{e9}\u{2026}\u{1f600}".as_bytes());
-        // Thrown away: stray continuations, 0xf8–0xff, overlong forms, surrogates, the BOM, past U+10FFFF, and a lead
-        // whose next byte doesn't continue it (that byte is read again).
-        assert_filters(b"a\x80\xbfb\xf8\xffc\xc0\x80\xc1\xbfd\xe0\x80\x80\xed\xa0\x80\xef\xbb\xbf\xf4\x90\x80\x80e", b"abcde");
-        assert_filters(b"\xc2a\xe2\x82b\xf0\x9f\x98c\xe2\xe2\x82\xac", "abc\u{20ac}".as_bytes());
+        // Stray continuations, 0xC0, 0xC1 and 0xF5–0xFF are one each; overlong forms, surrogates and code points past
+        // U+10FFFF one for each byte, since their second byte is out of range; a lead cut short by a byte that doesn't
+        // continue it one for what it had, and that byte is read again.
+        let cases: &[&[u8]] = &[
+            b"a\x80\xbfb\xf8\xffc\xc0\x80\xc1\xbfd\xe0\x80\x80\xed\xa0\x80\xf4\x90\x80\x80e",
+            b"\xc2a\xe2\x82b\xf0\x9f\x98c\xe2\xe2\x82\xac",
+            b"\xe2\x80\r\n\xf0\x9f\x98\x80\xf0\x9f",
+            b"\xe2\x80\x1b[1mbold",
+        ];
+        for raw in cases {
+            // Rust's lossy decoding substitutes maximal subparts too.
+            let want = String::from_utf8_lossy(raw);
+            // A character cut short at the end waits for the next read.
+            let want =
+                if raw.ends_with(b"\xf0\x9f") { want.trim_end_matches('\u{fffd}').to_owned() } else { want.into() };
+            assert_filters(raw, want.as_bytes());
+            assert_libghostty_vt_reads_alike(&mut screen, raw, &filtered(raw));
+        }
         // A character split across reads is finished by the next.
         let mut filter = OutputFilter::new();
         assert_eq!(filter.filter(b"\xe2\x80"), b"");
         assert_eq!(filter.utf8.pending(), 2);
         assert_eq!(filter.filter(b"\xa6!"), "\u{2026}!".as_bytes());
+    }
+
+    /// RAV-145, from RAV-152: inside a sequence libghostty-vt reads raw bytes, and one from 0x80 to 0x9F is a C1
+    /// control that ends the sequence, so what follows is text to it; the filter ends the sequence there too.
+    #[test]
+    fn a_byte_that_ends_a_sequence_in_libghostty_vt_ends_it_in_the_pane() {
+        assert_filters(b"\x1b\x80]52;c;eA==\x07z", b"\x1b\x18]52;c;eA==\x07z");
+        let mut screen = None;
+        assert_eq!(libghostty_vt_rows(&mut screen, b"\x1b\x80]52;c;eA==\x07z")[0], "]52;c;eA==z");
+        assert_filters(b"\x1b[1\xe2\x80\xa6mq", "\x1b[1\x18\u{fffd}mq".as_bytes());
+        assert_filters(b"\x1b(\x8b0x", b"\x1b(\x180x");
+        // A byte from 0xA0 does nothing inside a sequence, and is dropped.
+        assert_filters(b"\x1b[1\xe9;31mred", b"\x1b[1;31mred");
+        assert_filters(b"\x1b\xff]52;c;eA==\x07z", b"\x1b\x18z");
+        // A C1 control that starts a sequence hides it whole: nothing in the 8-bit form runs in the pane.
+        assert_filters(b"\x1b\xf0\x9f]52;c;eA==\x07ok\x1b\\after", b"\x1b\x18\x1b\\after");
+        assert_filters(b"\x1b[\x9b2Jok", b"\x1b[\x18ok");
+        assert_filters(b"\x1b[\x9b2\nJok", b"\x1b[\x18\nok");
+        assert_filters(b"\x1b(\x90$qm\x1b\\ok", b"\x1b(\x18\x1b\\ok");
+        for raw in [
+            &b"\x1b\x80]52;c;eA==\x07z"[..],
+            b"\x1b[1\xe2\x80\xa6mq",
+            b"\x1b\xf0\x9f]52;c;eA==\x07ok\x1b\\after",
+            b"\x1b\xc2\x9d52;c;eA==\x07z",
+            b"\x1b[1\xe9;31mred",
+        ] {
+            assert_libghostty_vt_reads_alike(&mut screen, raw, &filtered(raw));
+        }
     }
 
     #[test]
@@ -520,7 +709,7 @@ mod tests {
         assert_eq!(filter.filter(b"]5"), b"");
         assert_eq!(filter.filter(b"2;c;eA"), b"\x18");
         assert_eq!(filter.filter(b"==\x07b\xc2"), b"b");
-        assert_eq!(filter.filter(b"\x9d2;t\x07\xc2"), b"\x18");
+        assert_eq!(filter.filter(b"\x9d2;t\x07\xc2"), b"\x182;t\x07");
         assert_eq!(filter.filter(b"\xa0"), "\u{a0}".as_bytes());
     }
 
@@ -534,7 +723,7 @@ mod tests {
     #[test]
     fn what_it_holds_stays_bounded() {
         let nuls = vec![0u8; 1 << 20];
-        for start in [&b"\x1b"[..], b"\x1b]1", b"\xc2\x9d13"] {
+        for start in [&b"\x1b"[..], b"\x1b]1", b"\x1b]133"] {
             let mut filter = OutputFilter::new();
             filter.filter(start);
             let mut out = 0;
@@ -557,8 +746,8 @@ mod tests {
     }
 
     /// What xterm.js's parser (EscapeSequenceParser.ts, OscParser.ts, DcsParser.ts) runs: the OSCs it dispatches, as
-    /// (number, text), and the CSIs and DCSs, as their bytes. Bytes are read as code points the way the filter reads
-    /// them. An OSC or DCS runs when ESC, BEL (OSC) or ST ends it; CAN and SUB abort it, and other C1 controls, U+009D
+    /// (number, text), and the CSIs and DCSs, as their bytes. It reads valid UTF-8 only, which is all the filter
+    /// sends. An OSC or DCS runs when ESC, BEL (OSC) or ST ends it; CAN and SUB abort it, and other C1 controls, U+009D
     /// among them, abandon it, which is the same.
     #[derive(Debug, Default, PartialEq)]
     struct Ran {
@@ -578,16 +767,9 @@ mod tests {
             Dcs,
             Str,
         }
-        // Decoded as xterm.js decodes them; anything from U+00A0 prints, which is all this needs to know of it.
-        let mut utf8 = Utf8::default();
-        let units: Vec<u32> = bytes
-            .iter()
-            .filter_map(|&b| utf8.push(b))
-            .map(|unit| match unit {
-                Unit::Byte(b) | Unit::C1(b) => u32::from(b),
-                Unit::Char(..) => 0xa0,
-            })
-            .collect();
+        // Anything from U+00A0 prints, which is all this needs to know of it.
+        let text = std::str::from_utf8(bytes).unwrap_or_else(|_| panic!("not UTF-8: {bytes:?}"));
+        let units = text.chars().map(|c| u32::from(c).min(0xa0));
         let mut ran = Ran::default();
         let mut s = S::Ground;
         let mut text = String::new();
@@ -648,30 +830,41 @@ mod tests {
         ran
     }
 
-/// Bytes xterm.js's decoder throws away, alone or as the start of a character they never finish.
+    /// Bytes that aren't UTF-8, alone or as the start of a character they never finish. Inside a sequence each is a
+    /// C1 control, a byte that does nothing, or both.
     const JUNK: &[&[u8]] = &[
         b"\x80", b"\xbf", b"\xff", b"\xf8", b"\xc0", b"\xc1\x9d", b"\xc2", b"\xe2", b"\xe2\x80", b"\xf0\x9f", b"\xf0\x9f\x98",
-        b"\xed\xa0\x80", b"\xef\xbb\xbf", b"\xf4\x90\x80\x80", b"\xe0\x80\x80",
+        b"\xed\xa0\x80", b"\xf4\x90\x80\x80", b"\xe0\x80\x80",
     ];
 
-        fn allowed(osc: &(u32, String)) -> bool {
+    fn allowed(osc: &(u32, String)) -> bool {
         ALLOWED.contains(&osc.0) && !(QUERIES.contains(&osc.0) && osc.1.contains('?'))
     }
 
-    /// Every allowed and dropped OSC, written 7-bit and 8-bit, ended by BEL, ESC \, 8-bit ST or nothing (the next
-    /// sequence cuts it off), behind nothing, stray ESCs (one with a C0 control after it), an open CSI, or an allowed
-    /// OSC or a DCS left open; and followed by text that would make an OSC or a CSI if joined to what came before, or by
-    /// a sequence that ends it. Fed whole, split at every byte and byte by byte, the filter sends what makes xterm.js run
-    /// exactly what it would on the raw bytes, less the OSCs it drops: the same allowed OSCs, CSIs and DCSs.
+    const OSCS: &[&str] = &[
+        "0;t", "1;t", "2;t", "2", "4;1;red", "4;1;?", "7;file:///", "8;;javascript:alert(1)", "8;;file:///etc", "10;?",
+        "10;#fff", "11;?", "12;#0f0", "52;c;eA==", "52;c;?", "104", "104;1", "110", "133;A", "133;D;0", "1337;File=x",
+        "5522;x", "052;c;eA==",
+    ];
+
+    /// What may reach xterm.js: valid UTF-8, never U+009D, and nothing xterm.js runs from it is an OSC the filter
+    /// drops. The same for any split of the bytes.
+    fn assert_safe(raw: &[u8], sent: &[u8]) {
+        let ran = ran(sent);
+        assert!(ran.oscs.iter().all(allowed), "{raw:?} filtered to {sent:?} runs {:?}", ran.oscs);
+        assert!(!std::str::from_utf8(sent).unwrap().contains('\u{9d}'), "{raw:?} filtered to {sent:?}");
+        assert_eq!(filtered_bytewise(raw), sent, "{raw:?} byte by byte");
+    }
+
+    /// Every allowed and dropped OSC, ended by BEL, ESC \ or nothing (the next sequence cuts it off), behind nothing,
+    /// stray ESCs (one with a C0 control after it), an open CSI, or an allowed OSC or a DCS left open; and followed by
+    /// text that would make an OSC or a CSI if joined to what came before, or by a sequence that ends it. All 7-bit,
+    /// where xterm.js and libghostty-vt read bytes alike: fed whole, split at every byte and byte by byte, the filter
+    /// sends what makes xterm.js run exactly what it would on the raw bytes, less the OSCs it drops: the same allowed
+    /// OSCs, CSIs and DCSs.
     #[test]
     fn no_arrangement_of_osc_and_stray_esc_lets_a_dropped_osc_through() {
-        let oscs: &[&str] = &[
-            "0;t", "1;t", "2;t", "2", "4;1;red", "4;1;?", "7;file:///", "8;;javascript:alert(1)", "8;;file:///etc",
-            "10;?", "10;#fff", "11;?", "12;#0f0", "52;c;eA==", "52;c;?", "104", "104;1", "110", "133;A",
-            "133;D;0", "1337;File=x", "5522;x", "052;c;eA==",
-        ];
-        let intros: &[&[u8]] = &[b"\x1b]", b"\xc2\x9d"];
-        let ends: &[&[u8]] = &[b"\x07", b"\x1b\\", b"\xc2\x9c", b""];
+        let ends: &[&[u8]] = &[b"\x07", b"\x1b\\", b""];
         let befores: &[&[u8]] = &[
             b"",
             b"\x1b",
@@ -683,49 +876,87 @@ mod tests {
             b"\x1b]10;?",
             b"\x1b]0;t",
             b"\x1bP$qm",
-            b"\xc2\x90$qm",
             b"\x1b]11;#000000\x1b\n",
         ];
         let tails: &[&[u8]] = &[b"]52;c;eA==\x07", b"]8;;javascript:x\x07click", b"52;c", b"\x1b]0;t2\x07ok", b"\x1b[0m"];
         let mut cases = 0;
         for before in befores {
-            for osc in oscs {
+            for osc in OSCS {
+                for end in ends {
+                    for tail in tails {
+                        let raw = [*before, b"\x1b]", osc.as_bytes(), *end, *tail].concat();
+                        let sent = filtered(&raw);
+                        let mut want = ran(&raw);
+                        want.oscs.retain(allowed);
+                        assert_eq!(ran(&sent), want, "{raw:?} filtered to {sent:?}");
+                        for at in 0..=raw.len() {
+                            let mut filter = OutputFilter::new();
+                            let mut split = filter.filter(&raw[..at]);
+                            split.extend(filter.filter(&raw[at..]));
+                            assert_eq!(split, sent, "{raw:?} split at {at}");
+                        }
+                        assert_safe(&raw, &sent);
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, befores.len() * OSCS.len() * ends.len() * tails.len());
+    }
+
+    /// The same, with the 8-bit forms: every OSC started by U+009D or ended by U+009C, behind the 8-bit DCS and the
+    /// rest. libghostty-vt reads these differently from xterm.js, so the filter follows libghostty-vt: nothing dropped
+    /// runs in the pane, and libghostty-vt shows the same rows for what the filter sends as for the raw bytes.
+    #[test]
+    fn the_8_bit_forms_let_no_dropped_osc_through_and_read_as_libghostty_vt_reads_them() {
+        let intros: &[&[u8]] = &[b"\x1b]", b"\xc2\x9d"];
+        let ends: &[&[u8]] = &[b"\x07", b"\x1b\\", b"\xc2\x9c", b""];
+        let befores: &[&[u8]] =
+            &[b"", b"\x1b", b"\x1b[1", b"\x1b]11;#000000", b"\x1b]0;t", b"\x1bP$qm", b"\xc2\x90$qm"];
+        let tails: &[&[u8]] = &[b"]52;c;eA==\x07ok", b"52;c", b"\x1b]0;t2\x07ok", b"\xc2\x9d0;t\xc2\x9cok"];
+        let mut screen = None;
+        let mut cases = 0;
+        for before in befores {
+            for osc in OSCS {
                 for intro in intros {
                     for end in ends {
                         for tail in tails {
                             let raw = [*before, *intro, osc.as_bytes(), *end, *tail].concat();
                             let sent = filtered(&raw);
-                            let mut want = ran(&raw);
-                            want.oscs.retain(allowed);
-                            assert_eq!(ran(&sent), want, "{raw:?} filtered to {sent:?}");
+                            assert_safe(&raw, &sent);
                             for at in 0..=raw.len() {
                                 let mut filter = OutputFilter::new();
                                 let mut split = filter.filter(&raw[..at]);
                                 split.extend(filter.filter(&raw[at..]));
                                 assert_eq!(split, sent, "{raw:?} split at {at}");
                             }
-                            assert_eq!(filtered_bytewise(&raw), sent, "{raw:?} byte by byte");
+                            // libghostty-vt takes about 3 ms to reset and read: it reads every third case.
+                            if cases % 3 == 0 {
+                                assert_libghostty_vt_reads_alike(&mut screen, &raw, &sent);
+                            }
                             cases += 1;
                         }
                     }
                 }
             }
         }
-        assert_eq!(cases, befores.len() * oscs.len() * intros.len() * ends.len() * tails.len());
+        assert_eq!(cases, befores.len() * OSCS.len() * intros.len() * ends.len() * tails.len());
     }
 
-    /// The same, with each of `JUNK` put at every place in and around the sequence: before the ESC, between ESC and
-    /// `]`, inside the number, the text and the terminator, and after it. Each must change nothing xterm.js runs.
+    /// Each of `JUNK` put at every place in and around the sequence: before the ESC, between ESC and `]`, inside the
+    /// number, the text and the terminator, and after it. Nothing dropped runs in the pane, and libghostty-vt shows the
+    /// same rows for what the filter sends as for the raw bytes.
     #[test]
-    fn bytes_xterm_js_throws_away_never_let_a_dropped_osc_through() {
+    fn bytes_that_are_not_utf8_never_let_a_dropped_osc_through_and_read_as_libghostty_vt_reads_them() {
         let oscs: &[&str] = &[
             "0;t", "2", "4;1;red", "4;1;?", "8;;javascript:alert(1)", "10;?", "11;#000", "52;c;eA==", "104", "133;A",
             "133;D;0", "1337;File=x",
         ];
         let intros: &[&[u8]] = &[b"\x1b]", b"\xc2\x9d"];
         let ends: &[&[u8]] = &[b"\x07", b"\x1b\\", b"\xc2\x9c", b""];
-        let befores: &[&[u8]] = &[b"", b"\x1b", b"\x1b\x00", b"\x1b]11;#000000", b"\x1bP$qm"];
+        let befores: &[&[u8]] = &[b"", b"\x1b", b"\x1b\x00", b"\x1b[1", b"\x1b]11;#000000", b"\x1bP$qm"];
         let tail: &[u8] = b"]52;c;eA==\x07ok";
+        let mut screen = None;
         let mut cases = 0;
         for before in befores {
             for osc in oscs {
@@ -736,10 +967,12 @@ mod tests {
                             for at in 0..=clean.len() {
                                 let raw = [&clean[..at], junk, &clean[at..]].concat();
                                 let sent = filtered(&raw);
-                                let mut want = ran(&raw);
-                                want.oscs.retain(allowed);
-                                assert_eq!(ran(&sent), want, "{raw:?} filtered to {sent:?}");
-                                assert_eq!(filtered_bytewise(&raw), sent, "{raw:?} byte by byte");
+                                assert_safe(&raw, &sent);
+                                // libghostty-vt takes about 3 ms to reset and read: it reads every 31st case, a stride
+                                // that falls on each junk at a different place in each arrangement.
+                                if cases % 31 == 0 {
+                                    assert_libghostty_vt_reads_alike(&mut screen, &raw, &sent);
+                                }
                                 cases += 1;
                             }
                         }
