@@ -23,6 +23,17 @@
     { "line": "bash-5$ id", "prompt": null },
     { "line": "bash-5.1$id", "prompt": null },
     { "line": "the shell showed bash-5.1$ id", "prompt": null },
+    { "line": "-bash-4.2$ id", "prompt": { "shell": "bash", "command": "id" } },
+    { "line": "-bash-4.2# whoami", "prompt": { "shell": "bash", "command": "whoami", "root": true } },
+    { "line": "sh-4.2$ id", "prompt": { "shell": "bash", "command": "id" } },
+    { "line": "sh-4.2$", "prompt": { "shell": "bash", "command": "" } },
+    { "line": "-sh-4.2# id", "prompt": { "shell": "bash", "command": "id", "root": true } },
+    { "line": "sh$ id", "prompt": null },
+    { "line": "-bash$ id", "prompt": null },
+    { "line": "sh-$ id", "prompt": null },
+    { "line": "zsh-5.9$ id", "prompt": null },
+    { "line": "--bash-4.2$ id", "prompt": null },
+    { "line": "the shell showed sh-4.2$ id", "prompt": null },
     { "line": "PS C:\\> whoami", "prompt": { "shell": "powershell", "command": "whoami" } },
     { "line": "PS C:\\>", "prompt": { "shell": "powershell", "command": "" } },
     { "line": "PS C:\\Users\\carol>type proof.txt", "prompt": { "shell": "powershell", "command": "type proof.txt" } },
@@ -83,6 +94,22 @@
         { "command": "id", "output": "uid=995(svc) gid=995(svc) groups=995(svc)", "shell": "bash" },
         { "command": "whoami", "output": "svc", "shell": "bash" },
         { "command": "grep -n 'bash-5.1$ id' notes.txt", "output": "3:the shell showed bash-5.1$ id", "shell": "bash" }
+      ]
+    },
+    {
+      "name": "bash's login-shell fallback prompt",
+      "text": "-bash-4.2$ id\nuid=48(apache) gid=48(apache) groups=48(apache)\n-bash-4.2$ whoami\napache\nthe shell showed -bash-4.2$ id",
+      "blocks": [
+        { "command": "id", "output": "uid=48(apache) gid=48(apache) groups=48(apache)", "shell": "bash" },
+        { "command": "whoami", "output": "apache\nthe shell showed -bash-4.2$ id", "shell": "bash" }
+      ]
+    },
+    {
+      "name": "bash run as sh -i",
+      "text": "sh-4.2$ id\nuid=48(apache) gid=48(apache) groups=48(apache)\nsh-4.2$ whoami\napache\nthe shell showed sh-4.2$ id",
+      "blocks": [
+        { "command": "id", "output": "uid=48(apache) gid=48(apache) groups=48(apache)", "shell": "bash" },
+        { "command": "whoami", "output": "apache\nthe shell showed sh-4.2$ id", "shell": "bash" }
       ]
     },
     {
