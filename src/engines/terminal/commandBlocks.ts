@@ -158,6 +158,12 @@ export class ShownBlocks<P extends Place> {
     this.pair();
   }
 
+  /** The place of the signed mark ending at `end`, while it waits to be named: a caught shell's commands are placed
+   *  from their outer command's `133;C` before that command ends (RAV-158). */
+  placeAt(end: number): P | undefined {
+    return this.places.get(end);
+  }
+
   /** Rust finished a command whose marks it sent this pane. */
   finished(finish: ShownFinish): void {
     this.finishes.push(finish);

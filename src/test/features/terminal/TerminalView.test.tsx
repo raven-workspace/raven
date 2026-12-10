@@ -125,8 +125,10 @@ const h = vi.hoisted(() => {
     open(el: HTMLElement) {
       this.opened = el;
     }
-    write(bytes: Uint8Array) {
+    /** Like xterm.js: parses the bytes, then calls back, in order. */
+    write(bytes: Uint8Array, parsed?: () => void) {
       this.written.push(bytes);
+      parsed?.();
     }
     dispose() {
       this.disposed = true;
@@ -659,7 +661,8 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
   const finish = (commandId: number, shown: { start: number | null; end: number } | null, over: Partial<FinishedEvent> = {}) =>
     act(() => {
       const event: FinishedEvent = {
-        sessionId: "s1", engagementId: "e1", commandId, attach: shown ? 1 : null, outputStart: shown?.start ?? null, outputEnd: shown?.end ?? null, ...over,
+        sessionId: "s1", engagementId: "e1", commandId, attach: shown ? 1 : null, outputStart: shown?.start ?? null, outputEnd: shown?.end ?? null,
+        nested: null, ...over,
       };
       for (const f of h.finished) f(event);
     });
@@ -925,6 +928,139 @@ describe("TerminalView: Capture's feedback (design spec §2.3, RAV-130)", () => 
     expect(terms[0].decorations.every((d) => d.disposed)).toBe(true);
     expect(terms[0].markers.every((m) => m.isDisposed)).toBe(true);
     expect(h.finished).toHaveLength(0);
+  });
+
+  describe("a caught shell's commands (RAV-158)", () => {
+    const C = `C;cmdline_url=nc;${SECRET}`;
+    /** `nc -lvnp 4444` starts: its signed 133;C is drawn on row `row`. Returns where Rust says it ends. */
+    function listens(row: number) {
+      const start = sent + enc(osc(C)).length;
+      send(osc(C));
+      terms[0].mark(C, row);
+      return start;
+    }
+    /** The caught shell prints `rows` rows of output (prompts, command lines, what they print), the cursor left on
+     *  `cursor`. Returns how much Rust has sent by then. */
+    function prints(rows: number, cursor: number) {
+      // xterm.js moves the cursor as it parses, before the write's callback.
+      terms[0].buffer.active.cursorY = cursor;
+      terms[0].buffer.active.cursorX = 0;
+      send("x\r\n".repeat(rows));
+      return sent;
+    }
+    /** Rust filed caught-shell command `commandId`, its output starting on logical line `firstLine` of `nc`'s. */
+    const filedNested = (commandId: number, outerStart: number, firstLine: number, drawnBy: number, over: Partial<FinishedEvent> = {}) =>
+      finish(commandId, null, { attach: 1, nested: { outerStart, firstLine, drawnBy }, ...over });
+
+    // nc's own output on rows 2 and 3 (lines 0 and 1: "listening on", "connect to"); `id`'s prompt on row 4 (line 2),
+    // its output wrapping over rows 5 and 6 (line 3); `sudo -l`'s prompt on row 7 (line 4), its output on rows 8 and 9
+    // (lines 5 and 6: "User www-data may run…", "(root) NOPASSWD: /usr/bin/find"); the next prompt on row 10.
+    async function caught() {
+      await live();
+      const outerStart = listens(2);
+      terms[0].wrapped = new Set([6]);
+      const drawnBy = prints(8, 10);
+      return { outerStart, drawnBy };
+    }
+
+    it("marks the lines its interpreters filed from as soon as it is filed, before the outer command ends", async () => {
+      const { outerStart, drawnBy } = await caught();
+      filedNested(8, outerStart, 3, drawnBy);
+      filedNested(9, outerStart, 5, drawnBy);
+      expect(marked()).toEqual([]);
+      record(8, "filed", "s1", [0]);
+      record(9, "filed", "s1", [1]);
+      expect(marked()).toEqual([5, 6, 9]);
+    });
+
+    it("a command that filed nothing has no marks", async () => {
+      const { outerStart, drawnBy } = await caught();
+      filedNested(8, outerStart, 3, drawnBy);
+      record(8, "filed", "s1", []);
+      expect(marked()).toEqual([]);
+    });
+
+    it("waits for the pane to draw the output it was filed at", async () => {
+      await live();
+      const outerStart = listens(2);
+      // Rust filed `sudo -l` once its output and the next prompt were sent; they haven't reached the pane yet.
+      filedNested(9, outerStart, 5, sent + enc("x\r\n".repeat(8)).length);
+      record(9, "filed", "s1", [1]);
+      expect(marked()).toEqual([]);
+      terms[0].wrapped = new Set([6]);
+      prints(8, 10);
+      expect(marked()).toEqual([9]);
+    });
+
+    it("when the outer command ends, marks only its own lines: nothing is marked twice", async () => {
+      const { outerStart } = await caught();
+      filedNested(9, outerStart, 5, sent);
+      record(9, "filed", "s1", [1]);
+      // `exit`, then nc ends: its 133;D on row 12. Its own output is only what came before the first prompt.
+      prints(1, 11);
+      const d = osc(`D;0;${SECRET}`);
+      send(d);
+      terms[0].mark(`D;0;${SECRET}`, 12);
+      finish(10, { start: outerStart, end: sent });
+      record(10, "filed", "s1", [1]);
+      expect(marked().sort((a, b) => a - b)).toEqual([3, 9]);
+    });
+
+    it("places the last command, filed as the outer command ends, though its end is drawn first", async () => {
+      const { outerStart } = await caught();
+      prints(1, 11);
+      const d = osc(`D;0;${SECRET}`);
+      const end = sent + enc(d).length;
+      // Rust files `sudo -l`, the caught shell's last command, then nc: both arrive before the pane draws nc's end.
+      filedNested(9, outerStart, 5, end);
+      finish(10, { start: outerStart, end });
+      send(d);
+      terms[0].mark(`D;0;${SECRET}`, 12);
+      record(9, "filed", "s1", [1]);
+      record(10, "filed", "s1", []);
+      expect(marked()).toEqual([9]);
+    });
+
+    it("an Undo takes away only that command's marks", async () => {
+      const { outerStart, drawnBy } = await caught();
+      filedNested(8, outerStart, 3, drawnBy);
+      filedNested(9, outerStart, 5, drawnBy);
+      record(8, "filed", "s1", [0]);
+      record(9, "filed", "s1", [1]);
+      act(() => {
+        useCaptureStore.getState().undone("l9");
+        useCaptureNoticeStore.getState().undo("s1", 9);
+      });
+      expect(marked()).toEqual([5, 6]);
+    });
+
+    it("marks nothing once the outer command's first row is trimmed, or with no place from Rust", async () => {
+      const { outerStart, drawnBy } = await caught();
+      filedNested(7, outerStart, 3, drawnBy, { attach: null, nested: null });
+      record(7, "filed", "s1", [0]);
+      terms[0].markers.find((m) => m.line === 2)!.isDisposed = true;
+      filedNested(8, outerStart, 3, drawnBy);
+      record(8, "filed", "s1", [0]);
+      expect(marked()).toEqual([]);
+    });
+
+    it("marks only its own attach's", async () => {
+      const { outerStart, drawnBy } = await caught();
+      filedNested(8, outerStart, 3, drawnBy, { attach: 2 });
+      record(8, "filed", "s1", [0]);
+      expect(marked()).toEqual([]);
+    });
+
+    it("waits for a full-screen program to leave before placing it", async () => {
+      const { outerStart, drawnBy } = await caught();
+      terms[0].buffer.active.type = "alternate";
+      filedNested(9, outerStart, 5, drawnBy);
+      record(9, "filed", "s1", [1]);
+      expect(marked()).toEqual([]);
+      terms[0].buffer.active.type = "normal";
+      act(() => terms[0].bufferChanged.forEach((f) => f()));
+      expect(marked()).toEqual([9]);
+    });
   });
 
   it("lets ⌘⇧C through to Raven, so Capture toggles from inside the pane", async () => {

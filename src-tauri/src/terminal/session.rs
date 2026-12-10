@@ -81,8 +81,12 @@ pub struct FinishedCommand {
     pub output_cut_short: bool,
     /// `None` for a caught shell's command: only Raven's own shell reports one.
     pub exit_code: Option<i32>,
-    /// Where its signed marks are in the output the attached renderer was sent; `None` with no renderer attached.
+    /// Where its signed marks are in the output the attached renderer was sent; `None` with no renderer attached, and
+    /// for a caught shell's command, which has none.
     pub shown: Option<Shown>,
+    /// Where a caught shell's command is in the output the attached renderer was sent (RAV-158); `None` for a command
+    /// Raven's own shell ran, and when its place can't be given.
+    pub shown_nested: Option<ShownNested>,
     /// Where the caught shell that ran it was, for a command a caught shell ran; `None` for a command Raven's own
     /// shell ran.
     pub caught_shell: Option<CaughtShell>,
@@ -124,6 +128,22 @@ pub struct Shown {
     pub output_start: Option<u64>,
     /// The end of its `133;D`.
     pub output_end: u64,
+}
+
+/// Where a command a caught shell ran is in the output sent to one attached renderer (RAV-158). It has no signed marks
+/// of its own, so its place is given from its outer command's signed `133;C`: the pane marks its filed lines as soon
+/// as it is filed, counted from that mark's row, as it marks a command Raven's own shell ran from its own (RAV-140).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownNested {
+    /// Which attach the offsets count in: what `attach` returned.
+    pub attach: u64,
+    /// The end of the outer command's signed `133;C`, as `Shown::output_start` counts it.
+    pub outer_start: u64,
+    /// The logical line its output starts on, counted from the row the outer command's `133;C` left the cursor on
+    /// (0): soft-wrapped rows are one line, so a resize or a reflow doesn't change it.
+    pub first_line: u64,
+    /// How much output had been sent when it was filed: once the pane has drawn this much, its rows are all there.
+    pub drawn_by: u64,
 }
 
 /// What `attach` tells the webview: the session, the number its finished commands' `Shown` offsets name, and the
@@ -870,6 +890,10 @@ struct Nested {
     cursor_line: Option<CursorLine>,
     /// Where the outer command's own output ends: the first nested command's prompt, once one is filed.
     outer_end: Option<Pin>,
+    /// The start of the last row a nested command's line was counted at, and its line, counted from the outer
+    /// command's `133;C` row (0), so each count goes on from the last (`ShownNested::first_line`). `None` once no line
+    /// can be counted: after a wipe, or once that row was trimmed away.
+    line: Option<(Pin, u64)>,
     /// Where the caught shell is, so far: what its commands are filed on when their prompts name no host. It
     /// outlives a wipe, which drops the screen but leaves the shell where it was.
     shell: CaughtShell,
@@ -953,29 +977,34 @@ impl SessionThread {
     /// Feed output to the screen, stopping at each signed mark to note where the cursor is: target output can't move
     /// where a command starts or ends, because only signed marks are read. What the renderer may see of it is added
     /// to `out`: libghostty-vt reads the raw bytes, the webview only filtered ones (SR-2, `output_filter`), and a
-    /// mark's place is counted in those.
+    /// mark's place is counted in those. Each piece goes out before it is read for a caught shell's prompts, so a
+    /// nested command filed there names output the renderer will have been sent (`ShownNested::drawn_by`).
     fn feed(&mut self, bytes: &[u8], out: &mut Vec<u8>) {
         let marks = self.marks.feed(bytes);
-        let base = out.len();
         let mut fed = 0;
         for mark in marks {
             self.screen.feed(&bytes[fed..mark.end]);
-            self.scan_nested(Quiet::No, self.read_typed);
             // The filter passes OSC 133 as it is, so the signed mark's bytes are all out by its end.
-            self.filter.filter_into(&bytes[fed..mark.end], out);
+            self.send(&bytes[fed..mark.end], out);
+            self.scan_nested(Quiet::No, self.read_typed);
             fed = mark.end;
-            let shown = self.stream.map(|(attach, sent)| (attach, sent + (out.len() - base) as u64));
-            self.on_mark(mark, shown);
+            self.on_mark(mark, self.stream);
         }
         self.screen.feed(&bytes[fed..]);
+        self.send(&bytes[fed..], out);
         self.scan_nested(Quiet::No, self.read_typed);
-        self.filter.filter_into(&bytes[fed..], out);
-        if let Some((_, sent)) = &mut self.stream {
-            *sent += (out.len() - base) as u64;
-        }
         // libghostty-vt's marks carry whatever the stream gives them, target output's included, so history and
         // Capture take only signed ones. Its marks are dropped, unused.
         self.screen.take_marks();
+    }
+
+    /// Add what the renderer may see of `bytes` to `out`, and count it as sent.
+    fn send(&mut self, bytes: &[u8], out: &mut Vec<u8>) {
+        let before = out.len();
+        self.filter.filter_into(bytes, out);
+        if let Some((_, sent)) = &mut self.stream {
+            *sent += (out.len() - before) as u64;
+        }
     }
 
     /// Whether the command line whose `133;C` left the cursor at `at` was typed starting with a space, the convention
@@ -1033,7 +1062,7 @@ impl SessionThread {
                 let shell = CaughtShell::inside(command.clone());
                 self.open.output = self.screen.pin(at).ok().map(|start| (command, start));
                 self.open.output_shown = shown;
-                self.open.nested = self.new_nested(at.row, shell, false);
+                self.open.nested = self.new_nested(at.row, shell, false, true);
             }
             SignedMarkKind::CommandEnd { exit_code } => {
                 // Taking the pin releases it once the output is read.
@@ -1060,6 +1089,7 @@ impl SessionThread {
                         output_start: self.open.output_shown.take().filter(|(a, _)| *a == attach).map(|(_, at)| at),
                         output_end,
                     }),
+                    shown_nested: None,
                     caught_shell: None,
                 };
                 self.capture.finished(&self.info, &finished);
@@ -1070,10 +1100,13 @@ impl SessionThread {
 
 impl SessionThread {
     /// A fresh caught-shell scan of the open command's output, from the start of screen row `row`, for a caught shell
-    /// known to be at `shell` (`outer_read`: the outer command's own output was already read for a peer).
-    fn new_nested(&self, row: u32, shell: CaughtShell, outer_read: bool) -> Option<Nested> {
+    /// known to be at `shell` (`outer_read`: the outer command's own output was already read for a peer). `counted`:
+    /// `row` is the outer command's `133;C` row, which its nested commands' lines are counted from.
+    fn new_nested(&self, row: u32, shell: CaughtShell, outer_read: bool, counted: bool) -> Option<Nested> {
+        let line = if counted { self.screen.pin(Cursor { row, col: 0 }).ok().map(|at| (at, 0)) } else { None };
         self.screen.pin(Cursor { row, col: 0 }).ok().map(|scan| Nested {
             scan,
+            line,
             in_long_line: false,
             prompt: None,
             held: None,
@@ -1118,7 +1151,8 @@ impl SessionThread {
                 prompt,
                 output: self.screen.pin(top).ok().map(|start| (command, start)),
                 output_shown,
-                nested: self.new_nested(0, shell, outer_read),
+                // The pane's rows hold what the wipe dropped: no line counted from here is on them.
+                nested: self.new_nested(0, shell, outer_read, false),
                 wiped: true,
                 ..OpenCommand::default()
             };
@@ -1333,6 +1367,15 @@ impl SessionThread {
         if let Some(host) = prompts::prompt_host(&command.prompt) {
             nested.shell.prompt_host = Some(host);
         }
+        // The lines before its output: its prompt's (a Kali header's too), or none when no prompt was read there.
+        let prompt_lines = if command.prompt.is_empty() { 0 } else { command.prompt.split('\n').count() as u64 };
+        let first_line = self.line_of(nested, &at).map(|line| line + prompt_lines);
+        let shown_nested = match (self.open.output_shown, self.stream, first_line) {
+            (Some((attach, outer_start)), Some((now, drawn_by)), Some(first_line)) if attach == now && !text.cut_short => {
+                Some(ShownNested { attach, outer_start, first_line, drawn_by })
+            }
+            _ => None,
+        };
         let finished = FinishedCommand {
             prompt: command.prompt,
             command: command.command,
@@ -1340,10 +1383,31 @@ impl SessionThread {
             output_cut_short: text.cut_short,
             exit_code: None,
             shown: None,
+            shown_nested,
             caught_shell: Some(nested.shell.clone()),
         };
         nested.outer_end.get_or_insert(at);
         self.capture.finished(&self.info, &finished);
+    }
+
+    /// The logical line `at`'s row is on, counted from the outer command's `133;C` row, going on from the last count:
+    /// nested commands are filed in the order their prompts came, so each count reads only the rows since the last.
+    /// `None`, from then on, once it can't be counted.
+    fn line_of(&self, nested: &mut Nested, at: &Pin) -> Option<u64> {
+        let (from, line) = nested.line.take()?;
+        let from = self.screen.row_of(&from).ok().flatten()?;
+        let to = self.screen.row_of(at).ok().flatten()?;
+        if to < from {
+            return None;
+        }
+        let mut line = line;
+        for row in from..to {
+            if !self.screen.is_wrapped(row).ok()? {
+                line += 1;
+            }
+        }
+        nested.line = Some((self.screen.pin(Cursor { row: to, col: 0 }).ok()?, line));
+        Some(line)
     }
 
     /// Whether a caught shell's command is held back.

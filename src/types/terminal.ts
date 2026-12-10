@@ -76,6 +76,23 @@ export interface FinishedEvent {
   attach: number | null;
   /** Where its signed `133;C` ends in that renderer's output after the redraw; null when it was in the redraw. */
   outputStart: number | null;
-  /** Where its signed `133;D` ends, likewise; null with no renderer attached. */
+  /** Where its signed `133;D` ends, likewise; null with no renderer attached, and for a caught shell's command. */
   outputEnd: number | null;
+  /** For a command a caught shell ran, where it is in that renderer's output; null otherwise, or when its place
+   *  can't be given (RAV-158). */
+  nested: NestedPlace | null;
+}
+
+/**
+ * Where a command a caught shell ran is in an attached renderer's output (Rust `ShownNested`, RAV-158). It has no
+ * signed marks of its own, so its place is given from its outer command's.
+ */
+export interface NestedPlace {
+  /** Where the outer command's signed `133;C` ends, as `outputStart` counts it. */
+  outerStart: number;
+  /** The logical line its output starts on, counted from the row that `133;C` was drawn on (0): a soft-wrapped line
+   *  is one line. */
+  firstLine: number;
+  /** How much output Rust had sent when it was filed: once the pane has drawn this much, its rows are all there. */
+  drawnBy: number;
 }

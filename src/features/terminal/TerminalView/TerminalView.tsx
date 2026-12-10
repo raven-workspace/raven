@@ -443,7 +443,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
           // Output means the session has a screen again: the blank notice goes.
           if (bytes.length > 0) setBlankSession(null);
           marks.received(bytes);
-          term.write(bytes);
+          term.write(bytes, marks.drawn);
           emulators?.output();
         };
         const attached = await api.terminalAttach(sessionId, (bytes) => {

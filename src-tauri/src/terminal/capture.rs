@@ -107,6 +107,7 @@ mod tests {
             output_cut_short: false,
             exit_code,
             shown: None,
+            shown_nested: None,
             caught_shell: None,
         }
     }

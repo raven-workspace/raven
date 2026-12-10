@@ -126,7 +126,9 @@ function finish(session: FakeSession, command: FakeFinished, shown: Shown = NOT_
     ...command,
   };
   finished.push(captured);
-  const event: FinishedEvent = { sessionId: captured.sessionId, engagementId: captured.engagementId, commandId: captured.id, ...shown };
+  const event: FinishedEvent = {
+    sessionId: captured.sessionId, engagementId: captured.engagementId, commandId: captured.id, nested: null, ...shown,
+  };
   for (const listener of [...finishedListeners]) listener(event);
   return captured.id;
 }
