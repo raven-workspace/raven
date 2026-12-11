@@ -324,7 +324,7 @@ fn same_credential(anchor: Option<&str>, a: &Credential, b: &Credential) -> bool
 
 pub fn list(conn: &Connection, engagement_id: &str) -> AppResult<Vec<Credential>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {CRED_COLS} FROM credentials WHERE engagement_id = ?1 ORDER BY created_at, id"
+        "SELECT {CRED_COLS} FROM credentials WHERE engagement_id = ?1 ORDER BY created_at, rowid"
     ))?;
     Ok(st.query_map([engagement_id], cred_row)?.collect::<Result<Vec<_>, _>>()?)
 }
@@ -570,7 +570,7 @@ fn user_row(r: &Row) -> rusqlite::Result<Username> {
 
 pub fn usernames_list(conn: &Connection, engagement_id: &str) -> AppResult<Vec<Username>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {USER_COLS} FROM usernames WHERE engagement_id = ?1 ORDER BY lower(username), created_at, id"
+        "SELECT {USER_COLS} FROM usernames WHERE engagement_id = ?1 ORDER BY lower(username), created_at, rowid"
     ))?;
     Ok(st.query_map([engagement_id], user_row)?.collect::<Result<Vec<_>, _>>()?)
 }
@@ -610,7 +610,7 @@ fn username_find(
 ) -> AppResult<Option<Username>> {
     let mut st = conn.prepare(&format!(
         "SELECT {USER_COLS} FROM usernames WHERE engagement_id = ?1 AND lower(username) = lower(?2) AND scope = ?3 \
-         ORDER BY created_at, id"
+         ORDER BY created_at, rowid"
     ))?;
     let rows = st.query_map(params![engagement_id, username, scope], user_row)?.collect::<Result<Vec<_>, _>>()?;
     if scope == "local" {
@@ -676,7 +676,7 @@ fn grant_row(r: &Row) -> rusqlite::Result<AccessGrant> {
 
 pub fn grants_list(conn: &Connection, engagement_id: &str) -> AppResult<Vec<AccessGrant>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {GRANT_COLS} FROM access_grants WHERE engagement_id = ?1 ORDER BY at, id"
+        "SELECT {GRANT_COLS} FROM access_grants WHERE engagement_id = ?1 ORDER BY at, rowid"
     ))?;
     Ok(st.query_map([engagement_id], grant_row)?.collect::<Result<Vec<_>, _>>()?)
 }
@@ -1548,5 +1548,50 @@ mod tests {
         assert_eq!(hosts::get(c, &h).unwrap().access_reviewed_at, None);
         assert!(hosts::mark_access_reviewed(c, &h).unwrap().access_reviewed_at.is_some());
         assert_eq!(hosts::mark_access_reviewed(c, "nope"), Err(AppError::NotFound));
+    }
+
+    #[test]
+    fn same_instant_credentials_list_in_creation_order() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng(c, "a");
+        // Ids that sort backwards against creation, all made in the same millisecond.
+        for (user, id) in [("u1", "e"), ("u2", "d"), ("u3", "c"), ("u4", "b"), ("u5", "a")] {
+            let made = create(c, &e, cin("password", user, "pw")).unwrap();
+            c.execute("UPDATE credentials SET id = ?2, created_at = 7 WHERE id = ?1", params![made.id, id]).unwrap();
+        }
+        for _ in 0..2 {
+            let ids: Vec<String> = list(c, &e).unwrap().into_iter().map(|x| x.id).collect();
+            assert_eq!(ids, ["e", "d", "c", "b", "a"]);
+        }
+    }
+
+    #[test]
+    fn same_instant_usernames_and_grants_follow_creation_order() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng_on(c, "a", Some("corp.lan"));
+        let h = host(c, &e, "10.0.0.5");
+        // Two domain usernames that are one username (a blank domain is the engagement's own), made in the same
+        // millisecond, the older with the id that sorts last.
+        for (id, domain) in [("z", None), ("a", Some("corp.lan"))] {
+            c.execute(
+                "INSERT INTO usernames (id,engagement_id,username,domain,scope,created_at) VALUES (?1,?2,'alice',?3,'domain',7)",
+                params![id, e, domain],
+            )
+            .unwrap();
+        }
+        assert_eq!(username_create(c, &e, uin("alice", Some("corp.lan"), Some("domain"), None)).unwrap().id, "z");
+        assert_eq!(username_create(c, &e, uin("Alice", None, Some("domain"), None)).unwrap().id, "z");
+        let users: Vec<String> = usernames_list(c, &e).unwrap().into_iter().map(|u| u.id).collect();
+        assert_eq!(users, ["z", "a"]);
+
+        // Two grants at the same instant (`ginput` gives every grant the same `at`).
+        for id in ["z", "a"] {
+            let g = grant_create(c, &e, AccessGrantInput { username_id: "z".into(), ..ginput(&h) }).unwrap();
+            c.execute("UPDATE access_grants SET id = ?2 WHERE id = ?1", params![g.id, id]).unwrap();
+        }
+        let grants: Vec<String> = grants_list(c, &e).unwrap().into_iter().map(|g| g.id).collect();
+        assert_eq!(grants, ["z", "a"]);
     }
 }
