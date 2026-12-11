@@ -1537,9 +1537,7 @@ test("Report: table columns size to their content and a word that fits never bre
     const measure = async (first: string) => {
       const table = p.locator(".report-page .ProseMirror table").filter({ has: p.locator("tr:first-child > :first-child", { hasText: new RegExp(`^${first}$`) }) }).first();
       await expect(table).toBeVisible();
-      // Laid out: a page just opened draws its table a frame after the heading.
-      await expect.poll(() => table.locator("tr").first().locator("th, td").first().evaluate((c) => c.getBoundingClientRect().width)).toBeGreaterThan(0);
-      return table.evaluate((t: HTMLTableElement) => {
+      const read = () => table.evaluate((t: HTMLTableElement) => {
         const widths = Object.fromEntries([...t.rows[0]!.cells].map((c) => [c.textContent?.trim() ?? "", c.getBoundingClientRect().width]));
         const broken: string[] = [];
         for (const cell of t.querySelectorAll("td, th")) {
@@ -1576,6 +1574,22 @@ test("Report: table columns size to their content and a word that fits never bre
         }
         return { widths, broken, seImpersonateRects: rects };
       });
+      // Laid out: a page just opened draws its table a frame or more after the heading, and WebKit can read every
+      // column at 0 just after one has measured wider, so keep only a reading where every column has a width and the
+      // widths match the reading before it.
+      let reading: Awaited<ReturnType<typeof read>> | undefined;
+      let last = "";
+      await expect
+        .poll(async () => {
+          reading = await read();
+          const widths = Object.values(reading.widths);
+          const key = JSON.stringify(reading.widths);
+          const settled = widths.length > 0 && widths.every((w) => w > 0) && key === last;
+          last = key;
+          return settled;
+        }, { message: `the table under ${first} laid out` })
+        .toBe(true);
+      return reading!;
     };
 
     await openReportPart("Front matter", "Summary")(p);
