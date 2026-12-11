@@ -501,6 +501,20 @@ describe("Capture in a caught shell", () => {
     expect(nc.content.kind === "command" && nc.content.blocks[0]!.output).not.toContain("uid=");
   });
 
+  it("skips a typo whose whole output is its shell's \"command not found\", and files one that printed more (RAV-159)", async () => {
+    const { eng } = await seed();
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    const events = await run(
+      loose.id,
+      caught("nmpa -p- 192.0.2.20", "bash: nmpa: command not found"),
+      caught("nmpa; id", "bash: nmpa: command not found\nuid=33(www-data) gid=33(www-data) groups=33(www-data)"),
+      caught("grep foo notes.txt", "foo not found"),
+    );
+    expect(events.map((e) => e.outcome === "skipped" ? e.reason : e.outcome)).toEqual(["not-found", "filed", "filed"]);
+    const log = await fake.logList(eng.id);
+    expect(log.map((e) => e.content.kind === "command" && e.content.blocks[0]!.command).sort()).toEqual(["grep foo notes.txt", "nmpa; id"]);
+  });
+
   it("files a PowerShell shell's commands on the host the outer command names, since its prompt names none", async () => {
     const { eng, forge, web } = await seed();
     const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});

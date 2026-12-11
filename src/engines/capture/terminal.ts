@@ -35,16 +35,58 @@ function segments(line: string): string[] {
 
 const firstWord = (segment: string) => segment.trim().split(/\s+/)[0] ?? '';
 
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Whether a caught shell's command printed nothing but its shell's "command not found" for the command line's first
+ * word: the caught shell's exit code 127 (RAV-159). The wordings are bash's (`bash: nmpa: command not found`, with
+ * `line 1:` or a login shell's `-bash`), sh and dash's (`sh: 1: nmpa: not found`), zsh's
+ * (`zsh: command not found: nmpa`), cmd.exe's two lines (`'nmpa' is not recognized as an internal or external
+ * command,`), and PowerShell's error block (`nmpa : The term 'nmpa' is not recognized as the name of a cmdlet, …`,
+ * with or without its `At line:1 char:1` lines, PowerShell 7's `a name of a cmdlet, … executable program`, and
+ * Evil-WinRM's, which drops the `nmpa :` before it). Output that names another command, or prints anything else as
+ * well, is not.
+ */
+export function printedCommandNotFound(command: string, output: string): boolean {
+  const word = firstWord(segments(command)[0] ?? '');
+  if (!word) return false;
+  const cmd = escapeRegExp(word);
+  const lines = withoutLeadingBlanks(output).text.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 1) {
+    const [line] = lines;
+    const unix = [
+      new RegExp(`^-?(?:\\S*/)?(?:bash|sh): (?:line \\d+: )?${cmd}: command not found$`),
+      new RegExp(`^(?:\\S*/)?(?:sh|dash): \\d+: ${cmd}: not found$`),
+      new RegExp(`^(?:\\S*/)?zsh: command not found: ${cmd}$`),
+    ];
+    if (unix.some((re) => re.test(line))) return true;
+  }
+  if (lines.length === 2 && lines[0] === `'${word}' is not recognized as an internal or external command,` && lines[1] === 'operable program or batch file.') return true;
+  // PowerShell wraps its message to the window's width, so its block is read with each run of whitespace as one space.
+  // The echoed command line after `At line:1 char:1` may hold anything but another block's start or end, so two
+  // not-found blocks with output between them (`nmpa; whoami; nmpa`) never read as one.
+  const block = lines.join(' ').replace(/\s+/g, ' ');
+  const powershell = new RegExp(
+    `^(?:${cmd} ?: )?The term '${cmd}' is not recognized as (?:the|a) name of a cmdlet, function, script file, or (?:operable|executable) program\\. ` +
+      `Check the spelling of the name, or if a path was included, verify that the path is correct and try again\\.` +
+      `(?: At line:\\d+ char:\\d+ \\+ (?:(?!The term |At line:|CategoryInfo ).)* \\+ ~+ \\+ CategoryInfo : ObjectNotFound: \\(${cmd}:String\\) \\[\\], CommandNotFoundException ` +
+      `\\+ FullyQualifiedErrorId : CommandNotFoundException)?$`,
+  );
+  return powershell.test(block);
+}
+
 /**
  * Why Capture skips a finished command, or null to file it: an empty command line, one made only of housekeeping
- * builtins (`cd`, `cd loot && pwd`; `cd loot && nmap …` is filed), or exit code 127, command not found. A command a
- * caught shell ran has no exit code (null).
+ * builtins (`cd`, `cd loot && pwd`; `cd loot && nmap …` is filed), or command not found. Raven's own shell says that
+ * with exit code 127. A command a caught shell ran has no exit code (null), so there it is output that is only its
+ * shell's "command not found" for the command (`printedCommandNotFound`, RAV-159).
  */
-export function captureSkip(command: { command: string; exitCode: number | null }): CaptureSkip | null {
+export function captureSkip(command: { command: string; exitCode: number | null; output?: string }): CaptureSkip | null {
   if (!command.command.trim()) return 'empty';
   if (command.exitCode === COMMAND_NOT_FOUND) return 'not-found';
   const words = segments(command.command).map(firstWord).filter(Boolean);
   if (words.length > 0 && words.every((w) => HOUSEKEEPING_COMMANDS.includes(w))) return 'housekeeping';
+  if (command.exitCode === null && command.output !== undefined && printedCommandNotFound(command.command, command.output)) return 'not-found';
   return null;
 }
 

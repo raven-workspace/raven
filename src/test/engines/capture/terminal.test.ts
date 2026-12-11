@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { withRhost } from '../../../engines/attribution';
 import { buildDraft, captureSkip, HOUSEKEEPING_COMMANDS, printedLines, promptShell, terminalBlock, terminalDraft } from '../../../engines/capture';
 import { TEST_LIBRARY } from '../../support/library';
+import notFound from '../../fixtures/command-not-found.json';
 
 const forge = { id: 'h1', name: 'forge', ip: '192.0.2.20', column: 'information-gathering' as const };
 const web = { id: 'h2', name: 'web02', ip: '192.0.2.21', column: 'information-gathering' as const };
@@ -96,10 +97,23 @@ describe('$RHOST names the session host', () => {
 });
 
 describe('a caught shell\'s command (RAV-85)', () => {
-  it('has no exit code, so only the line itself can skip it', () => {
-    expect(captureSkip({ command: 'nmpa', exitCode: null })).toBeNull();
-    expect(captureSkip({ command: 'exit', exitCode: null })).toBe('housekeeping');
-    expect(captureSkip({ command: '', exitCode: null })).toBe('empty');
+  it('has no exit code, so its line and its output skip it', () => {
+    expect(captureSkip({ command: 'nmpa', exitCode: null, output: 'nmpa: unknown option' })).toBeNull();
+    expect(captureSkip({ command: 'exit', exitCode: null, output: '' })).toBe('housekeeping');
+    expect(captureSkip({ command: '', exitCode: null, output: '' })).toBe('empty');
+  });
+
+  it.each(notFound.skip)('is skipped when its whole output is "command not found" in $shell (RAV-159)', ({ command, output }) => {
+    expect(captureSkip({ command, exitCode: null, output })).toBe('not-found');
+  });
+
+  it.each(notFound.file)('is filed for $why', ({ command, output }) => {
+    expect(captureSkip({ command, exitCode: null, output })).toBeNull();
+  });
+
+  it('is judged by its output only in a caught shell: Raven\'s own shell still goes by exit code 127', () => {
+    for (const { command, output } of notFound.skip) expect(captureSkip({ command, exitCode: 1, output })).toBeNull();
+    expect(captureSkip({ command: 'nmpa', exitCode: 127, output: 'zsh: command not found: nmpa' })).toBe('not-found');
   });
 
   it('is a flag entry on the host its prompt names when it reads proof.txt and prints the flag', () => {
