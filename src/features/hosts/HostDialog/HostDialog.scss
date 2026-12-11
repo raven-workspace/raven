@@ -20,13 +20,19 @@
     text-wrap: balance;
   }
 
-  // Label, then 8 below it the segmented control with what Automatic means 12 to its right.
+  // Segment, and the AD set: label, then 8 below it the segmented control (the AD set's with what Automatic means 12
+  // to its right). The segment control keeps its own width, as the AD set's does.
+  .host-dialog__segment,
   .host-dialog__ad-set {
     display: grid;
     gap: var(--space-sm);
   }
 
-  .host-dialog__ad-label {
+  .host-dialog__segment {
+    justify-items: start;
+  }
+
+  .host-dialog__choice-label {
     @include type(meta);
     color: var(--muted-2);
   }
