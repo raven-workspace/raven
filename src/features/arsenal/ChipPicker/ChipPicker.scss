@@ -8,7 +8,7 @@
     min-width: 0;
   }
 
-  // Over the page and the drawer's content.
+  // Over the page and the drawer's content, lifted off the window with the panel shadow (design §6.5).
   .chip-picker__list {
     position: absolute;
     top: 100%;
@@ -23,6 +23,7 @@
     border: 1px solid var(--line-2);
     border-radius: var(--radius-sm);
     background-color: var(--surface);
+    box-shadow: var(--shadow-panel);
     @include type(body);
   }
 
@@ -39,55 +40,42 @@
     min-width: 20rem;
   }
 
-  // As wide as the longest option, so a host's full name shows (the Target picker's button shows its short name), and
-  // lifted off the window with the panel shadow (design §6.5).
+  // As wide as the longest option, so a host's full name shows (the Target picker's button shows its short name), with
+  // its IP in code (design §6.5).
   .chip-picker__list--fit {
     width: max-content;
     max-width: 32rem;
-    box-shadow: var(--shadow-panel);
-  }
 
-  // While the Target picker's list is open its trigger reads as hovered: --surface-hi (the value is already --fg).
-  .chip-picker--fit .picker-trigger[aria-expanded="true"] {
-    background-color: var(--surface-hi);
-  }
-
-  // The active option (pointer or arrow keys) has the accent wash and the 2px accent bar.
-  .chip-picker__option {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    gap: var(--space-lg);
-    padding: var(--space-xs) var(--space-sm);
-    border-radius: var(--radius-sm);
-    color: var(--fg-2);
-    white-space: pre;
-    cursor: default;
-
-    &[aria-selected="true"] {
-      background-color: var(--accent);
-      background-color: color-mix(in oklab, var(--accent) 10%, transparent);
-      color: var(--accent);
-      box-shadow: inset 2px 0 0 var(--accent);
+    .chip-picker__detail {
+      @include mono;
     }
   }
 
-  // A check column (16) for the current value, the name, the IP 16 clear of the name so IPs line up (design §6.5). The
-  // highlight is the one selected-row style; the current value keeps its Check wherever the highlight is.
-  .chip-picker__list--check .chip-picker__option {
-    grid-template-columns: 1rem minmax(0, 1fr) auto;
+  // While its list is open the trigger reads as hovered: --surface-hi (design §6.5).
+  .chip-picker .picker-trigger[aria-expanded="true"] {
+    background-color: var(--surface-hi);
+  }
+
+  // A check column (16) for the current value, the name, then any detail cells 16 clear of the name so they line up
+  // (design §6.5). The highlight (pointer or arrow keys) is the one selected-row style; the current value keeps its
+  // Check wherever the highlight is.
+  .chip-picker__option {
+    display: grid;
+    grid-template-columns: 1rem minmax(0, 1fr);
+    grid-auto-columns: auto;
+    grid-auto-flow: column;
     align-items: center;
     gap: var(--space-sm);
+    padding: var(--space-xs) var(--space-sm);
     border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    color: var(--fg-2);
     white-space: nowrap;
+    cursor: default;
 
     &[aria-selected="true"] {
       background-color: var(--surface-hi);
       color: var(--fg);
-    }
-
-    .chip-picker__detail {
-      padding-left: var(--space-lg);
-      @include mono;
+      box-shadow: inset 2px 0 0 var(--accent);
     }
   }
 
@@ -114,6 +102,7 @@
   }
 
   .chip-picker__detail {
+    padding-left: var(--space-lg);
     @include type(meta);
     color: var(--muted);
   }

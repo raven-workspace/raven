@@ -75,7 +75,6 @@ function TargetPicker({ engagementId }: { engagementId: string }) {
       className="chrome-bar__target"
       align="start"
       fit
-      check
       options={hosts.map(hostOption)}
       value={target?.id ?? null}
       repick

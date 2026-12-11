@@ -417,6 +417,14 @@ export const SCREENS: Screen[] = [
   },
   { id: "payloads-drawer", path: IIS, ready: "aside[aria-label='Payloads'] h2", setup: openPayloads },
   {
+    // "Paste into" open in the drawer, with the Target picker's list look (RAV-341, design §6.5).
+    id: "payloads-drawer-paste-into", path: IIS, ready: `${DRAWER} >> role=listbox[name='Paste into']`,
+    setup: async (page) => {
+      await openPayloads(page);
+      await page.locator(DRAWER).getByRole("button", { name: /^Paste into: / }).click();
+    },
+  },
+  {
     id: "payloads-drawer-misfits", path: IIS, ready: "role=list[name=\"Don't fit here\"]",
     setup: async (page) => {
       await openPayloads(page);
@@ -1107,6 +1115,19 @@ export const WORKSPACE_SCREENS: Screen[] = [
       await focusBody(page);
       await page.keyboard.press("a");
       await page.locator("input[aria-label='Search the Arsenal']").fill("sudo");
+    },
+  },
+  // The Arsenal card's Credential chip open, with the Target picker's list look (RAV-341, design §6.5): the panel
+  // shadow, a Check on the current value, the selected-row highlight and the trigger on --surface-hi. The workspace
+  // Arsenal fills for Target, so its Host chip shows only in the full-screen Arsenal and the palette (palette-hostmenu).
+  {
+    id: "workspace-arsenal-cred-picker", path: `${workspace(H)}&library=synthetic`, ready: "role=listbox[name^='Fill with credential']", widths: [1100, 1440],
+    setup: async (page) => {
+      await chromeReady(page);
+      await focusBody(page);
+      await page.keyboard.press("a");
+      await openSudoRights(page);
+      await page.locator("main").getByRole("button", { name: /^Fill with credential/ }).click();
     },
   },
   { id: "workspace-manual-tab", path: workspace(`${E}${MANUAL_LONG}`), ready: `${NOTE_PANE} article[aria-label='Zz Status Codes'] table`, widths: [1100, 1440], setup: chromeReady },
