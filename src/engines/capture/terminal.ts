@@ -63,11 +63,13 @@ export function printedCommandNotFound(command: string, output: string): boolean
   }
   if (lines.length === 2 && lines[0] === `'${word}' is not recognized as an internal or external command,` && lines[1] === 'operable program or batch file.') return true;
   // PowerShell wraps its message to the window's width, so its block is read with each run of whitespace as one space.
+  // The echoed command line after `At line:1 char:1` may hold anything but another block's start or end, so two
+  // not-found blocks with output between them (`nmpa; whoami; nmpa`) never read as one.
   const block = lines.join(' ').replace(/\s+/g, ' ');
   const powershell = new RegExp(
     `^(?:${cmd} ?: )?The term '${cmd}' is not recognized as (?:the|a) name of a cmdlet, function, script file, or (?:operable|executable) program\\. ` +
       `Check the spelling of the name, or if a path was included, verify that the path is correct and try again\\.` +
-      `(?: At line:\\d+ char:\\d+ \\+ .* \\+ ~+ \\+ CategoryInfo : ObjectNotFound: \\(${cmd}:String\\) \\[\\], CommandNotFoundException ` +
+      `(?: At line:\\d+ char:\\d+ \\+ (?:(?!The term |At line:|CategoryInfo ).)* \\+ ~+ \\+ CategoryInfo : ObjectNotFound: \\(${cmd}:String\\) \\[\\], CommandNotFoundException ` +
       `\\+ FullyQualifiedErrorId : CommandNotFoundException)?$`,
   );
   return powershell.test(block);

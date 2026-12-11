@@ -45,6 +45,11 @@
     { "why": "a script's inner command not found, then its own output", "command": "./enum.sh", "output": "./enum.sh: line 4: jq: command not found\nscanning 192.0.2.20" },
     { "why": "a typo followed by more output", "command": "nmpa; id", "output": "bash: nmpa: command not found\nuid=33(www-data) gid=33(www-data) groups=33(www-data)" },
     { "why": "PowerShell's not found, then more output", "command": "nmpa", "output": "nmpa: The term 'nmpa' is not recognized as a name of a cmdlet, function, script file, or executable program.\nCheck the spelling of the name, or if a path was included, verify that the path is correct and try again.\n\nSuggestion [3,General]: The command \"nmpa\" was not found, but does exist in the current location." },
+    {
+      "why": "two PowerShell not-found blocks with another command's output between them",
+      "command": "nmpa; whoami; nmpa",
+      "output": "nmpa : The term 'nmpa' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.\nAt line:1 char:1\n+ nmpa; whoami; nmpa\n+ ~~~~\n    + CategoryInfo          : ObjectNotFound: (nmpa:String) [], CommandNotFoundException\n    + FullyQualifiedErrorId : CommandNotFoundException\n\nms01\\carol\nnmpa : The term 'nmpa' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.\nAt line:1 char:15\n+ nmpa; whoami; nmpa\n+               ~~~~\n    + CategoryInfo          : ObjectNotFound: (nmpa:String) [], CommandNotFoundException\n    + FullyQualifiedErrorId : CommandNotFoundException\n"
+    },
     { "why": "cmd.exe's first line alone", "command": "nmpa", "output": "'nmpa' is not recognized as an internal or external command," },
     { "why": "a command that printed nothing", "command": "nmpa", "output": "" }
   ]
