@@ -15,6 +15,18 @@ function draftOf(command: string, sessionHost: typeof forge | null, output = '')
   return buildDraft({ ...base, text: `${command}\n${output}`, blocks: [block], sessionHost });
 }
 
+describe('a chained line with housekeeping (RAV-137)', () => {
+  it('files cd loot && nmap on the host it scans', () => {
+    expect(captureSkip({ command: 'cd loot && nmap 192.0.2.20', exitCode: 0 })).toBeNull();
+    expect(draftOf('cd loot && nmap 192.0.2.20', null).hostIds).toEqual(['h1']);
+    expect(draftOf('cd loot; export X=1 && nmap -p- $RHOST', web).hostIds).toEqual(['h2']);
+  });
+
+  it('still skips a line that is all housekeeping', () => {
+    expect(captureSkip({ command: 'cd loot && pwd', exitCode: 0 })).toBe('housekeeping');
+  });
+});
+
 describe('the skip list (terminal spec §7)', () => {
   it('names the eight housekeeping builtins, in one place', () => {
     expect(HOUSEKEEPING_COMMANDS).toEqual(['cd', 'pwd', 'clear', 'exit', 'history', 'export', 'alias', 'source']);

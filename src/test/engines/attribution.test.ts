@@ -84,6 +84,13 @@ describe('namedHostsInLine', () => {
     expect(named('nmap -p- 10.0.0.5 | tee scan-10.0.0.6.txt')).toEqual(['ms01']);
   });
 
+  it('reads past leading housekeeping to the first real segment (RAV-137)', () => {
+    expect(named('cd loot && nmap -p- 10.0.0.5')).toEqual(['ms01']);
+    expect(named('cd /tmp/10.0.0.6; export X=1 && nmap 10.0.0.5 | tee 10.0.0.50.txt')).toEqual(['ms01']);
+    expect(named('nmap -p- 10.0.0.5 && cd 10.0.0.6')).toEqual(['ms01']);
+    expect(named('cd loot && nmap --exclude 10.0.0.5 10.0.0.0/24')).toEqual([]);
+  });
+
   it('a host with no IP is matched by name only', () => {
     const noIp = [host('x', 'BOX', null)];
     expect(namedHostsInLine('nmap box', noIp, '').map((h) => h.id)).toEqual(['x']);
