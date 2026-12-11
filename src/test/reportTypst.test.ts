@@ -132,8 +132,8 @@ describe("the editor's sheet is the printed page (design spec §5.7, Page)", () 
     expect(PAGE.widthIn).toBe(8.5);
   });
 
-  it("draws it at 1.4px a point: 857 wide, 87 margins, 94 at the bottom as drawn, a 683 measure", () => {
-    expect(sheetGeometry()).toEqual({ width: 857, marginX: 87, marginTop: 87, marginBottom: 94, measure: 683 });
+  it("draws it at 1.4px a point: 857 wide, 87 margins, 95 at the bottom from 24mm, a 683 measure", () => {
+    expect(sheetGeometry()).toEqual({ width: 857, marginX: 87, marginTop: 87, marginBottom: 95, measure: 683 });
   });
 
   it("sets the page's body from the same size the sheet is scaled from", () => {

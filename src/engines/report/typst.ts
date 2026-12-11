@@ -158,20 +158,15 @@ export interface SheetGeometry {
 }
 
 /**
- * The sheet's bottom margin as the Report artboard draws it. 24mm at the editor's scale works out at 95.2px; the artboard
- * wins (RAV-255; open question RAV-289). It moves no line break, only the space under the last block.
- */
-const DRAWN_BOTTOM_PX = 94;
-
-/**
  * The printed page at the editor's scale. At the editor's 14px body, 1pt is 1.4px: the sheet is 857 wide with 87px side
- * and top margins and a 683px measure, the printed line length.
+ * and top margins, a 95px bottom margin and a 683px measure, the printed line length. The Report artboard draws the bottom
+ * at 94; 24mm works out at 95, and the owner chose the derived value (RAV-289).
  */
 export function sheetGeometry(): SheetGeometry {
   const { pxPerPt, mm } = scale();
   const width = Math.round(PAGE.widthIn * PT_PER_IN * pxPerPt);
   const marginX = mm(PAGE.marginXMm);
-  return { width, marginX, marginTop: mm(PAGE.marginTopMm), marginBottom: DRAWN_BOTTOM_PX, measure: width - 2 * marginX };
+  return { width, marginX, marginTop: mm(PAGE.marginTopMm), marginBottom: mm(PAGE.marginBottomMm), measure: width - 2 * marginX };
 }
 
 /** The editor's scale: px per printed point, and a length in millimetres in whole px. */
