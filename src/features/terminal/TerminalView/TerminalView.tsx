@@ -64,7 +64,8 @@ export interface TerminalViewProps {
    * A call on the session failed: attaching, typing into it or resizing it. Every failure is reported here. On
    * `not_found` (the session is gone) the view also ends itself: it shows "This session has ended" and sends no more
    * keys or sizes, with its output and scrollback left readable (RAV-126). On any other error it keeps going, and
-   * later keys are still sent.
+   * later keys are still sent. A session whose shell exits by itself ends the view too, without a call failing
+   * (RAV-129).
    */
   onSessionError?: (error: RavenError, call: SessionCall) => void;
   ref?: Ref<TerminalHandle>;
@@ -72,6 +73,13 @@ export interface TerminalViewProps {
 
 /** Which of the view's calls on a session failed. */
 export type SessionCall = "attach" | "write" | "resize";
+
+/** How the view's session ended: its shell's exit code, or null when a call found it gone or a signal killed it. */
+type Ended = { sessionId: string; exitCode: number | null };
+
+/** The ended pane's notice: the exit code is given when the shell exited with one. */
+const endedNotice = (exitCode: number | null) =>
+  exitCode === null ? "This session has ended" : `This session has ended (exit ${exitCode})`;
 
 type Size = { cols: number; rows: number };
 
@@ -137,7 +145,9 @@ function shellPrompt(term: Terminal, ms: number): Promise<void> {
  * unmounting only stops drawing, and the shell runs on.
  *
  * When a call finds the session gone (`not_found`, say it was closed elsewhere), the pane ends: a line in the warning
- * amber under the output says so, and what is typed after that is dropped. The tab stays, and nothing is retried.
+ * amber under the output says so, and what is typed after that is dropped. The tab stays, and nothing is retried. A
+ * shell that exits by itself (`exit`, a crash, a caught shell's connection dropping) ends the pane the moment Rust sends
+ * `terminal-exit`, and the line gives the exit code when there is one: "This session has ended (exit 1)" (RAV-129).
  *
  * Capture's mark is drawn here (design spec §2.3, RAV-130, RAV-140): a 2px accent bar beside each output line of a
  * command Capture filed that an interpreter filed a fact from (`trackCaptureMarks`). A skipped command, one finished
@@ -169,9 +179,10 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
   const hadFocus = useRef(false);
   const [copied, flashCopied] = useFlash(COPIED_MS);
   const [copiedUrl, setCopiedUrl] = useState("");
-  // The session this view found gone, if any. Keyed by id, so a view moved to another session starts live again.
-  const [endedSession, setEndedSession] = useState<string | null>(null);
-  const ended = endedSession === sessionId;
+  // The session this view found gone or saw exit, if any. Keyed by id, so a view moved to another session starts live
+  // again.
+  const [endedSession, setEndedSession] = useState<Ended | null>(null);
+  const ended = endedSession?.sessionId === sessionId;
   // The session this view found with no screen to redraw (RAV-83), until its output shows again.
   const [blankSession, setBlankSession] = useState<string | null>(null);
   const blank = blankSession === sessionId && !ended;
@@ -331,7 +342,8 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       const error = RavenError.from(raw);
       if (error.code === "not_found" && !gone) {
         gone = true;
-        setEndedSession(sessionId);
+        // An exit already seen keeps its wording, code and all.
+        setEndedSession((was) => (was?.sessionId === sessionId ? was : { sessionId, exitCode: null }));
       }
       onSessionErrorRef.current?.(error, call);
     };
@@ -383,6 +395,26 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       });
     };
     const input = trackPromptInput(term, scheduleSuggest);
+
+    // The shell exited by itself (RAV-129): the pane ends at once, as a failed call's `not_found` would end it, and the
+    // exit's wording wins over one that ended it first. From a promise, so a webview that can't listen only goes
+    // without it: the next key's `not_found` still ends the pane.
+    let unlistenExit: (() => void) | null = null;
+    void Promise.resolve()
+      .then(() =>
+        api.onTerminalExit((event) => {
+          if (disposed || event.sessionId !== sessionId) return;
+          gone = true;
+          hideSuggestion();
+          setEndedSession({ sessionId, exitCode: event.exitCode });
+        }),
+      )
+      .then((stop) => {
+        if (typeof stop !== "function") return;
+        if (disposed) stop();
+        else unlistenExit = stop;
+      })
+      .catch(() => {});
     const hideSuggestion = () => {
       shown = null;
       show(null);
@@ -491,6 +523,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
 
     return () => {
       disposed = true;
+      unlistenExit?.();
       flushPaste.current = () => {};
       observer.disconnect();
       cancelAnimationFrame(frame);
@@ -538,7 +571,7 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       )}
       {ended && (
         <p role="status" className="terminal-view__ended">
-          This session has ended
+          {endedNotice(endedSession.exitCode)}
         </p>
       )}
       {blank && (

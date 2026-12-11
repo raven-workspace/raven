@@ -64,7 +64,7 @@ import type {
 } from "../types/engagement";
 import { RavenError } from "../types/errors";
 import type { DiskEncryption, Settings, SettingsPatch } from "../types/settings";
-import type { AttachedSession, CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
+import type { AttachedSession, CapturedCommand, ExitEvent, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
 import type { UnlockResult, VaultStatus } from "../types/vault";
 
 /** Calls a Tauri command; any rejection becomes a `RavenError`. */
@@ -404,6 +404,10 @@ export const api = {
   /** Calls `onFinished` each time a command finishes and waits to be taken. Resolves to the unsubscribe. */
   onTerminalFinished: async (onFinished: (event: FinishedEvent) => void): Promise<() => void> =>
     listen<FinishedEvent>("terminal-finished", (e) => onFinished(e.payload)),
+  /** Calls `onExit` each time a session's shell exits by itself (the session is gone by then). Resolves to the
+   *  unsubscribe. A session closed with `terminalClose` sends none. */
+  onTerminalExit: async (onExit: (event: ExitEvent) => void): Promise<() => void> =>
+    listen<ExitEvent>("terminal-exit", (e) => onExit(e.payload)),
 };
 
 export type Api = typeof api;

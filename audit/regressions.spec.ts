@@ -1867,6 +1867,22 @@ test("workspace terminal: a tab's close button shows on the selected tab and on 
   await expect(close(tabs.first())).toBeVisible();
 });
 
+// A shell that exits by itself ends its pane at once (RAV-129): the notice gives the exit code, under the output, and
+// the tab stays. The audit's fake shell ends on `exit <n>` as a real one does.
+test("workspace terminal: a shell's exit ends its pane at once, with the code", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/e/e-lab/h/h-web?workspace");
+  await page.locator(".chrome-bar").getByRole("button", { name: /^Engagement: / }).waitFor();
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  await page.keyboard.press("Control+Backquote");
+  const panel = page.getByRole("region", { name: "Terminal" });
+  await panel.locator(".terminal-view .xterm").waitFor();
+  await page.keyboard.type("exit 1");
+  await page.keyboard.press("Enter");
+  await expect(panel.locator(".terminal-view__ended")).toHaveText("This session has ended (exit 1)");
+  await expect(panel.locator(".terminal-panel__tab")).toHaveCount(1);
+});
+
 // The captured-line mark goes only beside the lines Capture filed a fact from (design §2.3, RAV-140): the audit's
 // `nmap` prints its banner, the report line, the PORT header, a filtered port and two open ones, and the footer; only
 // the two open ports become services, so two rows are marked, one under the other.
