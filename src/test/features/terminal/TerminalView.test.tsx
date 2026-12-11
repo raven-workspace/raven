@@ -1,12 +1,13 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
-import type { FinishedEvent } from "../../../types/terminal";
+import type { ExitEvent, FinishedEvent } from "../../../types/terminal";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Output = (bytes: Uint8Array) => void;
 type Size = { cols: number; rows: number };
 type Finished = (event: FinishedEvent) => void;
+type Exited = (event: ExitEvent) => void;
 
 // xterm.js draws to a canvas jsdom doesn't have, so it is faked: each Terminal records what it was given and lets the
 // test type into it, resize it and see what it was asked to draw. Hoisted, since the module mocks below use it.
@@ -189,7 +190,12 @@ const h = vi.hoisted(() => {
     outputs: [] as Output[],
     calls: [] as string[],
     finished: [] as Finished[],
+    exited: [] as Exited[],
     api: {
+      onTerminalExit: vi.fn(async (f: Exited) => {
+        state.exited.push(f);
+        return () => void (state.exited = state.exited.filter((g) => g !== f));
+      }),
       onTerminalFinished: vi.fn(async (f: Finished) => {
         state.finished.push(f);
         return () => void (state.finished = state.finished.filter((g) => g !== f));
@@ -293,6 +299,7 @@ beforeEach(() => {
   observed = [];
   h.proposed = { cols: 120, rows: 30 };
   h.finished = [];
+  h.exited = [];
   useCaptureStore.getState().reset();
   useCaptureNoticeStore.setState({ undone: [] });
   vi.clearAllMocks();
@@ -545,6 +552,100 @@ describe("TerminalView", () => {
     expect(screen.queryByText("This session has ended")).toBeNull();
     act(() => terms[1].data[0]("a"));
     await waitFor(() => expect(sent()).toEqual([["s2", "a"]]));
+  });
+
+  /** Rust sends `terminal-exit`: the session's shell exited by itself, and the session is gone. */
+  const exit = (sessionId: string, exitCode: number | null) =>
+    act(() => {
+      for (const f of [...h.exited]) f({ sessionId, engagementId: "e1", exitCode });
+    });
+
+  it("ends the pane with the exit code as soon as its shell exits (RAV-129)", async () => {
+    await mount("s1");
+    await waitFor(() => expect(h.exited).toHaveLength(1));
+    await waitFor(() => expect(observed).toHaveLength(1));
+    act(() => outputs[0](new Uint8Array(bytes("earlier output"))));
+    exit("s1", 1);
+    expect(screen.getByRole("status")).toHaveTextContent(/^This session has ended \(exit 1\)$/);
+    // Later keys and sizes are dropped, and the output stays drawn.
+    act(() => {
+      terms[0].data[0]("a");
+      terms[0].binary[0]("b");
+    });
+    h.proposed = { cols: 100, rows: 40 };
+    act(() => observed[0]());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent()).toEqual([]);
+    expect(calls.filter((c) => c.startsWith("resize"))).toEqual(["resize s1 120x30"]);
+    expect(terms[0].disposed).toBe(false);
+    expect(terms[0].written.map((b) => [...b])).toEqual([bytes("earlier output")]);
+  });
+
+  it("ends the pane with the plain notice when the shell exited with no code (RAV-129)", async () => {
+    await mount("s1");
+    await waitFor(() => expect(h.exited).toHaveLength(1));
+    exit("s1", null);
+    expect(screen.getByRole("status")).toHaveTextContent(/^This session has ended$/);
+  });
+
+  it("gives exit 0 too, for a shell that exited cleanly (RAV-129)", async () => {
+    await mount("s1");
+    await waitFor(() => expect(h.exited).toHaveLength(1));
+    exit("s1", 0);
+    expect(screen.getByRole("status")).toHaveTextContent(/^This session has ended \(exit 0\)$/);
+  });
+
+  it("ignores another session's exit (RAV-129)", async () => {
+    await mount("s1");
+    await waitFor(() => expect(h.exited).toHaveLength(1));
+    exit("s2", 1);
+    expect(screen.queryByRole("status")).toBeNull();
+    act(() => terms[0].data[0]("a"));
+    await waitFor(() => expect(sent()).toEqual([["s1", "a"]]));
+  });
+
+  it("keeps the exit's wording when a call then finds the session gone (RAV-129)", async () => {
+    const onSessionError = vi.fn();
+    await mount("s1", { onSessionError });
+    await waitFor(() => expect(h.exited).toHaveLength(1));
+    let fail!: () => void;
+    api.terminalWrite.mockImplementationOnce(
+      () => new Promise((_, reject) => (fail = () => reject({ code: "not_found", message: "not found" }))),
+    );
+    act(() => terms[0].data[0]("a"));
+    exit("s1", 2);
+    // The write that was out when the shell exited comes back not_found: it is reported, and the notice keeps the code.
+    fail();
+    await waitFor(() => expect(onSessionError).toHaveBeenCalled());
+    expect(screen.getByRole("status")).toHaveTextContent(/^This session has ended \(exit 2\)$/);
+  });
+
+  it("lets an exit after a not_found give the code (RAV-129)", async () => {
+    await mount("s1");
+    await waitFor(() => expect(h.exited).toHaveLength(1));
+    api.terminalWrite.mockRejectedValueOnce({ code: "not_found", message: "not found" });
+    act(() => terms[0].data[0]("a"));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^This session has ended$/));
+    exit("s1", 1);
+    expect(screen.getByRole("status")).toHaveTextContent(/^This session has ended \(exit 1\)$/);
+  });
+
+  it("stops listening for exits when it unmounts (RAV-129)", async () => {
+    const view = await mount("s1");
+    await waitFor(() => expect(h.exited).toHaveLength(1));
+    view.unmount();
+    expect(h.exited).toHaveLength(0);
+  });
+
+  it("stops listening for the old session's exit when moved to another (RAV-129)", async () => {
+    const view = await mount("s1");
+    view.rerender(<TerminalView sessionId="s2" />);
+    await waitFor(() => expect(calls).toContain("attach s2"));
+    await waitFor(() => expect(h.exited).toHaveLength(1));
+    exit("s1", 1);
+    expect(screen.queryByRole("status")).toBeNull();
+    exit("s2", 3);
+    expect(screen.getByRole("status")).toHaveTextContent("This session has ended (exit 3)");
   });
 
   it("reports a failed resize", async () => {

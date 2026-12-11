@@ -1809,6 +1809,7 @@ const base = {
     throw new Error(`no screen for ${sessionId}`);
   }),
   onTerminalFinished: async (onFinished) => fakeTerminal.onFinished(onFinished),
+  onTerminalExit: async (onExit) => fakeTerminal.onExit(onExit),
 } satisfies Api;
 
 /** A call on one fake session; a session that isn't open is `not_found`, as the session manager's `NoSession`. */

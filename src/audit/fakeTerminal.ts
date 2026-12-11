@@ -5,9 +5,10 @@
 // except `nmap`, which prints a canned scan of the web host, so Capture's marks and notice can be seen (RAV-130), and
 // `cat proof.txt` / `cat local.txt` and `ip a`, which print a synthetic flag and the web host's address, so a proof's
 // screenshot, its IP check and Retake can be seen (RAV-222). `clear` clears the screen, so a screen can start at its top.
+// `exit` (or `exit <n>`) ends the session as a shell exiting by itself would, so an ended pane can be seen (RAV-129).
 // Prompts and commands carry OSC 133 marks signed with a stand-in secret, as Raven's shell integration prints them;
 // a redraw leaves them out, as Rust's does.
-import type { AttachedSession, CapturedCommand, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
+import type { AttachedSession, CapturedCommand, ExitEvent, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
 
 const ESC = "\x1b[";
 const encoder = new TextEncoder();
@@ -110,6 +111,22 @@ let attachSeq = 0;
 let run = 1;
 let finished: CapturedCommand[] = [];
 const finishedListeners = new Set<(event: FinishedEvent) => void>();
+const exitListeners = new Set<(event: ExitEvent) => void>();
+
+/** The shell exits by itself, as Rust's session thread ends one: the session is removed, then the exit is sent. */
+function exit(session: FakeSession, exitCode: number | null) {
+  sessions = sessions.filter((s) => s !== session);
+  const event: ExitEvent = { sessionId: session.info.id, engagementId: session.info.engagementId, exitCode };
+  for (const listener of [...exitListeners]) listener(event);
+}
+
+/** `exit` or `exit <n>` typed at the prompt: the status the shell exits with, or null for any other line. */
+function exitStatus(command: string): number | null {
+  const words = command.trim().split(/\s+/);
+  if (words[0] !== "exit" || words.length > 2) return null;
+  if (words.length === 1) return 0;
+  return /^\d+$/.test(words[1]) ? Number(words[1]) & 0xff : null;
+}
 
 function finish(session: FakeSession, command: FakeFinished, shown: Shown = NOT_SHOWN) {
   const captured: CapturedCommand = {
@@ -154,6 +171,13 @@ function echo(session: FakeSession, bytes: Uint8Array) {
     if (ch === "\r") {
       const command = session.line;
       session.line = "";
+      // `exit` ends the shell, as a real one's would: nothing more is printed, and the session goes.
+      const status = exitStatus(command);
+      if (status !== null) {
+        print(session, "\r\n");
+        exit(session, status);
+        return;
+      }
       const output = cannedOutput(command);
       // `clear` clears the screen and puts the next prompt at its top, as a shell's does.
       const printed = command.trim() === "clear" ? `${ESC}H${ESC}2J` : output.map((l) => `${l}\r\n`).join("");
@@ -221,5 +245,11 @@ export const fakeTerminal = {
   onFinished(listener: (event: FinishedEvent) => void): () => void {
     finishedListeners.add(listener);
     return () => void finishedListeners.delete(listener);
+  },
+  /** End a session as its shell exiting by itself would, with `exitCode` (null for a shell a signal killed). */
+  exit: (id: string, exitCode: number | null) => exit(get(id), exitCode),
+  onExit(listener: (event: ExitEvent) => void): () => void {
+    exitListeners.add(listener);
+    return () => void exitListeners.delete(listener);
   },
 };

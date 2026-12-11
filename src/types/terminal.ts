@@ -67,6 +67,14 @@ export interface AttachedSession extends SessionInfo {
   blank: boolean;
 }
 
+/** Sent when a session's shell exits by itself and Rust has removed the session (Rust `ExitEvent`). */
+export interface ExitEvent {
+  sessionId: string;
+  engagementId: string;
+  /** The shell's exit status; null when it didn't exit normally (a signal killed it). */
+  exitCode: number | null;
+}
+
 /** Sent when a command finishes and waits for Capture (Rust `FinishedEvent`). */
 export interface FinishedEvent {
   sessionId: string;
