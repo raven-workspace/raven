@@ -14,7 +14,11 @@ import { PALETTE_PLACEHOLDER, usePaletteStore } from "../../palette/usePaletteSt
 import { useTargetStore } from "../useTargetStore";
 import "./ChromeBar.scss";
 
-/** The Engagement picker: the engagement in view; picking another opens it. */
+/**
+ * The Engagement picker: the engagement in view; picking another opens it. Its name is cut with an ellipsis past 14rem,
+ * so its tooltip gives the full name, as the Target button's does; with no engagement open it says what the button does
+ * (design §6.5, §2.6).
+ */
 function EngagementPicker({ engagementId }: { engagementId: string }) {
   const navigate = useNavigate();
   const engagement = useEngagement(engagementId).data;
@@ -28,7 +32,7 @@ function EngagementPicker({ engagementId }: { engagementId: string }) {
       {...(engagement ? { shown: engagement.name } : {})}
       label={engagement ? `Engagement: ${engagement.name}` : "Engagement"}
       listLabel="Engagements"
-      title="Switch engagement"
+      title={engagement ? engagement.name : "Switch engagement"}
       align="start"
       options={options}
       value={engagementId}

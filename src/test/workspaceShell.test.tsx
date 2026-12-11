@@ -207,6 +207,18 @@ describe("workspace shell", () => {
     expect(await screen.findByRole("button", { name: "Target" })).toHaveAttribute("title", "Pick the target host");
   });
 
+  it("the Engagement button's tooltip gives the engagement's full name; with none open it says what the button does (design §6.5)", async () => {
+    const long = "Acme Corp external and internal network penetration test, Q4 retest";
+    m.engagementGet.mockImplementation(async (id: string) => engagement(id, long));
+    const { unmount } = renderAt("/e/e1");
+    expect(await screen.findByRole("button", { name: `Engagement: ${long}` })).toHaveAttribute("title", long);
+    unmount();
+    // An engagement that doesn't load leaves the button with no name, and the tooltip names the action.
+    m.engagementGet.mockRejectedValue(new Error("not found"));
+    renderAt("/e/e9");
+    expect(await screen.findByRole("button", { name: "Engagement" })).toHaveAttribute("title", "Switch engagement");
+  });
+
   it("the Target list keeps the short name whole, the rest of the FQDN after it, the full name as the tooltip (design §6.5)", async () => {
     const long = "web-portal-dmz-frontend-01.dmz.acme.corp";
     m.hostsList.mockResolvedValue([host("h1", "forge", "10.10.11.42"), host("h3", long, "10.10.20.15")]);
