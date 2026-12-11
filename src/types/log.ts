@@ -33,6 +33,9 @@ export interface LogEntry {
   /** Payloads drawer: the payload this command came from and the LHOST/LPORT it was built with. */
   payloadId?: string | null;
   payloadValues?: Record<string, string> | null;
+  /** Capture only: the hosts the entry's save made for new IPs before the entry, so a drain that finishes its
+   *  interpreters after a reload files them as the save would have, and Undo removes them. Absent when it made none. */
+  createdHostIds?: string[];
   at: number;
   createdAt: number;
   updatedAt: number;
@@ -69,6 +72,9 @@ export interface LogEntryInput {
   /** Capture only: the key of the finished command the entry is filed from (`CapturedCommand.key`). Ignored on
    *  update. */
   captureKey?: string | null;
+  /** Capture only: the hosts the save made for new IPs before the entry, stored with it (`LogEntry.createdHostIds`).
+   *  Ignored on update. */
+  createdHostIds?: string[];
 }
 
 /** Mirrors the Rust `Progress`: per-engagement host and flag counts. */

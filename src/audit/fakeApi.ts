@@ -1230,7 +1230,7 @@ const base = {
 
   logList: async (engagementId: string) => clone(db.log.filter((e) => e.engagementId === engagementId)),
   logCreate: async (engagementId: string, input) => {
-    const { attachment, at, captureKey, ...rest } = input;
+    const { attachment, at, captureKey, createdHostIds, ...rest } = input;
     // The unique index on `capture_key`: a command is filed once.
     if (captureKey && captureKeys.has(captureKey)) throw new RavenError("conflict", "that command is already filed");
     const id = nid("l");
@@ -1240,7 +1240,13 @@ const base = {
       db.attachments.push({ id: attId, mime: attachment.mime, dataBase64: attachment.dataBase64 });
       content = { ...content, attachmentId: attId };
     }
-    const e = { titleEdited: false, ...rest, kind: content.kind, content, id, engagementId, at: at ?? now(), createdAt: now(), updatedAt: now() };
+    // As the Rust: each host once, and none stored when the save made none.
+    const created = [...new Set(createdHostIds ?? [])];
+    for (const h of created) find(db.hosts, h);
+    const e = {
+      titleEdited: false, ...rest, kind: content.kind, content, id, engagementId, at: at ?? now(), createdAt: now(), updatedAt: now(),
+      ...(created.length ? { createdHostIds: created } : {}),
+    };
     db.log.push(e);
     if (captureKey) captureKeys.set(captureKey, id);
     return clone(e);
@@ -1260,6 +1266,7 @@ const base = {
     const { at, ...rest } = input;
     delete rest.attachment; // ignored on update
     delete rest.captureKey; // likewise
+    delete rest.createdHostIds; // likewise
     // As the Rust update: an omitted payload id keeps the stored one; a blank one clears it and its values.
     const clearPayload = typeof rest.payloadId === "string" && rest.payloadId.trim() === "";
     if (rest.payloadId === null) delete rest.payloadId;

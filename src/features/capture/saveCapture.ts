@@ -131,7 +131,8 @@ export async function saveCapture(qc: QueryClient, args: SaveCaptureArgs): Promi
       content: edits.content,
       ...(edits.payloadId ? { payloadId: edits.payloadId, payloadValues: edits.payloadValues ?? null } : {}),
       attachment: image,
-      ...(captureKey ? { captureKey } : {}),
+      // Stored with the entry, so a drain that finishes its interpreters after a reload knows them too.
+      ...(captureKey ? { captureKey, ...(createdHostIds.length ? { createdHostIds } : {}) } : {}),
     });
   } catch (e) {
     // Nothing was saved but the hosts made for its new IPs. A `locked` rejection must reach the vault gate.
@@ -229,7 +230,9 @@ async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<Sav
  * finished (RAV-142, docs/specs/terminal.md §7): runs them on the saved entry and files what its output proves, once,
  * as the save would have. `draft` and `draftInput` are rebuilt from the command against today's hosts, so the hosts
  * the save made for new IPs exist now: each linked host's scan is its own section of the output, as at the save.
- * Undo of the entry leaves those hosts, because which of them the save made is no longer known.
+ * The entry keeps the ids of the hosts its save made (RAV-153), so they are filed as the save would have filed them
+ * and Undo of the entry removes them; one deleted since is left out. Only those ids count: a host the save didn't
+ * make is never one Undo removes.
  */
 export function finishCapture(
   qc: QueryClient,
@@ -244,5 +247,6 @@ export function finishCapture(
         const scan = buildDraft({ ...draftInput, kind: "command", hosts: others }).scan;
         return scan?.hostId === id ? [scan] : [];
       });
-  return interpretSaved(qc, { engagementId, entry, hosts, createdHostIds: [], scans, draftInput, source: "terminal" });
+  const createdHostIds = (entry.createdHostIds ?? []).filter((id) => hosts.some((h) => h.id === id));
+  return interpretSaved(qc, { engagementId, entry, hosts, createdHostIds, scans, draftInput, source: "terminal" });
 }
