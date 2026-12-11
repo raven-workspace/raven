@@ -1,39 +1,19 @@
 import type { CommandBlock } from '../../types/log';
-import { firstSegment } from '../library/matcher';
 import { detectPrompt, kaliPromptHeader } from '../parse/logPaste';
 import { buildDraft, type CaptureDraft, type DraftInput } from './draft';
 import { findFlagInPaste } from './flag';
+import { commandSegments, firstWord, isHousekeeping } from './housekeeping';
 
 // Capture (docs/specs/terminal.md §7): which finished terminal commands become Log entries, and the command block
 // each one is.
 
-/**
- * Shell builtins that only keep the shell itself in order. A command line made of nothing else is noise in the Log,
- * which feeds the report. `ls` and `cat` are not here: they are often what proves something.
- */
-export const HOUSEKEEPING_COMMANDS: readonly string[] = ['cd', 'pwd', 'clear', 'exit', 'history', 'export', 'alias', 'source'];
+export { HOUSEKEEPING_COMMANDS } from './housekeeping';
 
 /** The exit code a shell gives a command it can't find: a typo. */
 export const COMMAND_NOT_FOUND = 127;
 
 /** Why a finished command is not filed. */
 export type CaptureSkip = 'empty' | 'housekeeping' | 'not-found';
-
-/** The command line's segments, split at unquoted `;`, `&&`, `||` and `|`, up to a comment. */
-function segments(line: string): string[] {
-  const out: string[] = [];
-  let rest = line;
-  while (rest.trim()) {
-    const segment = firstSegment(rest);
-    out.push(segment);
-    rest = rest.slice(segment.length);
-    if (rest.startsWith('#')) break;
-    rest = rest.replace(/^(?:&&|\|\||;|\|)/, '');
-  }
-  return out;
-}
-
-const firstWord = (segment: string) => segment.trim().split(/\s+/)[0] ?? '';
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -48,7 +28,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
  * well, is not.
  */
 export function printedCommandNotFound(command: string, output: string): boolean {
-  const word = firstWord(segments(command)[0] ?? '');
+  const word = firstWord(commandSegments(command)[0] ?? '');
   if (!word) return false;
   const cmd = escapeRegExp(word);
   const lines = withoutLeadingBlanks(output).text.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -84,8 +64,8 @@ export function printedCommandNotFound(command: string, output: string): boolean
 export function captureSkip(command: { command: string; exitCode: number | null; output?: string }): CaptureSkip | null {
   if (!command.command.trim()) return 'empty';
   if (command.exitCode === COMMAND_NOT_FOUND) return 'not-found';
-  const words = segments(command.command).map(firstWord).filter(Boolean);
-  if (words.length > 0 && words.every((w) => HOUSEKEEPING_COMMANDS.includes(w))) return 'housekeeping';
+  const parts = commandSegments(command.command).filter((s) => firstWord(s));
+  if (parts.length > 0 && parts.every(isHousekeeping)) return 'housekeeping';
   if (command.exitCode === null && command.output !== undefined && printedCommandNotFound(command.command, command.output)) return 'not-found';
   return null;
 }

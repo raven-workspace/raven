@@ -1,5 +1,5 @@
 import type { CaughtShell } from '../types/terminal';
-import { firstSegment } from './library/matcher';
+import { targetSegment } from './capture/housekeeping';
 
 /** A host as attribution sees it. */
 export type HostRef = { id: string; name: string; ip: string | null };
@@ -50,7 +50,7 @@ export function hostsNamedIn(text: string, hosts: HostRef[], domain: string): Ho
 
 /** A line that excludes hosts (`--exclude`, `--excludefile`) names them without targeting them. */
 export function excludesHosts(line: string): boolean {
-  return EXCLUDE.test(firstSegment(line));
+  return EXCLUDE.test(targetSegment(line));
 }
 
 /**
@@ -68,9 +68,12 @@ export function withRhost(line: string, sessionHost: HostRef | null | undefined)
   return value ? line.replace(RHOST, value) : line;
 }
 
-/** Hosts an attacker-side command line aims at: those named in its first segment; none when it excludes hosts. */
+/**
+ * Hosts an attacker-side command line aims at: those named in its first segment that isn't housekeeping
+ * (`cd loot && nmap 192.0.2.20` names 192.0.2.20, RAV-137); none when it excludes hosts.
+ */
 export function namedHostsInLine(line: string, hosts: HostRef[], domain: string): HostRef[] {
-  const segment = firstSegment(line);
+  const segment = targetSegment(line);
   return excludesHosts(line) ? [] : hostsNamedIn(segment, hosts, domain);
 }
 
