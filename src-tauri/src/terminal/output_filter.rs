@@ -19,10 +19,11 @@
 //!
 //! - In plain output libghostty-vt decodes UTF-8, and prints U+FFFD for each maximal invalid subpart (`Utf8` below),
 //!   where xterm.js would drop the bytes: the filter sends that U+FFFD, so `a 0x80 b` reads `a�b` in both. It ignores
-//!   a C1 control decoded from UTF-8, so an 8-bit OSC, U+009D … U+009C, is text to it. The filter sends a CAN for
-//!   U+009D, which ends what xterm.js has open as U+009D would but starts nothing, so xterm.js shows the same text and
-//!   runs none of it. U+009C goes through: xterm.js does nothing with it in plain output, and it still ends an 8-bit
-//!   DCS or string xterm.js was sent. Other decoded C1 controls still go through (RAV-371).
+//!   every C1 control decoded from UTF-8, U+0080 to U+009F, as xterm and Ghostty do, where xterm.js would run it: an
+//!   8-bit OSC, U+009D … U+009C, is text to it (RAV-145), `U+009B 2J` prints `2J`, the text after U+0090, U+0098,
+//!   U+009E or U+009F shows, and U+0084, U+0085 and U+0088 move nothing. The filter drops them all (RAV-371), so
+//!   xterm.js shows the same text and runs none of it. Nothing it drops there is open in xterm.js: in plain output
+//!   both parsers are in plain output.
 //! - Inside a sequence libghostty-vt reads raw bytes, not UTF-8. A byte from 0xA0 does nothing there, and is dropped.
 //!   A byte from 0x80 to 0x9F is a C1 control: most end the sequence, and a CAN goes out in their place, so what
 //!   follows reaches xterm.js as text, as libghostty-vt prints it: `ESC 0x80 ]52;…` is text to both. (libghostty-vt
@@ -37,11 +38,11 @@
 //!   than the raw bytes would make it run. libghostty-vt may still run it: an OSC 133 keeps its options unchecked.
 //!
 //! So everything the filter sends is 7-bit inside a sequence and valid UTF-8 outside one, and the two parsers read it
-//! alike, but for three cases where the pane still differs from libghostty-vt: a decoded C1 control other than U+009D
-//! and U+009C (RAV-371); a C1 byte inside a sequence that libghostty-vt runs as its ESC form, such as 0x85 as NEL,
-//! where the pane only ends the sequence (RAV-373); and an allowed OSC or DCS with a byte from 0x80 in its text, which
-//! the pane drops. An OSC starts at `ESC ]`, with any C0 controls between them; its number is the digits before its
-//! first `;`, C0 controls ignored, leading zeros allowed, as xterm.js reads it; and it ends at BEL, ESC, CAN or SUB.
+//! alike, but for two cases where the pane still differs from libghostty-vt: a C1 byte inside a sequence that
+//! libghostty-vt runs as its ESC form, such as 0x85 as NEL, where the pane only ends the sequence (RAV-373); and an
+//! allowed OSC or DCS with a byte from 0x80 in its text, which the pane drops. An OSC starts at `ESC ]`, with any C0
+//! controls between them; its number is the digits before its first `;`, C0 controls ignored, leading zeros allowed,
+//! as xterm.js reads it; and it ends at BEL, ESC, CAN or SUB.
 //!
 //! What goes to the webview must leave the pane in the parser state libghostty-vt reaches, so dropping bytes never
 //! joins what came before them to what comes after into a sequence the target never sent (`ESC ESC ]0;t BEL ]52;…`
@@ -73,8 +74,8 @@ const ESC: u8 = 0x1b;
 const BEL: u8 = 0x07;
 const CAN: u8 = 0x18;
 const SUB: u8 = 0x1a;
-/// The C1 control that starts an 8-bit OSC, U+009D, by its code point.
-const C1_OSC: u32 = 0x9d;
+/// The C1 controls, by code point: decoded from UTF-8 in plain output, libghostty-vt ignores them.
+const C1: std::ops::RangeInclusive<u32> = 0x80..=0x9f;
 /// U+FFFD in UTF-8: what libghostty-vt prints for a byte that isn't valid UTF-8.
 const REPLACEMENT: &[u8] = "\u{fffd}".as_bytes();
 
@@ -249,9 +250,9 @@ impl OutputFilter {
                 out.push(ESC);
                 self.state = State::Escape;
             }
-            // libghostty-vt ignores the 8-bit OSC's controls and prints the rest; xterm.js would run it. A CAN ends
-            // what xterm.js has open, as U+009D would, and starts nothing; U+009C goes through as any C1 control.
-            Unit::Char(C1_OSC, ..) => out.push(CAN),
+            // libghostty-vt ignores a decoded C1 control, as xterm and Ghostty do; xterm.js would run it, starting
+            // a CSI, an OSC, a DCS or a string, or moving the cursor. Dropped, so the text around it reads alike.
+            Unit::Char(cp, ..) if C1.contains(&cp) => {}
             Unit::Char(_, bytes, n) => out.extend_from_slice(&bytes[..usize::from(n)]),
         }
     }
@@ -487,7 +488,7 @@ mod tests {
 
     #[test]
     fn plain_output_and_other_sequences_pass_unchanged() {
-        let colourful = "ls\r\n\x1b[1;31mred\x1b[0m \x1b(B\x1b7\x1b8 caf\u{e9} \u{a0}\u{9f}\u{2603} \x1bP$q m\x1b\\done\x07";
+        let colourful = "ls\r\n\x1b[1;31mred\x1b[0m \x1b(B\x1b7\x1b8 caf\u{e9} \u{a0}\u{2603} \x1bP$q m\x1b\\done\x07";
         assert_filters(colourful.as_bytes(), colourful.as_bytes());
     }
 
@@ -618,26 +619,58 @@ mod tests {
     fn an_8_bit_osc_shows_as_the_text_libghostty_vt_prints() {
         let mut screen = None;
         for (raw, want) in [
-            ("\u{9d}52;c;cGFzdGU=\u{9c}", "\x1852;c;cGFzdGU=\u{9c}"),
-            ("a\u{9d}52;c;eA==\u{9c}after", "a\x1852;c;eA==\u{9c}after"),
-            ("\u{9d}52;c;eA==\x07z", "\x1852;c;eA==\x07z"),
-            ("\u{9d}0;title\u{9c}$ ", "\x180;title\u{9c}$ "),
-            ("\u{9d}8;;javascript:alert(1)\u{9c}click", "\x188;;javascript:alert(1)\u{9c}click"),
+            ("\u{9d}52;c;cGFzdGU=\u{9c}", "52;c;cGFzdGU="),
+            ("a\u{9d}52;c;eA==\u{9c}after", "a52;c;eA==after"),
+            ("\u{9d}52;c;eA==\x07z", "52;c;eA==\x07z"),
+            ("\u{9d}0;title\u{9c}$ ", "0;title$ "),
+            ("\u{9d}8;;javascript:alert(1)\u{9c}click", "8;;javascript:alert(1)click"),
             // Allowed or not, it is text: nothing in the 8-bit form runs in the pane.
-            ("\u{9d}133;A\u{9c}", "\x18133;A\u{9c}"),
-            ("\u{9d}10;?\u{9c}ok", "\x1810;?\u{9c}ok"),
-            ("\u{9d}11;#000\u{9c}", "\x1811;#000\u{9c}"),
-            // An OSC it cuts off ends there, as ESC would end it.
-            ("\x1b]133;A\x07\u{9d}0;t\x07", "\x1b]133;A\x07\x180;t\x07"),
-            // An 8-bit DCS xterm.js was sent (RAV-371) is abandoned at U+009D, as on the raw bytes, and U+009C still
-            // ends one: the text after it shows, as RAV-81's filter showed it.
-            ("\u{90}$qm\u{9d}0;t\u{9c}visible", "\u{90}$qm\x180;t\u{9c}visible"),
-            ("\u{90}$qm\u{9c}visible", "\u{90}$qm\u{9c}visible"),
+            ("\u{9d}133;A\u{9c}", "133;A"),
+            ("\u{9d}10;?\u{9c}ok", "10;?ok"),
+            ("\u{9d}11;#000\u{9c}", "11;#000"),
+            // In plain output after an OSC, as anywhere in it.
+            ("\x1b]133;A\x07\u{9d}0;t\x07", "\x1b]133;A\x070;t\x07"),
+            // An 8-bit DCS is text too (RAV-371).
+            ("\u{90}$qm\u{9d}0;t\u{9c}visible", "$qm0;tvisible"),
+            ("\u{90}$qm\u{9c}visible", "$qmvisible"),
         ] {
             assert_filters(raw.as_bytes(), want.as_bytes());
             assert_libghostty_vt_reads_alike(&mut screen, raw.as_bytes(), want.as_bytes());
         }
         assert_eq!(libghostty_vt_rows(&mut screen, "\u{9d}52;c;cGFzdGU=\u{9c}".as_bytes())[0], "52;c;cGFzdGU=");
+    }
+
+    /// RAV-371, the owner's decision: libghostty-vt ignores every C1 control decoded from UTF-8 in plain output, as
+    /// xterm and Ghostty do, where xterm.js would run it. The filter drops them all, so the pane shows the text Capture
+    /// files: a CSI doesn't clear it, a DCS asks nothing, a string hides nothing, and the cursor doesn't move.
+    #[test]
+    fn a_c1_control_in_plain_output_is_dropped_as_libghostty_vt_ignores_it() {
+        let mut screen = None;
+        for (raw, want, row) in [
+            ("ab\r\n\u{9b}2Jcd", "ab\r\n2Jcd", "2Jcd"),
+            ("\u{9b}31mred", "31mred", "31mred"),
+            ("\u{90}$qm\u{9c}ok", "$qmok", "$qmok"),
+            ("\u{98}sos \u{9e}pm \u{9f}apc", "sos pm apc", "sos pm apc"),
+            ("a\u{84}b\u{85}c\u{88}d", "abcd", "abcd"),
+        ] {
+            assert_filters(raw.as_bytes(), want.as_bytes());
+            assert_libghostty_vt_reads_alike(&mut screen, raw.as_bytes(), want.as_bytes());
+            let rows = libghostty_vt_rows(&mut screen, raw.as_bytes());
+            assert!(rows.iter().any(|r| r == row), "{raw:?}: {rows:?}");
+        }
+        assert_eq!(libghostty_vt_rows(&mut screen, "ab\r\n\u{9b}2Jcd".as_bytes())[0], "ab");
+        // Every one of them, alone and among text and sequences.
+        for c in (0x80..=0x9f).filter_map(char::from_u32) {
+            for (raw, want) in [
+                (format!("a{c}b"), "ab".to_owned()),
+                (format!("{c}{c}x"), "x".to_owned()),
+                (format!("\x1b[1m{c}bold\x1b[0m"), "\x1b[1mbold\x1b[0m".to_owned()),
+                (format!("\x1b]133;D;0\x07{c}ok"), "\x1b]133;D;0\x07ok".to_owned()),
+            ] {
+                assert_filters(raw.as_bytes(), want.as_bytes());
+                assert_libghostty_vt_reads_alike(&mut screen, raw.as_bytes(), want.as_bytes());
+            }
+        }
     }
 
     /// RAV-145, from RAV-152: libghostty-vt prints U+FFFD for each maximal invalid subpart of plain output, where
@@ -709,7 +742,7 @@ mod tests {
         assert_eq!(filter.filter(b"]5"), b"");
         assert_eq!(filter.filter(b"2;c;eA"), b"\x18");
         assert_eq!(filter.filter(b"==\x07b\xc2"), b"b");
-        assert_eq!(filter.filter(b"\x9d2;t\x07\xc2"), b"\x182;t\x07");
+        assert_eq!(filter.filter(b"\x9d2;t\x07\xc2"), b"2;t\x07");
         assert_eq!(filter.filter(b"\xa0"), "\u{a0}".as_bytes());
     }
 
@@ -847,12 +880,13 @@ mod tests {
         "5522;x", "052;c;eA==",
     ];
 
-    /// What may reach xterm.js: valid UTF-8, never U+009D, and nothing xterm.js runs from it is an OSC the filter
-    /// drops. The same for any split of the bytes.
+    /// What may reach xterm.js: valid UTF-8, never a C1 control (RAV-371), and nothing xterm.js runs from it is an OSC
+    /// the filter drops. The same for any split of the bytes.
     fn assert_safe(raw: &[u8], sent: &[u8]) {
         let ran = ran(sent);
         assert!(ran.oscs.iter().all(allowed), "{raw:?} filtered to {sent:?} runs {:?}", ran.oscs);
-        assert!(!std::str::from_utf8(sent).unwrap().contains('\u{9d}'), "{raw:?} filtered to {sent:?}");
+        let c1 = |c: char| ('\u{80}'..='\u{9f}').contains(&c);
+        assert!(!std::str::from_utf8(sent).unwrap().contains(c1), "{raw:?} filtered to {sent:?}");
         assert_eq!(filtered_bytewise(raw), sent, "{raw:?} byte by byte");
     }
 
