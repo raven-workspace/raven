@@ -83,6 +83,7 @@ The owner changed these after earlier hand-offs. **They win over the specs and t
 | §2.5 Log entry tab, Paste | As tall as the page has room for, never more than the right column and 32px, never less than the right column. With the terminal closed it stops 32px past the fields. A long paste or tall image never makes it taller. | RAV-117 |
 | §2.5 Log entry tab, kinds | The fourth kind is "Other" (⌘4) everywhere the app names a kind; still stored as `note`. Labels in `src/features/log/kindLabels.ts`. | RAV-105 |
 | Every "nothing scrolls" | The frame never overflows: window, chrome bar, rail, tab strip, panel headers and status bar never scroll. A content region may scroll inside itself. See `.impeccable/design-full.md`, Scrolling. | RAV-116 |
+| §5.7 Report, Page | The sheet's bottom margin is 95px, worked out from the PDF's 24mm like every other sheet value (`sheetGeometry`), not the 94 the `Report` artboards draw. No line break moves. | RAV-289 |
 | §2.4 Terminal engine | 20px rows: `lineHeight` 20/16, since xterm.js multiplies Ioskeley Mono Term's 16px glyph, not the font size. | RAV-124 |
 
 ## Changed since the 2026-11-30 export

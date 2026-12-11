@@ -433,7 +433,7 @@ export function ReportEditor({
             if (file) actions.addImage(file);
           }}
         />
-        {/* The sheet's millimetre margins (87 and 94px) are the PDF's page, off the spacing scale by design. */}
+        {/* The sheet's millimetre margins (87 and 95px) are the PDF's page, off the spacing scale by design. */}
         <div
           className="report-page"
           data-page={value.target ? "target" : "report"}
