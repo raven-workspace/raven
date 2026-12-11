@@ -40,4 +40,33 @@ describe("ChipPicker", () => {
     expect(highlighted()).toHaveTextContent("admin");
     expect(chip).toHaveAttribute("aria-activedescendant", highlighted().id);
   });
+
+  it("every picker marks the current value with a check that stays while the highlight moves (RAV-341, design §6.5)", async () => {
+    const user = userEvent.setup();
+    render(picker("c2"));
+    await user.click(screen.getByRole("button", { name: "Fill with credential" }));
+    const current = screen.getByRole("option", { name: "j.doe" });
+    expect(current).toHaveAttribute("aria-current", "true");
+    expect(current.querySelector(".chip-picker__check svg")).not.toBeNull();
+    await user.keyboard("{ArrowDown}");
+    expect(highlighted()).toHaveTextContent("m.okafor");
+    expect(highlighted().querySelector(".chip-picker__check svg")).toBeNull();
+    expect(current.querySelector(".chip-picker__check svg")).not.toBeNull();
+    expect(screen.getAllByRole("option").filter((o) => o.hasAttribute("aria-current"))).toEqual([current]);
+  });
+
+  it("rows get as many detail cells as the option with the most (RAV-341)", async () => {
+    const user = userEvent.setup();
+    const options: ChipOption[] = [{ id: null, name: "No credential" }, { id: "c1", name: "admin", detail: "password", detail2: "valid" }];
+    render(<ChipPicker options={options} value={null} onPick={vi.fn()} label="Cred" listLabel="Creds" title="Credential" prefix="Cred" />);
+    await user.click(screen.getByRole("button", { name: "Cred" }));
+    for (const row of screen.getAllByRole("option")) expect(row.querySelectorAll(".chip-picker__detail")).toHaveLength(2);
+  });
+
+  it("a list with no details has no detail cells (RAV-341)", async () => {
+    const user = userEvent.setup();
+    render(picker(null));
+    await user.click(screen.getByRole("button", { name: "Fill with credential" }));
+    for (const row of screen.getAllByRole("option")) expect(row.querySelector(".chip-picker__detail")).toBeNull();
+  });
 });
