@@ -1,0 +1,51 @@
+{
+  "_doc": "Caught-shell output read as \"command not found\" (terminal spec §7, Noise; RAV-159). `skip` cases are a typo's whole output in each shell's wording; `file` cases must still be filed.",
+  "skip": [
+    { "shell": "bash", "command": "nmpa -p- 192.0.2.20", "output": "bash: nmpa: command not found" },
+    { "shell": "bash, login shell", "command": "nmpa", "output": "-bash: nmpa: command not found" },
+    { "shell": "bash, with a line number", "command": "nmpa", "output": "bash: line 1: nmpa: command not found" },
+    { "shell": "bash, as /bin/bash", "command": "nmpa", "output": "/bin/bash: nmpa: command not found" },
+    { "shell": "bash, run as sh", "command": "nmpa", "output": "sh: nmpa: command not found" },
+    { "shell": "sh (dash)", "command": "nmpa", "output": "sh: 1: nmpa: not found" },
+    { "shell": "/bin/sh (dash)", "command": "nmpa", "output": "/bin/sh: 12: nmpa: not found" },
+    { "shell": "dash", "command": "nmpa", "output": "dash: 3: nmpa: not found" },
+    { "shell": "zsh", "command": "nmpa", "output": "zsh: command not found: nmpa" },
+    { "shell": "bash, CRLF and blank lines around it", "command": "nmpa", "output": "\r\nbash: nmpa: command not found\r\n\r\n" },
+    { "shell": "bash, a pipeline", "command": "nmpa | grep open", "output": "bash: nmpa: command not found" },
+    { "shell": "cmd.exe", "command": "nmpa /all", "output": "'nmpa' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n" },
+    {
+      "shell": "Windows PowerShell 5.1",
+      "command": "nmpa -p 80",
+      "output": "nmpa : The term 'nmpa' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.\r\nAt line:1 char:1\r\n+ nmpa -p 80\r\n+ ~~~~\r\n    + CategoryInfo          : ObjectNotFound: (nmpa:String) [], CommandNotFoundException\r\n    + FullyQualifiedErrorId : CommandNotFoundException\r\n"
+    },
+    {
+      "shell": "Windows PowerShell 5.1, wrapped at 80 columns",
+      "command": "nmpa",
+      "output": "nmpa : The term 'nmpa' is not recognized as the name of a cmdlet, function,\nscript file, or operable program. Check the spelling of the name, or if a path\nwas included, verify that the path is correct and try again.\nAt line:1 char:1\n+ nmpa\n+ ~~~~\n    + CategoryInfo          : ObjectNotFound: (nmpa:String) [], CommandNotFoundException\n    + FullyQualifiedErrorId : CommandNotFoundException\n"
+    },
+    {
+      "shell": "Evil-WinRM",
+      "command": "nmpa",
+      "output": "The term 'nmpa' is not recognized as the name of a cmdlet, function, script file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct and try again.\nAt line:1 char:1\n+ nmpa\n+ ~~~~\n    + CategoryInfo          : ObjectNotFound: (nmpa:String) [], CommandNotFoundException\n    + FullyQualifiedErrorId : CommandNotFoundException"
+    },
+    {
+      "shell": "PowerShell 7.0 to 7.3",
+      "command": "nmpa",
+      "output": "nmpa: The term 'nmpa' is not recognized as the name of a cmdlet, function, script file, or operable program.\nCheck the spelling of the name, or if a path was included, verify that the path is correct and try again.\n"
+    },
+    {
+      "shell": "PowerShell 7.4",
+      "command": "nmpa",
+      "output": "nmpa: The term 'nmpa' is not recognized as a name of a cmdlet, function, script file, or executable program.\nCheck the spelling of the name, or if a path was included, verify that the path is correct and try again.\n"
+    }
+  ],
+  "file": [
+    { "why": "output that merely says not found", "command": "grep foo file", "output": "foo not found" },
+    { "why": "another command's not found", "command": "nmap -p- 192.0.2.20", "output": "bash: nmpa: command not found" },
+    { "why": "a script's inner command not found, then its own output", "command": "./enum.sh", "output": "./enum.sh: line 4: jq: command not found\nscanning 192.0.2.20" },
+    { "why": "a typo followed by more output", "command": "nmpa; id", "output": "bash: nmpa: command not found\nuid=33(www-data) gid=33(www-data) groups=33(www-data)" },
+    { "why": "PowerShell's not found, then more output", "command": "nmpa", "output": "nmpa: The term 'nmpa' is not recognized as a name of a cmdlet, function, script file, or executable program.\nCheck the spelling of the name, or if a path was included, verify that the path is correct and try again.\n\nSuggestion [3,General]: The command \"nmpa\" was not found, but does exist in the current location." },
+    { "why": "cmd.exe's first line alone", "command": "nmpa", "output": "'nmpa' is not recognized as an internal or external command," },
+    { "why": "a command that printed nothing", "command": "nmpa", "output": "" }
+  ]
+}
