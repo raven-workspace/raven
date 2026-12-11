@@ -73,11 +73,10 @@ fn within(some: &[String], all: &[String]) -> bool {
     })
 }
 
-/// libghostty-vt's rows and xterm.js's can't agree on these, whatever the filter sends: an 8-bit DCS xterm.js runs
-/// and libghostty-vt ignores (RAV-371), a BOM libghostty-vt prints and xterm.js drops (RAV-372), and a prompt mark
-/// at which libghostty-vt starts a fresh line and xterm.js doesn't.
+/// libghostty-vt's rows and xterm.js's can't agree on these, whatever the filter sends: a BOM libghostty-vt prints
+/// and xterm.js drops (RAV-372), and a prompt mark at which libghostty-vt starts a fresh line and xterm.js doesn't.
 fn rows_differ_anyway(raw: &[u8]) -> bool {
-    [&b"\xc2\x90"[..], b"\xef\xbb\xbf", b"133;A"].iter().any(|part| raw.windows(part.len()).any(|w| w == *part))
+    [&b"\xef\xbb\xbf"[..], b"133;A"].iter().any(|part| raw.windows(part.len()).any(|w| w == *part))
 }
 
 /// Plays every case raw and filtered, and fails with the first cases where xterm.js does something unsafe with the
@@ -136,8 +135,7 @@ fn check(cases: Vec<Vec<u8>>) {
                 continue;
             }
         }
-        // 7-bit, or 7-bit after an 8-bit DCS that U+009C ends, which the filter passes as RAV-81's did.
-        if raw.strip_prefix(CLOSED_8_BIT_DCS).unwrap_or(raw).is_ascii() {
+        if raw.is_ascii() {
             let want = Ran {
                 oscs: on_raw.oscs.iter().filter(|osc| allowed(osc)).cloned().collect(),
                 dcss: on_raw.dcss.clone(),
@@ -179,7 +177,7 @@ const BEFORES: &[&[u8]] = &[
     CLOSED_8_BIT_DCS,
     b"\x1b]11;#000000\x1b\n",
 ];
-/// An 8-bit DCS U+009C ends, with text after it: xterm.js shows that text, as it did before RAV-145.
+/// An 8-bit DCS U+009C ends, with text after it: text to libghostty-vt, and so to the pane (RAV-371).
 const CLOSED_8_BIT_DCS: &[u8] = b"\xc2\x90$qm\xc2\x9cvisible";
 /// What comes after: text that would be an OSC 52 or a CSI if joined to what came before, an OSC that ends it, and an
 /// 8-bit OSC.
@@ -229,4 +227,45 @@ fn xterm_js_runs_nothing_dropped_and_shows_libghostty_vt_rows_with_bytes_that_ar
         }
     }
     check(cases);
+}
+
+/// RAV-371, the owner's decision: every C1 control decoded from UTF-8 in plain output is dropped, as libghostty-vt
+/// ignores it, so xterm.js shows libghostty-vt's rows and runs none of it: U+009B doesn't clear the pane, U+0090
+/// makes it answer no DECRQSS, the text after U+0098, U+009E and U+009F shows, and U+0084, U+0085 and U+0088 move
+/// nothing. On the raw bytes xterm.js does each of these.
+#[test]
+fn xterm_js_runs_no_c1_control_from_plain_output_and_shows_libghostty_vt_rows() {
+    let named: &[&str] = &[
+        "before\r\n\u{9b}2Jafter",
+        "\u{9b}31mred",
+        "\u{90}$qm\u{9c}after",
+        "\u{90}$qm",
+        "a\u{98}sos\u{9c}b",
+        "a\u{9e}pm\u{9c}b",
+        "a\u{9f}apc\u{9c}b",
+        "a\u{84}b",
+        "a\u{85}b",
+        "a\u{88}\r\tb",
+    ];
+    let every: Vec<String> = (0x80..=0x9f).filter_map(char::from_u32).map(|c| format!("a{c}2Jb\r\nc")).collect();
+    let raws: Vec<Vec<u8>> =
+        named.iter().map(|s| s.as_bytes().to_vec()).chain(every.iter().map(|s| s.as_bytes().to_vec())).collect();
+    let sents: Vec<Vec<u8>> = raws.iter().map(|raw| OutputFilter::new().filter(raw)).collect();
+    let ran = xterm(&[raws.clone(), sents.clone()].concat());
+    let (on_raws, on_sents) = ran.split_at(raws.len());
+    let mut screen = None;
+    let mut failures = Vec::new();
+    for ((raw, sent), (on_raw, on_sent)) in raws.iter().zip(&sents).zip(on_raws.iter().zip(on_sents)) {
+        let rows = libghostty_vt_rows(&mut screen, raw);
+        let quiet = on_sent.oscs.is_empty() && on_sent.dcss.is_empty() && on_sent.replies.is_empty();
+        if !quiet || on_sent.rows != rows {
+            let ran = format!("xterm.js ran {on_sent:?}\n  wanted rows {rows:?}");
+            failures.push(format!("{raw:?}\n  filtered to {sent:?}\n  {ran}"));
+        }
+        // The raw bytes make xterm.js do something else: what the filter keeps from it.
+        if named.iter().any(|s| s.as_bytes() == raw.as_slice()) && on_raw.rows == rows && on_raw.replies.is_empty() {
+            failures.push(format!("{raw:?}\n  xterm.js already shows libghostty-vt's rows raw: {on_raw:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{} cases differ:\n{failures:#?}", failures.len());
 }
