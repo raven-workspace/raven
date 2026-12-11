@@ -9,6 +9,9 @@ import { kerberosAndLdapOpen } from "../../../engines/checklist/facts";
 import { ConfirmDelete } from "../../checklist/ConfirmDelete/ConfirmDelete";
 import { RavenError } from "../../../types/errors";
 import { OS_LABELS } from "../columns";
+import { useHostSegment } from "../../network/queries";
+import { SEGMENT_SHORT } from "../../../engines/network/segments";
+import { SEGMENTS, type Segment } from "../../../types/network";
 import "./HostDialog.scss";
 
 /** What a host delete takes with it (FK cascades) and what stays. */
@@ -39,6 +42,13 @@ function adAutoNote(isNew: boolean, dcPortsOpen: boolean | null): string | null 
   return dcPortsOpen ? "Automatic: on, domain controller ports open" : "Automatic: off, no domain controller ports open";
 }
 
+type SegmentChoice = Segment | "subnet";
+/** A host's own segment (design §5.2): Follow subnet clears it, so the host sits with its subnet again. */
+const SEGMENT_CHOICES: { value: SegmentChoice; label: string }[] = [
+  { value: "subnet", label: "Follow subnet" },
+  ...SEGMENTS.map((value) => ({ value, label: SEGMENT_SHORT[value] })),
+];
+
 const ACCESS_OPTIONS = [
   { value: "none", label: "None" },
   { value: "user", label: "User" },
@@ -62,6 +72,7 @@ export function HostDialog({ open, onOpenChange, engagementId, host }: HostDialo
 function HostForm({ engagementId, host, onClose }: { engagementId: string; host?: Host; onClose: () => void }) {
   const formId = useId();
   const { create, update } = useHostMutations(engagementId);
+  const hostSegment = useHostSegment().set;
   const [name, setName] = useState(host?.name ?? "");
   const [ip, setIp] = useState(host?.ip ?? "");
   const [os, setOs] = useState(host?.os ?? "unknown");
@@ -74,11 +85,13 @@ function HostForm({ engagementId, host, onClose }: { engagementId: string; host?
   const services = useServices(host?.id ?? "", examSim && host?.adSet != null);
   const dcPortsOpen =
     host?.adSet == null ? (host?.adSetEffective ?? false) : services.isSuccess ? kerberosAndLdapOpen(services.data) : null;
+  const [segment, setSegment] = useState<SegmentChoice>(host?.segment ?? "subnet");
+  const segmentLabelId = useId();
   const adLabelId = useId();
   const adNoteId = useId();
   const [errors, setErrors] = useState<Partial<Record<"name" | "ip" | "form", string>>>({});
   const [deleting, setDeleting] = useState(false);
-  const pending = create.isPending || update.isPending;
+  const pending = create.isPending || update.isPending || hostSegment.isPending;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -97,15 +110,19 @@ function HostForm({ engagementId, host, onClose }: { engagementId: string; host?
       // Only exam sims have the AD set; elsewhere the stored value stays untouched.
       ...(examSim ? { adSet: AD_VALUE[adChoice] } : {}),
     };
-    const opts = {
-      onSuccess: onClose,
-      onError: (err: Error) => {
-        const field = RavenError.from(err).field;
-        setErrors(field === "name" || field === "ip" ? { [field]: err.message } : { form: err.message });
-      },
+    const onError = (err: Error) => {
+      const field = RavenError.from(err).field;
+      setErrors(field === "name" || field === "ip" ? { [field]: err.message } : { form: err.message });
     };
-    if (host) update.mutate({ id: host.id, input }, opts);
-    else create.mutate(input, opts);
+    if (!host) {
+      create.mutate(input, { onSuccess: onClose, onError });
+      return;
+    }
+    const next = segment === "subnet" ? null : segment;
+    // The segment is its own command (it also ends a dismissed suggestion), so it's sent only when it changed.
+    const saveSegment = () =>
+      next === (host.segment ?? null) ? onClose() : hostSegment.mutate({ hostId: host.id, segment: next }, { onSuccess: onClose, onError });
+    update.mutate({ id: host.id, input }, { onSuccess: saveSegment, onError });
   }
 
   return (
@@ -149,9 +166,17 @@ function HostForm({ engagementId, host, onClose }: { engagementId: string; host?
           note="Reaches another network. Network marks it as needing a tunnel until you add one."
           className="host-dialog__dual-homed"
         />
+        {host && (
+          <div className="host-dialog__segment">
+            <span id={segmentLabelId} className="host-dialog__choice-label">
+              Segment
+            </span>
+            <SegmentedControl options={SEGMENT_CHOICES} value={segment} onChange={setSegment} aria-labelledby={segmentLabelId} />
+          </div>
+        )}
         {examSim && (
           <div className="host-dialog__ad-set">
-            <span id={adLabelId} className="host-dialog__ad-label">
+            <span id={adLabelId} className="host-dialog__choice-label">
               Part of the AD set
             </span>
             <div className="host-dialog__ad-row">

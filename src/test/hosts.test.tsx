@@ -282,6 +282,69 @@ describe("hosts", () => {
     expect(m.hostCreate.mock.calls[0]![1].adSet).toBe(false);
   });
 
+  it("Segment opens on the host's own, sets it and clears it with Follow subnet (design §5.2, §6.4)", async () => {
+    const user = userEvent.setup();
+    m.hostUpdate.mockImplementation(async (id) => hosts.find((h) => h.id === id)!);
+    m.hostSetSegment.mockImplementation(async (id, segment) => {
+      const next = { ...hosts.find((h) => h.id === id)!, segment };
+      hosts = hosts.map((h) => (h.id === id ? next : h));
+      return next;
+    });
+    mount("/e/e1/h/h1");
+    const header = await screen.findByRole("region", { name: "Host" });
+    const openDialog = async () => {
+      await user.click(within(header).getByRole("button", { name: "Edit host" }));
+      const dialog = await screen.findByRole("dialog", { name: "Edit host" });
+      return { dialog, group: within(dialog).getByRole("radiogroup", { name: "Segment" }) };
+    };
+    const save = async (dialog: HTMLElement) => {
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+      await vi.waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    };
+    // No segment of its own: Follow subnet, and saving it unchanged sends no segment.
+    let { dialog, group } = await openDialog();
+    expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Follow subnet", "Public", "DMZ", "Internal"]);
+    expect(within(group).getByRole("radio", { name: "Follow subnet" })).toHaveAttribute("aria-checked", "true");
+    await save(dialog);
+    expect(m.hostUpdate).toHaveBeenCalledTimes(1);
+    expect(m.hostSetSegment).not.toHaveBeenCalled();
+    // DMZ sets it, after the host's own fields.
+    ({ dialog, group } = await openDialog());
+    await user.click(within(group).getByRole("radio", { name: "DMZ" }));
+    await save(dialog);
+    expect(m.hostSetSegment).toHaveBeenLastCalledWith("h1", "dmz");
+    expect(m.hostUpdate.mock.invocationCallOrder[1]).toBeLessThan(m.hostSetSegment.mock.invocationCallOrder[0]!);
+    // It opens on DMZ now, and Follow subnet clears it.
+    ({ dialog, group } = await openDialog());
+    await vi.waitFor(() => expect(within(group).getByRole("radio", { name: "DMZ" })).toHaveAttribute("aria-checked", "true"));
+    await user.click(within(group).getByRole("radio", { name: "Follow subnet" }));
+    await save(dialog);
+    expect(m.hostSetSegment).toHaveBeenLastCalledWith("h1", null);
+    expect(m.hostSetSegment).toHaveBeenCalledTimes(2);
+  });
+
+  it("Segment stays open with the error when setting it fails", async () => {
+    const user = userEvent.setup();
+    m.hostUpdate.mockImplementation(async (id) => hosts.find((h) => h.id === id)!);
+    m.hostSetSegment.mockRejectedValue(new Error("Couldn't set the segment"));
+    mount("/e/e1/h/h1");
+    const header = await screen.findByRole("region", { name: "Host" });
+    await user.click(within(header).getByRole("button", { name: "Edit host" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit host" });
+    await user.click(within(within(dialog).getByRole("radiogroup", { name: "Segment" })).getByRole("radio", { name: "Internal" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText("Couldn't set the segment")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Edit host" })).toBeInTheDocument();
+  });
+
+  it("a new host has no Segment: its subnet decides until it exists", async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole("button", { name: "Add host" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add host" });
+    expect(within(dialog).queryByRole("radiogroup", { name: "Segment" })).not.toBeInTheDocument();
+  });
+
   it("Dual-homed is a switch with its note, and saves", async () => {
     const user = userEvent.setup();
     m.hostCreate.mockImplementation(async (_e, input) => host({ id: "h9", name: input.name }));
