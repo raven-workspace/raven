@@ -68,6 +68,11 @@ pub struct LogEntry {
     /// Payloads drawer: which payload this command came from, and the LHOST/LPORT it was built with.
     pub payload_id: Option<String>,
     pub payload_values: Option<BTreeMap<String, String>>,
+    /// Capture only: the hosts the entry's save made for new IPs before the entry (docs/specs/terminal.md §7), so a
+    /// drain that finishes its interpreters after a reload files them as the save would have, and Undo removes them.
+    /// Absent when the save made none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub created_host_ids: Vec<String>,
     pub at: i64,
     pub created_at: i64,
     pub updated_at: i64,
@@ -119,10 +124,14 @@ pub struct LogEntryInput {
     /// with the entry so `by_capture_key` finds it and the command is never filed twice. Ignored on update.
     #[serde(default)]
     pub capture_key: Option<String>,
+    /// Capture only: the hosts the save made for new IPs before the entry, stored with it (`LogEntry::created_host_ids`).
+    /// Each must be a host of the engagement. Ignored on update.
+    #[serde(default)]
+    pub created_host_ids: Vec<String>,
 }
 
 const COLS: &str = "id, engagement_id, kind, title, title_edited, ran_on, observations, \
-    returned_nothing, private, content, at, created_at, updated_at, payload_id, payload_values";
+    returned_nothing, private, content, at, created_at, updated_at, payload_id, payload_values, created_host_ids";
 const MAX_ATTACHMENT: usize = 25 * 1024 * 1024;
 
 fn from_row(r: &Row) -> rusqlite::Result<LogEntry> {
@@ -147,6 +156,12 @@ fn from_row(r: &Row) -> rusqlite::Result<LogEntry> {
             Some(j) => Some(serde_json::from_str(&j).map_err(|e| {
                 rusqlite::Error::FromSqlConversionFailure(14, rusqlite::types::Type::Text, Box::new(e))
             })?),
+        },
+        created_host_ids: match r.get::<_, Option<String>>(15)? {
+            None => vec![],
+            Some(j) => serde_json::from_str(&j).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(15, rusqlite::types::Type::Text, Box::new(e))
+            })?,
         },
         at: r.get(10)?,
         created_at: r.get(11)?,
@@ -244,6 +259,7 @@ pub fn create(conn: &Connection, engagement_id: &str, input: LogEntryInput) -> A
     let title = check_title(&input.title)?;
     check_content(&input.content)?;
     let host_ids = check_hosts(conn, engagement_id, &input.host_ids)?;
+    let created_host_ids = check_hosts(conn, engagement_id, &input.created_host_ids)?;
     // The unique index would refuse it too, but as a database error: this says it is final, so Capture acks it.
     if let Some(key) = blank_to_none(input.capture_key.as_deref())
         && by_capture_key(conn, &key)?.is_some()
@@ -271,7 +287,7 @@ pub fn create(conn: &Connection, engagement_id: &str, input: LogEntryInput) -> A
             LogContent::Flag { attachment_id, .. } => *attachment_id = Some(att_id.clone()),
             _ => {}
         }
-        insert_entry(&tx, &id, engagement_id, &input, &title, &content, at, now)?;
+        insert_entry(&tx, &id, engagement_id, &input, &title, &content, &created_host_ids, at, now)?;
         tx.execute(
             "INSERT INTO attachments (id, engagement_id, entry_id, mime, bytes, size, created_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
             params![att_id, engagement_id, id, input.attachment.as_ref().unwrap().mime, bytes, bytes.len() as i64, now],
@@ -281,7 +297,7 @@ pub fn create(conn: &Connection, engagement_id: &str, input: LogEntryInput) -> A
         if let LogContent::Flag { attachment_id, .. } = &mut content {
             *attachment_id = None;
         }
-        insert_entry(&tx, &id, engagement_id, &input, &title, &content, at, now)?;
+        insert_entry(&tx, &id, engagement_id, &input, &title, &content, &created_host_ids, at, now)?;
     }
     write_hosts(&tx, &id, &host_ids)?;
     tx.execute("UPDATE engagements SET last_activity_at = ?2 WHERE id = ?1", params![engagement_id, at])?;
@@ -300,14 +316,16 @@ fn insert_entry(
     input: &LogEntryInput,
     title: &str,
     content: &LogContent,
+    created_host_ids: &[String],
     at: i64,
     now: i64,
 ) -> AppResult<()> {
     let json = serde_json::to_string(content)?;
+    let created = if created_host_ids.is_empty() { None } else { Some(serde_json::to_string(created_host_ids)?) };
     tx.execute(
         "INSERT INTO log_entries (id, engagement_id, kind, title, title_edited, ran_on, observations, \
-         returned_nothing, private, content, at, created_at, updated_at, payload_id, payload_values, capture_key) \
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14,?15)",
+         returned_nothing, private, content, at, created_at, updated_at, payload_id, payload_values, capture_key, \
+         created_host_ids) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14,?15,?16)",
         params![
             id,
             engagement_id,
@@ -323,7 +341,8 @@ fn insert_entry(
             now,
             blank_to_none(input.payload_id.as_deref()),
             values_json(&input.payload_values)?,
-            blank_to_none(input.capture_key.as_deref())
+            blank_to_none(input.capture_key.as_deref()),
+            created
         ],
     )?;
     Ok(())
@@ -520,6 +539,7 @@ mod tests {
             at: None,
             attachment: None,
             capture_key: None,
+            created_host_ids: vec![],
         }
     }
 
@@ -538,8 +558,13 @@ mod tests {
         })
         .unwrap();
         assert_eq!((calls, out.to), (1, 12));
-        let e = get(&c, "l1").unwrap();
-        assert_eq!((e.title.as_str(), e.payload_id, e.payload_values), ("old", None, None));
+        // Read as the v12 schema has it: `get` reads columns later migrations add.
+        let e: (String, Option<String>, Option<String>) = c
+            .query_row("SELECT title, payload_id, payload_values FROM log_entries WHERE id = 'l1'", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap();
+        assert_eq!(e, ("old".to_string(), None, None));
     }
 
     #[test]
@@ -629,6 +654,42 @@ mod tests {
         create(c, &e, input(cmd())).unwrap();
         let keys: i64 = c.query_row("SELECT count(*) FROM log_entries WHERE capture_key IS NOT NULL", [], |r| r.get(0)).unwrap();
         assert_eq!(keys, 0);
+    }
+
+    #[test]
+    fn a_captured_entry_keeps_the_hosts_its_save_created() {
+        let (_d, v) = unlocked();
+        let c = v.conn().unwrap();
+        let e = eng(c);
+        let made = host(c, &e, "10.0.0.5");
+        let mut i = input(cmd());
+        i.capture_key = Some("run-a:1".into());
+        i.host_ids = vec![made.clone()];
+        i.created_host_ids = vec![made.clone(), made.clone()];
+        let en = create(c, &e, i).unwrap();
+        assert_eq!(en.created_host_ids, vec![made.clone()], "stored once each");
+        assert_eq!(by_capture_key(c, "run-a:1").unwrap().unwrap().created_host_ids, vec![made.clone()]);
+        assert_eq!(serde_json::to_value(&en).unwrap()["createdHostIds"], serde_json::json!([made.clone()]));
+        // An edit keeps them, whatever it sends.
+        let mut edit = input(cmd());
+        edit.created_host_ids = vec![];
+        assert_eq!(update(c, &en.id, edit).unwrap().created_host_ids, vec![made.clone()]);
+        // A save that made none stores none, and the entry carries no field.
+        let plain = create(c, &e, input(cmd())).unwrap();
+        assert!(plain.created_host_ids.is_empty());
+        assert!(serde_json::to_value(&plain).unwrap().get("createdHostIds").is_none());
+        let stored: Option<String> =
+            c.query_row("SELECT created_host_ids FROM log_entries WHERE id = ?1", [&plain.id], |r| r.get(0)).unwrap();
+        assert_eq!(stored, None);
+        // Only the engagement's own hosts.
+        let other = engagements::create(c, EngagementInput {
+            name: "other".into(), kind: "lab".into(), client: None, sub_label: None, scope_cidrs: vec![], domain: None,
+            starts_at: None, ends_at: None, timebox_start: None, timebox_minutes: None,
+        }).unwrap().id;
+        let theirs = host(c, &other, "10.0.0.9");
+        let mut bad = input(cmd());
+        bad.created_host_ids = vec![theirs];
+        assert!(create(c, &e, bad).is_err());
     }
 
     fn cmd() -> LogContent {

@@ -299,6 +299,64 @@ describe("Capture", () => {
     expect((await fake.hostsList(eng.id)).filter((h) => h.ip === "192.0.2.30")).toHaveLength(1);
   });
 
+  it("Undo after the drain finished the interpreters removes the host the interrupted save made (RAV-153)", async () => {
+    const { eng, forge, web, session } = await seed();
+    const scan = NMAP.replace("192.0.2.20", "192.0.2.30");
+    fakeTerminal.finish(session.id, { command: "nmap -p- 192.0.2.30", output: scan });
+    vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
+    await drainCaptured(qc);
+    const made = (await fake.hostsList(eng.id)).find((h) => h.ip === "192.0.2.30")!;
+    const [entry] = await fake.logList(eng.id);
+    // The entry keeps the host its save made, written with it.
+    expect(entry!.createdHostIds).toEqual([made.id]);
+    useCaptureStore.getState().reset(); // a reload starts the webview's stores again
+    const file = vi.spyOn(fake, "extractionFile");
+    file.mockClear();
+    await drainCaptured(qc);
+    expect(file.mock.calls[0]![2].createdHostIds).toEqual([made.id]);
+    expect((await fake.extractionGet(entry!.id))!.record.createdHostIds).toEqual([made.id]);
+    await undoCaptured(qc, eng.id, entry!.id);
+    expect(await fake.logList(eng.id)).toEqual([]);
+    // As Undo of a save that ran straight through: the host it made goes, the hosts that were there stay.
+    expect((await fake.hostsList(eng.id)).map((h) => h.id).sort()).toEqual([forge.id, web.id].sort());
+  });
+
+  it("Undo of a save that ran straight through still removes the host it made", async () => {
+    const { eng, forge, web, session } = await seed();
+    const [event] = await run(session.id, { command: "nmap -p- 192.0.2.30", output: NMAP.replace("192.0.2.20", "192.0.2.30") });
+    expect((await fake.hostsList(eng.id)).some((h) => h.ip === "192.0.2.30")).toBe(true);
+    await undoCaptured(qc, eng.id, event!.outcome === "filed" ? event!.entryId : "");
+    expect((await fake.hostsList(eng.id)).map((h) => h.id).sort()).toEqual([forge.id, web.id].sort());
+  });
+
+  it("Undo after the drain leaves a host that existed before the capture", async () => {
+    const { eng, forge, web, session } = await seed();
+    fakeTerminal.finish(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+    vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
+    await drainCaptured(qc);
+    const [entry] = await fake.logList(eng.id);
+    expect(entry!.createdHostIds).toBeUndefined();
+    await drainCaptured(qc);
+    expect((await fake.extractionGet(entry!.id))!.record.createdHostIds).toEqual([]);
+    await undoCaptured(qc, eng.id, entry!.id);
+    expect(await fake.servicesList(forge.id)).toEqual([]);
+    expect((await fake.hostsList(eng.id)).map((h) => h.id).sort()).toEqual([forge.id, web.id].sort());
+  });
+
+  it("the drain leaves out a host the interrupted save made that was deleted since", async () => {
+    const { eng, session } = await seed();
+    const scan = NMAP.replace("192.0.2.20", "192.0.2.30");
+    fakeTerminal.finish(session.id, { command: "nmap -p- 192.0.2.30", output: scan });
+    vi.spyOn(fake, "extractionFile").mockRejectedValueOnce(new RavenError("io", "the webview went away"));
+    await drainCaptured(qc);
+    const made = (await fake.hostsList(eng.id)).find((h) => h.ip === "192.0.2.30")!;
+    const [entry] = await fake.logList(eng.id);
+    await fake.hostDelete(made.id);
+    await drainCaptured(qc);
+    expect(fakeTerminal.pending()).toEqual([]);
+    expect((await fake.extractionGet(entry!.id))?.record.createdHostIds ?? []).not.toContain(made.id);
+  });
+
   it("doesn't rerun interpreters that found nothing when a reload falls before the ack", async () => {
     const { eng, session } = await seed();
     const id = fakeTerminal.finish(session.id, { command: "ls -la", output: "total 0" });
