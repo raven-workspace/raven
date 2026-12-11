@@ -71,6 +71,10 @@ describe('pushes from Kali', () => {
     expect(run('scp a.sh root@10.0.0.77:/tmp/a.sh', { hostIds: ['dc'] })[0].hostId).toBe('dc');
     expect(run('scp a.sh root@10.0.0.77:/tmp/a.sh')[0].hostId).toBeNull();
   });
+  it('scp to a variable an earlier segment of the line exported (RAV-375)', () => {
+    expect(run('export IP=10.0.0.50 && scp shell.php bob@$IP:/tmp/s.php', { hostIds: ['dc'] })).toEqual([{ kind: 'file', target: '/tmp/s.php', hostId: 'web' }]);
+    expect(run('scp a root@10.0.0.1:/tmp/a\nexport IP=10.0.0.50; scp b bob@${IP}:/tmp/b').map((s) => s.hostId)).toEqual(['dc', 'web']);
+  });
   it('smbclient -c put', () => {
     expect(run("smbclient //10.0.0.1/C$ -U u -c 'put nc.exe Temp\\nc.exe'")).toEqual([{ kind: 'file', target: 'Temp\\nc.exe', hostId: 'dc' }]);
     expect(run("smbclient //10.0.0.1/C$ -c 'put /opt/nc.exe'")[0].target).toBe('nc.exe');

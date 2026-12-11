@@ -6,18 +6,30 @@ import { firstSegment } from '../library/matcher';
  */
 export const HOUSEKEEPING_COMMANDS: readonly string[] = ['cd', 'pwd', 'clear', 'exit', 'history', 'export', 'alias', 'source'];
 
-/** The command line's segments, split at unquoted `;`, `&&`, `||` and `|`, up to a comment. */
-export function commandSegments(line: string): string[] {
-  const out: string[] = [];
+/** A segment of a command line and the separator after it (`&&`, `||`, `;`, `|`, or '' at the end or a comment). */
+type SplitSegment = { segment: string; separator: string };
+
+/**
+ * The command line split at unquoted `;`, `&&`, `||` and `|`, up to a comment, keeping each separator, and `tail`:
+ * the comment or trailing whitespace after the last segment. Joined back up, they are the line.
+ */
+function splitLine(line: string): { parts: SplitSegment[]; tail: string } {
+  const parts: SplitSegment[] = [];
   let rest = line;
   while (rest.trim()) {
     const segment = firstSegment(rest);
-    out.push(segment);
     rest = rest.slice(segment.length);
+    const separator = rest.startsWith('#') ? '' : (/^(?:&&|\|\||;|\|)/.exec(rest)?.[0] ?? '');
+    parts.push({ segment, separator });
+    rest = rest.slice(separator.length);
     if (rest.startsWith('#')) break;
-    rest = rest.replace(/^(?:&&|\|\||;|\|)/, '');
   }
-  return out;
+  return { parts, tail: rest };
+}
+
+/** The command line's segments, split at unquoted `;`, `&&`, `||` and `|`, up to a comment. */
+export function commandSegments(line: string): string[] {
+  return splitLine(line).parts.map((p) => p.segment);
 }
 
 export const firstWord = (segment: string) => segment.trim().split(/\s+/)[0] ?? '';
@@ -42,6 +54,14 @@ const NAME = /^[A-Za-z_]\w*$/;
  * placeholder grammar's escapes (as `$RHOST`'s in `attribution.ts`).
  */
 const VARIABLE = /\$(?:([A-Za-z_]\w*)|[{]([A-Za-z_]\w*)[}])/g;
+/** A single-quoted run, a double-quoted run, or a variable outside quotes. */
+const QUOTED_OR_VARIABLE = /'[^']*'|"[^"]*"|\$(?:[A-Za-z_]\w*|[{][A-Za-z_]\w*[}])/g;
+
+/** The segment with the variables `vars` holds substituted, except inside single quotes, as bash and zsh do. */
+function substitute(segment: string, vars: Map<string, string>): string {
+  const one = (m: string, a?: string, b?: string) => vars.get(a ?? b ?? '') ?? m;
+  return segment.replace(QUOTED_OR_VARIABLE, (m) => (m.startsWith("'") ? m : m.replace(VARIABLE, one)));
+}
 
 /**
  * The variables a segment made only of assignments sets: `IP=10.0.0.5`, `A=1 B=2`, `export IP=10.0.0.5` (`export`
@@ -67,24 +87,18 @@ function assignmentsIn(segment: string): [string, string][] | null {
  * line assigned (RAV-375): `export IP=10.0.0.5 && nmap -p- $IP` reads `export IP=10.0.0.5 && nmap -p- 10.0.0.5`, as
  * bash and zsh run the `export` first. Left to right, so a later assignment overrides an earlier one, and a value may
  * use an earlier variable. An assignment in a pipeline (`IP=10.0.0.5 | …`) runs in a subshell and sets nothing here.
- * Unset variables, and everything after a comment, are left as they are.
+ * Unset variables, single-quoted text and everything after a comment are left as they are.
  */
 export function expandLineVariables(line: string): string {
   const vars = new Map<string, string>();
+  const { parts, tail } = splitLine(line);
   let out = '';
-  let rest = line;
   let before = '';
-  while (rest.trim()) {
-    const raw = firstSegment(rest);
-    const segment = vars.size ? raw.replace(VARIABLE, (m, a?: string, b?: string) => vars.get(a ?? b ?? '') ?? m) : raw;
-    out += segment;
-    rest = rest.slice(raw.length);
-    if (rest.startsWith('#')) break;
-    const after = /^(?:&&|\|\||;|\|)/.exec(rest)?.[0] ?? '';
-    if (before !== '|' && after !== '|') for (const [name, value] of assignmentsIn(segment) ?? []) vars.set(name, value);
-    out += after;
-    rest = rest.slice(after.length);
-    before = after;
+  for (const { segment: raw, separator } of parts) {
+    const segment = vars.size ? substitute(raw, vars) : raw;
+    if (before !== '|' && separator !== '|') for (const [name, value] of assignmentsIn(segment) ?? []) vars.set(name, value);
+    out += segment + separator;
+    before = separator;
   }
-  return out + rest;
+  return out + tail;
 }

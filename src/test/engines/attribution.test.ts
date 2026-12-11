@@ -133,6 +133,18 @@ describe('expandLineVariables', () => {
     expect(expandLineVariables('cd 10.0.0.6 && nmap $UNSET')).toBe('cd 10.0.0.6 && nmap $UNSET');
     expect(expandLineVariables('IP=10.0.0.5; nmap $IP # then $IP')).toBe('IP=10.0.0.5; nmap 10.0.0.5 # then $IP');
   });
+
+  it('leaves single-quoted text alone and expands inside double quotes, as bash and zsh do', () => {
+    expect(expandLineVariables("IP=10.0.0.5; ssh bob@10.0.0.6 'ping -c1 $IP'")).toBe("IP=10.0.0.5; ssh bob@10.0.0.6 'ping -c1 $IP'");
+    expect(expandLineVariables("IP=10.0.0.5; awk '{print $IP}' \"$IP\" ${IP}")).toBe("IP=10.0.0.5; awk '{print $IP}' \"10.0.0.5\" 10.0.0.5");
+    expect(expandLineVariables(`IP=10.0.0.5; echo "it's $IP"`)).toBe(`IP=10.0.0.5; echo "it's 10.0.0.5"`);
+    expect(named("export IP=10.0.0.5 && ssh bob@10.0.0.6 'ping -c1 $IP'")).toEqual(['ms02']);
+  });
+
+  it('keeps every separator and the comment, so the line joins back up', () => {
+    const line = 'cd x;  A=1 &&B=$A ||  c $B | d   # $A ';
+    expect(expandLineVariables(line)).toBe('cd x;  A=1 &&B=1 ||  c 1 | d   # $A ');
+  });
 });
 
 describe('shellHost', () => {
