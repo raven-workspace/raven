@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { expandLineVariables } from '../../engines/capture/housekeeping';
 import { caughtShellHost, HOST_IP, ipsIn, isKaliLabel, namedHostsInLine, shellHost, type HostRef } from '../../engines/attribution';
 
 const host = (id: string, name: string, ip: string | null): HostRef => ({ id, name, ip });
@@ -91,10 +92,58 @@ describe('namedHostsInLine', () => {
     expect(named('cd loot && nmap --exclude 10.0.0.5 10.0.0.0/24')).toEqual([]);
   });
 
+  it('expands a variable an earlier segment of the line assigns (RAV-375)', () => {
+    expect(named('export IP=10.0.0.5 && nmap -p- $IP')).toEqual(['ms01']);
+    expect(named('export IP=10.0.0.5; nmap -p- $IP')).toEqual(['ms01']);
+    expect(named('IP=10.0.0.5; nmap ${IP}')).toEqual(['ms01']);
+    expect(named('export IP=10.0.0.5 && export IP=10.0.0.6 && nmap $IP')).toEqual(['ms02']);
+    expect(named('cd loot && export T="10.0.0.50" && gobuster dir -u http://${T}/')).toEqual(['web']);
+    expect(named('export IP=10.0.0.5 && nmap --exclude $IP 10.0.0.0/24')).toEqual([]);
+  });
+
+  it('leaves unset variables and the RAV-137 reading as they were', () => {
+    expect(named('cd 10.0.0.6 && nmap $UNSET')).toEqual([]);
+    expect(named('export IP=10.0.0.5 && nmap $IPX')).toEqual([]);
+    expect(named('export IP=10.0.0.5 | nmap $IP')).toEqual([]);
+  });
+
   it('a host with no IP is matched by name only', () => {
     const noIp = [host('x', 'BOX', null)];
     expect(namedHostsInLine('nmap box', noIp, '').map((h) => h.id)).toEqual(['x']);
     expect(namedHostsInLine('nmap 10.0.0.5', noIp, '')).toEqual([]);
+  });
+});
+
+describe('expandLineVariables', () => {
+  it('expands $NAME and ${NAME} in later segments, left to right', () => {
+    expect(expandLineVariables('export IP=10.0.0.5 && nmap -p- $IP')).toBe('export IP=10.0.0.5 && nmap -p- 10.0.0.5');
+    expect(expandLineVariables('IP=10.0.0.5; nmap ${IP}')).toBe('IP=10.0.0.5; nmap 10.0.0.5');
+    expect(expandLineVariables('export IP=10.0.0.5 && export IP=10.0.0.6 && nmap $IP')).toBe(
+      'export IP=10.0.0.5 && export IP=10.0.0.6 && nmap 10.0.0.6',
+    );
+    expect(expandLineVariables('A=10.0.0.5 P=80; T=$A:$P || curl http://$T')).toBe('A=10.0.0.5 P=80; T=10.0.0.5:80 || curl http://10.0.0.5:80');
+    expect(expandLineVariables("export U='bob' IP=\"10.0.0.5\" HOME; ssh $U@$IP")).toBe("export U='bob' IP=\"10.0.0.5\" HOME; ssh bob@10.0.0.5");
+  });
+
+  it("doesn't expand the prefix form, a pipeline's assignment or an unset variable", () => {
+    expect(expandLineVariables('IP=10.0.0.5 nmap $IP')).toBe('IP=10.0.0.5 nmap $IP');
+    expect(expandLineVariables('IP=10.0.0.5 | nmap $IP')).toBe('IP=10.0.0.5 | nmap $IP');
+    expect(expandLineVariables('echo x | IP=10.0.0.5; nmap $IP')).toBe('echo x | IP=10.0.0.5; nmap $IP');
+    expect(expandLineVariables('$IP; IP=10.0.0.5')).toBe('$IP; IP=10.0.0.5');
+    expect(expandLineVariables('cd 10.0.0.6 && nmap $UNSET')).toBe('cd 10.0.0.6 && nmap $UNSET');
+    expect(expandLineVariables('IP=10.0.0.5; nmap $IP # then $IP')).toBe('IP=10.0.0.5; nmap 10.0.0.5 # then $IP');
+  });
+
+  it('leaves single-quoted text alone and expands inside double quotes, as bash and zsh do', () => {
+    expect(expandLineVariables("IP=10.0.0.5; ssh bob@10.0.0.6 'ping -c1 $IP'")).toBe("IP=10.0.0.5; ssh bob@10.0.0.6 'ping -c1 $IP'");
+    expect(expandLineVariables("IP=10.0.0.5; awk '{print $IP}' \"$IP\" ${IP}")).toBe("IP=10.0.0.5; awk '{print $IP}' \"10.0.0.5\" 10.0.0.5");
+    expect(expandLineVariables(`IP=10.0.0.5; echo "it's $IP"`)).toBe(`IP=10.0.0.5; echo "it's 10.0.0.5"`);
+    expect(named("export IP=10.0.0.5 && ssh bob@10.0.0.6 'ping -c1 $IP'")).toEqual(['ms02']);
+  });
+
+  it('keeps every separator and the comment, so the line joins back up', () => {
+    const line = 'cd x;  A=1 &&B=$A ||  c $B | d   # $A ';
+    expect(expandLineVariables(line)).toBe('cd x;  A=1 &&B=1 ||  c 1 | d   # $A ');
   });
 });
 

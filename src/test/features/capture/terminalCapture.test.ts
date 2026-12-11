@@ -92,6 +92,13 @@ describe("Capture", () => {
     expect(nxc).toMatchObject({ outcome: "filed", lines: [1] });
   });
 
+  it("files `export IP=… && nmap $IP` on the host the export names, not the session's (RAV-375)", async () => {
+    const { eng, web, session } = await seed();
+    await run(session.id, { command: "export IP=192.0.2.21 && nmap -p- $IP", output: "Starting Nmap 7.94" });
+    const log = await fake.logList(eng.id);
+    expect(log.map((e) => e.hostIds)).toEqual([[web.id]]);
+  });
+
   it("skips cd, other housekeeping, empty lines and typos", async () => {
     const { eng, session } = await seed();
     const events = await run(

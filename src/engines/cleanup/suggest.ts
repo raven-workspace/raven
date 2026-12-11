@@ -1,4 +1,5 @@
 import { namedHostsInLine, shellHost, type HostRef } from '../attribution';
+import { expandLineVariables } from '../capture/housekeeping';
 import type { CleanupItem } from '../../types/cleanup';
 import type { LogEntry } from '../../types/log';
 
@@ -295,7 +296,7 @@ export function suggestCleanup(entries: LogEntry[], hosts: HostRef[], domain: st
       const local = shellHost(block?.shell, entry.ranOn ?? undefined, hosts, domain);
       let lastNamed: string | null = null;
       for (const line of lines) {
-        for (const segment of splitSegments(line)) {
+        for (const segment of splitSegments(expandLineVariables(line))) {
           for (const m of matchSegment(segment, inSmbclient)) {
             let hostId: string | null;
             if (m.push) hostId = namedHostsInLine(segment, hosts, domain)[0]?.id ?? lastNamed ?? entry.hostIds?.[0] ?? null;
