@@ -166,7 +166,8 @@ export function withSegmentsNatNetwork<T extends NetworkDb>(db: T): T {
  * The same Northwind before its subnets are named (`?network=segments-ad`, RAV-317): Servers is Internal with no name,
  * Workstations has neither, and an ldapsearch of the domain's sites and subnets is logged from a shell on dc01. Servers
  * is suggested its name alone ("from AD sites"); Workstations is suggested Internal by the path, with its name from AD
- * riding on that suggestion. Synthetic output only: example.test is a reserved name.
+ * riding on that suggestion. A tracert from a shell on web-ext01 to ws-0142 joins Workstations' evidence as a hint
+ * ("ws-0142: 2 hops from web-ext01 via 10.0.10.1", RAV-359). Synthetic output only: example.test is a reserved name.
  */
 const SITES = "CN=Subnets,CN=Sites,CN=Configuration,DC=example,DC=test";
 const adLog: LogEntry = natLog("l-nw-ad-sites", "h-nw-dc", "dc01", `ldapsearch -x -H ldap://10.0.10.5 -b "${SITES}" "(objectClass=subnet)" cn description`, [
@@ -189,10 +190,21 @@ const adLog: LogEntry = natLog("l-nw-ad-sites", "h-nw-dc", "dc01", `ldapsearch -
   "# numEntries: 3",
 ].join("\n"), 50);
 
+const traceLog: LogEntry = natLog("l-nw-tracert", "h-nw-ws42", "web-ext01", "tracert 10.0.20.42", [
+  "",
+  "Tracing route to ws-0142.example.test [10.0.20.42]",
+  "over a maximum of 30 hops:",
+  "",
+  "  1    <1 ms    <1 ms    <1 ms  10.0.10.1",
+  "  2     1 ms    <1 ms    <1 ms  ws-0142.example.test [10.0.20.42]",
+  "",
+  "Trace complete.",
+].join("\n"), 45);
+
 /** `db` with Northwind before its subnets are named from AD sites and subnets. */
 export function withSegmentsAdNetwork<T extends NetworkDb>(db: T): T {
   const out = withSegmentsNetwork(db);
   const unnamed = (x: Subnet): Subnet | null =>
     x.engagementId !== C ? x : x.cidr === "10.0.10.0/24" ? { ...x, name: null } : x.cidr === "10.0.20.0/24" ? null : x;
-  return { ...out, subnets: out.subnets.flatMap((x) => unnamed(x) ?? []), log: [...out.log, adLog] };
+  return { ...out, subnets: out.subnets.flatMap((x) => unnamed(x) ?? []), log: [...out.log, adLog, traceLog] };
 }

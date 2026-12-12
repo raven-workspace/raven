@@ -94,7 +94,7 @@ export function caughtShellHost(
 ): HostRef | null {
   if (shell.promptHost) {
     const host = resolveOne(shell.promptHost, hosts, domain);
-    return host === 'none' ? null : host;
+    return typeof host === 'string' ? null : host;
   }
   const named = namedHostsInLine(withRhost(shell.outerCommand, sessionHost), hosts, domain);
   if (named.length > 0) return named.length === 1 ? named[0] : null;
@@ -103,22 +103,30 @@ export function caughtShellHost(
 }
 
 /**
- * The one host a shell label or `ranOn` names. null = attacker box (the word `kali` anywhere) or ambiguous;
- * 'none' = names nothing (a label then falls back to `ranOn`).
+ * The one host a shell label or `ranOn` names. 'kali' = the attacker box (the word `kali` anywhere); 'ambiguous' =
+ * more than one host; 'none' = names nothing (a label then falls back to `ranOn`).
  */
-function resolveOne(label: string, hosts: HostRef[], domain: string): HostRef | null | 'none' {
+function resolveOne(label: string, hosts: HostRef[], domain: string): HostRef | 'kali' | 'ambiguous' | 'none' {
   const text = label.trim();
   if (!text) return 'none';
-  if (isKaliLabel(text)) return null;
+  if (isKaliLabel(text)) return 'kali';
   const found = hostsNamedIn(text, hosts, domain);
   if (found.length === 0) return 'none';
-  return found.length === 1 ? found[0] : null;
+  return found.length === 1 ? found[0] : 'ambiguous';
+}
+
+/**
+ * The machine a block ran on: shell label first, then `ranOn`. A Kali or ambiguous label stops the fallback. 'kali' for
+ * the attacker box, the host for a target, null when neither names exactly one.
+ */
+export function shellSource(shell: string | undefined, ranOn: string | undefined, hosts: HostRef[], domain: string): HostRef | 'kali' | null {
+  const fromShell = resolveOne(shell ?? '', hosts, domain);
+  const found = fromShell !== 'none' ? fromShell : resolveOne(ranOn ?? '', hosts, domain);
+  return found === 'none' || found === 'ambiguous' ? null : found;
 }
 
 /** Shell label first, then `ranOn`. A Kali or ambiguous label stops the fallback. */
 export function shellHost(shell: string | undefined, ranOn: string | undefined, hosts: HostRef[], domain: string): HostRef | null {
-  const fromShell = resolveOne(shell ?? '', hosts, domain);
-  if (fromShell !== 'none') return fromShell;
-  const fromRanOn = resolveOne(ranOn ?? '', hosts, domain);
-  return fromRanOn === 'none' ? null : fromRanOn;
+  const found = shellSource(shell, ranOn, hosts, domain);
+  return found === 'kali' ? null : found;
 }

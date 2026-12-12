@@ -11,6 +11,7 @@ import type { Host } from "../../../types/host";
 import { SEGMENTS, type Hop, type Segment, type Tunnel } from "../../../types/network";
 import { Button, IconButton, KeyText, labelClass, queryState, Tooltip, usePageShortcuts, type Hint } from "../../../ui/index";
 import { prefersReducedMotion } from "../../../ui/motion";
+import { useEngagement } from "../../engagements/queries";
 import { useHosts } from "../../hosts/queries";
 import { useLog } from "../../log/queries";
 import { useEngagementServices } from "../../services/queries";
@@ -98,6 +99,7 @@ export function NetworkSection() {
   // Logged interface output, for the NAT suggestions; the map draws without it while it loads.
   const log = useLog(id);
   const { services } = useEngagementServices(id);
+  const domain = useEngagement(id).data?.domain ?? "";
   const hostSegment = useHostSegment();
   const settings = useSettings();
   const [dialog, setDialog] = useState<Dialog>();
@@ -160,8 +162,8 @@ export function NetworkSection() {
   // them (design spec §5.2). The hosts' hostnames, AD set and services join their evidence as hints.
   const entries = log.data;
   const suggestions = useMemo(
-    () => (hosts ? suggestSegments({ hosts, hops, tunnels, subnets, entries, services }) : []),
-    [hosts, hops, tunnels, subnets, entries, services],
+    () => (hosts ? suggestSegments({ hosts, hops, tunnels, subnets, entries, services, domain }) : []),
+    [hosts, hops, tunnels, subnets, entries, services, domain],
   );
   const map = useMemo(
     () => (hosts && path ? layoutMap({ hosts, tunnels, path, subnets, suggestions, size: (h) => sizes[h], kaliHeight: kaliH }) : undefined),
