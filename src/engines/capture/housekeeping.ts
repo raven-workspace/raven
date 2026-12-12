@@ -45,8 +45,11 @@ export function targetSegment(line: string): string {
   return commandSegments(line).find((s) => firstWord(s) && !isHousekeeping(s)) ?? firstSegment(line);
 }
 
-/** A shell word: unquoted text and quoted runs, joined (`IP="10.0.0.5"` is one word). */
-const SHELL_WORD = /(?:[^\s'"]+|"[^"]*"|'[^']*')+/g;
+/**
+ * A shell word: unquoted text, quoted runs and command substitutions, joined (`IP="10.0.0.5"` and
+ * `IP=$(cat target.txt)` are one word each).
+ */
+const SHELL_WORD = /(?:[^\s'"$`]+|\$\([^)]*\)|`[^`]*`|\$|"[^"]*"|'[^']*')+/g;
 const ASSIGNMENT_WORD = /^([A-Za-z_]\w*)=(.*)$/s;
 const NAME = /^[A-Za-z_]\w*$/;
 /**
@@ -83,22 +86,100 @@ function assignmentsIn(segment: string): [string, string][] | null {
 }
 
 /**
+ * The variables an `unset` segment clears: `unset IP`, `unset -v IP PORT`. Null for any other segment, and for
+ * `unset -f`, which clears functions.
+ */
+function unsetIn(segment: string): string[] | null {
+  const words = segment.match(SHELL_WORD) ?? [];
+  if (words[0] !== 'unset') return null;
+  const names: string[] = [];
+  for (const word of words.slice(1)) {
+    if (word === '-v') continue;
+    if (!NAME.test(word)) return null;
+    names.push(word);
+  }
+  return names;
+}
+
+/**
+ * One variable a segment of a line sets (a value) or unsets (null): `list` counts the `;`s before the segment, and
+ * `conditional` says whether an `&&` or `||` comes right before it, so the shell may have skipped it.
+ */
+type Change = { name: string; value: string | null; list: number; conditional: boolean };
+
+/** What a command line does with its variables: the line as read, each change it makes in order, and its `;` lists. */
+type LineWalk = { expanded: string; changes: Change[]; lists: { last: number; withOr: Set<number> } };
+
+function walkLine(line: string, seed: ReadonlyMap<string, string>): LineWalk {
+  const vars = new Map(seed);
+  const changes: Change[] = [];
+  const withOr = new Set<number>();
+  const { parts, tail } = splitLine(line);
+  let out = '';
+  let before = '';
+  let list = 0;
+  let last = 0;
+  for (const { segment: raw, separator } of parts) {
+    const segment = vars.size ? substitute(raw, vars) : raw;
+    const conditional = before === '&&' || before === '||';
+    if (before === '||') withOr.add(list);
+    if (before !== '|' && separator !== '|') {
+      for (const [name, value] of assignmentsIn(segment) ?? []) {
+        vars.set(name, value);
+        changes.push({ name, value, list, conditional });
+      }
+      for (const name of unsetIn(segment) ?? []) {
+        vars.delete(name);
+        changes.push({ name, value: null, list, conditional });
+      }
+    }
+    out += segment + separator;
+    last = list;
+    before = separator;
+    if (separator === ';') list++;
+  }
+  return { expanded: out + tail, changes, lists: { last, withOr } };
+}
+
+const NO_VARIABLES: ReadonlyMap<string, string> = new Map();
+
+/**
  * The command line with `$NAME` and `${NAME}` replaced, in each segment, by the value an earlier segment of the same
  * line assigned (RAV-375): `export IP=10.0.0.5 && nmap -p- $IP` reads `export IP=10.0.0.5 && nmap -p- 10.0.0.5`, as
  * bash and zsh run the `export` first. Left to right, so a later assignment overrides an earlier one, and a value may
  * use an earlier variable. An assignment in a pipeline (`IP=10.0.0.5 | …`) runs in a subshell and sets nothing here.
  * Unset variables, single-quoted text and everything after a comment are left as they are.
+ *
+ * `session` holds the variables the shell already had from earlier lines (RAV-377): they read as set from the line's
+ * start, until the line assigns or `unset`s them.
  */
-export function expandLineVariables(line: string): string {
-  const vars = new Map<string, string>();
-  const { parts, tail } = splitLine(line);
-  let out = '';
-  let before = '';
-  for (const { segment: raw, separator } of parts) {
-    const segment = vars.size ? substitute(raw, vars) : raw;
-    if (before !== '|' && separator !== '|') for (const [name, value] of assignmentsIn(segment) ?? []) vars.set(name, value);
-    out += segment + separator;
-    before = separator;
+export function expandLineVariables(line: string, session: ReadonlyMap<string, string> = NO_VARIABLES): string {
+  return walkLine(line, session).expanded;
+}
+
+/**
+ * What a command line leaves its shell's variables as, by name: the value it last assigned (with `session`'s and the
+ * line's own earlier variables expanded in it, quotes dropped), or null for one it `unset`s or may have changed
+ * (RAV-377). Assignments in a pipeline or the prefix form (`IP=10.0.0.5 nmap $IP`) change nothing, as in the shell.
+ *
+ * bash and zsh run a segment after `&&` only when the one before it succeeded, and after `||` only when it failed, so a
+ * change behind either counts only when the line's `exitCode` tells: in the line's last `;` list, joined only by `&&`,
+ * exit 0 means every segment ran and any other code that the change's segment didn't run. Otherwise (an `||` in that
+ * list, an earlier list, or no exit code, as for a caught shell's command) the variable may or may not have changed,
+ * so it reads as unset. Empty when the line sets nothing.
+ */
+export function lineVariableChanges(
+  line: string,
+  session: ReadonlyMap<string, string>,
+  exitCode: number | null,
+): Map<string, string | null> {
+  const { changes, lists } = walkLine(line, session);
+  const out = new Map<string, string | null>();
+  const told = (c: Change) => exitCode !== null && c.list === lists.last && !lists.withOr.has(c.list);
+  for (const c of changes) {
+    if (!c.conditional) out.set(c.name, c.value);
+    else if (!told(c)) out.set(c.name, null);
+    else if (exitCode === 0) out.set(c.name, c.value);
   }
-  return out + tail;
+  return out;
 }

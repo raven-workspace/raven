@@ -334,6 +334,10 @@ struct Session {
     memory: Arc<Mutex<Arc<MemoryUse>>>,
     /// Closes once the session thread has stopped and dropped its screen.
     done: Receiver<()>,
+    /// The variables Capture remembers from the shell's typed lines (RAV-377), as the webview wrote them: kept here so
+    /// a reloaded webview finds them for as long as the shell lives, never in the vault. Zeroised when replaced or
+    /// dropped with the session.
+    variables: Zeroizing<String>,
 }
 
 impl Session {
@@ -565,6 +569,7 @@ impl SessionManager {
                 running_since,
                 memory,
                 done,
+                variables: Zeroizing::new(String::new()),
             },
         );
         Ok(info)
@@ -628,6 +633,21 @@ impl SessionManager {
         locked(&master).resize(size.pty()).map_err(TerminalError::pty)?;
         let _ = to_thread.send(Message::Resize(size));
         Ok(())
+    }
+
+    /// Keep what Capture remembers of the session's shell variables (RAV-377), replacing what was there.
+    pub fn set_variables(&self, session_id: &SessionId, variables: String) -> TerminalResult<()> {
+        let mut sessions = locked(&self.sessions);
+        let session = sessions.get_mut(session_id).ok_or(TerminalError::NoSession)?;
+        session.variables = Zeroizing::new(variables);
+        Ok(())
+    }
+
+    /// What `set_variables` last kept for the session; empty when nothing was.
+    pub fn variables(&self, session_id: &SessionId) -> TerminalResult<Zeroizing<String>> {
+        let sessions = locked(&self.sessions);
+        let session = sessions.get(session_id).ok_or(TerminalError::NoSession)?;
+        Ok(session.variables.clone())
     }
 
     /// End the session: hang up its shell and drop its state. Its screen is dropped, and zeroised, on its own thread

@@ -398,6 +398,10 @@ export const api = {
   terminalFinishedPending: () => call<CapturedCommand[]>("terminal_finished_pending"),
   /** Takes finished commands out of Capture's queue, once each is filed or deliberately skipped. */
   terminalFinishedAck: (ids: number[]) => call<null>("terminal_finished_ack", { ids }),
+  /** Keeps what Capture remembers of a session's shell variables with the session in Rust, never the vault (RAV-377). */
+  terminalVariablesSet: (sessionId: string, variables: string) => call<null>("terminal_variables_set", { sessionId, variables }),
+  /** What `terminalVariablesSet` kept for the session, for a reloaded webview; fails while the vault is locked. */
+  terminalVariablesGet: (sessionId: string) => call<string>("terminal_variables_get", { sessionId }),
   /** The session's active screen as libghostty-vt holds it, one string per row. Debug builds only: the developer
    *  setting that compares it with xterm.js's (`src/engines/terminal/emulatorCompare.ts`, RAV-72) reads it. */
   terminalScreenRows: (sessionId: string) => call<string[]>("terminal_screen_rows", { sessionId }),

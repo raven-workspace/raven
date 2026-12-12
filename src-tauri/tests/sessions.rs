@@ -2255,3 +2255,19 @@ fn bash_a_session_says_whether_a_command_is_running() {
     let r = rig("bash", &[(".bash_profile", "export PS1='test$ '\n")]);
     a_session_says_whether_a_command_is_running(&r);
 }
+
+/// RAV-377: what Capture keeps of a session's shell variables stays with the session, for a reloaded webview, until it
+/// closes; a closed session has none to give.
+#[test]
+fn a_sessions_variables_stay_with_it_until_it_closes() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
+    let (session, _) = r.spawn(None);
+    let (other, _) = r.spawn(None);
+    assert_eq!(r.manager.variables(&session.id).unwrap().as_str(), "");
+    r.manager.set_variables(&session.id, r#"{"scopes":{"own":{"IP":"10.10.11.5"}},"last":"own"}"#.into()).unwrap();
+    assert!(r.manager.variables(&session.id).unwrap().contains("10.10.11.5"));
+    assert_eq!(r.manager.variables(&other.id).unwrap().as_str(), "");
+    r.manager.close(&session.id).unwrap();
+    assert!(r.manager.variables(&session.id).is_err());
+    assert!(r.manager.set_variables(&session.id, String::new()).is_err());
+}

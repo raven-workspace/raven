@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { expandLineVariables } from '../../engines/capture/housekeeping';
-import { caughtShellHost, HOST_IP, ipsIn, isKaliLabel, namedHostsInLine, shellHost, type HostRef } from '../../engines/attribution';
+import { expandLineVariables, lineVariableChanges } from '../../engines/capture/housekeeping';
+import { caughtShellHost, HOST_IP, hostsAimedAt, isAddressOrCidr, ipsIn, isKaliLabel, namedHostsInLine, shellHost, type HostRef } from '../../engines/attribution';
 
 const host = (id: string, name: string, ip: string | null): HostRef => ({ id, name, ip });
 const dc = host('dc', 'DC01', '10.0.0.1');
@@ -141,9 +141,79 @@ describe('expandLineVariables', () => {
     expect(named("export IP=10.0.0.5 && ssh bob@10.0.0.6 'ping -c1 $IP'")).toEqual(['ms02']);
   });
 
+  it("reads the shell's variables from earlier lines as set from the line's start, until the line changes them (RAV-377)", () => {
+    const session = new Map([['IP', '10.0.0.5']]);
+    expect(expandLineVariables('nmap -p- $IP', session)).toBe('nmap -p- 10.0.0.5');
+    expect(expandLineVariables('export IP=10.0.0.6 && nmap $IP', session)).toBe('export IP=10.0.0.6 && nmap 10.0.0.6');
+    expect(expandLineVariables('unset IP; nmap $IP', session)).toBe('unset IP; nmap $IP');
+    expect(expandLineVariables("echo '$IP' | nc ${IP} 80", session)).toBe("echo '$IP' | nc 10.0.0.5 80");
+    expect(named('nmap $IP', '')).toEqual([]);
+  });
+
   it('keeps every separator and the comment, so the line joins back up', () => {
     const line = 'cd x;  A=1 &&B=$A ||  c $B | d   # $A ';
     expect(expandLineVariables(line)).toBe('cd x;  A=1 &&B=1 ||  c 1 | d   # $A ');
+  });
+});
+
+describe('lineVariableChanges', () => {
+  const none = new Map<string, string>();
+  const changes = (line: string, exitCode: number | null = 0, session = none) => [...lineVariableChanges(line, session, exitCode)];
+
+  it('gives what a line leaves set, or unset as null, and nothing for the prefix form or a pipeline', () => {
+    expect(changes('export IP=10.0.0.5')).toEqual([['IP', '10.0.0.5']]);
+    expect(changes('IP=10.0.0.5; T=$IP; unset -v IP')).toEqual([['IP', null], ['T', '10.0.0.5']]);
+    expect(changes('T=$IP', 0, new Map([['IP', '10.0.0.5']]))).toEqual([['T', '10.0.0.5']]);
+    expect(changes('IP=$(cat target.txt)')).toEqual([['IP', '$(cat target.txt)']]);
+    expect(changes('IP=10.0.0.5 nmap $IP')).toEqual([]);
+    expect(changes('IP=10.0.0.5 | cat')).toEqual([]);
+    expect(changes('unset -f IP')).toEqual([]);
+    expect(changes('export IP')).toEqual([]);
+    expect(changes('nmap 10.0.0.5')).toEqual([]);
+  });
+
+  it('keeps a change behind && only when the exit code shows it ran, and reads any other as unset', () => {
+    // First in its list, it always runs.
+    expect(changes('export IP=10.0.0.5 && nmap $IP', 1)).toEqual([['IP', '10.0.0.5']]);
+    // The last list, joined by && only: exit 0 means it ran, anything else that it didn't.
+    expect(changes('ping -c1 10.0.0.5 && export IP=10.0.0.5', 0)).toEqual([['IP', '10.0.0.5']]);
+    expect(changes('ping -c1 10.0.0.5 && export IP=10.0.0.5', 1)).toEqual([]);
+    // No exit code (a caught shell), an || in the list, or an earlier list: it may or may not have run.
+    expect(changes('ping -c1 10.0.0.5 && export IP=10.0.0.5', null)).toEqual([['IP', null]]);
+    expect(changes('false || IP=10.0.0.5', 0)).toEqual([['IP', null]]);
+    expect(changes('a && IP=10.0.0.5; nmap $IP', 0)).toEqual([['IP', null]]);
+  });
+});
+
+describe('isAddressOrCidr', () => {
+  it('takes IPv4 and IPv6 addresses and CIDRs, and no hash or MAC with colons', () => {
+    for (const v of ['10.0.0.5', '10.0.0.0/24', 'fe80::1', '::1', 'dead:beef::1/64', '2001:db8:0:0:0:0:0:1', 'fe80::1%eth0']) {
+      expect(isAddressOrCidr(v), v).toBe(true);
+    }
+    for (const v of [
+      '500:aad3b435b51404eeaad3b435b51404ee:31d6cfe0d16ae931b73c59d7e0c089c0',
+      '00:11:22:33:44:55',
+      '1:2:3:4:5:6:7:8:9',
+      'fe80::1::2',
+      '10.0.0.0/33',
+      '10.0.0.5:80',
+      'web02',
+    ]) {
+      expect(isAddressOrCidr(v), v).toBe(false);
+    }
+  });
+});
+
+describe('hostsAimedAt', () => {
+  const aimed = (line: string, entry = [ms01]) => hostsAimedAt(line, hosts, '', entry).map((h) => h.id).sort();
+
+  it('adds the entry\'s hosts to what a line names while it leaves a variable for its shell (RAV-377)', () => {
+    expect(aimed('nxc smb 10.0.0.6 $IP')).toEqual(['ms01', 'ms02']);
+    expect(aimed('nmap ${IP}')).toEqual(['ms01']);
+    expect(aimed('nxc smb 10.0.0.6')).toEqual(['ms02']);
+    expect(aimed("ssh bob@10.0.0.6 'echo $HOME'")).toEqual(['ms02']);
+    expect(aimed('IP=10.0.0.6; nmap $IP')).toEqual(['ms02']);
+    expect(aimed('nmap --exclude $IP 10.0.0.0/24')).toEqual([]);
   });
 });
 
@@ -182,6 +252,12 @@ describe('shellHost', () => {
 });
 
 describe('caughtShellHost', () => {
+  it("expands the variables Raven's own shell held in the outer command line (RAV-377)", () => {
+    const shell = { promptHost: null, outerCommand: 'ssh bob@$IP', peer: null };
+    expect(caughtShellHost(shell, hosts, '', null, new Map([['IP', '10.0.0.6']]))?.id).toBe('ms02');
+    expect(caughtShellHost(shell, hosts, '', null)).toBeNull();
+  });
+
   const where = (promptHost: string | null, outerCommand: string, peer: string | null = null, sessionHost: HostRef | null = null) =>
     caughtShellHost({ promptHost, outerCommand, peer }, hosts, 'corp.local', sessionHost)?.id ?? null;
 

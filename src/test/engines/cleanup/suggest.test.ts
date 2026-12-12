@@ -71,6 +71,13 @@ describe('pushes from Kali', () => {
     expect(run('scp a.sh root@10.0.0.77:/tmp/a.sh', { hostIds: ['dc'] })[0].hostId).toBe('dc');
     expect(run('scp a.sh root@10.0.0.77:/tmp/a.sh')[0].hostId).toBeNull();
   });
+  it("scp to a variable an earlier line set goes to the entry's host, not the host a line before it named (RAV-377)", () => {
+    const pushed = run('scp a.sh root@10.0.0.50:/tmp/a.sh\nscp b.sh root@$IP:/tmp/b.sh', { hostIds: ['dc'] });
+    expect(pushed).toEqual([
+      { kind: 'file', target: '/tmp/a.sh', hostId: 'web' },
+      { kind: 'file', target: '/tmp/b.sh', hostId: 'dc' },
+    ]);
+  });
   it('scp to a variable an earlier segment of the line exported (RAV-375)', () => {
     expect(run('export IP=10.0.0.50 && scp shell.php bob@$IP:/tmp/s.php', { hostIds: ['dc'] })).toEqual([{ kind: 'file', target: '/tmp/s.php', hostId: 'web' }]);
     expect(run('scp a root@10.0.0.1:/tmp/a\nexport IP=10.0.0.50; scp b bob@${IP}:/tmp/b').map((s) => s.hostId)).toEqual(['dc', 'web']);
