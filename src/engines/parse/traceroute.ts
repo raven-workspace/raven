@@ -1,6 +1,6 @@
 import type { Host } from "../../types/host";
-import type { CommandBlock, LogEntry } from "../../types/log";
-import { hostsNamedIn, isKaliLabel } from "../attribution";
+import type { LogEntry } from "../../types/log";
+import { shellSource } from "../attribution";
 
 /*
  * Traceroutes in logged output, for the segment suggestions' traceroute hint (design spec §5.2; RAV-359). Two shapes
@@ -21,6 +21,8 @@ export interface TraceHop {
 }
 
 export interface Traceroute {
+  /** Which tool printed it: Linux `traceroute` or Windows `tracert`. */
+  form: "traceroute" | "tracert";
   /** The address traced to, as the header names it. */
   target: string;
   /** The hops in the order printed, each TTL once. */
@@ -45,10 +47,11 @@ export function parseTraceroutes(output: string): Traceroute[] {
   const out: Traceroute[] = [];
   let cur: Traceroute | null = null;
   for (const line of output.split(/\r?\n/)) {
-    const header = LINUX_HEADER.exec(line) ?? WINDOWS_HEADER.exec(line);
+    const linux = LINUX_HEADER.exec(line);
+    const header = linux ?? WINDOWS_HEADER.exec(line);
     if (header) {
       const target = header[1] ?? header[2];
-      cur = validIp(target) ? { target, hops: [] } : null;
+      cur = validIp(target) ? { form: linux ? "traceroute" : "tracert", target, hops: [] } : null;
       if (cur) out.push(cur);
       continue;
     }
@@ -88,27 +91,14 @@ export interface LoggedTraceroute {
 }
 
 /**
- * The machine one block ran on: its shell label first, then the entry's Ran on (RAV-180), the way `shellHost` reads
- * them. `kali` for the attacker box, a host for a pivot, and null when neither names exactly one of the two.
- */
-function ranOnOf(block: CommandBlock, entry: LogEntry, hosts: Host[]): "kali" | Host | null {
-  for (const label of [block.shell ?? "", entry.ranOn ?? ""]) {
-    const text = label.trim();
-    if (!text) continue;
-    if (isKaliLabel(text)) return "kali";
-    const found = hostsNamedIn(text, hosts, "");
-    if (found.length === 0) continue;
-    return found.length === 1 ? hosts.find((h) => h.id === found[0].id)! : null;
-  }
-  return null;
-}
-
-/**
  * Every logged traceroute whose source is known (Kali or a host) and whose target is a known host, the latest from each
- * source to each host: by the entry's time, then the later block and trace within it. A trace from a host to itself, or
- * one whose target never answered, counts for nothing.
+ * source to each host: by the entry's time, then the later block and trace within it. The source is the block's shell
+ * label, then the entry's Ran on, read as `shellHost` reads them (with the engagement's domain, so a prompt naming
+ * `web02.example.test` is web02). A `tracert` never ran on Kali: one that reads as Kali (a Ran on left at the Kali
+ * machine, as the capture form fills it, under an `Evil-WinRM` or unlabelled shell) has no known source. A trace from a
+ * host to itself, or one whose target never answered, counts for nothing.
  */
-export function loggedTraceroutes(entries: LogEntry[], hosts: Host[]): LoggedTraceroute[] {
+export function loggedTraceroutes(entries: LogEntry[], hosts: Host[], domain = ""): LoggedTraceroute[] {
   const latest = new Map<string, LoggedTraceroute>();
   const oldestFirst = entries.filter((e) => e.content.kind === "command").sort((a, b) => a.at - b.at);
   for (const entry of oldestFirst) {
@@ -116,10 +106,11 @@ export function loggedTraceroutes(entries: LogEntry[], hosts: Host[]): LoggedTra
     for (const block of entry.content.blocks) {
       const traces = parseTraceroutes(block.output);
       if (traces.length === 0) continue;
-      const source = ranOnOf(block, entry, hosts);
+      const source = shellSource(block.shell, entry.ranOn ?? undefined, hosts, domain);
       if (source === null) continue;
       const fromHostId = source === "kali" ? null : source.id;
       for (const trace of traces) {
+        if (trace.form === "tracert" && source === "kali") continue;
         const reach = traceReach(trace);
         const target = hosts.find((h) => h.ip === trace.target) ?? hosts.find((h) => h.publishedIp === trace.target);
         if (!reach || !target || target.id === fromHostId) continue;

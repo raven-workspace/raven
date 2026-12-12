@@ -68,6 +68,8 @@ export interface SuggestInput {
   entries?: LogEntry[];
   /** Every service in the engagement, for the service-mix hints (`hostHints`). */
   services?: Service[];
+  /** The engagement's domain, for reading which host a traceroute's shell label names (`web02.example.test`). */
+  domain?: string;
 }
 
 const TUNNEL_KIND: Record<TunnelKind, string> = { ligolo: "Ligolo", chisel: "Chisel", ssh: "SSH", socks: "SOCKS", other: "A" };
@@ -81,7 +83,7 @@ function list(xs: string[]): string {
  * The suggestions the sources make: the path's subnets first, in address order, then its hosts, then NAT's subnets in
  * address order, then AD's in address order.
  */
-export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [], services = [] }: SuggestInput): SegmentSuggestion[] {
+export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [], services = [], domain = "" }: SuggestInput): SegmentSuggestion[] {
   const byId = new Map(hosts.map((h) => [h.id, h]));
   const tsubs = tunnelSubnets(tunnels.filter((t) => byId.has(t.viaHostId)));
   const subnetOf = new Map(hosts.map((h) => [h.id, zoneOf(h.ip, tsubs)]));
@@ -146,7 +148,7 @@ export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [], s
     return join ? { ...s, evidence: [...s.evidence, join.line], ...(join.name ? { name: join.name } : {}) } : s;
   });
   // Last, the hints of the hosts each suggestion covers join its evidence: they never make or change one.
-  const traces = loggedTraceroutes(entries, hosts);
+  const traces = loggedTraceroutes(entries, hosts, domain);
   const hints = new Map(hosts.map((h) => [h.id, hostHints(h, services, traces, byId)]));
   const covered = (s: SegmentSuggestion) => s.hostId !== null
     ? [byId.get(s.hostId)!]

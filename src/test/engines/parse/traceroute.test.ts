@@ -38,16 +38,16 @@ Trace complete.`;
 describe("parseTraceroutes", () => {
   it("reads Linux traceroute: the target, and each hop's first address, null where none answered", () => {
     expect(parseTraceroutes(LINUX)).toEqual([
-      { target: "10.0.10.5", hops: [{ ttl: 1, ip: "10.10.14.1" }, { ttl: 2, ip: null }, { ttl: 3, ip: "10.0.10.5" }] },
+      { form: "traceroute", target: "10.0.10.5", hops: [{ ttl: 1, ip: "10.10.14.1" }, { ttl: 2, ip: null }, { ttl: 3, ip: "10.0.10.5" }] },
     ]);
     expect(parseTraceroutes(LINUX_N)[0].hops).toEqual([{ ttl: 1, ip: "10.10.14.1" }, { ttl: 2, ip: "10.0.0.1" }, { ttl: 3, ip: "10.0.10.5" }]);
   });
 
   it("reads Windows tracert, with and without names", () => {
     expect(parseTraceroutes(TRACERT)).toEqual([
-      { target: "10.0.10.5", hops: [{ ttl: 1, ip: "172.16.5.1" }, { ttl: 2, ip: null }, { ttl: 3, ip: "10.0.10.5" }] },
+      { form: "tracert", target: "10.0.10.5", hops: [{ ttl: 1, ip: "172.16.5.1" }, { ttl: 2, ip: null }, { ttl: 3, ip: "10.0.10.5" }] },
     ]);
-    expect(parseTraceroutes(TRACERT_D)).toEqual([{ target: "10.0.10.5", hops: [{ ttl: 1, ip: "10.0.10.5" }] }]);
+    expect(parseTraceroutes(TRACERT_D)).toEqual([{ form: "tracert", target: "10.0.10.5", hops: [{ ttl: 1, ip: "10.0.10.5" }] }]);
   });
 
   it("reads each of several traces in one output", () => {
@@ -63,7 +63,7 @@ garbage <script>alert(1)</script>
  2  999.1.1.1  1 ms
  3  10.0.10.5  1 ms`;
     expect(parseTraceroutes(out)).toEqual([
-      { target: "10.0.10.5", hops: [{ ttl: 1, ip: "10.10.14.1" }, { ttl: 2, ip: null }, { ttl: 3, ip: "10.0.10.5" }] },
+      { form: "traceroute", target: "10.0.10.5", hops: [{ ttl: 1, ip: "10.10.14.1" }, { ttl: 2, ip: null }, { ttl: 3, ip: "10.0.10.5" }] },
     ]);
   });
 
@@ -119,6 +119,21 @@ describe("loggedTraceroutes", () => {
     // The shell label goes first, as `shellHost` reads it: a prompt on web02 beats a Kali Ran on.
     expect(loggedTraceroutes([entry("kali-vm", TRACERT, 1, { shell: "www-data@web02" })], HOSTS)[0].fromHostId).toBe("web02");
     expect(loggedTraceroutes([entry("web02", LINUX, 1, { shell: "kali" })], HOSTS)[0].fromHostId).toBeNull();
+  });
+
+  it("a tracert never ran on Kali: under a Kali Ran on and no host-naming shell label, its source is unknown", () => {
+    expect(loggedTraceroutes([entry("kali-vm", TRACERT)], HOSTS)).toEqual([]);
+    expect(loggedTraceroutes([entry("kali-vm", TRACERT, 1, { shell: "Evil-WinRM" })], HOSTS)).toEqual([]);
+    expect(loggedTraceroutes([entry("web02", TRACERT, 1, { shell: "kali" })], HOSTS)).toEqual([]);
+    // It doesn't hide an earlier trace from Kali either.
+    expect(loggedTraceroutes([entry("kali", LINUX, 1), entry("kali", TRACERT, 2)], HOSTS)).toEqual([
+      { hostId: "dc01", fromHostId: null, hops: 3, firstHop: "10.10.14.1", at: 1 },
+    ]);
+  });
+
+  it("reads a shell label naming a host by its name in the engagement's domain", () => {
+    const block = { shell: "www-data@web02.example.test" };
+    expect(loggedTraceroutes([entry("kali", TRACERT, 1, block)], HOSTS, "example.test")[0].fromHostId).toBe("web02");
   });
 
   it("a trace whose source is unknown or ambiguous counts for nothing", () => {
