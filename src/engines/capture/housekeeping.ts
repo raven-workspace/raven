@@ -102,13 +102,22 @@ function unsetIn(segment: string): string[] | null {
 }
 
 /**
- * One variable a segment of a line sets (a value) or unsets (null): `list` counts the `;`s before the segment, and
- * `conditional` says whether an `&&` or `||` comes right before it, so the shell may have skipped it.
+ * One variable a segment of a line sets (a value) or unsets (null): `list` counts the `;`s before the segment,
+ * `segment` counts the segments before it, and `conditional` says whether an `&&` or `||` comes right before it, so
+ * the shell may have skipped it.
  */
-type Change = { name: string; value: string | null; list: number; conditional: boolean };
+type Change = { name: string; value: string | null; list: number; segment: number; conditional: boolean };
 
-/** What a command line does with its variables: the line as read, each change it makes in order, and its `;` lists. */
-type LineWalk = { expanded: string; changes: Change[]; lists: { last: number; withOr: Set<number> } };
+/**
+ * What a command line does with its variables: the line as read, each change it makes in order, its `;` lists (the
+ * last one, and those with an `||`), and the index of its last segment.
+ */
+type LineWalk = {
+  expanded: string;
+  changes: Change[];
+  lists: { last: number; withOr: Set<number> };
+  lastSegment: number;
+};
 
 function walkLine(line: string, seed: ReadonlyMap<string, string>): LineWalk {
   const vars = new Map(seed);
@@ -119,18 +128,20 @@ function walkLine(line: string, seed: ReadonlyMap<string, string>): LineWalk {
   let before = '';
   let list = 0;
   let last = 0;
+  let index = -1;
   for (const { segment: raw, separator } of parts) {
+    index++;
     const segment = vars.size ? substitute(raw, vars) : raw;
     const conditional = before === '&&' || before === '||';
     if (before === '||') withOr.add(list);
     if (before !== '|' && separator !== '|') {
       for (const [name, value] of assignmentsIn(segment) ?? []) {
         vars.set(name, value);
-        changes.push({ name, value, list, conditional });
+        changes.push({ name, value, list, segment: index, conditional });
       }
       for (const name of unsetIn(segment) ?? []) {
         vars.delete(name);
-        changes.push({ name, value: null, list, conditional });
+        changes.push({ name, value: null, list, segment: index, conditional });
       }
     }
     out += segment + separator;
@@ -138,7 +149,7 @@ function walkLine(line: string, seed: ReadonlyMap<string, string>): LineWalk {
     before = separator;
     if (separator === ';') list++;
   }
-  return { expanded: out + tail, changes, lists: { last, withOr } };
+  return { expanded: out + tail, changes, lists: { last, withOr }, lastSegment: index };
 }
 
 const NO_VARIABLES: ReadonlyMap<string, string> = new Map();
@@ -164,18 +175,23 @@ export function expandLineVariables(line: string, session: ReadonlyMap<string, s
  *
  * bash and zsh run a segment after `&&` only when the one before it succeeded, and after `||` only when it failed, so a
  * change behind either counts only when the line's `exitCode` tells: in the line's last `;` list, joined only by `&&`,
- * exit 0 means every segment ran and any other code that the change's segment didn't run. Otherwise (an `||` in that
- * list, an earlier list, or no exit code, as for a caught shell's command) the variable may or may not have changed,
- * so it reads as unset. Empty when the line sets nothing.
+ * exit 0 means every segment ran. Any other code means the change's segment didn't run only when it is the line's last
+ * segment: with an `&&` segment after it, that later segment may be the one that failed. Otherwise (a failing exit
+ * with a segment after the change, an `||` in that list, an earlier list, or no exit code, as for a caught shell's
+ * command) the variable may or may not have changed, so it reads as unset. Empty when the line sets nothing.
  */
 export function lineVariableChanges(
   line: string,
   session: ReadonlyMap<string, string>,
   exitCode: number | null,
 ): Map<string, string | null> {
-  const { changes, lists } = walkLine(line, session);
+  const { changes, lists, lastSegment } = walkLine(line, session);
   const out = new Map<string, string | null>();
-  const told = (c: Change) => exitCode !== null && c.list === lists.last && !lists.withOr.has(c.list);
+  const told = (c: Change) =>
+    exitCode !== null &&
+    c.list === lists.last &&
+    !lists.withOr.has(c.list) &&
+    (exitCode === 0 || c.segment === lastSegment);
   for (const c of changes) {
     if (!c.conditional) out.set(c.name, c.value);
     else if (!told(c)) out.set(c.name, null);

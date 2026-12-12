@@ -771,6 +771,9 @@ describe("Capture with a session's variables", () => {
     expect(await nmapHosts()).toEqual([[]]);
     await run(session.id, { command: "ping -c1 192.0.2.21 && export IP=192.0.2.21", exitCode: 0 }, { command: "nmap -sV $IP" });
     expect((await nmapHosts()).sort()).toEqual([[], [web.id]]);
+    // nmap failing after the export ran: IP may be the new value, so the old one isn't kept.
+    await run(session.id, { command: "cd loot && export IP=192.0.2.22 && nmap -p- $IP", exitCode: 1 });
+    expect((await variablesFor({ sessionId: session.id, caughtShell: null })).variables.has("IP")).toBe(false);
   });
 
   it("keeps a session's variables through a webview reload, in Rust with the session, never in the Log", async () => {

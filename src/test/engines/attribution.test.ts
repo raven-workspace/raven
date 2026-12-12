@@ -178,6 +178,9 @@ describe('lineVariableChanges', () => {
     // The last list, joined by && only: exit 0 means it ran, anything else that it didn't.
     expect(changes('ping -c1 10.0.0.5 && export IP=10.0.0.5', 0)).toEqual([['IP', '10.0.0.5']]);
     expect(changes('ping -c1 10.0.0.5 && export IP=10.0.0.5', 1)).toEqual([]);
+    // A failing exit with an && segment after the change: that later segment may be the one that failed.
+    expect(changes('cd loot && export IP=10.0.0.9 && nmap -p- $IP', 1)).toEqual([['IP', null]]);
+    expect(changes('cd loot && export IP=10.0.0.9 && nmap -p- $IP', 0)).toEqual([['IP', '10.0.0.9']]);
     // No exit code (a caught shell), an || in the list, or an earlier list: it may or may not have run.
     expect(changes('ping -c1 10.0.0.5 && export IP=10.0.0.5', null)).toEqual([['IP', null]]);
     expect(changes('false || IP=10.0.0.5', 0)).toEqual([['IP', null]]);

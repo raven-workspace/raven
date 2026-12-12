@@ -47,6 +47,8 @@ describe('variablesAfter', () => {
     expect(after('ping -c1 10.10.11.21 && export IP=10.10.11.21', vars, 1)).toBeNull();
     expect(after('ping -c1 10.10.11.21 && export IP=10.10.11.21', vars, 0)).toEqual(new Map([['IP', '10.10.11.21']]));
     expect(after('ping -c1 10.10.11.21 && export IP=10.10.11.21', vars, null)).toEqual(new Map());
+    // RAV-377 review: nmap failing after the export ran doesn't leave the old value behind.
+    expect(after('cd loot && export IP=10.10.11.9 && nmap -p- $IP', new Map([['IP', '10.10.11.5']]), 1)).toEqual(new Map());
   });
 });
 
