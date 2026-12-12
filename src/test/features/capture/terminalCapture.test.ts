@@ -3,7 +3,8 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeTerminal, type FakeFinished } from "../../../audit/fakeTerminal";
-import { drainCaptured, OUTPUT_CUT_SHORT, setCaptureOn, undoCaptured } from "../../../features/capture/terminalCapture";
+import { drainCaptured, OUTPUT_CUT_SHORT, sessionEnded, setCaptureOn, undoCaptured } from "../../../features/capture/terminalCapture";
+import { resetSessionVariables } from "../../../features/capture/sessionVariables";
 import { filedAs, useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
 import { useSaveSummaryStore } from "../../../features/capture/useSaveSummaryStore";
 import { EXTRACTION_FAILED } from "../../../features/log/entryChange";
@@ -35,6 +36,7 @@ beforeEach(() => {
   qc = new QueryClient();
   useCaptureStore.getState().reset();
   useSaveSummaryStore.getState().close();
+  resetSessionVariables();
 });
 
 /** The forge lab: forge (192.0.2.20) and web02, and a session pinned to forge. */
@@ -651,5 +653,101 @@ describe("Capture in a caught shell", () => {
       ["id", [forge.id]],
       ["sudo -i", [forge.id]],
     ]);
+  });
+});
+
+// Variables a shell set on an earlier typed line (terminal spec §7, RAV-377): remembered in memory while their value
+// names a target, per shell, and expanded before the line's hosts are read. The Log keeps the line as typed.
+describe("Capture with a session's variables", () => {
+  const bash = (command: string, outerCommand: string): FakeFinished => ({
+    prompt: "bash-5.1$",
+    command,
+    output: "",
+    exitCode: null,
+    caughtShell: { promptHost: null, outerCommand, peer: null },
+  });
+  const hostsOf = async (engagementId: string) => (await fake.logList(engagementId)).map((e) => e.hostIds);
+
+  it("files `nmap -p- $IP` on the host an earlier `export IP=…` named, and keeps the line as typed", async () => {
+    const { eng, web, session } = await seed();
+    const [exported] = await run(session.id, { command: "export IP=192.0.2.21" });
+    expect(exported).toMatchObject({ outcome: "skipped", reason: "housekeeping" });
+    await run(session.id, { command: "nmap -p- $IP", output: "Starting Nmap 7.94" }, { command: "gobuster dir -u http://${IP}/" });
+    const log = await fake.logList(eng.id);
+    expect(log.map((e) => e.hostIds)).toEqual([[web.id], [web.id]]);
+    expect(log.map((e) => (e.content.kind === "command" ? e.content.blocks[0]!.command : null)).sort()).toEqual([
+      "gobuster dir -u http://${IP}/",
+      "nmap -p- $IP",
+    ]);
+  });
+
+  it("keeps a host's name, from a plain assignment in a chained line", async () => {
+    const { eng, web, session } = await seed();
+    await run(session.id, { command: "cd loot; T=web02", exitCode: 0 }, { command: "nxc smb $T" });
+    expect(await hostsOf(eng.id)).toContainEqual([web.id]);
+  });
+
+  it("forgets one `unset` clears, and a reassignment replaces the value", async () => {
+    const { eng, forge, session } = await seed();
+    const nmapHosts = async () =>
+      (await fake.logList(eng.id))
+        .filter((e) => e.content.kind === "command" && e.content.blocks[0]!.command.startsWith("nmap"))
+        .sort((a, b) => a.at - b.at)
+        .map((e) => e.hostIds);
+    await run(session.id, { command: "export IP=192.0.2.21" }, { command: "export IP=192.0.2.20" }, { command: "nmap $IP" });
+    expect(await nmapHosts()).toEqual([[forge.id]]);
+    await run(session.id, { command: "unset IP" }, { command: "nmap -sV $IP" });
+    expect(await nmapHosts()).toEqual([[forge.id], []]);
+    // A value that names no target replaces the old one too, so `$IP` no longer names the old host.
+    await run(session.id, { command: "export IP=192.0.2.21" }, { command: "export IP=$(cat target.txt)" }, { command: "nmap -sC $IP" });
+    expect(await nmapHosts()).toEqual([[forge.id], [], []]);
+  });
+
+  it("never keeps a value that isn't an IP, a CIDR or a known host, and writes none to the vault", async () => {
+    const { eng, session } = await seed();
+    await run(session.id, { command: "export PASS=Winter2024!" }, { command: "export NET=192.0.2.0/24" }, { command: "nxc smb $NET -p $PASS" });
+    const log = await fake.logList(eng.id);
+    expect(log).toHaveLength(1);
+    expect(log[0]!.content).toMatchObject({ kind: "command", blocks: [{ command: "nxc smb $NET -p $PASS" }] });
+    // A CIDR names no host, so the sweep stays engagement-level, as `nxc smb 192.0.2.0/24` does.
+    expect(log[0]!.hostIds).toEqual([]);
+    expect(JSON.stringify(await fake.logList(eng.id))).not.toContain("Winter2024!");
+  });
+
+  it("doesn't expand Raven's own shell's variables in a caught shell, and does again once it ends", async () => {
+    const { eng, forge, web, session } = await seed();
+    await run(session.id, { command: "export IP=192.0.2.21" });
+    // In the ssh on forge, `$IP` is unset: the command goes to the caught shell's host, not web02.
+    await run(session.id, bash("nmap $IP", "ssh bob@192.0.2.20"));
+    expect(await hostsOf(eng.id)).toEqual([[forge.id]]);
+    // A variable set in the caught shell stays there.
+    await run(session.id, bash("export T=192.0.2.21", "ssh bob@192.0.2.20"), { command: "ssh bob@192.0.2.20" }, { command: "nxc smb $T" });
+    // Back in Raven's own shell, `$IP` names web02 again.
+    await run(session.id, { command: "nmap $IP" });
+    const log = await fake.logList(eng.id);
+    const typed = (e: (typeof log)[number]) => (e.content.kind === "command" ? e.content.blocks[0]!.command : "");
+    expect(log.filter((e) => typed(e) === "nxc smb $T").map((e) => e.hostIds)).toEqual([[]]);
+    expect(log.filter((e) => typed(e) === "nmap $IP").map((e) => e.hostIds).sort()).toEqual([[forge.id], [web.id]].sort());
+  });
+
+  it("a caught shell's variables go when it ends: the next ssh starts with none", async () => {
+    const { eng, forge, session } = await seed();
+    await run(session.id, bash("export T=192.0.2.21", "ssh bob@192.0.2.20"), { command: "ssh bob@192.0.2.20" });
+    await run(session.id, bash("nmap $T", "ssh bob@192.0.2.20"));
+    expect((await hostsOf(eng.id)).at(-1)).toEqual([forge.id]);
+  });
+
+  it("finds a caught shell's host from an outer `ssh bob@$IP`", async () => {
+    const { eng, web, session } = await seed();
+    await run(session.id, { command: "export IP=192.0.2.21" }, bash("whoami", "ssh bob@$IP"));
+    expect(await hostsOf(eng.id)).toEqual([[web.id]]);
+  });
+
+  it("forgets a session's variables when its shell exits or its tab closes", async () => {
+    const { eng, session } = await seed();
+    await run(session.id, { command: "export IP=192.0.2.21" });
+    await sessionEnded(session.id);
+    await run(session.id, { command: "nmap $IP" });
+    expect(await hostsOf(eng.id)).toEqual([[]]);
   });
 });

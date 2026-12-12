@@ -19,6 +19,7 @@ import { ipInScope } from '../parse/scope';
 import type { LibraryCommand } from '../library/types';
 import { httpParts, httpTitle } from './http';
 import { findFlagInPaste } from './flag';
+import { expandLineVariables } from './housekeeping';
 import { detectKind } from './kind';
 import { commandTitle, flagTitle, noteTitle, screenshotFileName } from './titles';
 
@@ -54,6 +55,13 @@ export type DraftInput = {
    * line name no host. Absent for pasted text and Raven's own shell.
    */
   caughtShell?: CaughtShell | null;
+  /**
+   * The variables the shell that ran a terminal command held from its earlier typed lines (RAV-377): `$IP` after an
+   * earlier `export IP=10.10.11.5` names that IP. Absent for pasted text.
+   */
+  variables?: ReadonlyMap<string, string>;
+  /** For a caught shell's command, the variables Raven's own shell held when it ran the outer command line. */
+  outerVariables?: ReadonlyMap<string, string>;
 };
 
 function union(lists: HostRef[][]): HostRef[] {
@@ -216,11 +224,15 @@ export function buildDraft(input: DraftInput): CaptureDraft {
   if (kind === 'command') {
     const blocks: CommandBlock[] = input.blocks ?? splitPaste(text);
     // Which host (terminal spec §7): the prompt's, else the command line's, else, in a caught shell, the shell's.
-    const caught = input.caughtShell ? caughtShellHost(input.caughtShell, hosts, domain, input.sessionHost) : null;
+    const caught = input.caughtShell
+      ? caughtShellHost(input.caughtShell, hosts, domain, input.sessionHost, input.outerVariables)
+      : null;
+    // A command line as attribution reads it: the shell's variables, then the line's own, then `$RHOST` (RAV-377).
+    const expanded = (command: string) => withRhost(expandLineVariables(command, input.variables), input.sessionHost);
     const perBlock = blocks.map((b) => {
       const sh = shellHost(b.shell, undefined, hosts, domain);
       if (sh) return [sh];
-      const named = namedHostsInLine(withRhost(b.command, input.sessionHost), hosts, domain);
+      const named = namedHostsInLine(expanded(b.command), hosts, domain);
       return named.length === 0 && caught ? [caught] : named;
     });
     const attributed = union(perBlock);
@@ -229,7 +241,7 @@ export function buildDraft(input: DraftInput): CaptureDraft {
     const kaliShell = blocks.some((b) => b.shell && isKaliLabel(b.shell));
     const ranOn = hostShell ? hostShell.name : kaliShell && kaliMachine ? kaliMachine : fallbackRanOn;
 
-    const lines = blocks.map((b) => withRhost(b.command, input.sessionHost)).join('\n');
+    const lines = blocks.map((b) => expanded(b.command)).join('\n');
     const scan = attributed.length === 1 ? scanFor(blocks.map((b) => b.output).join('\n'), attributed[0], domain) : null;
     return {
       kind,

@@ -83,20 +83,21 @@ export function namedHostsInLine(line: string, hosts: HostRef[], domain: string)
  * on when their command line names none either. It is the host the latest host-naming prompt in the shell names; a
  * prompt that names the Kali box, an ambiguous name or a host Raven doesn't know means none. With no such prompt, it is
  * the one host the outer command line names (`ssh bob@192.0.2.20`, `evil-winrm -i 192.0.2.5`, with `$RHOST` naming
- * the session's host), or, when that line names none (`nc -lvnp 4444`), the listener's peer. Null when nothing
- * resolves to exactly one host.
+ * the session's host, and the variables Raven's own shell held when it ran expanded: `ssh bob@$IP`, RAV-377), or, when
+ * that line names none (`nc -lvnp 4444`), the listener's peer. Null when nothing resolves to exactly one host.
  */
 export function caughtShellHost(
   shell: CaughtShell,
   hosts: HostRef[],
   domain: string,
   sessionHost: HostRef | null | undefined,
+  outerVariables?: ReadonlyMap<string, string>,
 ): HostRef | null {
   if (shell.promptHost) {
     const host = resolveOne(shell.promptHost, hosts, domain);
     return host === 'none' ? null : host;
   }
-  const named = namedHostsInLine(withRhost(shell.outerCommand, sessionHost), hosts, domain);
+  const named = namedHostsInLine(withRhost(expandLineVariables(shell.outerCommand, outerVariables), sessionHost), hosts, domain);
   if (named.length > 0) return named.length === 1 ? named[0] : null;
   const peer = shell.peer ? hostsNamedIn(shell.peer, hosts, domain) : [];
   return peer.length === 1 ? peer[0] : null;

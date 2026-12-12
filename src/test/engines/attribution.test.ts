@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { expandLineVariables } from '../../engines/capture/housekeeping';
+import { expandLineVariables, lineVariableChanges } from '../../engines/capture/housekeeping';
 import { caughtShellHost, HOST_IP, ipsIn, isKaliLabel, namedHostsInLine, shellHost, type HostRef } from '../../engines/attribution';
 
 const host = (id: string, name: string, ip: string | null): HostRef => ({ id, name, ip });
@@ -141,9 +141,32 @@ describe('expandLineVariables', () => {
     expect(named("export IP=10.0.0.5 && ssh bob@10.0.0.6 'ping -c1 $IP'")).toEqual(['ms02']);
   });
 
+  it("reads the shell's variables from earlier lines as set from the line's start, until the line changes them (RAV-377)", () => {
+    const session = new Map([['IP', '10.0.0.5']]);
+    expect(expandLineVariables('nmap -p- $IP', session)).toBe('nmap -p- 10.0.0.5');
+    expect(expandLineVariables('export IP=10.0.0.6 && nmap $IP', session)).toBe('export IP=10.0.0.6 && nmap 10.0.0.6');
+    expect(expandLineVariables('unset IP; nmap $IP', session)).toBe('unset IP; nmap $IP');
+    expect(expandLineVariables("echo '$IP' | nc ${IP} 80", session)).toBe("echo '$IP' | nc 10.0.0.5 80");
+    expect(named('nmap $IP', '')).toEqual([]);
+  });
+
   it('keeps every separator and the comment, so the line joins back up', () => {
     const line = 'cd x;  A=1 &&B=$A ||  c $B | d   # $A ';
     expect(expandLineVariables(line)).toBe('cd x;  A=1 &&B=1 ||  c 1 | d   # $A ');
+  });
+});
+
+describe('lineVariableChanges', () => {
+  it('gives what a line leaves set, or unset as null, and nothing for the prefix form or a pipeline', () => {
+    expect([...lineVariableChanges('export IP=10.0.0.5')]).toEqual([['IP', '10.0.0.5']]);
+    expect([...lineVariableChanges('IP=10.0.0.5; T=$IP; unset -v IP')]).toEqual([['IP', null], ['T', '10.0.0.5']]);
+    expect([...lineVariableChanges('T=$IP', new Map([['IP', '10.0.0.5']]))]).toEqual([['T', '10.0.0.5']]);
+    expect([...lineVariableChanges('IP=$(cat target.txt)')]).toEqual([['IP', '$(cat target.txt)']]);
+    expect(lineVariableChanges('IP=10.0.0.5 nmap $IP').size).toBe(0);
+    expect(lineVariableChanges('IP=10.0.0.5 | cat').size).toBe(0);
+    expect(lineVariableChanges('unset -f IP').size).toBe(0);
+    expect(lineVariableChanges('export IP').size).toBe(0);
+    expect(lineVariableChanges('nmap 10.0.0.5').size).toBe(0);
   });
 });
 
@@ -182,6 +205,12 @@ describe('shellHost', () => {
 });
 
 describe('caughtShellHost', () => {
+  it("expands the variables Raven's own shell held in the outer command line (RAV-377)", () => {
+    const shell = { promptHost: null, outerCommand: 'ssh bob@$IP', peer: null };
+    expect(caughtShellHost(shell, hosts, '', null, new Map([['IP', '10.0.0.6']]))?.id).toBe('ms02');
+    expect(caughtShellHost(shell, hosts, '', null)).toBeNull();
+  });
+
   const where = (promptHost: string | null, outerCommand: string, peer: string | null = null, sessionHost: HostRef | null = null) =>
     caughtShellHost({ promptHost, outerCommand, peer }, hosts, 'corp.local', sessionHost)?.id ?? null;
 

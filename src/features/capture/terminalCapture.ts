@@ -23,6 +23,7 @@ import { undoExtraction } from "../log/extractions";
 import { readSession, shootSession, type PaneShot } from "../terminal/paneShots";
 import { useTargetStore } from "../workspace/useTargetStore";
 import { imageAttachment } from "./imagePaste";
+import { forgetSessionVariables, takeInVariables, variablesFor } from "./sessionVariables";
 import { finishCapture, saveCapture, type CaptureEdits } from "./saveCapture";
 import { useCaptureStore } from "./useCaptureStore";
 
@@ -76,7 +77,8 @@ const FINAL_FAILURES: readonly ErrorCode[] = ["not_found", "validation", "confli
 
 /**
  * Files one finished command, unless Capture is off for its engagement or the skip list catches it. Its host comes
- * from the log entry tab's attribution, where `$RHOST` names the session's pinned host; the pin is never a fallback.
+ * from the log entry tab's attribution, where `$RHOST` names the session's pinned host and a variable its shell set on an
+ * earlier line names what it was set to (RAV-377); the pin is never a fallback.
  * A command is filed once: the entry keeps the command's key, and a command already in the Log (its save outlived a
  * reload before the ack) is reported as filed again, without a second entry. Its interpreters run again only when
  * a reload, a lock or another failure a retry can mend cut them off before they finished, so what its output proves
@@ -123,6 +125,7 @@ export async function fileCaptured(
       blocks: [block],
       sessionHost: pinned ? { id: pinned.id, name: pinned.name, ip: pinned.ip } : null,
       caughtShell: command.caughtShell,
+      ...variablesFor(command),
     };
     const draft = terminalDraft(draftInput);
     const flag = draft.kind === "flag" && draft.content.kind === "flag" && !already ? draft.content : null;
@@ -268,6 +271,8 @@ export function drainCaptured(qc: QueryClient): Promise<void> {
         return;
       }
       flagShots.delete(command.id);
+      // Only now, once, in order: a retried command reads its shell's variables as they were before it.
+      await takeInVariables(command);
       useCaptureStore.getState().record({
         commandId: command.id,
         sessionId: command.sessionId,
@@ -276,6 +281,15 @@ export function drainCaptured(qc: QueryClient): Promise<void> {
       });
     }
   });
+  return draining;
+}
+
+/**
+ * A session ended (its shell exited, or its tab closed): its shells' variables go (RAV-377), after the drain under way,
+ * so the commands it finished before it ended still read them.
+ */
+export function sessionEnded(sessionId: string): Promise<void> {
+  draining = draining.then(() => forgetSessionVariables(sessionId));
   return draining;
 }
 

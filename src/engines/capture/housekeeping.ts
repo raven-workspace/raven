@@ -45,8 +45,11 @@ export function targetSegment(line: string): string {
   return commandSegments(line).find((s) => firstWord(s) && !isHousekeeping(s)) ?? firstSegment(line);
 }
 
-/** A shell word: unquoted text and quoted runs, joined (`IP="10.0.0.5"` is one word). */
-const SHELL_WORD = /(?:[^\s'"]+|"[^"]*"|'[^']*')+/g;
+/**
+ * A shell word: unquoted text, quoted runs and command substitutions, joined (`IP="10.0.0.5"` and
+ * `IP=$(cat target.txt)` are one word each).
+ */
+const SHELL_WORD = /(?:[^\s'"$`]+|\$\([^)]*\)|`[^`]*`|\$|"[^"]*"|'[^']*')+/g;
 const ASSIGNMENT_WORD = /^([A-Za-z_]\w*)=(.*)$/s;
 const NAME = /^[A-Za-z_]\w*$/;
 /**
@@ -83,22 +86,70 @@ function assignmentsIn(segment: string): [string, string][] | null {
 }
 
 /**
- * The command line with `$NAME` and `${NAME}` replaced, in each segment, by the value an earlier segment of the same
- * line assigned (RAV-375): `export IP=10.0.0.5 && nmap -p- $IP` reads `export IP=10.0.0.5 && nmap -p- 10.0.0.5`, as
- * bash and zsh run the `export` first. Left to right, so a later assignment overrides an earlier one, and a value may
- * use an earlier variable. An assignment in a pipeline (`IP=10.0.0.5 | …`) runs in a subshell and sets nothing here.
- * Unset variables, single-quoted text and everything after a comment are left as they are.
+ * The variables an `unset` segment clears: `unset IP`, `unset -v IP PORT`. Null for any other segment, and for
+ * `unset -f`, which clears functions.
  */
-export function expandLineVariables(line: string): string {
-  const vars = new Map<string, string>();
+function unsetIn(segment: string): string[] | null {
+  const words = segment.match(SHELL_WORD) ?? [];
+  if (words[0] !== 'unset') return null;
+  const names: string[] = [];
+  for (const word of words.slice(1)) {
+    if (word === '-v') continue;
+    if (!NAME.test(word)) return null;
+    names.push(word);
+  }
+  return names;
+}
+
+/** What a command line does with its variables: the line as read, and what it leaves set or unset (null). */
+type LineWalk = { expanded: string; changes: Map<string, string | null> };
+
+function walkLine(line: string, seed: ReadonlyMap<string, string>): LineWalk {
+  const vars = new Map(seed);
+  const changes = new Map<string, string | null>();
   const { parts, tail } = splitLine(line);
   let out = '';
   let before = '';
   for (const { segment: raw, separator } of parts) {
     const segment = vars.size ? substitute(raw, vars) : raw;
-    if (before !== '|' && separator !== '|') for (const [name, value] of assignmentsIn(segment) ?? []) vars.set(name, value);
+    if (before !== '|' && separator !== '|') {
+      for (const [name, value] of assignmentsIn(segment) ?? []) {
+        vars.set(name, value);
+        changes.set(name, value);
+      }
+      for (const name of unsetIn(segment) ?? []) {
+        vars.delete(name);
+        changes.set(name, null);
+      }
+    }
     out += segment + separator;
     before = separator;
   }
-  return out + tail;
+  return { expanded: out + tail, changes };
+}
+
+const NO_VARIABLES: ReadonlyMap<string, string> = new Map();
+
+/**
+ * The command line with `$NAME` and `${NAME}` replaced, in each segment, by the value an earlier segment of the same
+ * line assigned (RAV-375): `export IP=10.0.0.5 && nmap -p- $IP` reads `export IP=10.0.0.5 && nmap -p- 10.0.0.5`, as
+ * bash and zsh run the `export` first. Left to right, so a later assignment overrides an earlier one, and a value may
+ * use an earlier variable. An assignment in a pipeline (`IP=10.0.0.5 | …`) runs in a subshell and sets nothing here.
+ * Unset variables, single-quoted text and everything after a comment are left as they are.
+ *
+ * `session` holds the variables the shell already had from earlier lines (RAV-377): they read as set from the line's
+ * start, until the line assigns or `unset`s them.
+ */
+export function expandLineVariables(line: string, session: ReadonlyMap<string, string> = NO_VARIABLES): string {
+  return walkLine(line, session).expanded;
+}
+
+/**
+ * What a command line leaves its shell's variables as, by name: the value it last assigned (with `session`'s and the
+ * line's own earlier variables expanded in it, quotes dropped), or null for one it `unset`s (RAV-377). Assignments in a
+ * pipeline or the prefix form (`IP=10.0.0.5 nmap $IP`) change nothing, as in the shell. Empty when the line sets
+ * nothing.
+ */
+export function lineVariableChanges(line: string, session: ReadonlyMap<string, string> = NO_VARIABLES): Map<string, string | null> {
+  return walkLine(line, session).changes;
 }
