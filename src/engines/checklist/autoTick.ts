@@ -2,7 +2,7 @@ import type { Engagement } from '../../types/engagement';
 import type { Host } from '../../types/host';
 import type { LogEntry } from '../../types/log';
 import type { Service } from '../../types/service';
-import { excludesHosts, namedHostsInLine, shellHost, type HostRef } from '../attribution';
+import { excludesHosts, hostsAimedAt, namedHostsInLine, shellHost, type HostRef } from '../attribution';
 import type { LibraryCommand } from '../library/types';
 import { matchLine } from '../library/matcher';
 import { HOST_GOALS } from './data/hostChecklist';
@@ -75,12 +75,14 @@ export function ticksForEntry(entry: LogEntry, ctx: TickContext): Tick[] {
   const adHostIds = new Set(adSetHosts(hosts).map((h) => h.id));
   const engFacts = engagementFacts(engagement, hosts);
   const refOf = (r: HostRef) => hostById.get(r.id)!;
+  const entryHosts = entry.hostIds.map((id) => hostById.get(id)).filter((h): h is Host => !!h);
 
   /** `scanLine`: a command read from pasted output; no shell context, so only attacker commands, only host goals. */
   const tickLine = (line: string, shell: string | undefined, scanLine: boolean, shellCache: { v?: HostRef | null }) => {
     const commands = matchLine(line, library);
     if (commands.length === 0) return;
-    const named = namedHostsInLine(line, hosts, domain);
+    // A typed line that left a variable for its shell also counts for the hosts the entry was filed on (RAV-377).
+    const named = scanLine ? namedHostsInLine(line, hosts, domain) : hostsAimedAt(line, hosts, domain, entryHosts);
     for (const cmd of commands) {
       let attributed: HostRef[];
       if (cmd.runFrom === 'target') {

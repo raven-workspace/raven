@@ -3,12 +3,12 @@ import type { CommandBlock, LogContent, LogKind } from '../../types/log';
 import type { ScanPort } from '../../types/service';
 import {
   caughtShellHost,
+  expandedLine,
   HOST_IP,
   hostsNamedIn,
   isKaliLabel,
   namedHostsInLine,
   shellHost,
-  withRhost,
   type HostRef,
 } from '../attribution';
 import type { CaughtShell } from '../../types/terminal';
@@ -19,7 +19,6 @@ import { ipInScope } from '../parse/scope';
 import type { LibraryCommand } from '../library/types';
 import { httpParts, httpTitle } from './http';
 import { findFlagInPaste } from './flag';
-import { expandLineVariables } from './housekeeping';
 import { detectKind } from './kind';
 import { commandTitle, flagTitle, noteTitle, screenshotFileName } from './titles';
 
@@ -227,8 +226,7 @@ export function buildDraft(input: DraftInput): CaptureDraft {
     const caught = input.caughtShell
       ? caughtShellHost(input.caughtShell, hosts, domain, input.sessionHost, input.outerVariables)
       : null;
-    // A command line as attribution reads it: the shell's variables, then the line's own, then `$RHOST` (RAV-377).
-    const expanded = (command: string) => withRhost(expandLineVariables(command, input.variables), input.sessionHost);
+    const expanded = (command: string) => expandedLine(command, input.variables, input.sessionHost);
     const perBlock = blocks.map((b) => {
       const sh = shellHost(b.shell, undefined, hosts, domain);
       if (sh) return [sh];

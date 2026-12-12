@@ -4,7 +4,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeTerminal, type FakeFinished } from "../../../audit/fakeTerminal";
 import { drainCaptured, OUTPUT_CUT_SHORT, sessionEnded, setCaptureOn, undoCaptured } from "../../../features/capture/terminalCapture";
-import { resetSessionVariables } from "../../../features/capture/sessionVariables";
+import { resetSessionVariables, variablesFor } from "../../../features/capture/sessionVariables";
 import { filedAs, useCaptureStore, type CaptureEvent } from "../../../features/capture/useCaptureStore";
 import { useSaveSummaryStore } from "../../../features/capture/useSaveSummaryStore";
 import { EXTRACTION_FAILED } from "../../../features/log/entryChange";
@@ -743,11 +743,51 @@ describe("Capture with a session's variables", () => {
     expect(await hostsOf(eng.id)).toEqual([[web.id]]);
   });
 
-  it("forgets a session's variables when its shell exits or its tab closes", async () => {
-    const { eng, session } = await seed();
+  it("a repeated ssh hop inside a caught shell starts with none of the last hop's variables", async () => {
+    const { session } = await seed();
+    const shell = (promptHost: string) => ({ promptHost, outerCommand: "ssh bob@192.0.2.20", peer: null });
+    const hop = (command: string, promptHost: string): FakeFinished => ({
+      prompt: `${promptHost}:~$`,
+      command,
+      output: "",
+      exitCode: null,
+      caughtShell: shell(promptHost),
+    });
+    const ipIn = async (promptHost: string) => (await variablesFor({ sessionId: session.id, caughtShell: shell(promptHost) })).variables.get("IP");
+    await run(session.id, hop("export IP=192.0.2.21", "root@web02"));
+    expect(await ipIn("root@web02")).toBe("192.0.2.21");
+    // `exit` back to forge, then `ssh root@web02` again: a new login, which inherits nothing.
+    await run(session.id, hop("exit", "bob@forge"), hop("ssh root@web02", "bob@forge"));
+    expect(await ipIn("root@web02")).toBeUndefined();
+    await run(session.id, hop("id", "root@web02"));
+    expect(await ipIn("root@web02")).toBeUndefined();
+  });
+
+  it("keeps an assignment behind && only when the line's exit code shows it ran", async () => {
+    const { eng, web, session } = await seed();
+    const nmapHosts = async () =>
+      (await fake.logList(eng.id)).filter((e) => e.content.kind === "command" && e.content.blocks[0]!.command.startsWith("nmap")).map((e) => e.hostIds);
+    await run(session.id, { command: "ping -c1 192.0.2.21 && export IP=192.0.2.21", exitCode: 1 }, { command: "nmap $IP" });
+    expect(await nmapHosts()).toEqual([[]]);
+    await run(session.id, { command: "ping -c1 192.0.2.21 && export IP=192.0.2.21", exitCode: 0 }, { command: "nmap -sV $IP" });
+    expect((await nmapHosts()).sort()).toEqual([[], [web.id]]);
+  });
+
+  it("keeps a session's variables through a webview reload, in Rust with the session, never in the Log", async () => {
+    const { eng, web, session } = await seed();
     await run(session.id, { command: "export IP=192.0.2.21" });
-    await sessionEnded(session.id);
+    // A reload empties the webview's memory; the session, and what Rust keeps with it, lives on.
+    resetSessionVariables();
     await run(session.id, { command: "nmap $IP" });
-    expect(await hostsOf(eng.id)).toEqual([[]]);
+    expect(await hostsOf(eng.id)).toEqual([[web.id]]);
+  });
+
+  it("forgets a session's variables when its shell exits: Rust drops them with the session", async () => {
+    const { session } = await seed();
+    await run(session.id, { command: "export IP=192.0.2.21" });
+    expect((await variablesFor({ sessionId: session.id, caughtShell: null })).variables.get("IP")).toBe("192.0.2.21");
+    fakeTerminal.exit(session.id, 0);
+    await sessionEnded(session.id);
+    expect((await variablesFor({ sessionId: session.id, caughtShell: null })).variables.size).toBe(0);
   });
 });

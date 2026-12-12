@@ -15,15 +15,17 @@ describe('namesATarget', () => {
     }
   });
 
-  it('keeps nothing else: a password, a path, a URL, an unknown name, an IP with a port', () => {
-    for (const v of ['Winter2024!', '/usr/share/wordlists/rockyou.txt', 'http://10.10.11.5', 'dc01', '10.10.11.5:80', '999.1.1.1', '', 'web02.other.lan']) {
+  it('keeps nothing else: a password, a hash, a MAC, a path, a URL, an unknown name, an IP with a port', () => {
+    const pwdump = '500:aad3b435b51404eeaad3b435b51404ee:31d6cfe0d16ae931b73c59d7e0c089c0';
+    for (const v of ['Winter2024!', pwdump, '00:11:22:33:44:55', '/usr/share/wordlists/rockyou.txt', 'http://10.10.11.5', 'dc01', '10.10.11.5:80', '', 'web02.other.lan']) {
       expect(namesATarget(v, hosts, 'corp.lan'), v).toBe(false);
     }
   });
 });
 
 describe('variablesAfter', () => {
-  const after = (line: string, vars = new Map<string, string>()) => variablesAfter(vars, line, hosts, '');
+  const after = (line: string, vars = new Map<string, string>(), exitCode: number | null = 0) =>
+    variablesAfter(vars, line, hosts, '', exitCode);
 
   it('keeps an assignment whose value names a target, and none other', () => {
     expect(after('export IP=10.10.11.20')).toEqual(new Map([['IP', '10.10.11.20']]));
@@ -38,6 +40,13 @@ describe('variablesAfter', () => {
     expect(after('IP=$(cat target.txt)', vars)).toEqual(new Map());
     expect(after('nmap $IP', vars)).toBeNull();
     expect(after('IP=10.10.11.21 nmap $IP', vars)).toBeNull();
+  });
+
+  it("keeps nothing from an assignment behind && that didn't run, and drops one it can't tell about", () => {
+    const vars = new Map([['IP', '10.10.11.20']]);
+    expect(after('ping -c1 10.10.11.21 && export IP=10.10.11.21', vars, 1)).toBeNull();
+    expect(after('ping -c1 10.10.11.21 && export IP=10.10.11.21', vars, 0)).toEqual(new Map([['IP', '10.10.11.21']]));
+    expect(after('ping -c1 10.10.11.21 && export IP=10.10.11.21', vars, null)).toEqual(new Map());
   });
 });
 

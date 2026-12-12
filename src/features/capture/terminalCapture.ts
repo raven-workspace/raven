@@ -125,7 +125,7 @@ export async function fileCaptured(
       blocks: [block],
       sessionHost: pinned ? { id: pinned.id, name: pinned.name, ip: pinned.ip } : null,
       caughtShell: command.caughtShell,
-      ...variablesFor(command),
+      ...(await variablesFor(command)),
     };
     const draft = terminalDraft(draftInput);
     const flag = draft.kind === "flag" && draft.content.kind === "flag" && !already ? draft.content : null;

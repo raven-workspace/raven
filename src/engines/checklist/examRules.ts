@@ -1,7 +1,7 @@
 import type { Engagement } from '../../types/engagement';
 import type { Host } from '../../types/host';
 import type { LogEntry } from '../../types/log';
-import { namedHostsInLine, shellHost } from '../attribution';
+import { hostsAimedAt, shellHost } from '../attribution';
 import { firstBinary } from '../library/matcher';
 import { MSFVENOM } from '../payloads/msfvenom';
 import { SHELLS } from '../payloads/shells';
@@ -55,7 +55,8 @@ export function metasploitHostIds(entry: LogEntry, engagement: Pick<Engagement, 
       if (h) ids.add(h.id);
       continue;
     }
-    for (const line of lines) for (const h of namedHostsInLine(line, hosts, domain)) ids.add(h.id);
+    const entryHosts = hosts.filter((h) => (entry.hostIds ?? []).includes(h.id));
+    for (const line of lines) for (const h of hostsAimedAt(line, hosts, domain, entryHosts)) ids.add(h.id);
   }
   if (!isMsf) return [];
   if (ids.size === 0) for (const id of entry.hostIds ?? []) if (hosts.some((h) => h.id === id)) ids.add(id);

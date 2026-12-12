@@ -1,4 +1,4 @@
-import type { HostRef } from '../attribution';
+import { isAddressOrCidr, namesHostByName, type HostRef } from '../attribution';
 import type { CaughtShell } from '../../types/terminal';
 import { lineVariableChanges } from './housekeeping';
 
@@ -9,22 +9,14 @@ import { lineVariableChanges } from './housekeeping';
 /** The variables one shell holds, by name. */
 export type SessionVariables = ReadonlyMap<string, string>;
 
-const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\/(?:3[0-2]|[12]?\d))?$/;
-const IPV6 = /^(?=.*:.*:)[0-9a-f:]+(?:%\w+)?(?:\/(?:12[0-8]|1[01]\d|\d?\d))?$/i;
-
 /**
  * Whether a value is one Capture keeps: an IPv4 or IPv6 address or CIDR, or the name of a known host (or
- * `<name>.<engagement domain>`). Anything else (a password, a path, a URL) is never kept, so no secret is ever held.
+ * `<name>.<engagement domain>`). Anything else (a password, a hash, a path, a URL) is never kept, so no secret is ever
+ * held.
  */
 export function namesATarget(value: string, hosts: readonly HostRef[], domain: string): boolean {
   const v = value.trim().toLowerCase();
-  if (!v) return false;
-  if (IPV4.test(v) || (IPV6.test(v) && !v.includes(':::'))) return true;
-  const d = domain.trim().toLowerCase();
-  return hosts.some((h) => {
-    const name = h.name.trim().toLowerCase();
-    return !!name && (v === name || (!!d && v === `${name}.${d}`));
-  });
+  return !!v && (isAddressOrCidr(v) || hosts.some((h) => namesHostByName(v, h, domain)));
 }
 
 /** The scope of Raven's own shell, where a caught shell's outer command line ran. */
@@ -32,8 +24,9 @@ export const OWN_SCOPE = 'own';
 
 /**
  * Which shell of a session a command ran in, so variables set in one never expand in another: Raven's own shell, or
- * a caught shell (`ssh`, a reverse shell) by its outer command line and the host its latest prompt names, so an `ssh`
- * hop inside it is a shell of its own and coming back from the hop finds the variables set before it.
+ * a caught shell (`ssh`, a reverse shell) by its outer command line and the host its latest prompt names. A command
+ * whose scope differs from the one before it in the session has moved shells (an `ssh` hop, or back from one), and the
+ * caught shell it moved to starts empty: a new login inherits nothing an earlier one exported.
  */
 export function variableScope(command: { caughtShell: CaughtShell | null }): string {
   const shell = command.caughtShell;
@@ -41,16 +34,18 @@ export function variableScope(command: { caughtShell: CaughtShell | null }): str
 }
 
 /**
- * A shell's variables after one more typed line: each one the line assigns a value that names a target replaces what
- * was there, and each one it assigns anything else or `unset`s is dropped. `null` when the line changes nothing.
+ * A shell's variables after one more typed line, which exited with `exitCode` (null: not known): each one the line
+ * assigns a value that names a target replaces what was there, and each one it assigns anything else, `unset`s, or may
+ * have changed behind an `&&` or `||` is dropped (`lineVariableChanges`). `null` when the line changes nothing.
  */
 export function variablesAfter(
   vars: SessionVariables,
   line: string,
   hosts: readonly HostRef[],
   domain: string,
+  exitCode: number | null,
 ): Map<string, string> | null {
-  const changes = lineVariableChanges(line, vars);
+  const changes = lineVariableChanges(line, vars, exitCode);
   if (changes.size === 0) return null;
   const next = new Map(vars);
   for (const [name, value] of changes) {

@@ -117,7 +117,7 @@ fn permission_sets(app: &[String], terminal: &[String]) -> String {
         ("app-commands", "Every Raven command outside the terminal.", app),
         (
             "terminal-commands",
-            "The terminal's commands: spawn, write, resize and close, list and attach for a reloaded webview, finished_pending and finished_ack for Capture, and screen_rows for the emulator check in debug builds.",
+            "The terminal's commands: spawn, write, resize and close, list and attach for a reloaded webview, finished_pending and finished_ack for Capture, variables_set and variables_get for the shell variables Capture remembers, and screen_rows for the emulator check in debug builds.",
             terminal,
         ),
     ] {
