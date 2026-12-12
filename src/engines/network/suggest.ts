@@ -5,6 +5,7 @@ import type { Hop, NatReaddress, Subnet, Tunnel, TunnelKind } from "../../types/
 import { shortHostLabel } from "../../lib/hostName";
 import { loggedInterfaces, type NetInterface } from "../facts/interfaces";
 import { loggedAdSubnets } from "../parse/adSubnets";
+import { loggedTraceroutes, type LoggedTraceroute } from "../parse/traceroute";
 import { ipInScope, networkOf } from "../parse/scope";
 import { NO_IP, byAddress, tunnelSubnets, zoneOf, type TunnelSubnet } from "./map";
 import { SEGMENT_SHORT, isPublic, storedSegment } from "./segments";
@@ -21,8 +22,8 @@ import { SEGMENT_SHORT, isPublic, storedSegment } from "./segments";
  * - AD sites and subnets: a subnet object's description suggests the subnet's name, and its segment when it says
  *   "DMZ" or "internal".
  * A weaker source never suggests what a stronger one settles: its lines join the stronger suggestion's evidence.
- * Hostnames, domain membership and the service mix are hints only (`hostHints`): listed in a suggestion's evidence,
- * whichever way they point, but they never make, remove or change one.
+ * Hostnames, domain membership, traceroute hops and the service mix are hints only (`hostHints`): listed in a
+ * suggestion's evidence, whichever way they point, but they never make, remove or change one.
  */
 
 /** Where a suggestion comes from. */
@@ -60,10 +61,15 @@ export interface SuggestInput {
    * suggested, and one with a name, or its suggested name dismissed, gets no name suggested.
    */
   subnets: Subnet[];
-  /** The log, for the interfaces each host's logged output shows (NAT) and the AD subnet objects it shows (AD). */
+  /**
+   * The log, for the interfaces each host's logged output shows (NAT), the AD subnet objects it shows (AD) and the
+   * traceroutes to each host (a hint).
+   */
   entries?: LogEntry[];
   /** Every service in the engagement, for the service-mix hints (`hostHints`). */
   services?: Service[];
+  /** The engagement's domain, for reading which host a traceroute's shell label names (`web02.example.test`). */
+  domain?: string;
 }
 
 const TUNNEL_KIND: Record<TunnelKind, string> = { ligolo: "Ligolo", chisel: "Chisel", ssh: "SSH", socks: "SOCKS", other: "A" };
@@ -77,7 +83,7 @@ function list(xs: string[]): string {
  * The suggestions the sources make: the path's subnets first, in address order, then its hosts, then NAT's subnets in
  * address order, then AD's in address order.
  */
-export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [], services = [] }: SuggestInput): SegmentSuggestion[] {
+export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [], services = [], domain = "" }: SuggestInput): SegmentSuggestion[] {
   const byId = new Map(hosts.map((h) => [h.id, h]));
   const tsubs = tunnelSubnets(tunnels.filter((t) => byId.has(t.viaHostId)));
   const subnetOf = new Map(hosts.map((h) => [h.id, zoneOf(h.ip, tsubs)]));
@@ -142,7 +148,8 @@ export function suggestSegments({ hosts, hops, tunnels, subnets, entries = [], s
     return join ? { ...s, evidence: [...s.evidence, join.line], ...(join.name ? { name: join.name } : {}) } : s;
   });
   // Last, the hints of the hosts each suggestion covers join its evidence: they never make or change one.
-  const hints = new Map(hosts.map((h) => [h.id, hostHints(h, services)]));
+  const traces = loggedTraceroutes(entries, hosts, domain);
+  const hints = new Map(hosts.map((h) => [h.id, hostHints(h, services, traces, byId)]));
   const covered = (s: SegmentSuggestion) => s.hostId !== null
     ? [byId.get(s.hostId)!]
     : hosts.filter((h) => subnetOf.get(h.id) === s.cidr || s.readdress?.some((r) => r.hostId === h.id));
@@ -157,19 +164,22 @@ const DOMAIN_PORTS = new Set([88, 389, 445, 3389, 1433]);
 /** Ports a host faces the internet on: SMTP, DNS, HTTP(S), IKE, OpenVPN and IPsec NAT-T (owner, 2026-12-08). */
 const INTERNET_PORTS = new Set([25, 53, 80, 443, 500, 1194, 4500]);
 
-/** What a hint rests on: the order hints are listed in, and how several hosts with the same one are summarised. */
-type HintKind = "hostname" | "adSet" | "domainPorts" | "internetPorts";
+/** What a hint rests on: the order hints are listed in (the spec's), and how several hosts with the same one are summarised. */
+type HintKind = "hostname" | "adSet" | "traceroute" | "domainPorts" | "internetPorts";
 interface Hint {
   kind: HintKind;
-  segment: "dmz" | "internal";
+  /** The segment the hint points to; null for a traceroute, which points to none. */
+  segment: "dmz" | "internal" | null;
   host: Host;
   /** The hint for this host alone ("dc01: in the AD set, reads as Internal"). */
   line: string;
+  /** A traceroute's source, for its order: "" for Kali (first), else the pivot's name. */
+  from?: string;
 }
-const HINT_ORDER: HintKind[] = ["hostname", "adSet", "domainPorts", "internetPorts"];
+const HINT_ORDER: HintKind[] = ["hostname", "adSet", "traceroute", "domainPorts", "internetPorts"];
 /** Hosts with the same hint, from this many up, are summarised in one line rather than listed one by one. */
 const SUMMARISE_FROM = 3;
-const SUMMARY: Record<HintKind, (n: number, segment: string) => string> = {
+const SUMMARY: Record<Exclude<HintKind, "traceroute">, (n: number, segment: string) => string> = {
   hostname: (n, seg) => `${n} hosts' hostnames read as ${seg}`,
   adSet: (n, seg) => `${n} hosts in the AD set, read as ${seg}`,
   domainPorts: (n, seg) => `${n} hosts with domain ports open, read as ${seg}`,
@@ -181,9 +191,12 @@ const SUMMARY: Record<HintKind, (n: number, segment: string) => string> = {
  * owner, 2026-12-08). Its hostname reads as DMZ when it holds "dmz", and as Internal when "internal" or "int" is a whole
  * part of it (split on ".", "-" and "_"); both, or neither, read as nothing. A host in the AD set, or with any domain
  * port open, reads as Internal; failing that, one whose open ports are all internet-facing reads as DMZ; any other mix
- * reads as nothing. Only `open` ports count, as for the AD set.
+ * reads as nothing. Only `open` ports count, as for the AD set. Each logged traceroute to it, the latest from each
+ * source (Kali or a pivot), is a neutral line naming its source, hop count and first hop, pointing to no segment: a
+ * direction rule would misfire on every VPN lab, whose first hop is the VPN gateway's private address (owner,
+ * 2026-12-11).
  */
-function hostHints(h: Host, services: Service[]): Hint[] {
+function hostHints(h: Host, services: Service[], traces: LoggedTraceroute[], byId: Map<string, Host>): Hint[] {
   const out: Hint[] = [];
   const short = shortHostLabel(h);
   const name = h.name.toLowerCase();
@@ -203,13 +216,28 @@ function hostHints(h: Host, services: Service[]): Hint[] {
   } else if (ports.length > 0 && ports.every((p) => INTERNET_PORTS.has(p))) {
     out.push({ kind: "internetPorts", segment: "dmz", host: h, line: `${short}: only internet-facing ports (${ports.join(", ")}), reads as DMZ` });
   }
+  for (const t of traces.filter((x) => x.hostId === h.id)) {
+    const from = t.fromHostId === null ? "Kali" : shortHostLabel(byId.get(t.fromHostId)!);
+    const via = t.firstHop ? ` via ${t.firstHop}` : "";
+    const line = `${short}: ${t.hops} ${t.hops === 1 ? "hop" : "hops"} from ${from}${via}`;
+    out.push({ kind: "traceroute", segment: null, host: h, line, from: t.fromHostId === null ? "" : from });
+  }
   return out;
 }
 
-/** The lines for a suggestion's hints: by kind, then segment, then host; a kind and segment many hosts share, summarised. */
+/**
+ * The lines for a suggestion's hints: by kind, then segment, then host; a kind and segment many hosts share, summarised.
+ * Traceroutes are never summarised: each says something of its own. They go by host, then source, Kali first.
+ */
 function hintLines(hints: Hint[]): string[] {
   const out: string[] = [];
   for (const kind of HINT_ORDER) {
+    if (kind === "traceroute") {
+      const traces = hints.filter((x) => x.kind === kind)
+        .sort((a, b) => shortHostLabel(a.host).localeCompare(shortHostLabel(b.host)) || a.from!.localeCompare(b.from!));
+      out.push(...traces.map((x) => x.line));
+      continue;
+    }
     for (const segment of ["dmz", "internal"] as const) {
       const same = hints.filter((x) => x.kind === kind && x.segment === segment)
         .sort((a, b) => shortHostLabel(a.host).localeCompare(shortHostLabel(b.host)));

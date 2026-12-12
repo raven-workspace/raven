@@ -566,3 +566,67 @@ describe("suggestSegments: hints (design spec §5.2: hostnames, domain membershi
     ]);
   });
 });
+
+describe("suggestSegments: traceroute hints (design spec §5.2: traceroute hops; RAV-359)", () => {
+  const path = { hops: NW_HOPS, tunnels: [LIGOLO] };
+  const evidence = (p: Partial<SuggestInput>, key: string) => suggest(p).find((s) => (s.hostId ?? s.cidr) === key)!.evidence;
+  const PATH_LINES = ["no host here answers from Kali", "Ligolo tunnel through web-ext01", "hop into files01 from web-ext01"];
+  const trace = (target: string, ...hops: string[]) =>
+    [`traceroute to ${target} (${target}), 30 hops max, 60 byte packets`, ...hops.map((ip, i) => ` ${i + 1}  ${ip}  1.0 ms  1.0 ms  1.0 ms`)].join("\n");
+  const traced = (ranOn: string, output: string, at = 1): LogEntry => ({
+    id: `l-tr-${ranOn}-${at}`, engagementId: "e1", kind: "command", title: "traceroute", titleEdited: false, ranOn, hostIds: [],
+    observations: null, returnedNothing: false, private: false, content: { kind: "command", blocks: [{ command: "traceroute", output }] },
+    at, createdAt: at, updatedAt: at,
+  });
+  const FROM_KALI = traced("kali-vm", trace("172.20.10.10", "10.10.14.1", "* * *", "172.20.10.10"));
+  const FROM_WEB = traced("web-ext01", trace("10.0.10.5", "10.0.10.1", "10.0.10.5"));
+
+  it("a traceroute from Kali to a host with a suggestion adds its hop count and first hop to the evidence", () => {
+    expect(evidence({ hosts: NORTHWIND, ...path, entries: [FROM_KALI] }, "web-ext01")).toEqual([
+      "answers from Kali", "dual-homed into 10.0.10.0/24 and 10.0.20.0/24", "the only way into 10.0.10.0/24 and 10.0.20.0/24",
+      "web-ext01: 3 hops from Kali via 10.10.14.1",
+    ]);
+  });
+
+  it("a traceroute from a pivot names the pivot as its source, on its subnet's suggestion", () => {
+    expect(evidence({ hosts: NORTHWIND, ...path, entries: [FROM_WEB] }, "10.0.10.0/24")).toEqual([
+      ...PATH_LINES, "dc01: 2 hops from web-ext01 via 10.0.10.1",
+    ]);
+  });
+
+  it("lists one line per source, the latest run from each, Kali first, between domain membership and the service mix", () => {
+    const entries = [
+      traced("kali", trace("10.0.10.5", "10.10.14.1", "172.20.10.10", "10.0.10.5"), 1),
+      traced("kali", trace("10.0.10.5", "10.10.14.1", "* * *", "172.20.10.10", "10.0.10.5"), 4),
+      FROM_WEB,
+      traced("files01", trace("10.0.10.5", "10.0.10.5"), 2),
+    ];
+    const hosts = NORTHWIND.map((h) => (h.id === "dc01" ? { ...h, adSetEffective: true } : h));
+    const services: Service[] = [{
+      id: "files01-445", hostId: "files01", port: 445, protocol: "tcp", state: "open", nmapService: null, nmapVersion: null,
+      confirmedProduct: null, confirmedVersion: null, confirmedEntryId: null, verdict: null, createdAt: 0, updatedAt: 0,
+    }];
+    expect(evidence({ hosts, ...path, entries, services }, "10.0.10.0/24")).toEqual([
+      ...PATH_LINES, "dc01: in the AD set, reads as Internal",
+      "dc01: 4 hops from Kali via 10.10.14.1", "dc01: 1 hop from files01", "dc01: 2 hops from web-ext01 via 10.0.10.1",
+      "files01: 445 open, reads as Internal",
+    ]);
+  });
+
+  it("traceroutes alone never make a suggestion, and never change one", () => {
+    const hosts = [host("a", "10.0.30.5"), host("b", "10.0.30.6")];
+    const entries = [traced("kali", trace("10.0.30.5", "10.10.14.1", "10.0.30.5")), traced("a", trace("10.0.30.6", "10.0.30.6"))];
+    expect(suggest({ hosts, entries })).toEqual([]);
+    const strip = (xs: ReturnType<typeof suggest>) => xs.map((s) => ({ ...s, evidence: [] }));
+    expect(strip(suggest({ hosts: NORTHWIND, ...path, entries: [FROM_KALI, FROM_WEB] }))).toEqual(strip(suggest({ hosts: NORTHWIND, ...path })));
+  });
+
+  it("truncated, unreadable or unattributed traceroutes add nothing and raise no error", () => {
+    const entries = [
+      traced("kali", trace("172.20.10.10", "10.10.14.1", "* * *")),
+      traced("kali", "traceroute to web-ext01 (172.20.10.10), 30 hops max\n<b>1</b> ??"),
+      traced("", trace("172.20.10.10", "10.10.14.1", "172.20.10.10")),
+    ];
+    expect(suggest({ hosts: NORTHWIND, ...path, entries })).toEqual(suggest({ hosts: NORTHWIND, ...path }));
+  });
+});
