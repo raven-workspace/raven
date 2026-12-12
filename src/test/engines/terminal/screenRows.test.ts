@@ -29,4 +29,13 @@ describe("screenRows", () => {
     ]);
     expect(rowDifferences(["a"], ["a"])).toEqual([]);
   });
+
+  it("accepts DEL and U+FEFF, which libghostty-vt keeps and xterm.js drops, and nothing else (RAV-372)", async () => {
+    const { buffer } = await played("x\x7fy\r\na\ufeffb", 10, 2);
+    const xterm = allRows(buffer);
+    expect(xterm).toEqual(["xy", "ab"]);
+    expect(rowDifferences(["x\u007fy", "a\ufeffb"], xterm)).toEqual([]);
+    expect(rowDifferences(["x\u007fy\ufeffz"], ["xyq"])).toEqual([{ row: 0, libghosttyVt: "x\u007fy\ufeffz", xterm: "xyq" }]);
+    expect(rowDifferences(["x\u007f"], ["x", ""])).toEqual([{ row: 1, libghosttyVt: null, xterm: "" }]);
+  });
 });

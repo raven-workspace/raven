@@ -60,6 +60,16 @@ fn xterm_rows(bytes: &[u8], recording: &Recording) -> Vec<String> {
     serde_json::from_slice(&output.stdout).expect("xterm-screen.ts prints a JSON array of rows")
 }
 
+/// The characters the two are accepted to read differently (RAV-372, docs/specs/terminal.md §6, SR-3): libghostty-vt
+/// prints DEL (0x7F) in plain output and U+FEFF, so captured text keeps them, and xterm.js drops both. The check
+/// compares rows without them, and nothing else is ignored.
+const ACCEPTED: [char; 2] = ['\u{7f}', '\u{feff}'];
+
+/// A row as the check compares it: without the accepted characters.
+fn compared(row: Option<&String>) -> Option<String> {
+    row.map(|row| row.chars().filter(|c| !ACCEPTED.contains(c)).collect())
+}
+
 /// The rows the two read differently, one line each, or nothing when they agree.
 fn differences(libghostty_vt: &[String], xterm: &[String]) -> Vec<String> {
     let mut out = Vec::new();
@@ -68,7 +78,7 @@ fn differences(libghostty_vt: &[String], xterm: &[String]) -> Vec<String> {
     }
     for row in 0..libghostty_vt.len().max(xterm.len()) {
         let (a, b) = (libghostty_vt.get(row), xterm.get(row));
-        if a != b {
+        if compared(a) != compared(b) {
             out.push(format!("  row {row}:\n    libghostty-vt {a:?}\n    xterm.js      {b:?}"));
         }
     }
@@ -112,6 +122,34 @@ fn the_check_reports_a_row_the_two_hold_differently() {
     let recording = Recording { file: "(inline)".into(), tool: "printf".into(), cols: 10, rows: 3 };
     let found = differences(&libghostty_vt_rows(b"same\r\nleft", &recording), &xterm_rows(b"same\r\nright", &recording));
     assert_eq!(found, ["  row 1:\n    libghostty-vt Some(\"left\")\n    xterm.js      Some(\"right\")"]);
+}
+
+/// Plays the same bytes through both, as the corpus does: libghostty-vt raw, xterm.js filtered.
+fn played(bytes: &[u8]) -> (Vec<String>, Vec<String>) {
+    let recording = Recording { file: "(inline)".into(), tool: "printf".into(), cols: 10, rows: 3 };
+    (libghostty_vt_rows(bytes, &recording), xterm_rows(&OutputFilter::new().filter(bytes), &recording))
+}
+
+/// RAV-372: libghostty-vt keeps DEL and U+FEFF and xterm.js drops them, an accepted difference, so a recording that
+/// holds them passes. The rows really do differ, so this fails if either emulator changes how it reads them.
+#[test]
+fn rav_372_del_and_u_feff_are_an_accepted_difference() {
+    for bytes in [&b"x\x7fy"[..], &b"x\xef\xbb\xbfy"[..], &b"a\x7fb\r\n\xef\xbb\xbfc\x7f"[..]] {
+        let (libghostty_vt, xterm) = played(bytes);
+        assert_ne!(libghostty_vt, xterm, "the two now read {bytes:?} alike: RAV-372's rule can go");
+        assert_eq!(differences(&libghostty_vt, &xterm), Vec::<String>::new(), "{bytes:?}");
+    }
+}
+
+/// The rule ignores only those two characters: any other difference in the same row still fails.
+#[test]
+fn rav_372_any_other_difference_still_fails() {
+    let recording = Recording { file: "(inline)".into(), tool: "printf".into(), cols: 10, rows: 3 };
+    let found = differences(
+        &libghostty_vt_rows(b"x\x7fy\xef\xbb\xbfz", &recording),
+        &xterm_rows(b"x\x7fy\xef\xbb\xbfq", &recording),
+    );
+    assert_eq!(found, ["  row 0:\n    libghostty-vt Some(\"x\\u{7f}y\\u{feff}z\")\n    xterm.js      Some(\"xyq\")"]);
 }
 
 /// RAV-146: Erase in Line with a wrap pending (a row printed to its last column, then `CSI K`) erases that last cell
