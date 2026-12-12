@@ -1,4 +1,4 @@
-import { namedHostsInLine, shellHost, type HostRef } from '../attribution';
+import { hostsAimedAt, shellHost, type HostRef } from '../attribution';
 import { expandLineVariables } from '../capture/housekeeping';
 import type { CleanupItem } from '../../types/cleanup';
 import type { LogEntry } from '../../types/log';
@@ -295,11 +295,13 @@ export function suggestCleanup(entries: LogEntry[], hosts: HostRef[], domain: st
       const inSmbclient = lines[0] !== undefined && /^smbclient(\s|$)/i.test(lines[0]);
       const local = shellHost(block?.shell, entry.ranOn ?? undefined, hosts, domain);
       let lastNamed: string | null = null;
+      // A line that left a variable for its shell aims at the hosts the entry was filed on too (RAV-377).
+      const entryHosts = hosts.filter((h) => (entry.hostIds ?? []).includes(h.id));
       for (const line of lines) {
         for (const segment of splitSegments(expandLineVariables(line))) {
           for (const m of matchSegment(segment, inSmbclient)) {
             let hostId: string | null;
-            if (m.push) hostId = namedHostsInLine(segment, hosts, domain)[0]?.id ?? lastNamed ?? entry.hostIds?.[0] ?? null;
+            if (m.push) hostId = hostsAimedAt(segment, hosts, domain, entryHosts)[0]?.id ?? lastNamed ?? entry.hostIds?.[0] ?? null;
             else if (local) hostId = local.id;
             else continue;
             const key = `${entry.id}:${m.kind}:${hashTarget(m.target)}`;
@@ -308,7 +310,7 @@ export function suggestCleanup(entries: LogEntry[], hosts: HostRef[], domain: st
             out.push({ key, entryId: entry.id, hostId, kind: m.kind, target: m.target, command: line });
           }
         }
-        lastNamed = namedHostsInLine(line, hosts, domain)[0]?.id ?? lastNamed;
+        lastNamed = hostsAimedAt(line, hosts, domain, entryHosts)[0]?.id ?? lastNamed;
       }
     });
   }

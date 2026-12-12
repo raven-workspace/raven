@@ -256,6 +256,10 @@ pub fn run() {
             terminal::ipc::terminal_finished_pending,
             #[cfg(feature = "terminal")]
             terminal::ipc::terminal_finished_ack,
+            #[cfg(feature = "terminal")]
+            terminal::ipc::terminal_variables_set,
+            #[cfg(feature = "terminal")]
+            terminal::ipc::terminal_variables_get,
             #[cfg(all(feature = "terminal", debug_assertions))]
             terminal::ipc::terminal_screen_rows,
         ])
@@ -334,6 +338,8 @@ mod tests {
                 "terminal_close",
                 "terminal_finished_pending",
                 "terminal_finished_ack",
+                "terminal_variables_set",
+                "terminal_variables_get",
                 "terminal_screen_rows"
             ]
         );

@@ -2,7 +2,8 @@
 //!
 //! `spawn`, `write`, `resize` and `close` are the four calls the spec names. `list` and `attach` let a reloaded
 //! webview find its engagement's sessions and reattach to them, and `finished_pending` and `finished_ack` hand Capture
-//! the commands that finished (§7); none of them starts a process or reaches a shell's input. The shell, its arguments, folder and environment all come from Rust and the vault, never the webview:
+//! the commands that finished (§7), and `variables_set` and `variables_get` keep the shell variables Capture remembers
+//! with the session (RAV-377); none of them starts a process or reaches a shell's input. The shell, its arguments, folder and environment all come from Rust and the vault, never the webview:
 //! `spawn` takes only ids and a size. Output goes over a binary Tauri Channel, batched by the session thread.
 //!
 //! Each command is allowed by name in `capabilities/default.json`, through the app's ACL manifest in `build.rs`.
@@ -368,6 +369,30 @@ pub async fn terminal_finished_ack(app: AppHandle, ids: Vec<u64>) -> AppResult<(
 #[tauri::command]
 pub async fn terminal_screen_rows(app: AppHandle, session_id: SessionId) -> AppResult<Vec<String>> {
     off_main(move || Ok(sessions(&app).active_rows(&session_id)?)).await
+}
+
+/// The most `terminal_variables_set` keeps for one session. What Capture writes is a few names and addresses.
+const VARIABLES_MAX: usize = 64 * 1024;
+
+/// Keep what Capture remembers of a session's shell variables (RAV-377): only values naming a target, as the webview
+/// chose them. In memory with the session, never in the vault, so a reloaded webview finds them while the shell lives.
+#[tauri::command]
+pub async fn terminal_variables_set(app: AppHandle, session_id: SessionId, variables: String) -> AppResult<()> {
+    if variables.len() > VARIABLES_MAX {
+        return Err(AppError::validation("variables", "too long"));
+    }
+    Ok(sessions(&app).set_variables(&session_id, variables)?)
+}
+
+/// What `terminal_variables_set` kept for a session. Only while the vault is open, as it names engagement targets.
+#[tauri::command]
+pub async fn terminal_variables_get(app: AppHandle, session_id: SessionId) -> AppResult<String> {
+    let manager = app.clone();
+    with_vault(app, move |v| {
+        v.conn()?;
+        Ok(sessions(&manager).variables(&session_id)?.as_str().to_owned())
+    })
+    .await
 }
 
 /// End a session: its shell is hung up and its state dropped.

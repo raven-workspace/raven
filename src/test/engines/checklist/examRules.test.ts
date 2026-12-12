@@ -64,6 +64,11 @@ describe('metasploit attribution and warning', () => {
     expect(metasploitHostIds(entry('nmap 10.0.0.5'), engagement(), [ms01, ms02])).toEqual([]);
   });
 
+  it('counts the entry host tags as well when a line leaves a variable for its shell (RAV-377)', () => {
+    const line = 'msfconsole -x "use exploit/windows/smb/psexec; set RHOSTS 10.0.0.5 $IP"';
+    expect(metasploitHostIds(entry(line, { hostIds: ['ms01', 'ms02'] }), engagement(), [ms01, ms02]).sort()).toEqual(['ms01', 'ms02']);
+  });
+
   it('falls back to the entry host tags when no line names a host', () => {
     expect(metasploitHostIds(entry('use exploit/windows/smb/psexec', { hostIds: ['ms02', 'gone'] }), engagement(), [ms01, ms02])).toEqual(['ms02']);
   });

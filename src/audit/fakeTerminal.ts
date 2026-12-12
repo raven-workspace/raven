@@ -92,6 +92,8 @@ interface FakeSession {
   line: string;
   /** The attached renderer's number and the bytes it has been sent past its redraw, as Rust counts them. */
   stream: { attach: number; sent: number } | null;
+  /** What Capture last kept of its shell variables (Rust `Session::variables`, RAV-377). */
+  variables: string;
 }
 
 /** Where a finished command's signed marks end in the attached renderer's output (Rust `Shown`). */
@@ -213,7 +215,7 @@ export const fakeTerminal = {
   },
   spawn(engagementId: string, hostId: string | null, hostName: string | null, out: TerminalOutput): SessionInfo {
     const info: SessionInfo = { id: `term-${++seq}`, engagementId, hostId, hostName, cwd: "~/engagements/lab", shell: "/bin/zsh" };
-    const session: FakeSession = { info, screen: "", out, line: "", stream: null };
+    const session: FakeSession = { info, screen: "", out, line: "", stream: null, variables: "" };
     sessions.push(session);
     print(session, greeting());
     return { ...info };
@@ -234,6 +236,10 @@ export const fakeTerminal = {
     get(id);
     sessions = sessions.filter((s) => s.info.id !== id);
   },
+  setVariables(id: string, variables: string) {
+    get(id).variables = variables;
+  },
+  variables: (id: string): string => get(id).variables,
   /** Finish a command in a session, as its shell's signed `133;D` would; returns the command's number. */
   finish: (id: string, command: FakeFinished): number => finish(get(id), command),
   /** Every queued finished command, oldest first; they stay queued until acknowledged. */

@@ -51,6 +51,14 @@ const ticks = (command: string, over: Partial<LogEntry> = {}, eng?: Engagement) 
 const pairs = (t: Tick[]) => t.map((x) => `${x.ownerId}:${x.goalId}`).sort();
 
 describe('ticksForEntry (commands)', () => {
+  it('a line with a variable its shell set earlier ticks the entry\'s hosts as well as the ones it names (RAV-377)', () => {
+    const t = ticks('nmap -p- -T4 10.0.0.6 $IP', { hostIds: ['ms01', 'ms02'] });
+    expect(t.filter((x) => x.goalId === 'h-enum-full-tcp').map((x) => x.ownerId).sort()).toEqual(['ms01', 'ms02']);
+    // Without a variable, the line alone says where it aimed.
+    const plain = ticks('nmap -p- -T4 10.0.0.6', { hostIds: ['ms01', 'ms02'] });
+    expect(plain.filter((x) => x.goalId === 'h-enum-full-tcp').map((x) => x.ownerId)).toEqual(['ms02']);
+  });
+
   it('full port nmap ticks h-enum-full-tcp on the named host', () => {
     const t = ticks('nmap -p- -T4 10.0.0.5');
     expect(t).toContainEqual({ ownerId: 'ms01', goalId: 'h-enum-full-tcp', commandId: 'enum-nmap-full-tcp', entryId: 'log-1' });

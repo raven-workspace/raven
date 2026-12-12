@@ -12,6 +12,7 @@ import {
 } from "../../engines/terminal/panel";
 import { sendableText } from "../../engines/terminal/sendText";
 import { forgetBracketedPaste } from "./bracketedPaste";
+import { sessionEnded } from "../capture/terminalCapture";
 import { api } from "../../lib/api";
 import { RavenError } from "../../types/errors";
 import type { SessionInfo } from "../../types/terminal";
@@ -424,6 +425,7 @@ export const useTerminalPanelStore = create<TerminalPanelState>()((set, get) => 
         }
       }
       forgetBracketedPaste(sessionId);
+      void sessionEnded(sessionId);
       usedAt.delete(sessionId);
       patch(engagementId, (was) => {
         const panes = panesAfterClose(was.sessions.map((s) => s.id), was, sessionId);
