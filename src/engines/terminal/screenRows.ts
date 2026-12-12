@@ -35,13 +35,24 @@ export interface RowDifference {
   xterm: string | null;
 }
 
-/** Each row where `libghosttyVt` and `xterm` differ, top first. */
+/**
+ * The characters the two are accepted to read differently (RAV-372, docs/specs/terminal.md §6, SR-3): libghostty-vt
+ * prints DEL (0x7F) in plain output and U+FEFF, so captured text keeps them, and xterm.js drops both. Rows are compared
+ * without them, as `src-tauri/tests/emulator_corpus.rs` compares them, and nothing else is ignored.
+ */
+const ACCEPTED = /[\u007f\ufeff]/g;
+
+function compared(row: string | null) {
+  return row?.replace(ACCEPTED, "") ?? null;
+}
+
+/** Each row where `libghosttyVt` and `xterm` differ, top first, beyond the accepted DEL and U+FEFF. */
 export function rowDifferences(libghosttyVt: readonly string[], xterm: readonly string[]): RowDifference[] {
   const differences: RowDifference[] = [];
   for (let row = 0; row < Math.max(libghosttyVt.length, xterm.length); row++) {
     const a = libghosttyVt[row] ?? null;
     const b = xterm[row] ?? null;
-    if (a !== b) differences.push({ row, libghosttyVt: a, xterm: b });
+    if (compared(a) !== compared(b)) differences.push({ row, libghosttyVt: a, xterm: b });
   }
   return differences;
 }
