@@ -34,6 +34,10 @@ Use this template for writing the PR body:
 ## Open questions
 
 - RAV-<n>: <the question, in one line>
+
+## Settles
+
+Closes RAV-<n>
 ```
 
 ## Sections
@@ -178,3 +182,7 @@ The blast radius is the potential impact or scope of the changes introduced by t
 ### Open questions
 
 List the open-question issues filed while doing the work (AGENTS.md says when to file one), one per line, by issue number with the question in one line. The question itself lives in the issue, not the PR. Leave the section out when none were filed.
+
+### Settles
+
+One `Closes RAV-<n>` line for each issue other than the PR's own that this PR settles: an open question whose decision it builds, or one an existing answer settles (AGENTS.md, "File open questions"). Linear closes each when the PR merges; the PR's own issue closes through its branch. Leave the section out when there are none.
