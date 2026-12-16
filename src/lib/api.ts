@@ -64,7 +64,7 @@ import type {
 } from "../types/engagement";
 import { RavenError } from "../types/errors";
 import type { DiskEncryption, Settings, SettingsPatch } from "../types/settings";
-import type { AttachedSession, CapturedCommand, ExitEvent, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
+import type { AttachedSession, CapturedCommand, ExitEvent, FinishedEvent, SessionInfo, SessionSnapshot, TerminalOutput } from "../types/terminal";
 import type { UnlockResult, VaultStatus } from "../types/vault";
 
 /** Calls a Tauri command; any rejection becomes a `RavenError`. */
@@ -402,6 +402,9 @@ export const api = {
   terminalVariablesSet: (sessionId: string, variables: string) => call<null>("terminal_variables_set", { sessionId, variables }),
   /** What `terminalVariablesSet` kept for the session, for a reloaded webview; fails while the vault is locked. */
   terminalVariablesGet: (sessionId: string) => call<string>("terminal_variables_get", { sessionId }),
+  /** A redraw of the session's screen and scrollback, and its size, without attaching: the pane attached, if any, keeps
+   *  its output. Null when the session has no screen (a lock's wipe dropped it). Fails while the vault is locked. */
+  terminalSnapshot: (sessionId: string) => call<SessionSnapshot | null>("terminal_snapshot", { sessionId }),
   /** The session's active screen as libghostty-vt holds it, one string per row. Debug builds only: the developer
    *  setting that compares it with xterm.js's (`src/engines/terminal/emulatorCompare.ts`, RAV-72) reads it. */
   terminalScreenRows: (sessionId: string) => call<string[]>("terminal_screen_rows", { sessionId }),

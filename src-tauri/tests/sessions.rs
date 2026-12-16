@@ -318,6 +318,35 @@ fn a_reattached_renderer_is_redrawn_from_rust_and_gets_output_from_then_on() {
     r.manager.close(&session.id).unwrap();
 }
 
+/// A proof screenshot drawn off screen (RAV-308) reads the same redraw an attaching pane gets, with the screen's size,
+/// and leaves the attached renderer its output.
+#[test]
+fn a_snapshot_is_the_redraw_and_leaves_the_renderer_attached() {
+    let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);
+    let (session, pane) = r.spawn(None);
+    r.wait_prompt(&session);
+    r.run(&session, "echo snapshot-check");
+    r.wait_for(&session, "output", |text| text.contains("\nsnapshot-check\n"));
+    r.wait_prompt(&session);
+
+    let snapshot = r.manager.snapshot(&session.id).unwrap().expect("a screen to draw");
+    assert_eq!((snapshot.cols, snapshot.rows), (100, 30));
+    let mut replay = Screen::new(100, 30).unwrap();
+    replay.feed(&snapshot.vt);
+    assert!(replay.plain_text().unwrap().contains("\nsnapshot-check\n"));
+
+    let before = pane.messages().len();
+    r.run(&session, "echo still-attached");
+    r.wait_for(&session, "output", |text| text.contains("\nstill-attached\n"));
+    let start = Instant::now();
+    while !String::from_utf8_lossy(&pane.messages()[before..].concat()).contains("still-attached") {
+        assert!(start.elapsed() < Duration::from_secs(5), "the attached renderer lost its output");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    r.manager.close(&session.id).unwrap();
+    assert!(r.manager.snapshot(&session.id).is_err());
+}
+
 #[test]
 fn a_shell_that_exits_ends_its_session_and_says_so() {
     let r = rig("zsh", &[(".zshenv", ZSHENV), (".zshrc", ZSHRC)]);

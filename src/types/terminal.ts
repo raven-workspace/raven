@@ -67,6 +67,15 @@ export interface AttachedSession extends SessionInfo {
   blank: boolean;
 }
 
+/** A session's screen and scrollback as a redraw, and the screen's size (Rust `SessionSnapshot`), for a proof screenshot
+ *  drawn off screen (RAV-308). */
+export interface SessionSnapshot {
+  cols: number;
+  rows: number;
+  /** The redraw's bytes, as an attaching pane's starts with, in base64. */
+  vtBase64: string;
+}
+
 /** Sent when a session's shell exits by itself and Rust has removed the session (Rust `ExitEvent`). */
 export interface ExitEvent {
   sessionId: string;

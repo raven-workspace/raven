@@ -66,3 +66,6 @@ export function proofWarningText(ip: string, windows: boolean): string {
   const { before, command, after } = proofWarning(ip, windows);
   return `${before}${command}${after}`;
 }
+
+/** What a proof saved with no screenshot says (RAV-308): none could be made, from a pane or off screen. */
+export const NO_SHOT_TEXT = 'No screenshot: the terminal wasn\u2019t showing';

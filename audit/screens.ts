@@ -725,15 +725,20 @@ async function splitThenTarget(page: Page, first: "split" | "target", host: stri
  * flag with its pane's screenshot (design §2.3, Proof); its toast shows above the Bell.
  */
 async function captureProof(page: Page, ...lines: string[]) {
+  await captureFlag(page, [...lines, "cat proof.txt"]);
+}
+
+/** Opens the terminal panel and runs `lines`, the last printing a flag; waits for the proof's toast. */
+async function captureFlag(page: Page, lines: string[]) {
   await chromeReady(page);
   await focusBody(page);
   await page.keyboard.press("Control+Backquote");
   await page.locator(".terminal-view .xterm").waitFor();
-  for (const line of [...lines, "cat proof.txt"]) {
+  for (const line of lines) {
     await page.keyboard.type(line);
     await page.keyboard.press("Enter");
   }
-  await page.locator(".notice-toast", { hasText: /proof\.txt captured|doesn.t show/ }).waitFor();
+  await page.locator(".notice-toast", { hasText: /proof\.txt captured|doesn.t show|No screenshot/ }).waitFor();
 }
 
 /** Shows the terminal with ^`, then saves its pane with Screenshot pane, whose notice toasts above the Bell. */
@@ -1280,6 +1285,16 @@ export const WORKSPACE_SCREENS: Screen[] = [
     id: "workspace-terminal-proof-missing", path: workspace(H), ready: ".notice-toast", widths: [1100, 1440],
     setup: async (page) => {
       await captureProof(page);
+    },
+  },
+  // No screenshot (RAV-308): `cat proof.txt; clear` prints the flag and then clears the screen and its scrollback, so
+  // neither the pane nor an off-screen draw shows it. The flag is saved without one, and the toast is the proof warning
+  // in the IP-missing warning's shape, with Retake, staying without a hover. Spec 2, §2.3 (the Proof row's text); no
+  // artboard draws it.
+  {
+    id: "workspace-terminal-proof-noshot", path: workspace(H), ready: ".notice-toast", widths: [1100, 1440],
+    setup: async (page) => {
+      await captureFlag(page, ["cat proof.txt; clear"]);
     },
   },
   // The Bell open (§1.5, cell 10; RAV-217): a pane screenshot, then the capture above, and a click on the Bell opens

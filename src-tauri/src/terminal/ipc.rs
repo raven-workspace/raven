@@ -20,6 +20,8 @@ use super::session::{
     Attached, CaptureSink, FinishedCommand, HistorySink, OutputSink, PinnedHost, SessionEvents, SessionId, SessionInfo,
     SessionManager, ShellConfig, SpawnRequest,
 };
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use super::{Size, TerminalError};
 use crate::commands::{VaultState, off_main, with_vault};
 use crate::error::{AppError, AppResult};
@@ -369,6 +371,31 @@ pub async fn terminal_finished_ack(app: AppHandle, ids: Vec<u64>) -> AppResult<(
 #[tauri::command]
 pub async fn terminal_screen_rows(app: AppHandle, session_id: SessionId) -> AppResult<Vec<String>> {
     off_main(move || Ok(sessions(&app).active_rows(&session_id)?)).await
+}
+
+/// A session's screen and scrollback as a redraw, for a picture drawn off screen (`terminal_snapshot`).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSnapshot {
+    pub cols: u16,
+    pub rows: u16,
+    /// The redraw's bytes, as an attaching pane's starts with, in base64.
+    pub vt_base64: String,
+}
+
+/// A redraw of a session's screen and scrollback, and its size, without attaching: Capture draws a flag's proof
+/// screenshot from it when no pane draws the session (design spec §2.3, RAV-308). The pane attached, if any, keeps
+/// its output. Only while the vault is open, so no output reaches a locked webview. `None` when the session has no
+/// screen to draw (a lock's wipe dropped it).
+#[tauri::command]
+pub async fn terminal_snapshot(app: AppHandle, session_id: SessionId) -> AppResult<Option<SessionSnapshot>> {
+    let manager = app.clone();
+    with_vault(app, move |v| {
+        v.conn()?;
+        let snapshot = sessions(&manager).snapshot(&session_id)?;
+        Ok(snapshot.map(|s| SessionSnapshot { cols: s.cols, rows: s.rows, vt_base64: STANDARD.encode(s.vt.as_slice()) }))
+    })
+    .await
 }
 
 /// The most `terminal_variables_set` keeps for one session. What Capture writes is a few names and addresses.

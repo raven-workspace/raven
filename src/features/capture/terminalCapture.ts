@@ -20,7 +20,8 @@ import type { ExtractionSummary, FlagKind, NewAttachment } from "../../types/log
 import type { CapturedCommand, FinishedEvent } from "../../types/terminal";
 import { entryChanged, EntryChangeError } from "../log/entryChange";
 import { undoExtraction } from "../log/extractions";
-import { readSession, shootSession, type PaneShot } from "../terminal/paneShots";
+import { shootOffscreen } from "../terminal/offscreenShot";
+import { shootSession, type PaneShot } from "../terminal/paneShots";
 import { useTargetStore } from "../workspace/useTargetStore";
 import { imageAttachment } from "./imagePaste";
 import { forgetSessionVariables, takeInVariables, variablesFor } from "./sessionVariables";
@@ -37,15 +38,17 @@ export const OUTPUT_CUT_SHORT =
   "Output cut short: its start scrolled out of the terminal before the command finished, so this is what was left.";
 
 /**
- * A flag filed with a screenshot of its pane (Proof, design spec §2.3): which flag, the IP the shot must show (null:
- * no host IP to check), that IP when the pane's text doesn't show it, and whether the host is Windows (its warning
- * then says `ipconfig`).
+ * A flag Capture filed (Proof, design spec §2.3): which flag, the IP the shot must show (null: no host IP to check),
+ * that IP when the shot's text doesn't show it, whether the host is Windows (its warning then says `ipconfig`), and
+ * whether it was saved without a screenshot because none could be made (RAV-308): its warning then says so, and
+ * `missing` is null, there being no shot to check.
  */
 export interface FiledProof {
   flagKind: FlagKind;
   ip: string | null;
   missing: string | null;
   windows: boolean;
+  noShot: boolean;
 }
 
 /** What became of one finished command. */
@@ -86,7 +89,9 @@ const FINAL_FAILURES: readonly ErrorCode[] = ["not_found", "validation", "confli
  *
  * `shot` is the command's pane as it looked when the command finished (`shootFinished`). A flag the command printed is
  * saved with it as its screenshot, and its proof says whether the shot shows the host's IP (design spec §2.3). Without
- * one (no pane drew the session, or the picture failed) the flag is saved as before, with no screenshot.
+ * one that shows the flag (it finished behind the lock, the picture failed, or the pane has moved on), the session is
+ * drawn off screen at the flag's rows now (RAV-308). When that can't be made either, the flag is saved without a
+ * screenshot, and its proof says so.
  */
 export async function fileCaptured(
   qc: QueryClient,
@@ -129,17 +134,21 @@ export async function fileCaptured(
     };
     const draft = terminalDraft(draftInput);
     const flag = draft.kind === "flag" && draft.content.kind === "flag" && !already ? draft.content : null;
-    const taken = flag ? await settled(shot) : null;
-    // A shot that no longer shows the flag isn't its proof: the flag is filed without one, as with no pane. The pane's
-    // rows keep a soft wrap as a row break, so a flag wider than the pane is looked for with the breaks taken out.
-    const proofShot = taken && flag && taken.text.replace(/\n/g, "").includes(flag.value) ? taken : null;
+    // A shot that no longer shows the flag isn't its proof. The pane's rows keep a soft wrap as a row break, so a flag
+    // wider than the pane is looked for with the breaks taken out.
+    const showsFlag = (taken: PaneShot | null): PaneShot | null =>
+      taken && flag && taken.text.replace(/\n/g, "").includes(flag.value) ? taken : null;
+    const proofShot = flag
+      ? (showsFlag(await settled(shot)) ?? showsFlag(await settled(shootOffscreen(command.sessionId, flag.value))))
+      : null;
     const image: NewAttachment | null = proofShot ? await imageAttachment(proofShot.png).catch(reportNull) : null;
     const proofOf = (hostIds: readonly string[]): FiledProof | undefined => {
-      if (!image || !proofShot || draft.content.kind !== "flag") return undefined;
+      if (!flag || draft.content.kind !== "flag") return undefined;
       const target = useTargetStore.getState().byEngagement[engagement.id] ?? null;
       const ip = proofIp(hosts, target, hostIds);
       const windows = proofOnWindows(hosts, target, hostIds);
-      return { flagKind: draft.content.flagKind, ip, missing: missingIp(proofShot.text, ip), windows };
+      const shown = image && proofShot;
+      return { flagKind: draft.content.flagKind, ip, missing: shown ? missingIp(proofShot.text, ip) : null, windows, noShot: !shown };
     };
     const edits: CaptureEdits = {
       kind: draft.kind,
@@ -218,23 +227,25 @@ const flagShots = new Map<number, Promise<PaneShot | null>>();
 /**
  * A command finished (Rust's event): when it printed a flag, Capture is on for its engagement and the skip list passes
  * it, its pane is shot now, while it still shows the flag (Proof, design spec §2.3), for the drain to file with it.
- * Outside the drain's chain, so a drain still filing an earlier command never delays the shot. Any other command, a
- * session no pane draws, or a locked vault takes no shot.
+ * A session no pane draws is drawn off screen at the flag's rows instead (RAV-308). Outside the drain's chain, so a
+ * drain still filing an earlier command never delays the shot. Any other command, or a locked vault, takes no shot.
  */
 export function shootFinished(event: FinishedEvent): void {
-  if (!readSession(event.sessionId)) return;
   const shot = (async (): Promise<PaneShot | null> => {
     const [pending, engagement] = await Promise.all([api.terminalFinishedPending(), api.engagementGet(event.engagementId)]);
     const command = pending.find((c) => c.id === event.commandId);
     if (!command || !engagement.captureOn || captureSkip(command)) return null;
     const block = terminalBlock(command);
-    if (!findFlagInPaste(block.output ? `${block.command}\n${block.output}` : block.command)) return null;
-    return (await shootSession(event.sessionId)) ?? null;
+    const flag = findFlagInPaste(block.output ? `${block.command}\n${block.output}` : block.command);
+    if (!flag) return null;
+    const pane = shootSession(event.sessionId);
+    return pane ? await pane : await shootOffscreen(event.sessionId, flag.value);
   })().catch(reportNull);
   flagShots.set(event.commandId, shot);
 }
 
-/** The vault locked: a shot is engagement data, so the ones not yet filed go. Their flags are filed without one. */
+/** The vault locked: a shot is engagement data, so the ones not yet filed go. Their flags are drawn off screen when
+ *  the unlock files them, from what the session still holds then (RAV-308). */
 export function forgetFlagShots(): void {
   flagShots.clear();
 }

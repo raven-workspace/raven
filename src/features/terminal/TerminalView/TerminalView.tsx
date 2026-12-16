@@ -291,7 +291,6 @@ export function TerminalView({ sessionId, className, onSessionError, ref }: Term
       return viewportRows(term.buffer.active, term.rows).join("\n");
     };
     const unregister = registerPane(sessionId, {
-      read,
       shoot: async () => {
         const text = await read();
         return { png: await paneImage(term, screen), text };

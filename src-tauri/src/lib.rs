@@ -260,6 +260,8 @@ pub fn run() {
             terminal::ipc::terminal_variables_set,
             #[cfg(feature = "terminal")]
             terminal::ipc::terminal_variables_get,
+            #[cfg(feature = "terminal")]
+            terminal::ipc::terminal_snapshot,
             #[cfg(all(feature = "terminal", debug_assertions))]
             terminal::ipc::terminal_screen_rows,
         ])
@@ -340,6 +342,7 @@ mod tests {
                 "terminal_finished_ack",
                 "terminal_variables_set",
                 "terminal_variables_get",
+                "terminal_snapshot",
                 "terminal_screen_rows"
             ]
         );

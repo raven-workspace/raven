@@ -138,7 +138,7 @@ interface NoticeView {
   edit: (() => void) | null;
   /** Its Undo, while the entry can still be undone. */
   undo: { busy: boolean; run: () => Promise<boolean> } | null;
-  /** Its Retake (a proof whose shot misses the IP); disabled while no pane draws the flag's session. */
+  /** Its Retake (a proof whose shot misses the IP, or that has none); disabled while no pane draws the flag's session. */
   retake?: { busy: boolean; disabled: boolean; run: () => Promise<boolean> } | null;
 }
 
@@ -164,10 +164,14 @@ function CaptureView({ notice, children }: { notice: Extract<Notice, { kind: "ca
 /**
  * A flag Capture filed with its pane's screenshot (§2.3, Proof). The IP shown: Check in --accent, the text, then Undo.
  * The IP missing: WarningCircle in --warn, the warning with `ip a` in mono (`ipconfig` on a Windows host), then Retake;
- * no Undo, as drawn.
+ * no Undo, as drawn. No screenshot could be made (RAV-308): the same warning's shape, saying so, with Retake.
  */
 function ProofView({ notice, children }: { notice: Extract<Notice, { kind: "proof" }>; children: (view: NoticeView) => ReactNode }) {
   const proof = useProofNotice(notice);
+  const retake = { busy: proof.retaking, disabled: !proof.canRetake, run: proof.retake };
+  if (proof.noShot) {
+    return children({ icon: WarningCircle, tone: "warn", text: proof.text, warn: true, edit: null, undo: null, retake });
+  }
   if (proof.missing) {
     const warning = proofWarning(proof.missing, proof.windows);
     return children({
@@ -184,7 +188,7 @@ function ProofView({ notice, children }: { notice: Extract<Notice, { kind: "proo
       warn: true,
       edit: null,
       undo: null,
-      retake: { busy: proof.retaking, disabled: !proof.canRetake, run: proof.retake },
+      retake,
     });
   }
   return children({
@@ -212,10 +216,10 @@ function ScreenshotView({ shot, children }: { shot: SavedShot; children: (view: 
 }
 
 /**
- * The newest notice's toast (§1.5, cell 10): icon, text, Edit for a screenshot, Undo, Retake for a proof missing its IP,
- * then X "Dismiss". Edit marks it read and opens the entry's edit. It shows for 5s, held while hovered or focused, then
+ * The newest notice's toast (§1.5, cell 10): icon, text, Edit for a screenshot, Undo, Retake for a proof missing its IP
+ * or its screenshot, then X "Dismiss". Edit marks it read and opens the entry's edit. It shows for 5s, held while hovered or focused, then
  * goes into Notifications unread; Undo or Dismiss marks it read. A proof missing its IP stays until Retake shows the IP
- * or Dismiss (§2.3), and its text wraps to two lines rather than truncating. A click on it never takes focus from
+ * or Dismiss (§2.3), as does one with no screenshot (RAV-308), and its text wraps to two lines rather than truncating. A click on it never takes focus from
  * where it is (the terminal keeps its keys); reached with Tab, focus goes back where it came from when it closes.
  */
 function NoticeToast({ notice }: { notice: Notice }) {
