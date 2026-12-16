@@ -33,7 +33,7 @@ import { api } from "../../lib/api";
 import { shortHostName } from "../../lib/hostName";
 import type { Credential, CredentialInput, DomainPair, TriedPairInput } from "../../types/credentials";
 import type { Host } from "../../types/host";
-import type { ExtractionProofs, ExtractionSummary, Filed, IntakeProof, LogEntry, OutputTick, PlannedAttemptProof } from "../../types/log";
+import type { ExtractionProofs, ExtractionSummary, Filed, Fresh, IntakeProof, LogEntry, OutputTick, PlannedAttemptProof } from "../../types/log";
 import { byOwnerOf } from "../checklist/state";
 import { loadTickContext } from "../checklist/ticks";
 
@@ -192,8 +192,46 @@ export interface Proved {
   plan: CredentialIntakePlan | null;
   /** Where a result is, once filed: its host, or for an IP the host the store found or made for it. */
   hostOf: (p: Placement, filed: Filed) => string | null;
-  /** The output lines the proofs were read from (`SourceLines`), in order: what the terminal pane marks (RAV-140). */
-  lines: SourceLines;
+  /**
+   * The output lines of the proofs whose fact the filing created or changed (`filed.fresh`), in order: what the
+   * terminal pane marks (RAV-140). A line of a fact the store already held is not one (RAV-336).
+   */
+  linesOf: (filed: Pick<Filed, "fresh" | "identityChanged">) => SourceLines;
+}
+
+/** Each proof's output lines, by its index in its list of `ExtractionProofs`, as `Fresh` names them. */
+interface ProofLines {
+  /** Each scan's port lines, by port. */
+  scanPorts: SourceLines[][];
+  identity: SourceLines;
+  credentials: SourceLines[];
+  cracks: SourceLines[];
+  usernames: SourceLines[];
+  vectors: SourceLines[];
+  /** The intake's lines and the records read from each. */
+  intake: NonNullable<CredentialIntakePlan["lineRecords"]>;
+  /** Each tried pair's pending credential, by its index in the intake's. */
+  triedPairOf: number[];
+}
+
+/** The lines of the proofs `fresh` names, and the identity's when it changed. */
+function freshLines(of: ProofLines, filed: Pick<Filed, "fresh" | "identityChanged">): SourceLines {
+  const f: Fresh = filed.fresh;
+  const out = new Set<number>();
+  const add = (xs: SourceLines | undefined) => xs?.forEach((l) => out.add(l));
+  f.scanPorts.forEach((ports, s) => ports.forEach((i) => add(of.scanPorts[s]?.[i])));
+  if (filed.identityChanged) add(of.identity);
+  for (const [lines, fresh] of [[of.credentials, f.credentials], [of.cracks, f.cracks], [of.usernames, f.usernames], [of.vectors, f.vectors]] as const) {
+    for (const i of fresh) add(lines[i]);
+  }
+  // A failed-only pair is filed as tried pairs: its lines are fresh when one of them is.
+  const credentials = new Set([...f.intakeCredentials, ...f.triedPairs.map((t) => of.triedPairOf[t]!)]);
+  const [attempts, usernames, hashes] = [f.intakeAttempts, f.intakeUsernames, f.intakeHashes].map((xs) => new Set(xs)) as [Set<number>, Set<number>, Set<number>];
+  const any = (xs: number[], fresh: Set<number>) => xs.some((i) => fresh.has(i));
+  for (const r of of.intake) {
+    if (any(r.attempts, attempts) || any(r.credentials, credentials) || any(r.usernames, usernames) || any(r.hashes, hashes)) out.add(r.line);
+  }
+  return [...out].sort((a, b) => a - b);
 }
 
 const newHostKey = (ip: string) => `new-host:${ip}`;
@@ -251,13 +289,17 @@ function intakeProof(plan: CredentialIntakePlan): IntakeProof {
   };
 }
 
-/** Failed pairs whose secret is no stored credential are never credentials: they are tried pairs. */
-function triedPairsOf(plan: CredentialIntakePlan): TriedPairInput[] {
+/**
+ * Failed pairs whose secret is no stored credential are never credentials: they are tried pairs. `from` gets each
+ * one's pending credential, by its index in the plan's.
+ */
+function triedPairsOf(plan: CredentialIntakePlan, from: number[] = []): TriedPairInput[] {
   const tried: TriedPairInput[] = [];
-  for (const p of plan.newCredentials) {
+  for (const [i, p] of plan.newCredentials.entries()) {
     if (!p.failedOnly || !p.input.username || !p.input.secret) continue;
     for (const a of p.attempts) {
       if (a.result !== "failed") continue;
+      from.push(i);
       tried.push({
         username: p.input.username, domain: p.input.domain ?? null, secret: p.input.secret,
         secretKind: p.input.type === "hash" ? "hash" : "password", hostId: a.hostId, service: a.service, authMode: a.authMode ?? "domain",
@@ -307,9 +349,8 @@ export async function proveEntry(engagementId: string, entry: LogEntry, r: Place
     return h?.name || h?.ip || "";
   };
 
-  // The output lines each proof below is read from.
-  const lines = new Set<number>();
-  const from = (xs: SourceLines | undefined) => xs?.forEach((l) => lines.add(l));
+  // The output lines each proof below is read from, in step with its list.
+  const of: ProofLines = { scanPorts: [], identity: [], credentials: [], cracks: [], usernames: [], vectors: [], intake: [], triedPairOf: [] };
   const output = blocks.map((b) => b.output).join("\n");
 
   // Closed and filtered ports are not services.
@@ -317,12 +358,12 @@ export async function proveEntry(engagementId: string, entry: LogEntry, r: Place
     const ports = s.ports.filter((p) => OPEN_STATES.has(p.state.toLowerCase()));
     proofs.scans.push({ hostId: s.hostId, ports, os: s.os });
     const h = hosts.find((x) => x.id === s.hostId);
-    if (h) from(scanPortLines(output, ports, { id: h.id, name: h.name, ip: h.ip }, save.domain ?? ""));
+    of.scanPorts.push(ports.map((p) => (h ? scanPortLines(output, [p], { id: h.id, name: h.name, ip: h.ip }, save.domain ?? "") : [])));
   }
   if (save.identity) {
     const { hostId, username, privileges, groups } = save.identity;
     proofs.identity = { hostId, username, privileges, groups };
-    from(save.identity.lines);
+    of.identity = save.identity.lines;
   }
 
   // Dumped and pasted credentials.
@@ -340,7 +381,7 @@ export async function proveEntry(engagementId: string, entry: LogEntry, r: Place
       type: c.type, username, domain: c.domain, secret: c.secret, hashType: c.hashType, scope: c.scope,
       localHostId: c.scope === "local" ? hostId : null, sourceHostId: hostId, source: c.source,
     });
-    from(c.lines);
+    of.credentials.push(c.lines ?? []);
   }
 
   const needsStore = blocks.length > 0 || r.cracks.length > 0;
@@ -375,30 +416,36 @@ export async function proveEntry(engagementId: string, entry: LogEntry, r: Place
       credentialIds: match.flatMap(({ ref }) => (typeof ref === "string" ? [ref] : [])),
       proofCredentials: match.flatMap(({ ref }) => (typeof ref === "number" ? [ref] : [])),
     });
-    from(k.lines);
+    of.cracks.push(k.lines ?? []);
   }
 
   // Usernames. The store returns the one it lists already when this is the same username: proved again.
   for (const u of r.usernames) {
     proofs.usernames.push({ username: u.username, domain: u.domain, sourceHostId: placed(u), source: u.source });
-    from(u.lines);
+    of.usernames.push(u.lines ?? []);
   }
 
   // nxc results and roast hashes, planned against the hosts as they will be (new IPs included).
   const plan = blocks.length ? planCredentialIntake({ blocks, engagement: { id: engagementId }, hosts, credentials: stored, usernames: storedUsers }) : null;
   if (plan) {
     proofs.intake = intakeProof(plan);
-    proofs.triedPairs = triedPairsOf(plan);
-    from(plan.lines);
+    proofs.triedPairs = triedPairsOf(plan, of.triedPairOf);
+    of.intake = plan.lineRecords ?? [];
   }
 
   // Privesc vectors: the identity's and the output's.
-  if (save.identity) for (const title of save.identity.vectors) proofs.vectors.push({ hostId: save.identity.hostId, title });
+  // An identity's vector is read from the identity's lines, which are marked when the identity changed.
+  if (save.identity) {
+    for (const title of save.identity.vectors) {
+      proofs.vectors.push({ hostId: save.identity.hostId, title });
+      of.vectors.push([]);
+    }
+  }
   for (const v of r.vectors) {
     const hostId = placed(v);
     if (hostId) {
       proofs.vectors.push({ hostId, title: v.title });
-      from(v.lines);
+      of.vectors.push(v.lines ?? []);
     }
   }
 
@@ -407,7 +454,7 @@ export async function proveEntry(engagementId: string, entry: LogEntry, r: Place
     const id = placed(p);
     return id === null ? null : (filed.hostIds[id] ?? id);
   };
-  return parsed ? { proofs, plan, hostOf, lines: [...lines].sort((a, b) => a - b) } : null;
+  return parsed ? { proofs, plan, hostOf, linesOf: (filed) => freshLines(of, filed) } : null;
 }
 
 const GOALS = new Map<string, ChecklistGoal>(

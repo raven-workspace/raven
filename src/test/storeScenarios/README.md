@@ -70,6 +70,7 @@ IDs and timestamps differ between the two stores, so check them through bound na
 | `checklist-entry-ticks.json` | Entry ticks are re-derived on the rows as the store holds them, so a status set by hand is never overwritten. |
 | `board-sync.json` | A new derived column moves the card and ends a hand placement, unless the card was placed by hand before any was derived. |
 | `extraction-undo.json` | Undoing a save restores the tried pairs its new credential took over, and removes what it filed. |
+| `extraction-fresh.json` | A filing names only the proofs whose fact it added or changed (the lines Capture marks); a re-run of the same output names none. |
 | `error-codes.json` | Missing records are `not_found`; bad input is `validation` on its field. |
 | `username-scope.json` | A username's scope decides its identity: domain, unknown and local never merge. |
 | `username-host-delete.json` | Deleting a host keeps its local usernames, local and with no host. |

@@ -94,6 +94,79 @@ describe("Capture", () => {
     expect(nxc).toMatchObject({ outcome: "filed", lines: [1] });
   });
 
+  describe("marks only the lines whose fact this run added or changed (RAV-336)", () => {
+    const counts = (e: CaptureEvent | undefined) => (e?.outcome === "filed" ? e.summary?.counts.join(" ") : "");
+
+    it("the same nmap twice: the first run marks its port lines, the second none, with \"Nothing new\"", async () => {
+      const { session } = await seed();
+      const [first, second] = await run(session.id, { command: "nmap -p- $RHOST", output: NMAP }, { command: "nmap -p- $RHOST", output: NMAP });
+      expect(first).toMatchObject({ outcome: "filed", lines: [3, 4, 5] });
+      expect(counts(first)).toMatch(/3 services/);
+      expect(second).toMatchObject({ outcome: "filed", lines: [] });
+      expect(counts(second)).toBe("Nothing new: already recorded");
+    });
+
+    it("a second scan that finds one new port marks only that port's line", async () => {
+      const { session } = await seed();
+      const three = NMAP.split("\n").slice(0, -1).join("\n");
+      const [, second] = await run(session.id, { command: "nmap -p- $RHOST", output: three }, { command: "nmap -p- $RHOST", output: NMAP });
+      expect(second).toMatchObject({ outcome: "filed", lines: [5] });
+      expect(counts(second)).toMatch(/^1 service updated on forge\b/);
+    });
+
+    it("a re-run that changes a service's version marks that service's line", async () => {
+      const { session } = await seed();
+      const scan = (ssh: string) =>
+        ["Nmap scan report for 192.0.2.20", "PORT   STATE SERVICE VERSION", `22/tcp open  ssh     ${ssh}`, "80/tcp open  http    Apache httpd 2.4.52"].join("\n");
+      const [first, second] = await run(session.id, { command: "nmap -sV $RHOST", output: scan("OpenSSH 8.9p1") }, { command: "nmap -sV $RHOST", output: scan("OpenSSH 9.6p1") });
+      expect(first).toMatchObject({ outcome: "filed", lines: [2, 3] });
+      expect(second).toMatchObject({ outcome: "filed", lines: [2] });
+      expect(counts(second)).toMatch(/^1 service updated on forge$/);
+    });
+
+    it("dumped credentials: the second dump of the same hashes marks none", async () => {
+      const { session } = await seed();
+      const dump = ["[*] Dumping local SAM hashes (uid:rid:lmhash:nthash)", "omar:1002:aad3b435b51404eeaad3b435b51404ee:00040004000400040004000400040004:::"].join("\n");
+      const command = "impacket-secretsdump corp.lan/admin:Synth01!@192.0.2.20";
+      const [first, second] = await run(session.id, { command, output: dump }, { command, output: dump });
+      expect(first).toMatchObject({ outcome: "filed", lines: [1] });
+      expect(second).toMatchObject({ outcome: "filed", lines: [] });
+    });
+
+    it("a crack: the second crack of the same hash marks none", async () => {
+      const { session } = await seed();
+      const dump = ["[*] Dumping local SAM hashes (uid:rid:lmhash:nthash)", "omar:1002:aad3b435b51404eeaad3b435b51404ee:00040004000400040004000400040004:::"].join("\n");
+      const crack = { command: "hashcat -m 1000 h.txt --show", output: "00040004000400040004000400040004:Omar2026!" };
+      const [, first, second] = await run(session.id, { command: "impacket-secretsdump corp.lan/admin:Synth01!@192.0.2.20", output: dump }, crack, crack);
+      expect(first).toMatchObject({ outcome: "filed", lines: [0] });
+      expect(second).toMatchObject({ outcome: "filed", lines: [] });
+    });
+
+    it("usernames: a second kerbrute run that finds the same user marks none", async () => {
+      const { session } = await seed();
+      const kerbrute = { command: "kerbrute userenum -d corp.lan --dc 192.0.2.20 users.txt", output: "2026/01/01 00:00:01 >  [+] VALID USERNAME:\tzoe@corp.lan" };
+      const [first, second] = await run(session.id, kerbrute, kerbrute);
+      expect(first).toMatchObject({ outcome: "filed", lines: [0] });
+      expect(second).toMatchObject({ outcome: "filed", lines: [] });
+    });
+
+    it("an nxc spray: a second run with the same results marks none", async () => {
+      const { session } = await seed();
+      const spray = { command: "nxc smb 192.0.2.20 -u zoe -p 'Winter2026!'", output: "SMB 192.0.2.20 445 FORGE [+] corp.lan\\zoe:Winter2026! (Pwn3d!)" };
+      const [first, second] = await run(session.id, spray, spray);
+      expect(first).toMatchObject({ outcome: "filed", lines: [0] });
+      expect(second).toMatchObject({ outcome: "filed", lines: [] });
+    });
+
+    it("Undo of the first run, then the same scan again: its lines are marked again", async () => {
+      const { eng, session } = await seed();
+      const [first] = await run(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+      await undoCaptured(qc, eng.id, first!.outcome === "filed" ? first!.entryId : "");
+      const [again] = await run(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+      expect(again).toMatchObject({ outcome: "filed", lines: [3, 4, 5] });
+    });
+  });
+
   it("files `export IP=… && nmap $IP` on the host the export names, not the session's (RAV-375)", async () => {
     const { eng, web, session } = await seed();
     await run(session.id, { command: "export IP=192.0.2.21 && nmap -p- $IP", output: "Starting Nmap 7.94" });

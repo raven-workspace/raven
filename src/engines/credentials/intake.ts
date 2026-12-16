@@ -66,6 +66,20 @@ export interface CredentialIntakePlan {
    * result lines of known hosts, and the roast hash lines. A result on a host Raven doesn't have records nothing.
    */
   lines?: number[];
+  /**
+   * For each of `lines`, the plan's records read from it, each by its index in its list (RAV-336): the terminal pane
+   * marks the line only when filing adds or changes one of them.
+   */
+  lineRecords?: IntakeLineRecords[];
+}
+
+/** The records of an intake plan one output line was read from, by index in `attempts`, `newCredentials`, `newUsernames` and `newHashes`. */
+export interface IntakeLineRecords {
+  line: number;
+  attempts: number[];
+  credentials: number[];
+  usernames: number[];
+  hashes: number[];
 }
 
 /**
@@ -201,6 +215,14 @@ export function planCredentialIntake(input: {
   let unrecorded = 0;
   let sawAuth = false;
   const lines = new Set<number>();
+  // Each line's records, by kind and key: `a` attempt, `p` pending credential, `u` username, `h` roast hash.
+  const lineKeys = new Map<number, Set<string>>();
+  const readFrom = (line: number, key: string) => {
+    lines.add(line);
+    let keys = lineKeys.get(line);
+    if (!keys) lineKeys.set(line, (keys = new Set()));
+    keys.add(key);
+  };
   // Where each block's output starts in the blocks' outputs joined by newlines.
   const starts = blockStarts(blocks);
 
@@ -253,7 +275,8 @@ export function planCredentialIntake(input: {
         if (!unknownHosts.includes(r.ip)) unknownHosts.push(r.ip);
         continue;
       }
-      lines.add(starts[b]! + r.index);
+      const line = starts[b]! + r.index;
+      lines.add(line);
       const authMode = nxcAuthMode(block.command, r.protocol);
       const domain = authMode === 'local' ? undefined : r.domain;
       const base = {
@@ -271,6 +294,7 @@ export function planCredentialIntake(input: {
         ? engUsernames.find(u => u.scope === 'local' && u.localHostId === host.id && lc(u.username) === lc(r.username))
         : engUsernames.find(u => u.scope !== 'local' && usernameKey(u) === nuKey);
       if (listed && !reproved.usernameIds.includes(listed.id)) reproved.usernameIds.push(listed.id);
+      if (!listed) readFrom(line, `u:${nuKey}`);
       if (!listed && !newUsernames.has(nuKey)) {
         newUsernames.set(nuKey, {
           username: r.username, ...(userDomain ? { domain: userDomain } : {}), engagementId: engagement.id,
@@ -286,7 +310,9 @@ export function planCredentialIntake(input: {
           const owner = engCreds.find(c => isOwnerless(c) && secretMatches(c, r.secret));
           if (owner) links.set(sameUser.id, { credId: sameUser.id, fromSecretId: owner.id });
         }
-        merge(attemptMap, `${sameUser.id}|${host.id}|${r.protocol}|${r.port}|${authMode}|`, { credId: sameUser.id, ...base });
+        const aKey = `${sameUser.id}|${host.id}|${r.protocol}|${r.port}|${authMode}|`;
+        merge(attemptMap, aKey, { credId: sameUser.id, ...base });
+        readFrom(line, `a:${aKey}`);
         continue;
       }
 
@@ -302,7 +328,10 @@ export function planCredentialIntake(input: {
         const credDomain = authMode === 'local' ? undefined : (listed?.domain ?? domain);
         const input = credInputFor(username, r.secret, r, host.id, authMode, credDomain);
         const key = pendingKey(input, authMode, host.id);
+        // Whichever the pair turns out to be, a pending credential or an attempt of the username's.
+        readFrom(line, `p:${key}`);
         if (r.result !== 'admin' && r.result !== 'valid') {
+          readFrom(line, `a:${aKey}`);
           // Decided after the loop: it follows the pending credential if another line makes this pair one (T5-R1).
           deferred.push({ key, aKey, attempt, base, hostId: host.id, authMode, protocol: r.protocol, port: r.port });
           continue;
@@ -321,7 +350,9 @@ export function planCredentialIntake(input: {
       }
 
       const credInput = credInputFor(r.username, r.secret, r, host.id, authMode, domain);
-      unmatched.push({ r, hostId: host.id, authMode, base, key: pendingKey(credInput, authMode, host.id), credInput });
+      const key = pendingKey(credInput, authMode, host.id);
+      readFrom(line, `p:${key}`);
+      unmatched.push({ r, hostId: host.id, authMode, base, key, credInput });
     }
   }
 
@@ -361,22 +392,39 @@ export function planCredentialIntake(input: {
   // Roast hashes, one per account and kind as printed. Whether one is stored already is the store's call.
   const seenHashes = new Set<string>();
   const newHashes: PlannedCredential[] = [];
+  const hashKeys: string[] = [];
   for (const [b, block] of blocks.entries()) {
     for (const h of parseRoastHashes(block.output)) {
-      lines.add(starts[b]! + h.index);
       const hashInput: PlannedCredential = {
         type: 'hash', username: h.username, secret: h.hash,
         ...(h.domain ? { domain: h.domain } : {}),
         source: 'nxc ldap roast', crackStatus: 'uncracked', engagementId: engagement.id,
       };
       const key = credKey(asCredential(hashInput));
+      readFrom(starts[b]! + h.index, `h:${key}`);
       if (seenHashes.has(key)) continue;
       seenHashes.add(key);
       newHashes.push(hashInput);
+      hashKeys.push(key);
     }
   }
 
   if (!sawAuth && newHashes.length === 0 && parseRoastHashes(blocks.map(b => b.output).join('\n')).length === 0) return null;
+
+  const indexOf = (keys: string[], prefix: string, of: Set<string>) =>
+    keys.flatMap((k, i) => (of.has(`${prefix}:${k}`) ? [i] : []));
+  const attemptKeys = [...attemptMap.keys()];
+  const pendingKeys = [...pending.keys()];
+  const usernameKeys = [...newUsernames.keys()];
+  const lineRecords: IntakeLineRecords[] = [...lineKeys.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([line, keys]) => ({
+      line,
+      attempts: indexOf(attemptKeys, 'a', keys),
+      credentials: indexOf(pendingKeys, 'p', keys),
+      usernames: indexOf(usernameKeys, 'u', keys),
+      hashes: indexOf(hashKeys, 'h', keys),
+    }));
 
   return {
     attempts,
@@ -390,5 +438,6 @@ export function planCredentialIntake(input: {
     unrecorded,
     summary,
     lines: [...lines].sort((a, b) => a - b),
+    lineRecords,
   };
 }

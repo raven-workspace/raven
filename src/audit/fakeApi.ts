@@ -18,7 +18,7 @@ import type { NvdRecord } from "../types/findings";
 import { RavenError } from "../types/errors";
 import type { Report, ReportSection } from "../types/report";
 import type { ServiceVerdict } from "../types/hostFacts";
-import type { Extraction, ExtractionProofs, ExtractionRecord, Filed, PlannedAttemptProof, Progress } from "../types/log";
+import type { Extraction, ExtractionProofs, ExtractionRecord, Filed, Fresh, PlannedAttemptProof, Progress } from "../types/log";
 import { SEGMENTS, type Segment, type SubnetSegment } from "../types/network";
 import type { Service } from "../types/service";
 import { AUDIT_NOTE_SOURCES, AUDIT_NOW, FIXTURES, type AuditFixtures } from "./fixtures";
@@ -701,6 +701,21 @@ async function fileExtraction(engagementId: string, logEntryId: string, p: Extra
   const reprove = (ids: string[], stored: { id: string }[], id: string) => {
     if (stored.some((x) => x.id === id) && !ids.includes(id)) ids.push(id);
   };
+  // filing.rs `Fresh`: the proofs whose fact this filing created or changed.
+  const fresh: Fresh = {
+    scanPorts: [], credentials: [], cracks: [], usernames: [], intakeUsernames: [], intakeAttempts: [], intakeCredentials: [], intakeHashes: [],
+    triedPairs: [], vectors: [],
+  };
+  const credentialFresh = (id: string) => {
+    const old = was.credentials.find((b) => b.id === id);
+    return !old || JSON.stringify(old) !== JSON.stringify(find(db.credentials, id));
+  };
+  // The row a planned attempt upserted (`credAttemptsUpsert`'s key), and whether it is new or its result changed.
+  const attemptFresh = (i: { credId: string; hostId: string; service: string; usernameId?: string | null }) => {
+    const row = db.credAttempts.find((a) => a.engagementId === engagementId && a.credId === i.credId && a.hostId === i.hostId && a.service === i.service && a.usernameId === (i.usernameId ?? null));
+    const old = row && was.attempts.find((b) => b.id === row.id);
+    return !!row && (!old || old.result !== row.result);
+  };
   for (const h of p.newHosts) {
     let id = db.hosts.find((x) => x.engagementId === engagementId && x.ip === h.ip)?.id;
     if (!id) {
@@ -713,12 +728,19 @@ async function fileExtraction(engagementId: string, logEntryId: string, p: Extra
   for (const s of p.scans) {
     const hostId = host(s.hostId)!;
     const before = clone(db.services.filter((x) => x.hostId === hostId));
-    const scanned = (await base.servicesUpsertScan(hostId, s.ports)).filter((x) => s.ports.some((pt) => pt.port === x.port && pt.protocol === x.protocol));
+    const upserted = (await base.servicesUpsertScan(hostId, s.ports)).filter((x) => s.ports.some((pt) => pt.port === x.port && pt.protocol === x.protocol));
+    // filing.rs `service_changed`: a row the scan only re-dated is no change.
+    const same = (a: Service, b: Service) => JSON.stringify({ ...a, updatedAt: 0 }) === JSON.stringify({ ...b, updatedAt: 0 });
+    const scanned = upserted.filter((x) => {
+      const old = before.find((b) => b.id === x.id);
+      return !old || !same(old, x);
+    });
     for (const x of scanned) {
       const old = before.find((b) => b.id === x.id);
       if (old) record.servicesBefore.push(old);
       else record.createdServiceIds.push(x.id);
     }
+    fresh.scanPorts.push(s.ports.flatMap((pt, i) => (scanned.some((x) => x.port === pt.port && x.protocol === pt.protocol) ? [i] : [])));
     const h = find(db.hosts, hostId);
     const osSet = !h.os && !!s.os;
     if (osSet) {
@@ -749,17 +771,21 @@ async function fileExtraction(engagementId: string, logEntryId: string, p: Extra
   };
   const create = async (c: CredentialInput) => (await createOrReuse(c)).id;
   const proofIds: string[] = [];
-  for (const c of p.credentials) {
+  for (const [i, c] of p.credentials.entries()) {
     const { id, reusedOn: on } = await createOrReuse(c);
     proofIds.push(id);
+    let isFresh = credentialFresh(id);
     if (on) {
       await base.credAttemptsUpsert(engagementId, [
         { credId: id, hostId: on, service: PASSWORD_REUSE_SERVICE, result: "valid", authMode: "local", detail: PASSWORD_REUSE_DETAIL, logEntryId, at },
       ]);
+      isFresh ||= attemptFresh({ credId: id, hostId: on, service: PASSWORD_REUSE_SERVICE });
     }
+    if (isFresh) fresh.credentials.push(i);
   }
   const cracked: Filed["cracked"] = [];
-  for (const k of p.cracks) {
+  for (const [i, k] of p.cracks.entries()) {
+    const crackedBefore = cracked.length;
     for (const id of new Set([...k.credentialIds, ...k.proofCredentials.map((i) => proofIds[i]!)])) {
       if (find(db.credentials, id).crackStatus === "cracked") reprove(record.reprovedCredentialIds, was.credentials, id);
       else {
@@ -767,6 +793,7 @@ async function fileExtraction(engagementId: string, logEntryId: string, p: Extra
         cracked.push({ hashId: id, plaintext: k.plaintext });
       }
     }
+    if (cracked.length > crackedBefore) fresh.cracks.push(i);
   }
   // filing.rs `scoped`: the scope capture output gives a username, unless the proof sets one.
   const scoped = (u: UsernameInput): UsernameInput => {
@@ -783,8 +810,10 @@ async function fileExtraction(engagementId: string, logEntryId: string, p: Extra
     if (local) return { ...out, scope: "local", localHostId: local, domain: null };
     return { ...out, scope: domain && anchor && sameDomainIn(engagementId, domain, anchor) ? "domain" : "unknown" };
   };
-  for (const u of p.usernames) {
-    reprove(record.reprovedUsernameIds, was.usernames, (await base.usernameCreate(engagementId, scoped(u))).id);
+  for (const [i, u] of p.usernames.entries()) {
+    const id = (await base.usernameCreate(engagementId, scoped(u))).id;
+    reprove(record.reprovedUsernameIds, was.usernames, id);
+    if (!was.usernames.some((b) => b.id === id)) fresh.usernames.push(i);
   }
   if (p.intake) {
     const plan = p.intake;
@@ -810,31 +839,42 @@ async function fileExtraction(engagementId: string, logEntryId: string, p: Extra
       ...plan.credentials.flatMap((c) => (c.fromUsername?.usernameKey ? [c.fromUsername.usernameKey] : [])),
     ]);
     const userIds = new Map<string, string>();
-    for (const u of plan.usernames) {
+    for (const [i, u] of plan.usernames.entries()) {
       const input = scoped(u.input);
       const account = `${input.localHostId}|${lc(input.username)}`;
       if (input.localHostId && reused.has(account) && !otherSecret.has(account) && !needed.has(u.key)) continue;
-      userIds.set(u.key, (await base.usernameCreate(engagementId, input)).id);
+      const id = (await base.usernameCreate(engagementId, input)).id;
+      if (!was.usernames.some((b) => b.id === id)) fresh.intakeUsernames.push(i);
+      userIds.set(u.key, id);
     }
-    const upsert = async (rows: PlannedAttemptProof[], credId?: string) => {
-      const inputs = rows.flatMap((a) => {
+    // Whether each row's result was added or changed; a row with nothing to attach to is neither.
+    const upsert = async (rows: PlannedAttemptProof[], credId?: string): Promise<boolean[]> => {
+      const inputs = rows.map((a) => {
         const usernameId = a.usernameId ?? (a.usernameKey ? userIds.get(a.usernameKey) : undefined);
-        if (a.usernameKey && !usernameId) return [];
-        return [{ ...a, credId: credId ?? a.credId ?? "", usernameId: usernameId ?? null, hostId: host(a.hostId)!, logEntryId, at }];
+        if (a.usernameKey && !usernameId) return null;
+        return { ...a, credId: credId ?? a.credId ?? "", usernameId: usernameId ?? null, hostId: host(a.hostId)!, logEntryId, at };
       });
-      if (inputs.length) await base.credAttemptsUpsert(engagementId, inputs);
+      const kept = inputs.filter((x): x is NonNullable<typeof x> => x !== null);
+      if (kept.length) await base.credAttemptsUpsert(engagementId, kept);
+      return inputs.map((x) => x !== null && attemptFresh(x));
     };
     const ids: (string | null)[] = [];
     for (const c of plan.credentials) ids.push(c.accepted ? await create(c.input) : null);
-    await upsert(plan.attempts);
-    for (const [i, c] of plan.credentials.entries()) await (ids[i] ? upsert(c.attempts, ids[i]!) : upsert(c.ifDeclined));
-    for (const h of plan.hashes) await create(h);
+    (await upsert(plan.attempts)).forEach((f, i) => f && fresh.intakeAttempts.push(i));
+    for (const [i, c] of plan.credentials.entries()) {
+      const results = await (ids[i] ? upsert(c.attempts, ids[i]!) : upsert(c.ifDeclined));
+      if (results.includes(true) || (ids[i] && credentialFresh(ids[i]!))) fresh.intakeCredentials.push(i);
+    }
+    for (const [i, h] of plan.hashes.entries()) if (credentialFresh(await create(h))) fresh.intakeHashes.push(i);
     for (const id of plan.reprovedCredentialIds) reprove(record.reprovedCredentialIds, was.credentials, id);
     for (const id of plan.reprovedUsernameIds) reprove(record.reprovedUsernameIds, was.usernames, id);
   }
-  if (p.triedPairs.length) await base.triedPairsUpsert(engagementId, p.triedPairs.map((t) => ({ ...t, hostId: host(t.hostId)!, logEntryId, at })));
+  if (p.triedPairs.length) {
+    const rows = await base.triedPairsUpsert(engagementId, p.triedPairs.map((t) => ({ ...t, hostId: host(t.hostId)!, logEntryId, at })));
+    rows.forEach((t, i) => !was.tried.some((b) => b.id === t.id) && fresh.triedPairs.push(i));
+  }
   const vectors: Filed["vectors"] = [];
-  for (const v of p.vectors) {
+  for (const [i, v] of p.vectors.entries()) {
     const hostId = host(v.hostId)!;
     const known = db.vectors.some((x) => x.hostId === hostId && x.title === v.title.trim());
     const row = await base.vectorUpsert(hostId, { title: v.title, status: "try", source: "auto" });
@@ -842,6 +882,7 @@ async function fileExtraction(engagementId: string, logEntryId: string, p: Extra
       record.createdVectorIds.push(row.id);
       vectors.push(row);
     }
+    if (record.createdVectorIds.includes(row.id)) fresh.vectors.push(i);
   }
   // What the summary counts is read before the promotion, whose failures earlier entries recorded.
   const attempts = mine(db.credAttempts).filter((a) => was.attempts.find((b) => b.id === a.id)?.result !== a.result);
@@ -874,7 +915,7 @@ async function fileExtraction(engagementId: string, logEntryId: string, p: Extra
   const extraction: Extraction = { logEntryId, engagementId, summary: { wins: [], counts: [], ticks: [] }, record, createdAt: now(), undoneAt: null };
   db.extractions.push(extraction);
   const credentials = mine(db.credentials).filter((c) => named.has(c.id));
-  return clone({ extraction, hostIds, scans, identityChanged, attempts, credentials, triedPairsAdded, cracked, vectors });
+  return clone({ extraction, hostIds, scans, identityChanged, attempts, credentials, triedPairsAdded, cracked, vectors, fresh });
 }
 
 const base = {
@@ -1131,7 +1172,8 @@ const base = {
   servicesUpsertScan: async (hostId: string, ports) => {
     for (const p of ports) {
       const existing = db.services.find((s) => s.hostId === hostId && s.port === p.port && s.protocol === p.protocol);
-      const guess = { state: p.state, nmapService: p.service || null, nmapVersion: p.version || null, updatedAt: now() };
+      // services.rs `upsert_scan`: a blank guess keeps the stored one.
+      const guess = { state: p.state, nmapService: p.service || existing?.nmapService || null, nmapVersion: p.version || existing?.nmapVersion || null, updatedAt: now() };
       if (existing) Object.assign(existing, guess);
       else db.services.push({ id: nid("s"), hostId, port: p.port, protocol: p.protocol, confirmedProduct: null, confirmedVersion: null, confirmedEntryId: null, verdict: null, createdAt: now(), ...guess });
     }

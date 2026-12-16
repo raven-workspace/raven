@@ -205,7 +205,7 @@ async function interpretSaved(qc: QueryClient, args: InterpretArgs): Promise<Sav
       }
       const hostName = (id: string | null | undefined) => names.get(id ?? "") ?? "";
       const summary = summarize({ r, plan: proved.plan, filed, identityHostId: identity?.hostId ?? null, hostName, ticked });
-      filing = { summary, ticks: ticked.ticks, lines: proved.lines };
+      filing = { summary, ticks: ticked.ticks, lines: proved.linesOf(filed) };
     } else if (failures.length === 0) {
       // Nothing to file. Not recording it costs only a second run that finds nothing again, so a failure here is no
       // failure of the save; a lock still reaches the vault gate.
