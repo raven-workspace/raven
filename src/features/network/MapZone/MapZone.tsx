@@ -179,14 +179,15 @@ function Suggested({ suggestions, target, name, onAccept, onDismiss }: {
 }
 
 /**
- * What the subnet's row stores for a segment picked from its menu. The Public rule's own answer (Public for a public
- * subnet, none for a private one) needs no row, unless a wider range (a scope label on a /16) would give the subnet
- * another segment: then `none` clears that, leaving the rule.
+ * What the subnet's row stores for a segment picked from its menu. No segment (a private subnet's) stores `none`, as
+ * Dismiss does, so neither the path's suggestion nor a scope label gives it one again until one is set by hand (RAV-314).
+ * Public on a public subnet is the Public rule's own answer and needs no row, unless a wider range (a scope label on a
+ * /16) would give the subnet another segment: then `none` clears that, leaving the rule.
  */
 function toStore(zone: Zone, cidr: string, segment: Segment | null): SubnetSegment | null {
-  const rule: Segment | null = isPublic(cidr) ? "public" : null;
-  if (segment !== rule) return segment;
-  return zone.inherited !== null && zone.inherited !== rule ? "none" : null;
+  if (segment === null) return "none";
+  if (segment !== "public" || !isPublic(cidr)) return segment;
+  return zone.inherited !== null && zone.inherited !== "public" ? "none" : null;
 }
 
 /**
