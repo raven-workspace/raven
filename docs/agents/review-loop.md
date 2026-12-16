@@ -22,11 +22,11 @@ implementer opens the PR
 
 ## The cap
 
-At most **3 review rounds**; a round is one verdict. When round 3 still isn't clean, or a finding needs the owner's decision, the coordinator opens an Orca decision gate naming the open findings and marks the workspace unread. The loop resumes once the owner answers: fix as asked (one more round), accept as it is, or stop.
+At most **3 review rounds**; a round is one verdict. When round 3 still isn't clean, or a finding needs the owner's decision, the coordinator opens an Orca decision gate naming the open findings and marks the workspace unread. The loop resumes once the owner answers: fix as asked (one more round), accept as it is, or stop. The coordinator posts the answer on the RAV issue, so later agents can find it.
 
 ## Ready to merge
 
-When the verdict is clean and CI is green on every target, the coordinator:
+When the verdict is clean, CI is green on every target, and the PR body has a `Closes RAV-<n>` line for every other issue it settles, the coordinator:
 
 - adds the `ready-to-merge` label to the PR and to the Linear issue;
 - moves the Linear issue to In Review;

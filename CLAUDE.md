@@ -8,7 +8,7 @@ Issues live in Linear's RAV team, used through the Linear MCP tools; GitHub hold
 
 ### Triage labels
 
-The five default triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), as Linear labels in RAV. See `docs/agents/triage-labels.md`.
+Before any triage, read `docs/agents/triage-labels.md`: the five triage labels as Linear labels in RAV, and Raven's triage rules, which override the `triage` skill where they differ (open questions, who decides, no AI disclaimer).
 
 ### Domain docs
 
