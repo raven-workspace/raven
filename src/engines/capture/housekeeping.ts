@@ -38,10 +38,15 @@ export const firstWord = (segment: string) => segment.trim().split(/\s+/)[0] ?? 
 /**
  * Whether a segment only keeps the shell in order: it runs a housekeeping builtin (`cd loot`), or it is made only of
  * `NAME=value` words (`IP=10.0.0.5`, `A=1 B=2`), which bash and zsh treat as `export` does for the rest of the line
- * (RAV-379). The prefix form `IP=10.0.0.5 nmap …` runs `nmap`, so it isn't.
+ * (RAV-379). The prefix form `IP=10.0.0.5 nmap …` runs `nmap`, so it isn't. Nor is an assignment whose value is a
+ * command substitution, bare or after `export` (`HOSTS=$(nmap -sn 10.0.0.0/24)`): the shell runs the command inside
+ * it first, so the line touched something (RAV-382).
  */
-export const isHousekeeping = (segment: string) =>
-  HOUSEKEEPING_COMMANDS.includes(firstWord(segment)) || isAssignmentsOnly(segment);
+export function isHousekeeping(segment: string): boolean {
+  const first = firstWord(segment);
+  if (first === 'export') return !assignsSubstitution(segment);
+  return HOUSEKEEPING_COMMANDS.includes(first) || (isAssignmentsOnly(segment) && !assignsSubstitution(segment));
+}
 
 /**
  * The segment of a command line that says what it aims at: the first one that isn't housekeeping, so
@@ -67,6 +72,33 @@ const VARIABLE = /\$(?:([A-Za-z_]\w*)|[{]([A-Za-z_]\w*)[}])/g;
 function isAssignmentsOnly(segment: string): boolean {
   const words = segment.match(SHELL_WORD) ?? [];
   return words.length > 0 && words.every((w) => ASSIGNMENT_WORD.test(w));
+}
+
+/** Whether any `NAME=value` word of a segment assigns a value holding a command substitution. */
+function assignsSubstitution(segment: string): boolean {
+  return (segment.match(SHELL_WORD) ?? []).some((w) => holdsSubstitution(ASSIGNMENT_WORD.exec(w)?.[2] ?? ''));
+}
+
+/**
+ * Whether a value holds a command substitution, `$(…)` or backticks, outside single quotes, as bash and zsh read it:
+ * `$(cat a)`, `"$(cat a)"` and `` `cat a` `` do, `'$(cat a)'` and `\$(cat a)` don't. `$((…))` is arithmetic and runs
+ * no command, so it doesn't, unless it holds a substitution of its own.
+ */
+function holdsSubstitution(value: string): boolean {
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i];
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+    } else if (ch === '\\') i++;
+    else if (ch === '`') return true;
+    else if (ch === '$' && value[i + 1] === '(') {
+      if (value[i + 2] !== '(') return true;
+      i += 2;
+    } else if (ch === quote) quote = null;
+    else if (!quote && (ch === "'" || ch === '"')) quote = ch;
+  }
+  return false;
 }
 
 /** A single-quoted run, a double-quoted run, or a variable outside quotes. */

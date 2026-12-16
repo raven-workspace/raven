@@ -57,10 +57,33 @@ describe('the skip list (terminal spec §7)', () => {
     expect(captureSkip({ command: 'IP=192.0.2.21', exitCode: 0 })).toBe('housekeeping');
     expect(captureSkip({ command: 'IP=192.0.2.21; cd /tmp', exitCode: 0 })).toBe('housekeeping');
     expect(captureSkip({ command: 'A=1 B="two words"', exitCode: 0 })).toBe('housekeeping');
-    expect(captureSkip({ command: 'IP=$(cat target.txt)', exitCode: 0 })).toBe('housekeeping');
     expect(captureSkip({ command: 'IP=192.0.2.21; nmap 192.0.2.20', exitCode: 0 })).toBeNull();
     expect(captureSkip({ command: 'IP=192.0.2.21 nmap 192.0.2.20', exitCode: 0 })).toBeNull();
     expect(captureSkip({ command: 'IP=192.0.2.21 | tee ip.txt', exitCode: 0 })).toBeNull();
+  });
+
+  it('files an assignment from a command substitution, bare or exported, which runs the command inside it (RAV-382)', () => {
+    expect(captureSkip({ command: 'HOSTS=$(nmap -sn 192.0.2.0/24)', exitCode: 0 })).toBeNull();
+    expect(captureSkip({ command: 'X=`curl http://192.0.2.20/a`', exitCode: 0 })).toBeNull();
+    expect(captureSkip({ command: 'export HOSTS=$(nmap -sn 192.0.2.0/24)', exitCode: 0 })).toBeNull();
+    expect(captureSkip({ command: 'IP=$(cat target.txt)', exitCode: 0 })).toBeNull();
+    expect(captureSkip({ command: 'export A=1 IP="$(cat target.txt)"', exitCode: 0 })).toBeNull();
+    expect(captureSkip({ command: 'A=1 B=$(id)', exitCode: 0 })).toBeNull();
+    // A CIDR names no host, so the sweep files at engagement level; the curl files on the host it names.
+    expect(draftOf('HOSTS=$(nmap -sn 192.0.2.0/24)', null).hostIds).toEqual([]);
+    expect(draftOf('X=`curl http://192.0.2.20/a`', null).hostIds).toEqual(['h1']);
+    expect(draftOf('T=$(curl http://192.0.2.21/x); nmap 192.0.2.20', null).hostIds).toEqual(['h2']);
+  });
+
+  it('still skips an assignment whose value runs nothing (RAV-382)', () => {
+    expect(captureSkip({ command: 'IP=192.0.2.21', exitCode: 0 })).toBe('housekeeping');
+    expect(captureSkip({ command: 'A=1 B=2', exitCode: 0 })).toBe('housekeeping');
+    expect(captureSkip({ command: 'export IP=192.0.2.20', exitCode: 0 })).toBe('housekeeping');
+    expect(captureSkip({ command: "A='$(x)'", exitCode: 0 })).toBe('housekeeping');
+    expect(captureSkip({ command: "export A='`id`'", exitCode: 0 })).toBe('housekeeping');
+    expect(captureSkip({ command: 'A=\\$(x)', exitCode: 0 })).toBe('housekeeping');
+    expect(captureSkip({ command: 'N=$((N + 1))', exitCode: 0 })).toBe('housekeeping');
+    expect(draftOf('IP=192.0.2.21; nmap 192.0.2.20', null).hostIds).toEqual(['h1']);
   });
 
   it('keeps ls, cat and a failing command that ran', () => {
