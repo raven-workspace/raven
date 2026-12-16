@@ -1,4 +1,4 @@
-import { isMetasploitLine, metasploitHostIds, USE_MODULE } from "../checklist/examRules";
+import { metasploitHostIds, metasploitSegments, USE_MODULE } from "../checklist/examRules";
 import { firstBinary } from "../library/matcher";
 import type { Engagement } from "../../types/engagement";
 import type { Host } from "../../types/host";
@@ -58,8 +58,9 @@ export function msfModules(
     const modules: string[] = [];
     for (const block of blocksOf(e)) {
       for (const line of linesOf(block.command ?? "")) {
-        if (!isMetasploitLine(line)) continue;
-        for (const m of line.matchAll(USE_MODULE)) if (!HANDLER.test(m[1])) modules.push(m[1]);
+        for (const segment of metasploitSegments(line)) {
+          for (const m of segment.matchAll(USE_MODULE)) if (!HANDLER.test(m[1])) modules.push(m[1]);
+        }
       }
     }
     if (modules.length === 0) continue;

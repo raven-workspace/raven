@@ -2,17 +2,19 @@ import type { BoardColumn } from '../../types/host';
 import type { CommandBlock, FlagKind } from '../../types/log';
 import { matchLine } from '../library/matcher';
 import type { LibraryCommand } from '../library/types';
+import { targetSegment } from './housekeeping';
 
 const collapse = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /**
  * What the command is (the title of the `library` command its first line matches), never where: the host is its own
- * field, so the title never repeats it.
+ * field, so the title never repeats it. A chained line is read at its first segment that isn't housekeeping, as
+ * attribution reads it, so `cd loot && nmap -p- 192.0.2.20` gets nmap's title (RAV-374).
  */
 export function commandTitle(blocks: CommandBlock[], library: LibraryCommand[]): string {
   const command = blocks[0]?.command ?? '';
   const line = command.split('\n').find((l) => l.trim()) ?? '';
-  const match = matchLine(line, library)[0];
+  const match = matchLine(targetSegment(line), library)[0];
   if (!match) return collapse(line).slice(0, 200);
   return match.title;
 }
