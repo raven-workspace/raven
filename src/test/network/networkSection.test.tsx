@@ -428,6 +428,35 @@ describe("Network section: segment suggestions (design spec §5.2)", () => {
     expect(within(zone).getByRole("button", { name: "Actions for 172.16.5.0/24" })).toBeInTheDocument();
   });
 
+  it("No segment from the menu stores none, as Dismiss does, so the path's suggestion doesn't come back (RAV-314)", async () => {
+    const user = userEvent.setup();
+    m.subnetSet.mockResolvedValue(null);
+    // Set to Internal by hand, on the subnet the path would suggest Internal.
+    mount({ hosts: [WEB, DB, FILES], subnets: [{ ...DISMISSED, segment: "internal" }] });
+    const s = await section();
+    const box = await within(s).findByRole("region", { name: "Internal network" });
+    await user.click(within(box).getByRole("button", { name: "Actions for 172.16.5.0/24" }));
+    m.subnetsList.mockResolvedValue([DISMISSED]);
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitemradio", { name: "No segment" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "172.16.5.0/24", { segment: "none", name: null });
+    const zone = await within(s).findByRole("region", { name: "172.16.5.0/24" });
+    expect(zone).not.toHaveAttribute("data-suggested");
+    expect(zone).not.toHaveTextContent("Suggested");
+    expect(within(s).queryByRole("region", { name: "Internal network" })).not.toBeInTheDocument();
+  });
+
+  it("Internal picked from the menu replaces a stored none", async () => {
+    const user = userEvent.setup();
+    m.subnetSet.mockResolvedValue(null);
+    mount({ hosts: [WEB, DB, FILES] });
+    const s = await section();
+    await user.click(await within(s).findByRole("button", { name: "Actions for 172.16.5.0/24" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitemradio", { name: "No segment" })).toHaveAttribute("aria-checked", "true");
+    await user.click(within(menu).getByRole("menuitemradio", { name: "Internal" }));
+    expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "172.16.5.0/24", { segment: "internal", name: null });
+  });
+
   it("the pivot is suggested DMZ on its own: Accept sets the host's segment, Dismiss keeps it out", async () => {
     const user = userEvent.setup();
     m.hostSetSegment.mockResolvedValue({ ...OPEN_WEB, segment: "dmz" });

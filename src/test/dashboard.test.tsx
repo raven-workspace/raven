@@ -369,6 +369,24 @@ describe("dashboard", () => {
     ]);
   });
 
+  it("a subnet set to No segment (stored none) keeps it: its scope label writes nothing over it (RAV-314)", async () => {
+    const user = userEvent.setup();
+    m.engagementCreate.mockImplementation(async (input) => eng({ id: "n1", ...input } as Engagement));
+    m.subnetsList.mockResolvedValue([
+      { engagementId: "n1", cidr: "10.0.10.0/24", segment: "none", name: null, nameDismissedAt: null, updatedAt: 1 },
+    ]);
+    m.subnetSet.mockResolvedValue(null);
+    mount();
+    await screen.findByRole("table");
+    await user.keyboard("{Meta>}n{/Meta}");
+    const dialog = await screen.findByRole("dialog", { name: "New engagement" });
+    await user.type(within(dialog).getByLabelText("Name"), "Northwind");
+    await user.type(within(dialog).getByLabelText("Scope"), "10.0.10.0/24 # internal\n10.0.20.0/24 # internal");
+    await user.click(within(dialog).getByRole("button", { name: "Create engagement" }));
+    await vi.waitFor(() => expect(m.subnetSet).toHaveBeenCalledTimes(1));
+    expect(m.subnetSet.mock.calls).toEqual([["n1", "10.0.20.0/24", { segment: "internal", name: null }]]);
+  });
+
   it("exam sim submits a 23h 45m timebox and the local start time", async () => {
     const user = userEvent.setup();
     m.engagementCreate.mockImplementation(async (input) => eng({ id: "n1", ...input } as Engagement));
