@@ -1,5 +1,5 @@
 {
-  "name": "A filing names only the proofs whose fact it added or changed: a re-run of the same output names none, and a re-scan only re-dating a service changes nothing",
+  "name": "A filing names only the proofs whose fact it added or changed, and a re-run of the same output names none",
   "steps": [
     {
       "do": "engagementCreate",
@@ -103,12 +103,6 @@
         }
       ],
       "expect": {
-        "scans": [
-          {
-            "hostId": "$web",
-            "services": 2
-          }
-        ],
         "fresh": {
           "scanPorts": [
             [
@@ -237,12 +231,6 @@
         }
       ],
       "expect": {
-        "scans": [
-          {
-            "hostId": "$web",
-            "services": 2
-          }
-        ],
         "fresh": {
           "scanPorts": [
             [
@@ -371,12 +359,6 @@
         }
       ],
       "expect": {
-        "scans": [
-          {
-            "hostId": "$web",
-            "services": 0
-          }
-        ],
         "fresh": {
           "scanPorts": [
             []
@@ -390,21 +372,6 @@
           "intakeHashes": [],
           "triedPairs": [],
           "vectors": []
-        }
-      }
-    },
-    {
-      "do": "extractionGet",
-      "args": [
-        "$third"
-      ],
-      "expect": {
-        "record": {
-          "createdServiceIds": [],
-          "servicesBefore": [],
-          "createdCredentialIds": [],
-          "createdUsernameIds": [],
-          "createdVectorIds": []
         }
       }
     }

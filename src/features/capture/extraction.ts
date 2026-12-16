@@ -434,11 +434,11 @@ export async function proveEntry(engagementId: string, entry: LogEntry, r: Place
   }
 
   // Privesc vectors: the identity's and the output's.
-  // An identity's vector is read from the identity's lines, which are marked when the identity changed.
+  // An identity's vector is read from the identity's lines: a new one marks them even when the identity is unchanged.
   if (save.identity) {
     for (const title of save.identity.vectors) {
       proofs.vectors.push({ hostId: save.identity.hostId, title });
-      of.vectors.push([]);
+      of.vectors.push(save.identity.lines);
     }
   }
   for (const v of r.vectors) {

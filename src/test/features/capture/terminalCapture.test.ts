@@ -12,6 +12,7 @@ import { interpretEntry } from "../../../features/capture/extraction";
 import { RavenError } from "../../../types/errors";
 import type { CaughtShell } from "../../../types/terminal";
 import { fake, resetFake } from "../../support/fakeStore";
+import sudoL from "../../fixtures/interpret/sudo-l.txt?raw";
 
 vi.mock("../../../lib/api", () => import("../../../audit/fakeApi"));
 // The real interpreters, with a seam to make one throw as a parser bug would.
@@ -639,6 +640,29 @@ describe("Capture in a caught shell", () => {
     const nc = log.find((e) => e.content.kind === "command" && e.content.blocks[0]!.command === "nc -lvnp 4444")!;
     expect(nc.hostIds).toEqual([]);
     expect(nc.content.kind === "command" && nc.content.blocks[0]!.output).not.toContain("uid=");
+  });
+
+  it("privesc vectors: a second sudo -l with the same rules marks none (RAV-336)", async () => {
+    const { eng } = await seed();
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    const sudo = caught("sudo -l", sudoL);
+    const [first, second] = await run(loose.id, sudo, sudo);
+    expect(first!.outcome === "filed" && first!.lines.length).toBeGreaterThan(0);
+    expect(second).toMatchObject({ outcome: "filed", lines: [] });
+  });
+
+  it("an identity's vector new to the store marks the identity's line, though the identity is unchanged (RAV-336)", async () => {
+    const { eng, forge } = await seed();
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    const id = caught("id", "uid=33(www-data) gid=33(www-data) groups=33(www-data),999(docker)");
+    const [first] = await run(loose.id, id);
+    expect(first).toMatchObject({ outcome: "filed", lines: [0] });
+    // The user deleted the vector: the same id again files it again, and the notice and the mark agree.
+    for (const v of await fake.vectorsList(forge.id)) await fake.vectorDelete(v.id);
+    const [second, third] = await run(loose.id, id, id);
+    expect(second).toMatchObject({ outcome: "filed", lines: [0] });
+    expect(second!.outcome === "filed" && second!.summary?.wins).toEqual(["docker group on forge"]);
+    expect(third).toMatchObject({ outcome: "filed", lines: [] });
   });
 
   it("skips a typo whose whole output is its shell's \"command not found\", and files one that printed more (RAV-159)", async () => {
