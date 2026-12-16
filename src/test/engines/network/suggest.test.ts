@@ -426,16 +426,21 @@ describe("suggestSegments: AD sites and subnets (design spec §5.2, Segment sugg
     ]);
   });
 
-  it("only the whole word, and not both: 'internalnet', 'DMZ-internal' and 'Lab' suggest no segment", () => {
+  it("only the whole word counts, and a description with both words suggests DMZ", () => {
     const one = (description: string) => {
       const ldif = `dn: CN=10.0.20.0/24,${SITES}\nobjectClass: subnet\ncn: 10.0.20.0/24\ndescription: ${description}\n`;
       return suggest({ hosts: [WS], hops: [hop("p1", null, "ws-0142", 1)], entries: [ad(ldif, "ldapsearch")] }).map((s) => s.segment);
     };
     expect(one("internalnet")).toEqual([null]);
-    expect(one("DMZ-internal")).toEqual([null]);
+    expect(one("dmzhosts internalnet")).toEqual([null]);
     expect(one("Lab")).toEqual([null]);
-    expect(one("dmz hosts")).toEqual(["dmz"]);
+    expect(one("dmz web")).toEqual(["dmz"]);
+    expect(one("Internal servers")).toEqual(["internal"]);
     expect(one("INTERNAL")).toEqual(["internal"]);
+    expect(one("DMZ internal-facing")).toEqual(["dmz"]);
+    expect(one("Internal DMZ")).toEqual(["dmz"]);
+    expect(one("DMZ-internal")).toEqual(["dmz"]);
+    expect(one("internal dmzhosts")).toEqual(["internal"]);
   });
 
   it("an AD subnet that isn't on the map suggests nothing", () => {

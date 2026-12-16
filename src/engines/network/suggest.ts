@@ -254,7 +254,8 @@ const MAX_NAME = 40;
 /**
  * AD sites and subnets (design spec §5.2, source 4; owner, 2026-12-08): each subnet object in the log whose CIDR is a
  * subnet on the map (the /24 or tunnel subnet the map draws) suggests its description as the subnet's name, and a
- * segment when the description holds the whole word "DMZ" or "internal" (any case; both, or neither, suggest none).
+ * segment when the description holds the whole word "DMZ" or "internal" (any case). One holding both suggests DMZ, the
+ * less trusted segment, so nothing is assumed safer than it is ("Internal DMZ"; owner, 2026-12-11); neither suggests none.
  * The name is suggested only for a subnet with no name and no dismissed name suggestion. The segment is suggested only
  * for a private subnet with no segment of its own or a wider range's, and none from the path or NAT: where those
  * suggest the subnet (`suggested`), AD makes none of its own: its line and name come back in `joins`, for the caller
@@ -277,7 +278,7 @@ function adSuggestions({ onMap, entries, subnets, suggested }: {
     const name = row?.name || row?.nameDismissedAt ? undefined : [...description].slice(0, MAX_NAME).join("").trim();
     const dmz = /\bdmz\b/i.test(description);
     const internal = /\binternal\b/i.test(description);
-    const word = dmz === internal ? null : dmz ? "dmz" : "internal";
+    const word = dmz ? "dmz" : internal ? "internal" : null;
     const settled = isPublic(cidr) || !!row?.segment || storedSegment(cidr, subnets) !== null;
     const line = `AD subnet ${cidr}, description "${description}"`;
     if (suggested.has(cidr)) {
