@@ -1,5 +1,6 @@
 import { Terminal } from "@xterm/xterm";
-import { flagViewTop, rowsFrom } from "../../engines/terminal/flagView";
+import { flagViewTop } from "../../engines/terminal/flagView";
+import { rowsFrom } from "../../engines/terminal/screenRows";
 import { api } from "../../lib/api";
 import { bufferImage } from "./paneImage";
 import type { PaneShot } from "./paneShots";
@@ -26,7 +27,7 @@ export async function shootOffscreen(sessionId: string, flag: string): Promise<P
     const buffer = term.buffer.active;
     const top = flagViewTop(buffer, snapshot.rows, flag);
     if (top === null) return null;
-    const text = rowsFrom(buffer, top, snapshot.rows);
+    const text = rowsFrom(buffer, top, snapshot.rows).join("\n");
     return { png: await bufferImage(buffer, top, snapshot.cols, snapshot.rows), text };
   } finally {
     term.dispose();

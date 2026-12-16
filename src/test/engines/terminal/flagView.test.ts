@@ -2,7 +2,10 @@
 import headless from "@xterm/headless";
 import { describe, expect, it } from "vitest";
 import type { IBuffer } from "@xterm/xterm";
-import { flagViewTop, rowsFrom } from "../../../engines/terminal/flagView";
+import { flagViewTop } from "../../../engines/terminal/flagView";
+import { rowsFrom as rowList } from "../../../engines/terminal/screenRows";
+
+const rowsFrom = (buffer: IBuffer, top: number, rows: number) => rowList(buffer, top, rows).join("\n");
 
 const FLAG = "0123456789abcdef";
 
@@ -37,6 +40,24 @@ describe("flagViewTop", () => {
     const top = flagViewTop(buffer, 5, FLAG)!;
     const shown = rowsFrom(buffer, top, 5);
     expect(shown.replace(/\n/g, "")).toContain(FLAG);
+  });
+
+  it("ends the view on the flag's row inside a logical line taller than the screen (minified HTML)", async () => {
+    const page = `<html>${"x".repeat(200)}${FLAG}</html>`;
+    const buffer = await played(`${lines("before", 10)}${page}\r\n${lines("after", 20)}`, 10, 5);
+    const top = flagViewTop(buffer, 5, FLAG)!;
+    const shown = rowsFrom(buffer, top, 5);
+    expect(shown.replace(/\n/g, "")).toContain(FLAG);
+    // The view ends on the row the flag ends on: its last row holds the flag's last character.
+    expect(shown.split("\n").at(-1)).toContain(FLAG.at(-1));
+    expect(rowsFrom(buffer, top + 5, 1).replace(/\n/g, "")).not.toContain(FLAG.slice(-2));
+  });
+
+  it("ends the view on the flag's row when the tall line is on the active screen's last rows", async () => {
+    const page = `${"y".repeat(100)}${FLAG}`;
+    const buffer = await played(`${lines("before", 10)}${page}\r\n$ `, 10, 5);
+    const top = flagViewTop(buffer, 5, FLAG)!;
+    expect(rowsFrom(buffer, top, 5).replace(/\n/g, "")).toContain(FLAG);
   });
 
   it("takes the latest printing of the flag", async () => {
