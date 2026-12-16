@@ -386,7 +386,7 @@ pub struct SessionSnapshot {
 /// A redraw of a session's screen and scrollback, and its size, without attaching: Capture draws a flag's proof
 /// screenshot from it when no pane draws the session (design spec §2.3, RAV-308). The pane attached, if any, keeps
 /// its output. Only while the vault is open, so no output reaches a locked webview. `None` when the session has no
-/// screen to draw (a lock's wipe dropped it).
+/// screen (a wipe dropped it and no fresh one could be built yet); after a wipe that built one, the redraw is blank.
 #[tauri::command]
 pub async fn terminal_snapshot(app: AppHandle, session_id: SessionId) -> AppResult<Option<SessionSnapshot>> {
     let manager = app.clone();

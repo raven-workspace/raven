@@ -403,7 +403,8 @@ export const api = {
   /** What `terminalVariablesSet` kept for the session, for a reloaded webview; fails while the vault is locked. */
   terminalVariablesGet: (sessionId: string) => call<string>("terminal_variables_get", { sessionId }),
   /** A redraw of the session's screen and scrollback, and its size, without attaching: the pane attached, if any, keeps
-   *  its output. Null when the session has no screen (a lock's wipe dropped it). Fails while the vault is locked. */
+   *  its output. Null when the session has no screen (a wipe dropped it and no fresh one could be built yet); after a
+   *  wipe that built one, the redraw is blank. Fails while the vault is locked. */
   terminalSnapshot: (sessionId: string) => call<SessionSnapshot | null>("terminal_snapshot", { sessionId }),
   /** The session's active screen as libghostty-vt holds it, one string per row. Debug builds only: the developer
    *  setting that compares it with xterm.js's (`src/engines/terminal/emulatorCompare.ts`, RAV-72) reads it. */
