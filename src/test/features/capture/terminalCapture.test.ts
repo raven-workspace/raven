@@ -681,6 +681,14 @@ describe("Capture with a session's variables", () => {
     ]);
   });
 
+  it("skips a bare `IP=…` line as noise, and still files a later `nmap $IP` on the host it named (RAV-379)", async () => {
+    const { eng, web, session } = await seed();
+    const [assigned] = await run(session.id, { command: "IP=192.0.2.21", exitCode: 0 });
+    expect(assigned).toMatchObject({ outcome: "skipped", reason: "housekeeping" });
+    await run(session.id, { command: "nmap -p- $IP", output: "Starting Nmap 7.94" });
+    expect(await hostsOf(eng.id)).toEqual([[web.id]]);
+  });
+
   it("keeps a host's name, from a plain assignment in a chained line", async () => {
     const { eng, web, session } = await seed();
     await run(session.id, { command: "cd loot; T=web02", exitCode: 0 }, { command: "nxc smb $T" });

@@ -34,8 +34,13 @@ export function commandSegments(line: string): string[] {
 
 export const firstWord = (segment: string) => segment.trim().split(/\s+/)[0] ?? '';
 
-/** Whether a segment runs a housekeeping builtin (`cd loot`). */
-export const isHousekeeping = (segment: string) => HOUSEKEEPING_COMMANDS.includes(firstWord(segment));
+/**
+ * Whether a segment only keeps the shell in order: it runs a housekeeping builtin (`cd loot`), or it is made only of
+ * `NAME=value` words (`IP=10.0.0.5`, `A=1 B=2`), which bash and zsh treat as `export` does for the rest of the line
+ * (RAV-379). The prefix form `IP=10.0.0.5 nmap …` runs `nmap`, so it isn't.
+ */
+export const isHousekeeping = (segment: string) =>
+  HOUSEKEEPING_COMMANDS.includes(firstWord(segment)) || isAssignmentsOnly(segment);
 
 /**
  * The segment of a command line that says what it aims at: the first one that isn't housekeeping, so
@@ -57,6 +62,12 @@ const NAME = /^[A-Za-z_]\w*$/;
  * placeholder grammar's escapes (as `$RHOST`'s in `attribution.ts`).
  */
 const VARIABLE = /\$(?:([A-Za-z_]\w*)|[{]([A-Za-z_]\w*)[}])/g;
+/** Whether every word of a segment is a `NAME=value` assignment (`IP=10.0.0.5`, `A=1 B="two words"`). */
+function isAssignmentsOnly(segment: string): boolean {
+  const words = segment.match(SHELL_WORD) ?? [];
+  return words.length > 0 && words.every((w) => ASSIGNMENT_WORD.test(w));
+}
+
 /** A single-quoted run, a double-quoted run, or a variable outside quotes. */
 const QUOTED_OR_VARIABLE = /'[^']*'|"[^"]*"|\$(?:[A-Za-z_]\w*|[{][A-Za-z_]\w*[}])/g;
 

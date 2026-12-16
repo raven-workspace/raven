@@ -101,6 +101,18 @@ describe('namedHostsInLine', () => {
     expect(named('export IP=10.0.0.5 && nmap --exclude $IP 10.0.0.0/24')).toEqual([]);
   });
 
+  it('reads past a segment made only of assignments, as past `export` (RAV-379)', () => {
+    expect(named('IP=10.0.0.6; nmap 10.0.0.5')).toEqual(['ms01']);
+    expect(named('export IP=10.0.0.6; nmap 10.0.0.5')).toEqual(['ms01']);
+    expect(named('A=1 B=2; nmap 10.0.0.5')).toEqual(['ms01']);
+    expect(named('IP=10.0.0.5; nmap $IP')).toEqual(['ms01']);
+    expect(named('IP="10.0.0.6" && nmap 10.0.0.5')).toEqual(['ms01']);
+  });
+
+  it('keeps the prefix form as the command segment (RAV-379)', () => {
+    expect(named('IP=10.0.0.6 nmap 10.0.0.5')).toEqual(['ms01', 'ms02']);
+  });
+
   it('leaves unset variables and the RAV-137 reading as they were', () => {
     expect(named('cd 10.0.0.6 && nmap $UNSET')).toEqual([]);
     expect(named('export IP=10.0.0.5 && nmap $IPX')).toEqual([]);
