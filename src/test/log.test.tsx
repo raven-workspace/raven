@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { api } from "../lib/api";
@@ -37,11 +37,16 @@ function entry(over: Partial<LogEntry> & Pick<LogEntry, "id" | "title">): LogEnt
 
 let entries: LogEntry[];
 
+function Where() {
+  return <output data-testid="where">{useLocation().pathname}</output>;
+}
+
 function mount(path = "/e/e1/s/log") {
   return render(
     <QueryClientProvider client={makeQueryClient()}>
       <MemoryRouter initialEntries={[path]}>
         <App />
+        <Where />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -124,6 +129,22 @@ describe("log", () => {
     await screen.findByText("older note");
     expect(log().getByRole("combobox", { name: "Host" })).toHaveTextContent("No host");
     expect(titles()).toEqual([expect.stringMatching(/secret thing/), expect.stringMatching(/older note/)]);
+  });
+
+  it("Esc in a host's log tab goes to the Board, as from the host's page (design §2.7)", async () => {
+    const user = userEvent.setup();
+    mount("/e/e1/log/h1");
+    await screen.findByText("nmap scan");
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/e\/e1$/);
+  });
+
+  it("Esc in the engagement Log goes to the dashboard, as from the other sections (design §2.7)", async () => {
+    const user = userEvent.setup();
+    mount();
+    await screen.findByText("nmap scan");
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/$/);
   });
 
   it("a host's log (design §2.7) shows that host's entries, has no Host filter and leaves its own name off the rows", async () => {

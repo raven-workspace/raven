@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
 import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
@@ -54,7 +55,8 @@ const SMB = [svc("s1", 445, "microsoft-ds")];
 
 /** The router's search string, so tests can read what the section wrote to the URL. */
 function LocationProbe() {
-  return <output data-testid="location">{useLocation().search}</output>;
+  const { pathname, search } = useLocation();
+  return <output data-testid="location" data-path={pathname}>{search}</output>;
 }
 const search = () => new URLSearchParams(screen.getByTestId("location").textContent ?? "");
 
@@ -788,6 +790,49 @@ describe("credentials dock page", () => {
     first.unmount();
     mount({ creds: TEN, services: SMB });
     expect(within(await findDock()).getByTitle("u10")).toBeInTheDocument();
+  });
+
+  it("Inventory in a pane narrower than its columns: each table, the Usernames list and the kind filter scroll sideways in their own box (design §2.9)", async () => {
+    const user = userEvent.setup();
+    mount({ creds: TEN, users: TWO_USERS, services: SMB });
+    await findDock();
+    await openInventory(user);
+    const tables = await screen.findAllByRole("table");
+    for (const t of tables) expect(t.parentElement).toHaveAttribute("data-slot", "table-container");
+    expect(screen.getByLabelText("Show kind").closest(".inventory-list__filter")).not.toBeNull();
+    expect(document.querySelector(".usernames-list__scroll .usernames-list__list")).not.toBeNull();
+    const css = (path: string) => readFileSync(path, "utf8");
+    // jsdom lays nothing out, so the rules themselves: each box scrolls sideways, and what is in it never narrows past its columns.
+    expect(css("src/ui/shadcn/table.scss")).toMatch(/\.data-table-container \{[^}]*overflow-x: auto;/);
+    const inventory = css("src/features/credentials/InventoryList/InventoryList.scss");
+    expect(inventory).toMatch(/\.inventory-list__filter \{[^}]*overflow-x: auto;/);
+    expect(inventory).toMatch(/\.inventory-list__table \{[^}]*min-width: min-content;/);
+    const usernames = css("src/features/credentials/UsernamesList/UsernamesList.scss");
+    expect(usernames).toMatch(/\.usernames-list__scroll \{[^}]*overflow-x: auto;/);
+    expect(usernames).toMatch(/\.usernames-list__list \{[^}]*min-width: min-content;/);
+    // Source drops under 900px of pane, Scope under 700px; nothing drops below that.
+    expect([...inventory.matchAll(/@container \(min-width: (\d+)px\)/g)].map((x) => x[1])).toEqual(["700", "900"]);
+  });
+
+  it("Esc on a matrix row doesn't close the dock: it leaves the page for the dashboard, as from any section", async () => {
+    const user = userEvent.setup();
+    mount({ creds: TEN, services: SMB });
+    await findDock();
+    screen.getByRole("button", { name: "Select u10" }).focus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveAttribute("data-path", "/"));
+  });
+
+  it("Esc on an Inventory row doesn't close the dock: it leaves the page for the dashboard, as from any section", async () => {
+    const user = userEvent.setup();
+    mount({ creds: TEN, services: SMB });
+    await findDock();
+    await openInventory(user);
+    const row = (await screen.findAllByTitle("u10")).map((e) => e.closest("tr")).find((r) => r?.hasAttribute("data-cred-row"))!;
+    row.focus();
+    expect(row).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveAttribute("data-path", "/"));
   });
 
   it("the dock's width moves with its handle, 320 to 560, and is remembered per engagement", async () => {

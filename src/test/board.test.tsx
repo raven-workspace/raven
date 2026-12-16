@@ -153,6 +153,23 @@ describe("board", () => {
     expect(within(web07).queryByRole("img", { name: "Metasploit host" })).toBeNull();
   });
 
+  it("the card head runs name, Metasploit mark, thread dot, then the access chip at the right edge (design §2.6)", async () => {
+    m.engagementGet.mockResolvedValue({ ...E1, msfHostId: "h1" });
+    m.notesList.mockResolvedValue([{ ownerId: "h1", engagementId: "e1", hostId: "h1", body: "? is 445 reachable", private: false, updatedAt: 1 }]);
+    mount();
+    await ready();
+    const dc01 = within(column("Vulnerability detection")).getByRole("link", { name: /dc01/ });
+    await within(dc01).findByRole("img", { name: "Metasploit host" });
+    await within(dc01).findByRole("img", { name: "1 open thread" });
+    const head = dc01.querySelector<HTMLElement>(".board-card__head")!;
+    const [title, chip] = [...head.children] as HTMLElement[];
+    expect(chip).toHaveTextContent("user");
+    expect([...title!.children].map((c) => c.getAttribute("aria-label") ?? c.textContent)).toEqual(["dc01", "Metasploit host", "1 open thread"]);
+    // The name truncates to make room: it alone can shrink, and the chip keeps its width.
+    expect(within(title!).getByText("dc01")).toHaveClass("board-card__name");
+    expect(head).toHaveClass("board-card__head--access");
+  });
+
   it("drop on another column calls move", async () => {
     mount();
     await ready();

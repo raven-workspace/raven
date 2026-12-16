@@ -283,4 +283,17 @@ describe("credential dock", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(onClose).toHaveBeenCalledOnce();
   });
+
+  it("Esc from a text field inside the dock leaves it open", async () => {
+    const user = userEvent.setup();
+    const { onClose } = mount({ cred: NT });
+    // The dock draws no field of its own outside its dialogs; any field in it must keep Esc for itself.
+    const field = document.createElement("input");
+    field.type = "text";
+    screen.getByRole("region", { name: "Credential" }).append(field);
+    field.focus();
+    await user.keyboard("{Escape}");
+    expect(onClose).not.toHaveBeenCalled();
+    field.remove();
+  });
 });
