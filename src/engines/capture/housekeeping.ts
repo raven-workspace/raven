@@ -10,8 +10,9 @@ export const HOUSEKEEPING_COMMANDS: readonly string[] = ['cd', 'pwd', 'clear', '
 type SplitSegment = { segment: string; separator: string };
 
 /**
- * The command line split at unquoted `;`, `&&`, `||` and `|`, up to a comment, keeping each separator, and `tail`:
- * the comment or trailing whitespace after the last segment. Joined back up, they are the line.
+ * The command line split at `;`, `&&`, `||` and `|` outside quotes, `$(…)` and backticks (`firstSegment`), up to a
+ * comment, keeping each separator, and `tail`: the comment or trailing whitespace after the last segment. Joined back
+ * up, they are the line.
  */
 function splitLine(line: string): { parts: SplitSegment[]; tail: string } {
   const parts: SplitSegment[] = [];
@@ -27,7 +28,7 @@ function splitLine(line: string): { parts: SplitSegment[]; tail: string } {
   return { parts, tail: rest };
 }
 
-/** The command line's segments, split at unquoted `;`, `&&`, `||` and `|`, up to a comment. */
+/** The command line's segments, split at `;`, `&&`, `||` and `|` outside quotes and command substitutions, up to a comment. */
 export function commandSegments(line: string): string[] {
   return splitLine(line).parts.map((p) => p.segment);
 }
