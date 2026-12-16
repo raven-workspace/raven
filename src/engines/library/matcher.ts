@@ -1,3 +1,4 @@
+import { firstTopLevel } from '../checklist/shellQuote';
 import type { CommandMatcher, LibraryCommand } from './types';
 
 const regexCache = new Map<string, RegExp | null>();
@@ -65,20 +66,18 @@ export function firstBinary(line: string): string | null {
   return base || null;
 }
 
-/** Cut at the first unquoted command separator (; && || |) or comment (#). */
+/**
+ * Cut at the first command separator (; && || |) or comment (#) outside quotes, `$(…)` and backticks: bash and zsh
+ * read a command substitution as part of the word it's in, so `cd $(ls -d a | head -1) && nmap x` cuts after the
+ * `)` (RAV-385). Subshells `( … )`, brace groups and `<(…)` still cut inside.
+ */
 export function firstSegment(line: string): string {
-  let quote: string | null = null;
-  for (let i = 0; i < line.length; i++) {
+  const cut = firstTopLevel(line, (i) => {
     const ch = line[i];
-    if (quote) {
-      if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === "'" || ch === '"') quote = ch;
-    else if (ch === ';' || ch === '|' || (ch === '&' && line[i + 1] === '&')) return line.slice(0, i);
-    else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]))) return line.slice(0, i);
-  }
-  return line;
+    if (ch === ';' || ch === '|' || (ch === '&' && line[i + 1] === '&')) return true;
+    return ch === '#' && (i === 0 || /\s/.test(line[i - 1]));
+  });
+  return cut === null ? line : line.slice(0, cut);
 }
 
 export function matchesCommand(fullLine: string, m: CommandMatcher): boolean {

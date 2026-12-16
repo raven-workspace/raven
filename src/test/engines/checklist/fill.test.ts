@@ -311,6 +311,8 @@ describe('shell-safe copy: nested $(…)', () => {
     expect(out).toContain(String.raw`echo 'DC=a'\''b'`);
     expect(quoteContextAt('"$(x {Y}', 8)).toBe('bare');
     expect(quoteContextAt('"$(x) {Y}', 7)).toBe('double');
+    expect(quoteContextAt('"`x {Y}', 4)).toBe('bare');
+    expect(quoteContextAt('"`x` {Y}', 5)).toBe('double');
   });
   it('flags unmodelled shapes only outside single quotes', () => {
     expect(hasUnmodelledQuoting("x '{FILL}$' y")).toBe(false);
