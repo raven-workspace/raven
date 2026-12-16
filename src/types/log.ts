@@ -187,6 +187,30 @@ export interface Filed {
   cracked: { hashId: string; plaintext: string }[];
   /** The vectors it created. */
   vectors: PrivescVector[];
+  /** Which proofs added or changed a fact: the output lines the terminal pane marks are theirs (RAV-336). */
+  fresh: Fresh;
+}
+
+/**
+ * Mirrors the Rust `Fresh`: the proofs whose fact the filing created or changed, each by its index in its list of
+ * `ExtractionProofs`. A proof of a fact the store already held, unchanged, is in none of them.
+ */
+export interface Fresh {
+  /** For each scan, its ports whose service was added or changed. */
+  scanPorts: number[][];
+  /** Credentials created, or whose password reuse result was added or changed. */
+  credentials: number[];
+  /** Cracks that cracked a hash. */
+  cracks: number[];
+  usernames: number[];
+  intakeUsernames: number[];
+  /** The intake's attempts added or whose result changed. */
+  intakeAttempts: number[];
+  /** The intake's credentials created, linked to a secret, or with a result added or changed. */
+  intakeCredentials: number[];
+  intakeHashes: number[];
+  triedPairs: number[];
+  vectors: number[];
 }
 
 /** Mirrors the Rust `Extraction`: one per log entry. Timestamps are Unix milliseconds. */

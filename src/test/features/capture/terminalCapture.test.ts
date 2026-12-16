@@ -12,6 +12,7 @@ import { interpretEntry } from "../../../features/capture/extraction";
 import { RavenError } from "../../../types/errors";
 import type { CaughtShell } from "../../../types/terminal";
 import { fake, resetFake } from "../../support/fakeStore";
+import sudoL from "../../fixtures/interpret/sudo-l.txt?raw";
 
 vi.mock("../../../lib/api", () => import("../../../audit/fakeApi"));
 // The real interpreters, with a seam to make one throw as a parser bug would.
@@ -92,6 +93,79 @@ describe("Capture", () => {
     ].join("\n");
     const [nxc] = await run(session.id, { command: "nxc smb 192.0.2.0/24 -u zoe -p 'Winter2026!'", output: spray });
     expect(nxc).toMatchObject({ outcome: "filed", lines: [1] });
+  });
+
+  describe("marks only the lines whose fact this run added or changed (RAV-336)", () => {
+    const counts = (e: CaptureEvent | undefined) => (e?.outcome === "filed" ? e.summary?.counts.join(" ") : "");
+
+    it("the same nmap twice: the first run marks its port lines, the second none, with \"Nothing new\"", async () => {
+      const { session } = await seed();
+      const [first, second] = await run(session.id, { command: "nmap -p- $RHOST", output: NMAP }, { command: "nmap -p- $RHOST", output: NMAP });
+      expect(first).toMatchObject({ outcome: "filed", lines: [3, 4, 5] });
+      expect(counts(first)).toMatch(/3 services/);
+      expect(second).toMatchObject({ outcome: "filed", lines: [] });
+      expect(counts(second)).toBe("Nothing new: already recorded");
+    });
+
+    it("a second scan that finds one new port marks only that port's line", async () => {
+      const { session } = await seed();
+      const three = NMAP.split("\n").slice(0, -1).join("\n");
+      const [, second] = await run(session.id, { command: "nmap -p- $RHOST", output: three }, { command: "nmap -p- $RHOST", output: NMAP });
+      expect(second).toMatchObject({ outcome: "filed", lines: [5] });
+      expect(counts(second)).toMatch(/^1 service updated on forge\b/);
+    });
+
+    it("a re-run that changes a service's version marks that service's line", async () => {
+      const { session } = await seed();
+      const scan = (ssh: string) =>
+        ["Nmap scan report for 192.0.2.20", "PORT   STATE SERVICE VERSION", `22/tcp open  ssh     ${ssh}`, "80/tcp open  http    Apache httpd 2.4.52"].join("\n");
+      const [first, second] = await run(session.id, { command: "nmap -sV $RHOST", output: scan("OpenSSH 8.9p1") }, { command: "nmap -sV $RHOST", output: scan("OpenSSH 9.6p1") });
+      expect(first).toMatchObject({ outcome: "filed", lines: [2, 3] });
+      expect(second).toMatchObject({ outcome: "filed", lines: [2] });
+      expect(counts(second)).toMatch(/^1 service updated on forge$/);
+    });
+
+    it("dumped credentials: the second dump of the same hashes marks none", async () => {
+      const { session } = await seed();
+      const dump = ["[*] Dumping local SAM hashes (uid:rid:lmhash:nthash)", "omar:1002:aad3b435b51404eeaad3b435b51404ee:00040004000400040004000400040004:::"].join("\n");
+      const command = "impacket-secretsdump corp.lan/admin:Synth01!@192.0.2.20";
+      const [first, second] = await run(session.id, { command, output: dump }, { command, output: dump });
+      expect(first).toMatchObject({ outcome: "filed", lines: [1] });
+      expect(second).toMatchObject({ outcome: "filed", lines: [] });
+    });
+
+    it("a crack: the second crack of the same hash marks none", async () => {
+      const { session } = await seed();
+      const dump = ["[*] Dumping local SAM hashes (uid:rid:lmhash:nthash)", "omar:1002:aad3b435b51404eeaad3b435b51404ee:00040004000400040004000400040004:::"].join("\n");
+      const crack = { command: "hashcat -m 1000 h.txt --show", output: "00040004000400040004000400040004:Omar2026!" };
+      const [, first, second] = await run(session.id, { command: "impacket-secretsdump corp.lan/admin:Synth01!@192.0.2.20", output: dump }, crack, crack);
+      expect(first).toMatchObject({ outcome: "filed", lines: [0] });
+      expect(second).toMatchObject({ outcome: "filed", lines: [] });
+    });
+
+    it("usernames: a second kerbrute run that finds the same user marks none", async () => {
+      const { session } = await seed();
+      const kerbrute = { command: "kerbrute userenum -d corp.lan --dc 192.0.2.20 users.txt", output: "2026/01/01 00:00:01 >  [+] VALID USERNAME:\tzoe@corp.lan" };
+      const [first, second] = await run(session.id, kerbrute, kerbrute);
+      expect(first).toMatchObject({ outcome: "filed", lines: [0] });
+      expect(second).toMatchObject({ outcome: "filed", lines: [] });
+    });
+
+    it("an nxc spray: a second run with the same results marks none", async () => {
+      const { session } = await seed();
+      const spray = { command: "nxc smb 192.0.2.20 -u zoe -p 'Winter2026!'", output: "SMB 192.0.2.20 445 FORGE [+] corp.lan\\zoe:Winter2026! (Pwn3d!)" };
+      const [first, second] = await run(session.id, spray, spray);
+      expect(first).toMatchObject({ outcome: "filed", lines: [0] });
+      expect(second).toMatchObject({ outcome: "filed", lines: [] });
+    });
+
+    it("Undo of the first run, then the same scan again: its lines are marked again", async () => {
+      const { eng, session } = await seed();
+      const [first] = await run(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+      await undoCaptured(qc, eng.id, first!.outcome === "filed" ? first!.entryId : "");
+      const [again] = await run(session.id, { command: "nmap -p- $RHOST", output: NMAP });
+      expect(again).toMatchObject({ outcome: "filed", lines: [3, 4, 5] });
+    });
   });
 
   it("files `export IP=… && nmap $IP` on the host the export names, not the session's (RAV-375)", async () => {
@@ -566,6 +640,29 @@ describe("Capture in a caught shell", () => {
     const nc = log.find((e) => e.content.kind === "command" && e.content.blocks[0]!.command === "nc -lvnp 4444")!;
     expect(nc.hostIds).toEqual([]);
     expect(nc.content.kind === "command" && nc.content.blocks[0]!.output).not.toContain("uid=");
+  });
+
+  it("privesc vectors: a second sudo -l with the same rules marks none (RAV-336)", async () => {
+    const { eng } = await seed();
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    const sudo = caught("sudo -l", sudoL);
+    const [first, second] = await run(loose.id, sudo, sudo);
+    expect(first!.outcome === "filed" && first!.lines.length).toBeGreaterThan(0);
+    expect(second).toMatchObject({ outcome: "filed", lines: [] });
+  });
+
+  it("an identity's vector new to the store marks the identity's line, though the identity is unchanged (RAV-336)", async () => {
+    const { eng, forge } = await seed();
+    const loose = await fake.terminalSpawn(eng.id, null, 80, 24, () => {});
+    const id = caught("id", "uid=33(www-data) gid=33(www-data) groups=33(www-data),999(docker)");
+    const [first] = await run(loose.id, id);
+    expect(first).toMatchObject({ outcome: "filed", lines: [0] });
+    // The user deleted the vector: the same id again files it again, and the notice and the mark agree.
+    for (const v of await fake.vectorsList(forge.id)) await fake.vectorDelete(v.id);
+    const [second, third] = await run(loose.id, id, id);
+    expect(second).toMatchObject({ outcome: "filed", lines: [0] });
+    expect(second!.outcome === "filed" && second!.summary?.wins).toEqual(["docker group on forge"]);
+    expect(third).toMatchObject({ outcome: "filed", lines: [] });
   });
 
   it("skips a typo whose whole output is its shell's \"command not found\", and files one that printed more (RAV-159)", async () => {

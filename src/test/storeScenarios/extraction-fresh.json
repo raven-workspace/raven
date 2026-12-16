@@ -1,0 +1,379 @@
+{
+  "name": "A filing names only the proofs whose fact it added or changed, and a re-run of the same output names none",
+  "steps": [
+    {
+      "do": "engagementCreate",
+      "args": [
+        {
+          "name": "Lab A",
+          "kind": "lab",
+          "domain": "corp.lan"
+        }
+      ],
+      "as": "eng"
+    },
+    {
+      "do": "hostCreate",
+      "args": [
+        "$eng",
+        {
+          "name": "web01",
+          "ip": "192.0.2.50"
+        }
+      ],
+      "as": "web"
+    },
+    {
+      "do": "logCreate",
+      "args": [
+        "$eng",
+        {
+          "title": "first",
+          "ranOn": null,
+          "hostIds": [
+            "$web"
+          ],
+          "observations": null,
+          "returnedNothing": false,
+          "private": false,
+          "content": {
+            "kind": "note",
+            "text": "first"
+          }
+        }
+      ],
+      "as": "first"
+    },
+    {
+      "do": "extractionFile",
+      "args": [
+        "$eng",
+        "$first",
+        {
+          "createdHostIds": [],
+          "newHosts": [],
+          "scans": [
+            {
+              "hostId": "$web",
+              "ports": [
+                {
+                  "port": 22,
+                  "protocol": "tcp",
+                  "state": "open",
+                  "service": "ssh",
+                  "version": "OpenSSH 8.9"
+                },
+                {
+                  "port": 80,
+                  "protocol": "tcp",
+                  "state": "open",
+                  "service": "http",
+                  "version": ""
+                }
+              ],
+              "os": null
+            }
+          ],
+          "identity": null,
+          "credentials": [
+            {
+              "type": "password",
+              "username": "dina",
+              "secret": "Synth01!",
+              "sourceHostId": "$web"
+            }
+          ],
+          "cracks": [],
+          "usernames": [
+            {
+              "username": "zoe",
+              "domain": "corp.lan",
+              "sourceHostId": "$web",
+              "source": "kerbrute"
+            }
+          ],
+          "intake": null,
+          "triedPairs": [],
+          "vectors": [
+            {
+              "hostId": "$web",
+              "title": "sudo vim"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "fresh": {
+          "scanPorts": [
+            [
+              0,
+              1
+            ]
+          ],
+          "credentials": [
+            0
+          ],
+          "cracks": [],
+          "usernames": [
+            0
+          ],
+          "intakeUsernames": [],
+          "intakeAttempts": [],
+          "intakeCredentials": [],
+          "intakeHashes": [],
+          "triedPairs": [],
+          "vectors": [
+            0
+          ]
+        }
+      }
+    },
+    {
+      "do": "logCreate",
+      "args": [
+        "$eng",
+        {
+          "title": "second",
+          "ranOn": null,
+          "hostIds": [
+            "$web"
+          ],
+          "observations": null,
+          "returnedNothing": false,
+          "private": false,
+          "content": {
+            "kind": "note",
+            "text": "second"
+          }
+        }
+      ],
+      "as": "second"
+    },
+    {
+      "do": "extractionFile",
+      "args": [
+        "$eng",
+        "$second",
+        {
+          "createdHostIds": [],
+          "newHosts": [],
+          "scans": [
+            {
+              "hostId": "$web",
+              "ports": [
+                {
+                  "port": 22,
+                  "protocol": "tcp",
+                  "state": "open",
+                  "service": "ssh",
+                  "version": "OpenSSH 9.0"
+                },
+                {
+                  "port": 80,
+                  "protocol": "tcp",
+                  "state": "open",
+                  "service": "http",
+                  "version": ""
+                },
+                {
+                  "port": 443,
+                  "protocol": "tcp",
+                  "state": "open",
+                  "service": "https",
+                  "version": ""
+                }
+              ],
+              "os": null
+            }
+          ],
+          "identity": null,
+          "credentials": [
+            {
+              "type": "password",
+              "username": "dina",
+              "secret": "Synth01!",
+              "sourceHostId": "$web"
+            },
+            {
+              "type": "password",
+              "username": "sam",
+              "secret": "Synth02!",
+              "sourceHostId": "$web"
+            }
+          ],
+          "cracks": [],
+          "usernames": [
+            {
+              "username": "zoe",
+              "domain": "corp.lan",
+              "sourceHostId": "$web",
+              "source": "kerbrute"
+            },
+            {
+              "username": "yan",
+              "domain": "corp.lan",
+              "sourceHostId": "$web",
+              "source": "kerbrute"
+            }
+          ],
+          "intake": null,
+          "triedPairs": [],
+          "vectors": [
+            {
+              "hostId": "$web",
+              "title": "sudo vim"
+            },
+            {
+              "hostId": "$web",
+              "title": "cron job"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "fresh": {
+          "scanPorts": [
+            [
+              0,
+              2
+            ]
+          ],
+          "credentials": [
+            1
+          ],
+          "cracks": [],
+          "usernames": [
+            1
+          ],
+          "intakeUsernames": [],
+          "intakeAttempts": [],
+          "intakeCredentials": [],
+          "intakeHashes": [],
+          "triedPairs": [],
+          "vectors": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "do": "logCreate",
+      "args": [
+        "$eng",
+        {
+          "title": "third",
+          "ranOn": null,
+          "hostIds": [
+            "$web"
+          ],
+          "observations": null,
+          "returnedNothing": false,
+          "private": false,
+          "content": {
+            "kind": "note",
+            "text": "third"
+          }
+        }
+      ],
+      "as": "third"
+    },
+    {
+      "do": "extractionFile",
+      "args": [
+        "$eng",
+        "$third",
+        {
+          "createdHostIds": [],
+          "newHosts": [],
+          "scans": [
+            {
+              "hostId": "$web",
+              "ports": [
+                {
+                  "port": 22,
+                  "protocol": "tcp",
+                  "state": "open",
+                  "service": "ssh",
+                  "version": "OpenSSH 9.0"
+                },
+                {
+                  "port": 80,
+                  "protocol": "tcp",
+                  "state": "open",
+                  "service": "http",
+                  "version": ""
+                },
+                {
+                  "port": 443,
+                  "protocol": "tcp",
+                  "state": "open",
+                  "service": "https",
+                  "version": ""
+                }
+              ],
+              "os": null
+            }
+          ],
+          "identity": null,
+          "credentials": [
+            {
+              "type": "password",
+              "username": "dina",
+              "secret": "Synth01!",
+              "sourceHostId": "$web"
+            },
+            {
+              "type": "password",
+              "username": "sam",
+              "secret": "Synth02!",
+              "sourceHostId": "$web"
+            }
+          ],
+          "cracks": [],
+          "usernames": [
+            {
+              "username": "zoe",
+              "domain": "corp.lan",
+              "sourceHostId": "$web",
+              "source": "kerbrute"
+            },
+            {
+              "username": "yan",
+              "domain": "corp.lan",
+              "sourceHostId": "$web",
+              "source": "kerbrute"
+            }
+          ],
+          "intake": null,
+          "triedPairs": [],
+          "vectors": [
+            {
+              "hostId": "$web",
+              "title": "sudo vim"
+            },
+            {
+              "hostId": "$web",
+              "title": "cron job"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "fresh": {
+          "scanPorts": [
+            []
+          ],
+          "credentials": [],
+          "cracks": [],
+          "usernames": [],
+          "intakeUsernames": [],
+          "intakeAttempts": [],
+          "intakeCredentials": [],
+          "intakeHashes": [],
+          "triedPairs": [],
+          "vectors": []
+        }
+      }
+    }
+  ]
+}

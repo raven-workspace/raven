@@ -179,6 +179,30 @@ pub struct Filed {
     pub cracked: Vec<Cracked>,
     /// The vectors the save created, in order.
     pub vectors: Vec<PrivescVector>,
+    /// Which proofs added or changed a fact: the output lines the terminal pane marks are theirs (RAV-336).
+    pub fresh: Fresh,
+}
+
+/// The proofs whose fact this save created or changed, each by its index in its list of `ExtractionProofs`. A proof
+/// of a fact the store already held, unchanged, is in none of them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fresh {
+    /// For each scan, its ports whose service was added or changed.
+    pub scan_ports: Vec<Vec<usize>>,
+    /// Credentials this save created, or whose password reuse result it added or changed.
+    pub credentials: Vec<usize>,
+    /// Cracks that cracked a hash.
+    pub cracks: Vec<usize>,
+    pub usernames: Vec<usize>,
+    pub intake_usernames: Vec<usize>,
+    /// The intake's attempts added or whose result changed.
+    pub intake_attempts: Vec<usize>,
+    /// The intake's credentials created, linked to a secret, or with a result added or changed.
+    pub intake_credentials: Vec<usize>,
+    pub intake_hashes: Vec<usize>,
+    pub tried_pairs: Vec<usize>,
+    pub vectors: Vec<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -263,6 +287,12 @@ struct Filing<'c> {
     identity_changed: bool,
     cracked: Vec<Cracked>,
     vectors: Vec<PrivescVector>,
+    fresh: Fresh,
+}
+
+/// Whether a scan changed a stored service: anything but the time it was written.
+fn service_changed(old: &services::Service, now: &services::Service) -> bool {
+    *old != services::Service { updated_at: old.updated_at, ..now.clone() }
 }
 
 impl<'c> Filing<'c> {
@@ -286,6 +316,7 @@ impl<'c> Filing<'c> {
             identity_changed: false,
             cracked: Vec::new(),
             vectors: Vec::new(),
+            fresh: Fresh::default(),
         })
     }
 
@@ -296,6 +327,16 @@ impl<'c> Filing<'c> {
 
     fn host_opt(&self, id: &Option<String>) -> Option<String> {
         id.as_deref().map(|h| self.host(h))
+    }
+
+    /// Whether this save made the credential, or changed it (a crack, a link).
+    fn credential_fresh(&self, c: &Credential) -> bool {
+        self.before.credentials.iter().find(|b| b.id == c.id).is_none_or(|b| b != c)
+    }
+
+    /// Whether this save added the attempt or changed its result (the summary's rule).
+    fn attempt_fresh(&self, a: &CredAttempt) -> bool {
+        self.before.attempts.iter().find(|b| b.id == a.id).is_none_or(|b| b.result != a.result)
     }
 
     /// A stored credential the output proved again (another entry's Undo keeps it). Rows this save made don't count.
@@ -343,14 +384,18 @@ impl<'c> Filing<'c> {
             let host_id = self.host(&s.host_id);
             let was = services::list(self.conn, &host_id)?;
             let mut changed = 0;
+            let mut fresh: Vec<(i64, String)> = Vec::new();
             for now in services::upsert_scan(self.conn, &host_id, &s.ports)? {
                 match was.iter().find(|w| w.id == now.id) {
                     None => self.record.created_service_ids.push(now.id.clone()),
-                    Some(old) if *old != now => self.record.services_before.push(old.clone()),
+                    Some(old) if service_changed(old, &now) => self.record.services_before.push(old.clone()),
                     Some(_) => continue,
                 }
+                fresh.push((now.port, now.protocol.clone()));
                 changed += 1;
             }
+            let is_fresh = |p: &ScanPort| fresh.iter().any(|(port, protocol)| *port == p.port && protocol.eq_ignore_ascii_case(p.protocol.trim()));
+            self.fresh.scan_ports.push(s.ports.iter().enumerate().filter(|(_, p)| is_fresh(p)).map(|(i, _)| i).collect());
             let mut os_set = false;
             if let Some(os) = s.os.as_deref().map(str::trim).filter(|o| !o.is_empty()) {
                 let h = hosts::get(self.conn, &host_id)?;
@@ -385,11 +430,12 @@ impl<'c> Filing<'c> {
     /// reuse (`create_credential`) is a result of the stored credential on the dumped host instead.
     fn credentials(&mut self, inputs: &[CredentialInput]) -> AppResult<Vec<String>> {
         let mut ids = Vec::with_capacity(inputs.len());
-        for input in inputs {
+        for (i, input) in inputs.iter().enumerate() {
             let (created, reused_on) = self.create_credential(input)?;
             if created.existed {
                 self.reprove_credential(&created.credential.id);
             }
+            let mut fresh = self.credential_fresh(&created.credential);
             if let Some(host_id) = reused_on {
                 let found = CredAttemptInput {
                     cred_id: created.credential.id.clone(),
@@ -403,7 +449,11 @@ impl<'c> Filing<'c> {
                     log_entry_id: Some(self.entry_id.to_string()),
                     at: Some(self.at),
                 };
-                attempts::upsert(self.conn, self.engagement_id, &[found])?;
+                let rows = attempts::upsert(self.conn, self.engagement_id, &[found])?;
+                fresh |= rows.iter().any(|a| self.attempt_fresh(a));
+            }
+            if fresh {
+                self.fresh.credentials.push(i);
             }
             ids.push(created.credential.id);
         }
@@ -503,7 +553,8 @@ impl<'c> Filing<'c> {
 
     /// Cracks each named hash not cracked yet. One cracked before is proved again, with the passwords cracked from it.
     fn cracks(&mut self, cracks: &[CrackProof], proof_ids: &[String]) -> AppResult<()> {
-        for k in cracks {
+        for (i, k) in cracks.iter().enumerate() {
+            let cracked = self.cracked.len();
             let mut ids: Vec<String> = Vec::new();
             let named = k.credential_ids.iter().cloned().chain(k.proof_credentials.iter().filter_map(|i| proof_ids.get(*i).cloned()));
             for id in named {
@@ -529,15 +580,21 @@ impl<'c> Filing<'c> {
                 credentials::crack(self.conn, &id, &k.plaintext)?;
                 self.cracked.push(Cracked { hash_id: id, plaintext: k.plaintext.clone() });
             }
+            if self.cracked.len() > cracked {
+                self.fresh.cracks.push(i);
+            }
         }
         Ok(())
     }
 
     fn usernames(&mut self, inputs: &[UsernameInput]) -> AppResult<()> {
-        for input in inputs {
+        for (i, input) in inputs.iter().enumerate() {
             let input = self.scoped(input)?;
             let stored = credentials::username_create(self.conn, self.engagement_id, input)?;
             self.reprove_username(&stored.id);
+            if !self.before.usernames.contains(&stored.id) {
+                self.fresh.usernames.push(i);
+            }
         }
         Ok(())
     }
@@ -548,14 +605,14 @@ impl<'c> Filing<'c> {
     /// already kept as a tried pair), each pending credential's results (on it when accepted, its `if_declined` ones
     /// otherwise), the roast hashes, then the links to owner-less secrets.
     fn intake(&mut self, plan: &IntakeProof) -> AppResult<()> {
-        let attempts: Vec<&PlannedAttempt> = {
+        let (kept, attempts): (Vec<usize>, Vec<&PlannedAttempt>) = {
             let mut keep = Vec::new();
-            for a in &plan.attempts {
+            for (i, a) in plan.attempts.iter().enumerate() {
                 if !self.already_tried(a, plan)? {
-                    keep.push(a);
+                    keep.push((i, a));
                 }
             }
-            keep
+            keep.into_iter().unzip()
         };
         let reuse_only = self.reuse_only(plan, &attempts)?;
         let needed: HashSet<&str> = plan
@@ -566,7 +623,7 @@ impl<'c> Filing<'c> {
             .chain(plan.credentials.iter().filter_map(|p| p.from_username.as_ref()?.username_key.as_deref()))
             .collect();
         let mut username_ids: HashMap<String, String> = HashMap::new();
-        for u in &plan.usernames {
+        for (i, u) in plan.usernames.iter().enumerate() {
             let input = self.scoped(&u.input)?;
             if let Some(host_id) = input.local_host_id.clone()
                 && reuse_only.contains(&(host_id, input.username.trim().to_lowercase()))
@@ -575,6 +632,9 @@ impl<'c> Filing<'c> {
                 continue;
             }
             let stored = credentials::username_create(self.conn, self.engagement_id, input)?;
+            if !self.before.usernames.contains(&stored.id) {
+                self.fresh.intake_usernames.push(i);
+            }
             username_ids.insert(u.key.clone(), stored.id);
         }
         let username_id = |id: &Option<String>, key: &Option<String>| -> Option<String> {
@@ -586,16 +646,19 @@ impl<'c> Filing<'c> {
             cred_ids.push(if p.accepted { Some(self.accept_credential(&p.input)?) } else { None });
         }
 
-        let upsert = |this: &Self, rows: Vec<(&PlannedAttempt, &str)>| -> AppResult<()> {
-            let inputs: Vec<CredAttemptInput> = rows
+        // Whether each row's result was added or changed; a row with nothing to attach to is neither.
+        let upsert = |this: &Self, rows: Vec<(&PlannedAttempt, &str)>| -> AppResult<Vec<bool>> {
+            let count = rows.len();
+            let (at, inputs): (Vec<usize>, Vec<CredAttemptInput>) = rows
                 .into_iter()
-                .filter_map(|(a, cred_id)| {
+                .enumerate()
+                .filter_map(|(i, (a, cred_id))| {
                     let username = username_id(&a.username_id, &a.username_key);
                     // A username that was not added: nothing to attach the result to.
                     if a.username_key.is_some() && username.is_none() {
                         return None;
                     }
-                    Some(CredAttemptInput {
+                    Some((i, CredAttemptInput {
                         cred_id: cred_id.to_string(),
                         username_id: username,
                         host_id: this.host(&a.host_id),
@@ -606,21 +669,31 @@ impl<'c> Filing<'c> {
                         detail: a.detail.clone(),
                         log_entry_id: Some(this.entry_id.to_string()),
                         at: Some(this.at),
-                    })
+                    }))
                 })
-                .collect();
+                .unzip();
+            let mut fresh = vec![false; count];
             if !inputs.is_empty() {
-                attempts::upsert(this.conn, this.engagement_id, &inputs)?;
+                for (i, row) in at.into_iter().zip(attempts::upsert(this.conn, this.engagement_id, &inputs)?) {
+                    fresh[i] = this.attempt_fresh(&row);
+                }
             }
-            Ok(())
+            Ok(fresh)
         };
-        upsert(self, attempts.iter().map(|a| (*a, a.cred_id.as_str())).collect())?;
-        for (p, cred_id) in plan.credentials.iter().zip(&cred_ids) {
+        let fresh = upsert(self, attempts.iter().map(|a| (*a, a.cred_id.as_str())).collect())?;
+        self.fresh.intake_attempts.extend(kept.into_iter().zip(fresh).filter(|(_, f)| *f).map(|(i, _)| i));
+        for (j, (p, cred_id)) in plan.credentials.iter().zip(&cred_ids).enumerate() {
             let Some(cred_id) = cred_id else {
-                upsert(self, p.if_declined.iter().map(|a| (a, a.cred_id.as_str())).collect())?;
+                if upsert(self, p.if_declined.iter().map(|a| (a, a.cred_id.as_str())).collect())?.contains(&true) {
+                    self.fresh.intake_credentials.push(j);
+                }
                 continue;
             };
-            upsert(self, p.attempts.iter().map(|a| (a, cred_id.as_str())).collect())?;
+            let mut fresh = upsert(self, p.attempts.iter().map(|a| (a, cred_id.as_str())).collect())?.contains(&true);
+            fresh |= self.credential_fresh(&credentials::get(self.conn, cred_id)?);
+            if fresh {
+                self.fresh.intake_credentials.push(j);
+            }
             if let Some(from) = &p.from_username
                 && let Some(from_id) = username_id(&from.username_id, &from.username_key)
             {
@@ -629,8 +702,11 @@ impl<'c> Filing<'c> {
             }
         }
 
-        for h in &plan.hashes {
-            self.accept_credential(h)?;
+        for (i, h) in plan.hashes.iter().enumerate() {
+            let id = self.accept_credential(h)?;
+            if self.credential_fresh(&credentials::get(self.conn, &id)?) {
+                self.fresh.intake_hashes.push(i);
+            }
         }
         for l in &plan.links {
             let c = credentials::get(self.conn, &l.cred_id)?;
@@ -714,20 +790,25 @@ impl<'c> Filing<'c> {
             })
             .collect();
         if !inputs.is_empty() {
-            tried_pairs::upsert(self.conn, self.engagement_id, &inputs)?;
+            let rows = tried_pairs::upsert(self.conn, self.engagement_id, &inputs)?;
+            let added = rows.iter().enumerate().filter(|(_, t)| !self.before.tried_pairs.iter().any(|b| b.id == t.id));
+            self.fresh.tried_pairs = added.map(|(i, _)| i).collect();
         }
         Ok(())
     }
 
     fn vectors(&mut self, vectors: &[VectorProof]) -> AppResult<()> {
-        for v in vectors {
+        for (i, v) in vectors.iter().enumerate() {
             let host_id = self.host(&v.host_id);
             let known: HashSet<String> = host_facts::vectors_list(self.conn, &host_id)?.into_iter().map(|x| x.id).collect();
             let input = VectorInput { title: v.title.clone(), status: "try".into(), source: "auto".into() };
             let row = host_facts::vector_upsert(self.conn, &host_id, input)?;
-            if !known.contains(&row.id) && !self.record.created_vector_ids.contains(&row.id) {
+            if self.record.created_vector_ids.contains(&row.id) {
+                self.fresh.vectors.push(i);
+            } else if !known.contains(&row.id) {
                 self.record.created_vector_ids.push(row.id.clone());
                 self.vectors.push(row);
+                self.fresh.vectors.push(i);
             }
         }
         Ok(())
@@ -848,6 +929,7 @@ impl<'c> Filing<'c> {
             tried_pairs_added,
             cracked: self.cracked,
             vectors: self.vectors,
+            fresh: self.fresh,
         })
     }
 }
@@ -1083,6 +1165,44 @@ mod tests {
         // The extraction stays, marked undone; every other row is as it was.
         let rows = |s: Vec<Vec<String>>| s.into_iter().filter(|r| !r[0].contains("extractions")).collect::<Vec<_>>();
         assert_eq!(rows(state(&c)), rows(before));
+    }
+
+    #[test]
+    fn a_filing_names_the_proofs_it_added_or_changed_and_a_re_run_names_none() {
+        let c = vault();
+        earlier_work(&c);
+        entry(&c, "l2", 20);
+        let first = file(&c, "e", "l1", &everything()).unwrap().fresh;
+        assert_eq!(
+            first,
+            Fresh {
+                scan_ports: vec![vec![0, 1], vec![0]],
+                credentials: vec![0],
+                cracks: vec![0],
+                usernames: vec![0],
+                intake_credentials: vec![0],
+                tried_pairs: vec![0],
+                vectors: vec![0],
+                ..Default::default()
+            }
+        );
+        // The same output again, a while later: every service is only re-dated, nothing is new.
+        c.execute("UPDATE services SET updated_at = 1", []).unwrap();
+        let again = file(&c, "e", "l2", &everything()).unwrap();
+        assert_eq!(again.fresh, Fresh { scan_ports: vec![vec![], vec![]], ..Default::default() });
+        assert!(again.scans.iter().all(|s| s.services == 0));
+        assert!(again.extraction.record.services_before.is_empty() && again.extraction.record.created_service_ids.is_empty());
+    }
+
+    #[test]
+    fn a_re_scan_names_only_the_ports_it_added_or_changed() {
+        let c = vault();
+        entry(&c, "l2", 20);
+        let scan = |ports| ExtractionProofs { scans: vec![ScanProof { host_id: "h1".into(), ports, os: None }], ..Default::default() };
+        file(&c, "e", "l1", &scan(vec![port(22, "ssh", "OpenSSH 8.9"), port(80, "http", "")])).unwrap();
+        let filed = file(&c, "e", "l2", &scan(vec![port(22, "ssh", "OpenSSH 9.0"), port(80, "http", ""), port(443, "https", "")])).unwrap();
+        assert_eq!(filed.fresh.scan_ports, vec![vec![0, 2]]);
+        assert_eq!(filed.scans[0].services, 2);
     }
 
     #[test]

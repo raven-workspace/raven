@@ -10,7 +10,7 @@ import type { CommandBlock, Extraction, LogEntry } from "../../../types/log";
 import type { Service } from "../../../types/service";
 import sam from "../../fixtures/interpret/secretsdump-sam.txt?raw";
 import sudoL from "../../fixtures/interpret/sudo-l.txt?raw";
-import { emptyRecord, filed } from "./filed";
+import { emptyRecord, filed, fresh } from "./filed";
 
 // What an output proves and how the summary words what the store filed. The filing itself is the store's
 // (extractions/filing.rs), tested in Rust.
@@ -112,7 +112,9 @@ describe("what an output proves", () => {
     expect(proved!.proofs.usernames.map((u) => u.username)).toEqual(["zoe"]);
     expect(proved!.proofs.cracks).toEqual([]);
     // Block 2 starts on line 2 of the whole output, after block 1's two lines; its username is on its line 1.
-    expect(proved!.lines).toEqual([3]);
+    expect(proved!.linesOf({ fresh: fresh({ usernames: [0] }), identityChanged: false })).toEqual([3]);
+    // A username the store held already marks nothing (RAV-336).
+    expect(proved!.linesOf({ fresh: fresh(), identityChanged: false })).toEqual([]);
   });
 
   it("an nxc spray: the valid pair is a credential to accept, the failed pairs with an unknown secret are tried pairs", async () => {
@@ -131,6 +133,25 @@ describe("what an output proves", () => {
       ["Sam.doe", "SyntheticPw01", "hC", "ssh", "password"],
       ["dina", "SyntheticPw01", "hC", "ssh", "password"],
     ]);
+  });
+
+  it("an nxc spray marks only the lines of the records the store added or changed (RAV-336)", async () => {
+    const { proved } = await prove([{ command: SPRAY_CMD, output: SPRAY }], ["hC"]);
+    const linesOf = (f: Parameters<typeof fresh>[0]) => proved!.linesOf({ fresh: fresh(f), identityChanged: false });
+    // stan's pair (line 2) is pending credential 0; Sam.doe's and dina's failures (lines 1 and 3) are tried pairs 0 and 1.
+    expect(linesOf({ intakeCredentials: [0] })).toEqual([2]);
+    expect(linesOf({ triedPairs: [1] })).toEqual([3]);
+    // A username the store added marks the line it was read from.
+    expect(linesOf({ intakeUsernames: [0] })).toEqual([1]);
+    expect(linesOf({})).toEqual([]);
+  });
+
+  it("an attempt on a stored credential marks its line only when its result was added or changed (RAV-336)", async () => {
+    stored.credentials = [cred({ id: "cStan", username: "stan", secret: "SyntheticPw01" })];
+    stored.usernames = [{ id: "uStan", engagementId: "e1", username: "stan", domain: null, scope: "unknown", localHostId: null, sourceHostId: null, source: null, createdAt: 1 }];
+    const { proved } = await prove([{ command: "nxc ssh 10.10.1.6 -u stan -p 'SyntheticPw01'", output: "SSH  10.10.1.6  22  10.10.1.6  [+] stan:SyntheticPw01  Linux - Shell access!" }], ["hW"]);
+    expect(proved!.linesOf({ fresh: fresh({ intakeAttempts: [0] }), identityChanged: false })).toEqual([0]);
+    expect(proved!.linesOf({ fresh: fresh(), identityChanged: false })).toEqual([]);
   });
 
   it("a pair the store holds already is an attempt on it, not a pending credential", async () => {
