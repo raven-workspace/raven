@@ -20,8 +20,11 @@ describe('a command substitution stays in its segment (RAV-385)', () => {
     expect(firstSegment('echo "$(echo "a;b")"; id')).toBe('echo "$(echo "a;b")"');
     expect(firstSegment('echo "x `id; w` y" | cat')).toBe('echo "x `id; w` y" ');
     expect(firstSegment('echo $(id # not a comment) # a comment')).toBe('echo $(id # not a comment) ');
-    // the scanner shares shellQuote's: a backslash escapes the next character, as in bash
-    expect(commandSegments('find . -exec cat {} \\; | grep x')).toEqual(['find . -exec cat {} \\; ', ' grep x']);
+    // a backslash escapes nothing when splitting, so a caught Windows shell's path ending in \ still splits
+    expect(commandSegments('cd C:\\Users\\Administrator\\Desktop\\; type root.txt')).toEqual([
+      'cd C:\\Users\\Administrator\\Desktop\\',
+      ' type root.txt',
+    ]);
   });
 
   it("reads single-quoted $(…) as plain text, and still cuts in a subshell, brace group or <(…)", () => {

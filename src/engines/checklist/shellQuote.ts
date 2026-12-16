@@ -8,14 +8,16 @@ interface Frame {
 }
 
 /**
- * Walks `text` up to `end` as bash and zsh read it: `'` and `"` toggle, a backslash escapes outside single quotes,
- * and `$(…)` (nesting and `$((…))` included) and backticks open a fresh (bare) context their closer ends. `atTop` is
- * called at each character outside every quote and substitution; returning true stops the walk there.
+ * Walks `text` up to `end` as bash and zsh read it: `'` and `"` toggle, a backslash escapes outside single quotes
+ * (unless `escapes` is false), and `$(…)` (nesting and `$((…))` included) and backticks open a fresh (bare) context
+ * their closer ends. `atTop` is called at each character outside every quote and substitution; returning true stops
+ * the walk there.
  */
 function scan(
   text: string,
   end: number,
   atTop?: (i: number) => boolean,
+  escapes = true,
 ): { ctx: QuoteContext; unmodelled: boolean; stop: number | null } {
   const stack: Frame[] = [{ q: 'bare', close: null, depth: 0 }];
   let unmodelled = false;
@@ -26,7 +28,7 @@ function scan(
       if (ch === "'") top.q = 'bare';
     } else if (top.close === '`' && ch === '`') {
       stack.pop();
-    } else if (ch === '\\') {
+    } else if (ch === '\\' && escapes) {
       i++;
     } else if (ch === '`') {
       unmodelled = true;
@@ -64,10 +66,11 @@ export function hasUnmodelledQuoting(template: string): boolean {
 
 /**
  * The index of the first character of `line` outside every quote, `$(…)` and backtick body for which `test` is true,
- * or null. An unclosed quote or substitution runs to the end of the line, as the shell would keep reading.
+ * or null. An unclosed quote or substitution runs to the end of the line, as the shell would keep reading. A backslash
+ * escapes nothing here: a caught Windows shell's `cd C:\Users\bob\; type x` must still split after the path.
  */
 export function firstTopLevel(line: string, test: (i: number) => boolean): number | null {
-  return scan(line, line.length, test).stop;
+  return scan(line, line.length, test, false).stop;
 }
 
 const SAFE_BARE = /^[A-Za-z0-9@%+=:,./_-]+$/;

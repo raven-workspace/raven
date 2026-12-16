@@ -25,6 +25,7 @@ describe('a chained line with housekeeping (RAV-137)', () => {
   it('reads past a cd whose substitution has a pipe in it (RAV-385)', () => {
     expect(draftOf('cd $(ls -d */ | head -1) && nmap 192.0.2.20', null).hostIds).toEqual(['h1']);
     expect(draftOf('cd `ls -d */ | head -1`; nmap 192.0.2.21', null).hostIds).toEqual(['h2']);
+    expect(captureSkip({ command: 'cd C:\\Users\\Administrator\\Desktop\\; type root.txt', exitCode: null })).toBeNull();
   });
 
   it('still skips a line that is all housekeeping', () => {
