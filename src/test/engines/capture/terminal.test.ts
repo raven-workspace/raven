@@ -47,6 +47,16 @@ describe('the skip list (terminal spec §7)', () => {
     expect(captureSkip({ command: 'export RHOST=192.0.2.20 # for later', exitCode: 0 })).toBe('housekeeping');
   });
 
+  it('skips a line made only of assignments and other housekeeping, as an `export`-only one (RAV-379)', () => {
+    expect(captureSkip({ command: 'IP=192.0.2.21', exitCode: 0 })).toBe('housekeeping');
+    expect(captureSkip({ command: 'IP=192.0.2.21; cd /tmp', exitCode: 0 })).toBe('housekeeping');
+    expect(captureSkip({ command: 'A=1 B="two words"', exitCode: 0 })).toBe('housekeeping');
+    expect(captureSkip({ command: 'IP=$(cat target.txt)', exitCode: 0 })).toBe('housekeeping');
+    expect(captureSkip({ command: 'IP=192.0.2.21; nmap 192.0.2.20', exitCode: 0 })).toBeNull();
+    expect(captureSkip({ command: 'IP=192.0.2.21 nmap 192.0.2.20', exitCode: 0 })).toBeNull();
+    expect(captureSkip({ command: 'IP=192.0.2.21 | tee ip.txt', exitCode: 0 })).toBeNull();
+  });
+
   it('keeps ls, cat and a failing command that ran', () => {
     expect(captureSkip({ command: 'ls -la', exitCode: 0 })).toBeNull();
     expect(captureSkip({ command: 'cat /etc/passwd', exitCode: 0 })).toBeNull();
