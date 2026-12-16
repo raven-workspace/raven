@@ -20,7 +20,12 @@ export function activeRows(buffer: IBuffer, rows: number): string[] {
 
 /** The rows the view shows now, top first: the active screen, or the scrollback it is scrolled back to. */
 export function viewportRows(buffer: IBuffer, rows: number): string[] {
-  return Array.from({ length: rows }, (_, i) => rowText(buffer, buffer.viewportY + i));
+  return rowsFrom(buffer, buffer.viewportY, rows);
+}
+
+/** `rows` rows from row `top`, top first: what a view starting there shows (a proof drawn off screen, RAV-308). */
+export function rowsFrom(buffer: IBuffer, top: number, rows: number): string[] {
+  return Array.from({ length: rows }, (_, i) => rowText(buffer, top + i));
 }
 
 /** Every row, scrollback first and then the active screen. */

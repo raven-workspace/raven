@@ -42,11 +42,12 @@ const capture = (commandId: number): NoticeBody => ({
   event: { commandId, sessionId: "s1", engagementId: "e1", outcome: "filed", entryId: `l${commandId}`, hostIds: [], summary: null, lines: [], error: null },
 });
 
-/** Capture filed command `commandId`'s flag with its pane's screenshot; `missing` is the IP the shot doesn't show. */
-function recordProof(commandId: number, missing: string | null, flagKind: "local" | "proof" = "proof", windows = false) {
+/** Capture filed command `commandId`'s flag with its pane's screenshot; `missing` is the IP the shot doesn't show, and
+ *  `noShot` says it was saved with none (RAV-308). */
+function recordProof(commandId: number, missing: string | null, flagKind: "local" | "proof" = "proof", windows = false, noShot = false) {
   const event: CaptureEvent = {
     commandId, sessionId: "s1", engagementId: "e1", outcome: "filed", entryId: `l${commandId}`, hostIds: ["h1"], summary: null, lines: [], error: null,
-    proof: { flagKind, ip: "10.10.11.42", missing, windows },
+    proof: { flagKind, ip: "10.10.11.42", missing, windows, noShot },
   };
   act(() => useCaptureStore.getState().record(event));
 }
@@ -411,7 +412,7 @@ describe("a proof's notice (design spec §2.3, Proof)", () => {
   const drawPane = (text: string) => {
     const shoot = vi.fn(async () => ({ png: new Blob(["retaken"], { type: "image/png" }), text }));
     act(() => {
-      unregister = registerPane("s1", { read: async () => text, shoot });
+      unregister = registerPane("s1", { shoot });
     });
     return shoot;
   };
@@ -517,6 +518,31 @@ describe("a proof's notice (design spec §2.3, Proof)", () => {
     await user.click(screen.getByRole("button", { name: "Retake" }));
     await waitFor(() => expect(lock.reportError).toHaveBeenCalled());
     expect(toast()).toHaveTextContent("10.10.11.42");
+  });
+
+  it("no screenshot (RAV-308): WarningCircle and the warning in --warn, Retake, then Dismiss; it stays until acted on", () => {
+    vi.useFakeTimers();
+    drawPane("");
+    mount();
+    recordProof(5, null, "proof", false, true);
+    const t = toast()!;
+    expect(t).toHaveTextContent("No screenshot: the terminal wasn’t showing");
+    expect(t.querySelector(".notice-toast__icon")).toHaveClass("notice-toast__icon--warn");
+    expect(t.querySelector(".notice-toast__text")).toHaveClass("notice-toast__text--warn");
+    expect(labels(t)).toEqual(["Retake", "Dismiss"]);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(toast()).toHaveTextContent("No screenshot");
+  });
+
+  it("Retake on a proof with no screenshot gives it one and checks it: shown, it becomes the IP-shown toast", async () => {
+    const user = userEvent.setup();
+    const shoot = drawPane("inet 10.10.11.42/24");
+    mount();
+    recordProof(5, null, "proof", false, true);
+    await user.click(screen.getByRole("button", { name: "Retake" }));
+    await waitFor(() => expect(toast()).toHaveTextContent("proof.txt captured to zzweb01, with a screenshot"));
+    expect(shoot).toHaveBeenCalledTimes(1);
+    expect(store.api.logFlagSetImage).toHaveBeenCalledWith("l5", { mime: "image/png", dataBase64: btoa("retaken") });
   });
 
   it("Retake is off while no pane draws the flag's session", () => {

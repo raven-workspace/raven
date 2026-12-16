@@ -146,6 +146,13 @@ pub struct ShownNested {
     pub drawn_by: u64,
 }
 
+/// What `SessionManager::snapshot` reads: the redraw's bytes, zeroised when dropped, and the screen's size.
+pub struct Snapshot {
+    pub vt: Zeroizing<Vec<u8>>,
+    pub cols: u16,
+    pub rows: u16,
+}
+
 /// What `attach` tells the webview: the session, the number its finished commands' `Shown` offsets name, and the
 /// session's secret.
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -311,6 +318,9 @@ enum Message {
     Resize(Size),
     PlainText(Sender<Zeroizing<String>>),
     ActiveRows(Sender<Vec<String>>),
+    /// A redraw of the screen and scrollback, and the screen's size, for a picture drawn off screen; `None` with no
+    /// screen. The renderer attached, if any, gets nothing.
+    Snapshot(Sender<Option<Snapshot>>),
     /// Drop the screen and start a fresh one.
     Wipe,
     Close,
@@ -688,6 +698,13 @@ impl SessionManager {
     /// The session's screen and scrollback as plain text, read from libghostty-vt. Zeroised when dropped.
     pub fn plain_text(&self, session_id: &SessionId) -> TerminalResult<Zeroizing<String>> {
         self.read_screen(session_id, Message::PlainText)
+    }
+
+    /// A redraw of the session's screen and scrollback, as an attaching pane's starts with, and the screen's size: for
+    /// a proof screenshot drawn off screen when no pane draws the session (RAV-308). The pane attached, if any, keeps
+    /// its output. `None` when the session has no screen (a wipe dropped it and no fresh one could be built yet).
+    pub fn snapshot(&self, session_id: &SessionId) -> TerminalResult<Option<Snapshot>> {
+        self.read_screen(session_id, Message::Snapshot)
     }
 
     /// The session's active screen, one string per row, as `Screen::active_rows` reads it: what the emulator check
@@ -1577,6 +1594,16 @@ fn run(mut session: SessionThread) {
             }
             Ok(Message::ActiveRows(reply)) => {
                 let _ = reply.send(session.screen.active_rows().unwrap_or_default());
+            }
+            Ok(Message::Snapshot(reply)) => {
+                session.rebuild();
+                let snapshot = session.screen.vt_snapshot().ok().map(|vt| Snapshot {
+                    // Filtered as the attach's redraw is.
+                    vt: Zeroizing::new(OutputFilter::filter_all(&vt)),
+                    cols: session.size.cols(),
+                    rows: session.size.rows(),
+                });
+                let _ = reply.send(snapshot);
             }
             Ok(Message::Wipe) => {
                 // Output still waiting to go out came from the old screen: it goes with it. So does the renderer: a

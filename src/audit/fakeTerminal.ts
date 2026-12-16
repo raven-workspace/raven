@@ -5,12 +5,17 @@
 // except `nmap`, which prints a canned scan of the web host, so Capture's marks and notice can be seen (RAV-130), and
 // `cat proof.txt` / `cat local.txt` and `ip a`, which print a synthetic flag and the web host's address, so a proof's
 // screenshot, its IP check and Retake can be seen (RAV-222). `clear` clears the screen, so a screen can start at its top.
+// `cat proof.txt; clear` prints the flag and then clears the screen and its scrollback, as ncurses' `clear` does, so no
+// screenshot can show the flag and the proof's no-screenshot warning can be seen (RAV-308).
 // `exit` (or `exit <n>`) ends the session as a shell exiting by itself would, so an ended pane can be seen (RAV-129).
 // Prompts and commands carry OSC 133 marks signed with a stand-in secret, as Raven's shell integration prints them;
 // a redraw leaves them out, as Rust's does.
-import type { AttachedSession, CapturedCommand, ExitEvent, FinishedEvent, SessionInfo, TerminalOutput } from "../types/terminal";
+import type { AttachedSession, CapturedCommand, ExitEvent, FinishedEvent, SessionInfo, SessionSnapshot, TerminalOutput } from "../types/terminal";
 
 const ESC = "\x1b[";
+/** The size a snapshot says a fake session's screen is: the fake keeps none of its own. */
+const FAKE_COLS = 80;
+const FAKE_ROWS = 24;
 const encoder = new TextEncoder();
 /**
  * The prompt in the terminal panel's colours (design spec §2.3): `kali@kali` in --muted-2 (ANSI white), the path in
@@ -62,7 +67,7 @@ const IP_A_OUTPUT = [
 function cannedOutput(command: string): string[] {
   const line = command.trim();
   if (/^nmap\b/.test(line)) return NMAP_OUTPUT;
-  if (/^cat\s+\S*\b(?:proof|local)\.txt$/.test(line)) return FLAG_OUTPUT;
+  if (/^cat\s+\S*\b(?:proof|local)\.txt(?:;\s*clear)?$/.test(line)) return FLAG_OUTPUT;
   if (/^ip\s+a(?:ddr)?$/.test(line)) return IP_A_OUTPUT;
   return [];
 }
@@ -181,8 +186,10 @@ function echo(session: FakeSession, bytes: Uint8Array) {
         return;
       }
       const output = cannedOutput(command);
-      // `clear` clears the screen and puts the next prompt at its top, as a shell's does.
-      const printed = command.trim() === "clear" ? `${ESC}H${ESC}2J` : output.map((l) => `${l}\r\n`).join("");
+      // `clear` clears the screen and puts the next prompt at its top, as a shell's does; after a flag, its scrollback too.
+      const printed = command.trim() === "clear"
+        ? `${ESC}H${ESC}2J`
+        : `${output.map((l) => `${l}\r\n`).join("")}${/;\s*clear$/.test(command.trim()) ? `${ESC}H${ESC}2J${ESC}3J` : ""}`;
       const upToStart = `\r\n${mark(`C;cmdline_url=${encodeURIComponent(command)}`)}`;
       const upToEnd = `${upToStart}${printed}${mark("D;0")}`;
       const stream = session.stream;
@@ -230,6 +237,13 @@ export const fakeTerminal = {
     session.stream = { attach: ++attachSeq, sent: 0 };
     return { ...session.info, attach: session.stream.attach, markSecret: MARK_SECRET, blank: false };
   },
+  /** As Rust's snapshot (RAV-308): the redraw `attach` sends, and the screen's size, leaving the attached renderer be. */
+  snapshot(id: string): SessionSnapshot {
+    const bytes = encoder.encode(`\x1bc${unmarked(get(id).screen)}`);
+    return { cols: FAKE_COLS, rows: FAKE_ROWS, vtBase64: btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join("")) };
+  },
+  /** Print `text` in a session, as its shell's output would. */
+  print: (id: string, text: string) => print(get(id), text),
   write: (id: string, bytes: Uint8Array) => echo(get(id), bytes),
   resize: (id: string) => void get(id),
   close(id: string) {

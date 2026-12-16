@@ -7,9 +7,8 @@ export interface PaneShot {
   text: string;
 }
 
-/** A drawn pane: what it shows as text (cheap), and its picture with that text (renders a PNG). */
+/** A drawn pane: its picture with the text it shows (renders a PNG). */
 export interface DrawnPane {
-  read: () => Promise<string>;
   shoot: () => Promise<PaneShot>;
 }
 
@@ -21,7 +20,7 @@ interface PaneShotsState {
 /**
  * The sessions drawn in a pane now (main or split), so Capture can screenshot the one a flag printed in right then,
  * and Retake can shoot it again (design spec §2.3, Proof). A session not in a pane (the panel hidden, another tab
- * selected) has no picture to take.
+ * selected) has no pane to shoot: Capture draws it off screen instead (`offscreenShot.ts`, RAV-308).
  */
 export const usePaneShots = create<PaneShotsState>(() => ({ drawn: {} }));
 
@@ -40,11 +39,6 @@ export function registerPane(sessionId: string, pane: DrawnPane): () => void {
 /** The session's pane as it looks now, or null when no pane draws it. Rejects when the picture can't be made. */
 export function shootSession(sessionId: string): Promise<PaneShot> | null {
   return usePaneShots.getState().drawn[sessionId]?.shoot() ?? null;
-}
-
-/** What the session's pane shows now, as text, or null when no pane draws it. */
-export function readSession(sessionId: string): Promise<string> | null {
-  return usePaneShots.getState().drawn[sessionId]?.read() ?? null;
 }
 
 /** Whether a pane draws the session now. */

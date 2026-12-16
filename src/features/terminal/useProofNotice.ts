@@ -1,6 +1,6 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { missingIp, proofNoticeText, proofWarningText } from "../../engines/capture/proofShot";
+import { missingIp, NO_SHOT_TEXT, proofNoticeText, proofWarningText } from "../../engines/capture/proofShot";
 import { whereText } from "../../engines/terminal/captureNotice";
 import { api } from "../../lib/api";
 import { shortHostLabel } from "../../lib/hostName";
@@ -17,10 +17,13 @@ type ProofNoticeOf = Extract<Notice, { kind: "proof" }>;
 
 /** A proof's notice as its toast and its Notifications row show it (design spec §2.3). */
 export interface ProofNotice {
-  /** "proof.txt captured to forge, with a screenshot", or with the IP missing the warning, as one line of text. */
+  /** "proof.txt captured to forge, with a screenshot", or with the IP or the screenshot missing its warning, as one line
+   *  of text. */
   text: string;
   /** The IP the screenshot doesn't show, or null when it shows it. */
   missing: string | null;
+  /** Whether the flag was saved with no screenshot (RAV-308). */
+  noShot: boolean;
   /** Whether the flag's host is Windows: the warning then says `ipconfig`, not `ip a`. */
   windows: boolean;
   /** Its Undo while the entry can still be undone, as a capture's. */
@@ -34,10 +37,10 @@ export interface ProofNotice {
   retake: () => Promise<boolean>;
 }
 
-/** What Capture's proof did (§2.3): its text, its Undo, and while the IP is missing its Retake. */
+/** What Capture's proof did (§2.3): its text, its Undo, and while the IP or the screenshot is missing its Retake. */
 export function useProofNotice(notice: ProofNoticeOf): ProofNotice {
   const qc = useQueryClient();
-  const { event, missing } = notice;
+  const { event, missing, noShot } = notice;
   const hosts = useHosts(event.engagementId).data;
   const names = useMemo(() => (hosts ? new Map(hosts.map((h) => [h.id, shortHostLabel(h)])) : null), [hosts]);
   const capture = useCaptureNotice(event);
@@ -64,8 +67,13 @@ export function useProofNotice(notice: ProofNoticeOf): ProofNotice {
   };
 
   return {
-    text: missing ? proofWarningText(missing, windows) : proofNoticeText(flagKind, whereText(event.hostIds, names)),
+    text: noShot
+      ? NO_SHOT_TEXT
+      : missing
+        ? proofWarningText(missing, windows)
+        : proofNoticeText(flagKind, whereText(event.hostIds, names)),
     missing,
+    noShot,
     windows,
     canUndo: capture.canUndo,
     undoing: capture.undoing,

@@ -17,9 +17,10 @@ export interface SavedShot {
 /** What a notice is about: a command Capture filed, a flag it filed with its pane's screenshot, or a pane screenshot (saved or not). */
 export type NoticeBody =
   | { kind: "capture"; event: FiledEvent }
-  /** A flag Capture filed with its pane's screenshot (Proof, §2.3): `missing` is the IP the shot doesn't show, null when
-   *  it shows it (or there is none to check). A Retake changes it. */
-  | { kind: "proof"; event: FiledEvent; missing: string | null }
+  /** A flag Capture filed (Proof, §2.3): `missing` is the IP its screenshot doesn't show, null when it shows it (or
+   *  there is none to check); `noShot` says it was saved without a screenshot, none could be made (RAV-308). A Retake
+   *  changes both. */
+  | { kind: "proof"; event: FiledEvent; missing: string | null; noShot: boolean }
   | { kind: "screenshot"; shot: SavedShot }
   /** A pane screenshot that wasn't saved, and why. */
   | { kind: "screenshot-failed"; message: string };
@@ -40,7 +41,8 @@ interface NotificationState {
   endToast: (id: number) => void;
   /** Undo or Dismiss on a notice: it is read, and its toast goes. */
   settle: (id: number) => void;
-  /** A proof's Retake is in: `missing` is what the new shot doesn't show. The notice keeps its place and its toast. */
+  /** A proof's Retake is in: `missing` is what the new shot doesn't show, and the flag has a screenshot now. The
+   *  notice keeps its place and its toast. */
   retaken: (id: number, missing: string | null) => void;
   /** Opening marks everything read and takes the toast away; it sits where the popover opens. */
   setOpen: (open: boolean) => void;
@@ -75,14 +77,15 @@ export const useNotificationStore = create<NotificationState>((set) => ({
       toast: s.toast === id ? null : s.toast,
     })),
   retaken: (id, missing) =>
-    set((s) => ({ notices: s.notices.map((n) => (n.id === id && n.kind === "proof" ? { ...n, missing } : n)) })),
+    set((s) => ({ notices: s.notices.map((n) => (n.id === id && n.kind === "proof" ? { ...n, missing, noShot: false } : n)) })),
   setOpen: (open) =>
     set((s) => (open ? { open, toast: null, notices: s.notices.map((n) => (n.read ? n : { ...n, read: true })) } : { open })),
   reset: () => set({ notices: [], toast: null, open: false }),
 }));
 
-/** Whether a notice's toast stays until it is acted on rather than timing out: a proof whose shot misses the IP (§2.3). */
-export const staysUntilActedOn = (n: NoticeBody): boolean => n.kind === "proof" && n.missing !== null;
+/** Whether a notice's toast stays until it is acted on rather than timing out: a proof whose shot misses the IP (§2.3),
+ *  or one saved with no screenshot (RAV-308). */
+export const staysUntilActedOn = (n: NoticeBody): boolean => n.kind === "proof" && (n.missing !== null || n.noShot);
 
 /** How many kept notices are unread. */
 export const unreadCount = (s: Pick<NotificationState, "notices">): number => s.notices.filter((n) => !n.read).length;
@@ -96,6 +99,6 @@ useCaptureStore.subscribe((state, prev) => {
   const last = state.events.at(-1);
   if (!last || last.outcome !== "filed" || prev.events.includes(last)) return;
   const notify = useNotificationStore.getState().notify;
-  if (last.proof) notify({ kind: "proof", event: last, missing: last.proof.missing });
+  if (last.proof) notify({ kind: "proof", event: last, missing: last.proof.missing, noShot: last.proof.noShot });
   else notify({ kind: "capture", event: last });
 });

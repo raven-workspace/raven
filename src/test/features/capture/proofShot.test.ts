@@ -20,6 +20,11 @@ import { useTargetStore } from "../../../features/workspace/useTargetStore";
 import { fake, resetFake } from "../../support/fakeStore";
 
 vi.mock("../../../lib/api", () => import("../../../audit/fakeApi"));
+// jsdom draws no canvas: an off-screen shot's picture says which rows it was drawn from instead.
+vi.mock("../../../features/terminal/paneImage", async (original) => ({
+  ...(await original<typeof import("../../../features/terminal/paneImage")>()),
+  bufferImage: vi.fn(async (_buffer: unknown, top: number) => new Blob([`offscreen-from-${top}`], { type: "image/png" })),
+}));
 
 const PROOF = "0123456789abcdef0123456789abcdef";
 /** Read in a root shell on forge, whose prompt says where it ran. */
@@ -60,7 +65,7 @@ async function seed() {
 function drawPane(sessionId: string, text: string, picture = "shot-1") {
   const pane = { text, picture };
   const shoot = vi.fn(async () => ({ png: new Blob([pane.picture], { type: "image/png" }), text: pane.text }));
-  unregister = registerPane(sessionId, { read: async () => pane.text, shoot });
+  unregister = registerPane(sessionId, { shoot });
   return Object.assign(shoot, { shows: (next: string, picture: string) => Object.assign(pane, { text: next, picture }) });
 }
 
@@ -91,9 +96,9 @@ describe("Proof", () => {
     expect(await attachmentText(content.kind === "flag" ? content.attachmentId! : "")).toBe("shot-1");
     expect(shoot).toHaveBeenCalledTimes(1);
 
-    expect(proofOf(event)).toEqual({ flagKind: "proof", ip: "192.0.2.20", missing: null, windows: false });
+    expect(proofOf(event)).toEqual({ flagKind: "proof", ip: "192.0.2.20", missing: null, windows: false, noShot: false });
     expect(useNotificationStore.getState().notices.map((n) => n.kind)).toEqual(["proof"]);
-    expect(useNotificationStore.getState().notices[0]).toMatchObject({ kind: "proof", missing: null });
+    expect(useNotificationStore.getState().notices[0]).toMatchObject({ kind: "proof", missing: null, noShot: false });
   });
 
   it("still saves the flag when the shot doesn't show the IP, and its notice says which IP is missing", async () => {
@@ -104,7 +109,7 @@ describe("Proof", () => {
 
     const log = await fake.logList(eng.id);
     expect(log.map((e) => e.content.kind === "flag" && e.content.flagKind)).toEqual(["local"]);
-    expect(proofOf(event)).toEqual({ flagKind: "local", ip: "192.0.2.20", missing: "192.0.2.20", windows: false });
+    expect(proofOf(event)).toEqual({ flagKind: "local", ip: "192.0.2.20", missing: "192.0.2.20", windows: false, noShot: false });
     expect(useNotificationStore.getState().notices[0]).toMatchObject({ kind: "proof", missing: "192.0.2.20" });
   });
 
@@ -125,22 +130,65 @@ describe("Proof", () => {
     expect(proofOf(event)).toMatchObject({ ip: "192.0.2.20", missing: "192.0.2.20" });
   });
 
-  it("files a flag no pane draws as before: no screenshot, and Capture's own notice", async () => {
+  it("draws a session no pane draws off screen, at the flag's rows, and files it as proof (RAV-308)", async () => {
+    const { eng, session } = await seed();
+    fakeTerminal.print(session.id, `root@forge:~# ip a\r\ninet 192.0.2.20/24\r\nroot@forge:~# cat /root/proof.txt\r\n${PROOF}\r\n`);
+    const event = await run(session.id, CAT_PROOF);
+    const [entry] = await fake.logList(eng.id);
+    expect(entry!.kind).toBe("flag");
+    // The fake's screen (its greeting and these rows) fits on one screen: the active screen is drawn, from row 0.
+    expect(await attachmentText(entry!.content.kind === "flag" ? entry!.content.attachmentId! : "")).toBe("offscreen-from-0");
+    expect(proofOf(event)).toEqual({ flagKind: "proof", ip: "192.0.2.20", missing: null, windows: false, noShot: false });
+    expect(useNotificationStore.getState().notices[0]).toMatchObject({ kind: "proof", missing: null, noShot: false });
+  });
+
+  it("an off-screen shot is checked for the IP too", async () => {
+    const { session } = await seed();
+    fakeTerminal.print(session.id, `root@forge:~# cat /root/proof.txt\r\n${PROOF}\r\n`);
+    expect(proofOf(await run(session.id, CAT_PROOF))).toMatchObject({ missing: "192.0.2.20", noShot: false });
+  });
+
+  it("draws the flag's rows from scrollback once they have scrolled off the screen", async () => {
+    const { eng, session } = await seed();
+    const before = "earlier\r\n".repeat(40);
+    fakeTerminal.print(session.id, `${before}root@forge:~# cat /root/proof.txt\r\n${PROOF}\r\n${"later\r\n".repeat(60)}`);
+    const event = await run(session.id, CAT_PROOF);
+    const [entry] = await fake.logList(eng.id);
+    const picture = await attachmentText(entry!.content.kind === "flag" ? entry!.content.attachmentId! : "");
+    // Not the active screen, 60 rows below the flag, nor the top of the buffer: the 24 rows ending on the flag's row.
+    const top = Number(picture.replace("offscreen-from-", ""));
+    expect(top).toBeGreaterThan(0);
+    expect(top).toBeLessThan(50);
+    expect(proofOf(event)).toMatchObject({ noShot: false });
+  });
+
+  it("saves the flag with no screenshot, and a proof warning, when no pane draws it and its rows are gone", async () => {
     const { eng, session } = await seed();
     const event = await run(session.id, CAT_PROOF);
     const log = await fake.logList(eng.id);
     expect(log.map((e) => e.kind)).toEqual(["flag"]);
     expect(log[0]!.content.kind === "flag" && log[0]!.content.attachmentId).toBeFalsy();
-    expect(proofOf(event)).toBeUndefined();
-    expect(useNotificationStore.getState().notices.map((n) => n.kind)).toEqual(["capture"]);
+    expect(proofOf(event)).toEqual({ flagKind: "proof", ip: "192.0.2.20", missing: null, windows: false, noShot: true });
+    expect(useNotificationStore.getState().notices[0]).toMatchObject({ kind: "proof", noShot: true });
   });
 
-  it("files a flag as before when the pane's picture fails", async () => {
+  it("a failed pane picture falls back to the off-screen draw", async () => {
     const { eng, session } = await seed();
-    unregister = registerPane(session.id, { read: async () => PROOF, shoot: () => Promise.reject(new Error("no canvas")) });
+    unregister = registerPane(session.id, { shoot: () => Promise.reject(new Error("no canvas")) });
+    fakeTerminal.print(session.id, `${PROOF}\r\n`);
+    const event = await run(session.id, CAT_PROOF);
+    const [entry] = await fake.logList(eng.id);
+    expect(await attachmentText(entry!.content.kind === "flag" ? entry!.content.attachmentId! : "")).toBe("offscreen-from-0");
+    expect(proofOf(event)).toMatchObject({ noShot: false });
+  });
+
+  it("a failed pane picture with no off-screen draw shows the warning, not Capture's notice", async () => {
+    const { eng, session } = await seed();
+    unregister = registerPane(session.id, { shoot: () => Promise.reject(new Error("no canvas")) });
     const event = await run(session.id, CAT_PROOF);
     expect((await fake.logList(eng.id)).map((e) => e.kind)).toEqual(["flag"]);
-    expect(proofOf(event)).toBeUndefined();
+    expect(proofOf(event)).toMatchObject({ noShot: true });
+    expect(useNotificationStore.getState().notices.map((n) => n.kind)).toEqual(["proof"]);
   });
 
   it("shoots no pane for a command that prints no flag", async () => {
@@ -175,33 +223,65 @@ describe("Proof", () => {
     expect(proofOf(event)).toMatchObject({ missing: null });
   });
 
-  it("files a flag without a shot when the shot no longer shows the flag", async () => {
+  it("a pane shot that no longer shows the flag gives way to the off-screen draw, from scrollback", async () => {
+    const { eng, session } = await seed();
+    drawPane(session.id, "kali@kali$ clear");
+    fakeTerminal.print(session.id, `${PROOF}\r\n`);
+    const event = await run(session.id, CAT_PROOF);
+    const [entry] = await fake.logList(eng.id);
+    expect(await attachmentText(entry!.content.kind === "flag" ? entry!.content.attachmentId! : "")).toBe("offscreen-from-0");
+    expect(proofOf(event)).toMatchObject({ noShot: false });
+  });
+
+  it("files a flag without a shot, with the warning, when neither the pane nor the buffer shows the flag", async () => {
     const { eng, session } = await seed();
     drawPane(session.id, "kali@kali$ clear");
     const event = await run(session.id, CAT_PROOF);
     const [entry] = await fake.logList(eng.id);
     expect(entry!.content.kind === "flag" && entry!.content.attachmentId).toBeFalsy();
-    expect(proofOf(event)).toBeUndefined();
+    expect(proofOf(event)).toMatchObject({ noShot: true, missing: null });
   });
 
-  it("takes no shot for a flag that finished before Capture was listening (a reload), and files it as before", async () => {
+  it("takes no pane shot for a flag that finished before Capture was listening (a reload); the drain draws it off screen", async () => {
     const { eng, session } = await seed();
     const shoot = drawPane(session.id, PROOF);
+    fakeTerminal.print(session.id, `${PROOF}\r\n`);
     unlisten();
-    await run(session.id, CAT_PROOF);
+    const event = await run(session.id, CAT_PROOF);
     expect(shoot).not.toHaveBeenCalled();
     expect((await fake.logList(eng.id)).map((e) => e.kind)).toEqual(["flag"]);
+    expect(proofOf(event)).toMatchObject({ noShot: false });
   });
 
-  it("a lock forgets the shots not yet filed", async () => {
+  it("a lock forgets the shots not yet filed; the unlock's drain draws the flag off screen from what the session holds", async () => {
+    const { eng, session } = await seed();
+    const shoot = drawPane(session.id, PROOF);
+    fakeTerminal.print(session.id, `${PROOF}\r\n`);
+    fakeTerminal.finish(session.id, CAT_PROOF);
+    await vi.waitFor(() => expect(shoot).toHaveBeenCalledTimes(1));
+    forgetFlagShots();
+    unregister?.();
+    unregister = null;
+    await drainCaptured(qc);
+    const [entry] = await fake.logList(eng.id);
+    expect(await attachmentText(entry!.content.kind === "flag" ? entry!.content.attachmentId! : "")).toBe("offscreen-from-0");
+  });
+
+  it("a flag filed on unlock whose rows a lock's wipe dropped is saved with the warning", async () => {
     const { eng, session } = await seed();
     const shoot = drawPane(session.id, PROOF);
     fakeTerminal.finish(session.id, CAT_PROOF);
     await vi.waitFor(() => expect(shoot).toHaveBeenCalledTimes(1));
     forgetFlagShots();
-    await drainCaptured(qc);
+    unregister?.();
+    unregister = null;
+    const event = await (async () => {
+      await drainCaptured(qc);
+      return useCaptureStore.getState().events.at(-1)!;
+    })();
     const [entry] = await fake.logList(eng.id);
     expect(entry!.content.kind === "flag" && entry!.content.attachmentId).toBeFalsy();
+    expect(proofOf(event)).toMatchObject({ noShot: true });
   });
 
   it("changes nothing with Session Capture off: no shot, no entry, no notice", async () => {
