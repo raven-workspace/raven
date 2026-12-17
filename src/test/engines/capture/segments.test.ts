@@ -49,6 +49,14 @@ describe('every reader follows the split (RAV-385)', () => {
     expect(captureSkip({ command: 'cd $(ls -d */ | head -1)', exitCode: 0 })).toBe('housekeeping');
   });
 
+  it('reads an assignment from a command substitution as the target segment (RAV-382)', () => {
+    expect(targetSegment('T=$(curl http://10.0.0.6/x); nmap 10.0.0.5')).toBe('T=$(curl http://10.0.0.6/x)');
+    expect(targetSegment('export H=`curl 10.0.0.6` && nmap 10.0.0.5')).toBe('export H=`curl 10.0.0.6` ');
+    expect(targetSegment('N=$(( $(wc -l < hosts) + 1 )); nmap 10.0.0.5')).toBe('N=$(( $(wc -l < hosts) + 1 ))');
+    expect(targetSegment("A='$(x)'; nmap 10.0.0.5")).toBe(' nmap 10.0.0.5');
+    expect(targetSegment('N=$((N + 1)); nmap 10.0.0.5')).toBe(' nmap 10.0.0.5');
+  });
+
   it('walks variables across the outer separators only', () => {
     expect(expandLineVariables('IP=10.0.0.5; cd $(ls | head -1) && nmap $IP')).toBe('IP=10.0.0.5; cd $(ls | head -1) && nmap 10.0.0.5');
     expect([...lineVariableChanges('IP=$(cat a | head -1)', new Map(), 0)]).toEqual([['IP', '$(cat a | head -1)']]);
