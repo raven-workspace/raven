@@ -3,6 +3,7 @@ import type { Host } from '../../types/host';
 import type { LogEntry } from '../../types/log';
 import type { Service } from '../../types/service';
 import { excludesHosts, hostsAimedAt, namedHostsInLine, shellHost, type HostRef } from '../attribution';
+import { expandLineVariables, workSegments } from '../capture/housekeeping';
 import type { LibraryCommand } from '../library/types';
 import { matchLine } from '../library/matcher';
 import { HOST_GOALS } from './data/hostChecklist';
@@ -77,8 +78,17 @@ export function ticksForEntry(entry: LogEntry, ctx: TickContext): Tick[] {
   const refOf = (r: HostRef) => hostById.get(r.id)!;
   const entryHosts = entry.hostIds.map((id) => hostById.get(id)).filter((h): h is Host => !!h);
 
-  /** `scanLine`: a command read from pasted output; no shell context, so only attacker commands, only host goals. */
+  /**
+   * Each segment of a line that isn't housekeeping ticks the goals of the commands it matches, attributed by what that
+   * segment names (RAV-374): `nmap 10.0.0.5 && nxc smb 10.0.0.6` ticks nmap's goals on 10.0.0.5 and nxc's on 10.0.0.6.
+   * The line's own assignments are expanded first, so `export IP=10.0.0.5 && nmap $IP` still names 10.0.0.5.
+   */
   const tickLine = (line: string, shell: string | undefined, scanLine: boolean, shellCache: { v?: HostRef | null }) => {
+    for (const segment of workSegments(expandLineVariables(line))) tickSegment(segment, shell, scanLine, shellCache);
+  };
+
+  /** `scanLine`: a command read from pasted output; no shell context, so only attacker commands, only host goals. */
+  const tickSegment = (line: string, shell: string | undefined, scanLine: boolean, shellCache: { v?: HostRef | null }) => {
     const commands = matchLine(line, library);
     if (commands.length === 0) return;
     // A typed line that left a variable for its shell also counts for the hosts the entry was filed on (RAV-377).

@@ -3,6 +3,7 @@ import type { Engagement } from '../../../types/engagement';
 import type { Host } from '../../../types/host';
 import type { LogEntry } from '../../../types/log';
 import { isMetasploitLine, metasploitHostIds, metasploitWarning } from '../../../engines/checklist';
+import { msfModules } from '../../../engines/report/tools';
 
 describe('isMetasploitLine rules', () => {
   it('short-form multi handler is not metasploit', () => {
@@ -22,6 +23,20 @@ describe('isMetasploitLine rules', () => {
   it('short-form exploit path counts', () => {
     expect(isMetasploitLine('use windows/smb/psexec')).toBe(true);
     expect(isMetasploitLine('msfconsole -x "use windows/smb/psexec; run"')).toBe(true);
+  });
+});
+
+describe('isMetasploitLine on a chained line (RAV-374)', () => {
+  const msf = 'msfconsole -x "use exploit/windows/smb/psexec; run"';
+  it('sees Metasploit behind housekeeping or another command', () => {
+    expect(isMetasploitLine(`cd x && ${msf}`)).toBe(true);
+    expect(isMetasploitLine(`nmap -p 445 10.0.0.5 && ${msf}`)).toBe(true);
+    expect(isMetasploitLine(`nmap -p 445 10.0.0.5; ${msf}`)).toBe(true);
+  });
+  it('still ignores a handler or msfvenom behind another command', () => {
+    expect(isMetasploitLine('cd x && msfconsole -q -x "use exploit/multi/handler; run"')).toBe(false);
+    expect(isMetasploitLine('nmap -p 445 10.0.0.5 && msfvenom -p windows/x64/shell_reverse_tcp -f exe')).toBe(false);
+    expect(isMetasploitLine('echo use exploit/windows/smb/psexec')).toBe(false);
   });
 });
 
@@ -67,6 +82,13 @@ describe('metasploit attribution and warning', () => {
   it('counts the entry host tags as well when a line leaves a variable for its shell (RAV-377)', () => {
     const line = 'msfconsole -x "use exploit/windows/smb/psexec; set RHOSTS 10.0.0.5 $IP"';
     expect(metasploitHostIds(entry(line, { hostIds: ['ms01', 'ms02'] }), engagement(), [ms01, ms02]).sort()).toEqual(['ms01', 'ms02']);
+  });
+
+  it('a chained line counts for the host its Metasploit segment names, not the one before it (RAV-374)', () => {
+    const line = 'nmap -p 445 10.0.0.5 && msfconsole -x "use exploit/windows/smb/psexec; set RHOSTS 10.0.0.6; run"';
+    expect(metasploitHostIds(entry(line), engagement(), [ms01, ms02])).toEqual(['ms02']);
+    expect(metasploitHostIds(entry(`cd x && ${line.split(' && ')[1]}`), engagement(), [ms01, ms02])).toEqual(['ms02']);
+    expect(msfModules([entry(line)], engagement(), [ms01, ms02])).toEqual([{ hostId: 'ms02', module: 'exploit/windows/smb/psexec' }]);
   });
 
   it('falls back to the entry host tags when no line names a host', () => {

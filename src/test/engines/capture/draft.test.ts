@@ -21,6 +21,14 @@ describe('capture draft', () => {
     expect(d.hostIds).toEqual(['h1']);
   });
 
+  it('a chained line takes its title from the first segment that isn\'t housekeeping (RAV-374)', () => {
+    const title = (command: string) => commandTitle([{ command, output: '' }], TEST_LIBRARY);
+    expect(title('cd loot && nmap -p- 10.10.61.143')).toBe('Scan every TCP port');
+    expect(title("nmap -p- 10.10.61.143 && nxc smb 10.10.61.143 -u '' -p ''")).toBe('Scan every TCP port');
+    expect(title('nmap -p- 10.10.61.143')).toBe('Scan every TCP port');
+    expect(title('cd loot && ./exploit.py 10.10.61.143')).toBe('cd loot && ./exploit.py 10.10.61.143');
+  });
+
   it('unmatched command keeps the full first line', () => {
     const line = './exploit.py --target 10.10.61.143 --lport 4444';
     const blocks = [{ command: line, output: '' }];

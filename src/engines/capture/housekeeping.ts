@@ -57,6 +57,15 @@ export function targetSegment(line: string): string {
 }
 
 /**
+ * The segments of a command line that aren't housekeeping, in order: what the library reads for checklist ticks and
+ * exam rules, so `nmap 192.0.2.20 && nxc smb 192.0.2.20` ticks both commands' goals and `cd x && msfconsole …` is
+ * seen (RAV-374). Empty for a line made only of housekeeping.
+ */
+export function workSegments(line: string): string[] {
+  return commandSegments(line).filter((s) => firstWord(s) && !isHousekeeping(s));
+}
+
+/**
  * A shell word: unquoted text, quoted runs and command substitutions, joined (`IP="10.0.0.5"` and
  * `IP=$(cat target.txt)` are one word each).
  */

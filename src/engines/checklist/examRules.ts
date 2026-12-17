@@ -2,6 +2,7 @@ import type { Engagement } from '../../types/engagement';
 import type { Host } from '../../types/host';
 import type { LogEntry } from '../../types/log';
 import { hostsAimedAt, shellHost } from '../attribution';
+import { expandLineVariables, workSegments } from '../capture/housekeeping';
 import { firstBinary } from '../library/matcher';
 import { MSFVENOM } from '../payloads/msfvenom';
 import { SHELLS } from '../payloads/shells';
@@ -13,18 +14,30 @@ const PROMPT_PREFIX = /^msf\d*(?: \w+\([^)]*\))? >\s*/i;
 export const USE_MODULE = /(?:^|[;\s"'`])use\s+([\w-]+(?:\/[\w.-]+)+)/gi;
 const HANDLER = /(?:^|\/)multi\/handler$/i;
 
-/**
- * A line that spends the exam's one Metasploit use: it identifies a module with `use <path>` (optionally behind an
- * `msf6 > ` prompt, or inside `msfconsole -x "..."`). `multi/handler` (a plain listener) never counts, nor does
- * a bare `msfconsole` / `msfconsole -r file.rc` with no module on the line, nor `msfvenom`.
- */
-export function isMetasploitLine(line: string): boolean {
-  const text = line.trim().replace(PROMPT_PREFIX, '');
-  if (!text) return false;
-  const startsUse = /^use\s/i.test(text);
-  if (!startsUse && firstBinary(text) !== 'msfconsole') return false;
+/** A segment that selects a module other than `multi/handler`: `use <path>`, or `msfconsole … -x "use <path>"`. */
+function usesModule(segment: string): boolean {
+  const text = segment.trim();
+  if (!/^use\s/i.test(text) && firstBinary(text) !== 'msfconsole') return false;
   for (const m of text.matchAll(USE_MODULE)) if (!HANDLER.test(m[1])) return true;
   return false;
+}
+
+/**
+ * The segments of a line that spend the exam's one Metasploit use, with the line's own assignments expanded: each
+ * segment that isn't housekeeping and identifies a module with `use <path>` (optionally behind an `msf6 > ` prompt, or
+ * inside `msfconsole -x "..."`), so neither `cd x && msfconsole …` nor `nmap … && msfconsole …` hides it (RAV-374).
+ * `multi/handler` (a plain listener) never counts, nor does a bare `msfconsole` / `msfconsole -r file.rc` with no
+ * module on the line, nor `msfvenom`.
+ */
+export function metasploitSegments(line: string): string[] {
+  const text = line.trim().replace(PROMPT_PREFIX, '');
+  if (!text) return [];
+  return workSegments(expandLineVariables(text)).filter(usesModule);
+}
+
+/** A line that spends the exam's one Metasploit use: one with a segment `metasploitSegments` returns. */
+export function isMetasploitLine(line: string): boolean {
+  return metasploitSegments(line).length > 0;
 }
 
 const METERPRETER_LABEL = /meterpreter/i;
@@ -56,7 +69,12 @@ export function metasploitHostIds(entry: LogEntry, engagement: Pick<Engagement, 
       continue;
     }
     const entryHosts = hosts.filter((h) => (entry.hostIds ?? []).includes(h.id));
-    for (const line of lines) for (const h of hostsAimedAt(line, hosts, domain, entryHosts)) ids.add(h.id);
+    for (const line of lines) {
+      // A line's Metasploit segments name its target (`nmap 10.0.0.5 && msfconsole -x "…; set RHOSTS 10.0.0.6"`);
+      // the block's other lines (`set RHOSTS …` at the prompt) are read whole, as before.
+      const msf = metasploitSegments(line);
+      for (const text of msf.length ? msf : [line]) for (const h of hostsAimedAt(text, hosts, domain, entryHosts)) ids.add(h.id);
+    }
   }
   if (!isMsf) return [];
   if (ids.size === 0) for (const id of entry.hostIds ?? []) if (hosts.some((h) => h.id === id)) ids.add(id);
