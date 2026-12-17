@@ -72,6 +72,12 @@ describe('ticksForEntry (commands)', () => {
       expect(pairs(ticks('export IP=10.0.0.5 && nmap -p- -T4 $IP'))).toEqual(pairs(ticks(nmap)));
     });
 
+    it('an assignment from a command substitution is work, read only past its `$(…)` (RAV-382)', () => {
+      // Not housekeeping, so a segment after it still ticks; the library doesn't read inside `$(…)`, so it ticks nothing itself.
+      expect(ticks('HOSTS=$(nmap -p- -T4 10.0.0.5)')).toEqual([]);
+      expect(pairs(ticks(`HOSTS=$(nmap -p- -T4 10.0.0.5); ${nxc}`))).toEqual(pairs(ticks(nxc)));
+    });
+
     it('a line of housekeeping alone ticks nothing', () => {
       expect(ticks('cd loot && export IP=10.0.0.5')).toEqual([]);
     });
