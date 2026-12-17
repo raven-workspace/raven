@@ -419,6 +419,30 @@ describe("Network section: segment suggestions (design spec §5.2)", () => {
     expect(m.subnetSet).toHaveBeenLastCalledWith("e1", "172.16.5.0/24", { segment: "none", name: "Workstations" });
   });
 
+  it("Accept brings the subnet's label menu back once the segment is set", async () => {
+    const user = userEvent.setup();
+    m.subnetSet.mockImplementation(async () => {
+      m.subnetsList.mockResolvedValue([{ ...DISMISSED, segment: "internal" }]);
+      return null;
+    });
+    mount({ hosts: [OPEN_WEB, DB, FILES], subnets: [] });
+    const s = await section();
+    const zone = await within(s).findByRole("region", { name: "Internal network" });
+    expect(within(zone).queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument();
+    await user.click(within(zone).getByRole("button", { name: "Accept Internal for 172.16.5.0/24" }));
+    expect(await within(s).findByRole("button", { name: "Actions for 172.16.5.0/24" })).toBeInTheDocument();
+    expect(within(s).queryByText("Suggested: Internal")).not.toBeInTheDocument();
+  });
+
+  it("a part's box (a host set to a segment on its own) has no label menu", async () => {
+    mount({ hosts: [{ ...OPEN_WEB, segment: "dmz" }, DB, FILES] });
+    const s = await section();
+    const dmz = await within(s).findByRole("region", { name: "DMZ" });
+    expect(dmz).toHaveTextContent("DMZ10.10.10.0/24");
+    expect(dmz).not.toHaveAttribute("data-suggested");
+    expect(within(dmz).queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument();
+  });
+
   it("a dismissed subnet stays out of every segment, its menu back", async () => {
     mount({ hosts: [WEB, DB, FILES] });
     const s = await section();

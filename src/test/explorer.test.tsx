@@ -196,6 +196,24 @@ describe("Explorer tree (design §1.4)", () => {
     expect(where().textContent).toBe("/e/e1/h/h1");
   });
 
+  it("Enter and Space fold and unfold the Findings folder, as a click does (design §1.4, Opening)", async () => {
+    const user = userEvent.setup();
+    renderAt("/e/e1/h/h1");
+    const forge = await host("forge");
+    await user.click(forge.querySelector(".explorer__caret")!);
+    const folder = within(forge).getByRole("treeitem", { name: "Findings, 2" });
+    forge.focus();
+    await user.keyboard("{ArrowRight}");
+    while (document.activeElement !== folder && forge.contains(document.activeElement)) await user.keyboard("{ArrowDown}");
+    expect(folder).toHaveFocus();
+    expect(folder).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Enter}");
+    expect(folder).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard(" ");
+    expect(folder).toHaveAttribute("aria-expanded", "true");
+    expect(where().textContent).toBe("/e/e1/h/h1");
+  });
+
   it("the row whose tab is active is selected: Board the engagement, then the host, note, log or finding", async () => {
     const user = userEvent.setup();
     renderAt("/e/e1");

@@ -158,6 +158,23 @@ describe("layoutMap", () => {
     expect(zone(m, "none").cidr).toBeNull();
   });
 
+  it("the No IP zone takes its place in the first-reached order: a hop to one of its hosts moves it up", () => {
+    const m = map([WEB, DB, host("x", null)], [hop("p1", null, "x", 1), hop("p2", null, "web02", 2)]);
+    expect(m.zones.map((z) => z.id)).toEqual(["none", "10.10.11.0/24"]);
+  });
+
+  it("a no-IP host given a segment sits in that segment's box, and the No IP zone goes once it is empty", () => {
+    const m = map([WEB, host("x", null, { segment: "dmz" })], []);
+    expect(m.zones.map((z) => z.id)).toEqual(["none|dmz", "10.10.11.0/24"]);
+    expect(zone(m, "none|dmz")).toMatchObject({ segment: "dmz", hostIds: ["x"] });
+    expect(m.zones.some((z) => z.id === "none")).toBe(false);
+  });
+
+  it("there is no No IP zone when every host has an IP", () => {
+    const m = map([WEB, DB], []);
+    expect(m.zones.map((z) => z.id)).toEqual(["10.10.11.0/24"]);
+  });
+
   it("lights the way back to Kali: each hop up the chain and the tunnel into a zone on it", () => {
     const m = map(EXAM, [...EXAM_HOPS, hop("p4", "sql", "dc01", 4)], [LIGOLO]);
     expect([...pathBack(m, "dc01")].sort()).toEqual(["hop:dc01", "hop:sql", "tunnel:t1:172.16.20.0/24"]);

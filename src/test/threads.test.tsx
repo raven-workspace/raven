@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
@@ -394,6 +395,28 @@ describe("open threads", () => {
     expect(close).toHaveFocus();
     expect(p).toBeInTheDocument();
     expect(m.noteSave).not.toHaveBeenCalled();
+  });
+
+  it("on Panned out, Close ↩ stays at the right of row 2, where it sits on Dead end (design §2.8)", async () => {
+    setStored(null, "? is smb signing off");
+    const user = userEvent.setup();
+    const { p } = await openPanel(user, "/e/e1");
+    await user.click(await within(p).findByRole("button", { name: "Close thread: is smb signing off" }));
+    const d = await screen.findByRole("dialog");
+    const submit = () => within(d).getByRole("button", { name: "Close ↩" });
+    const row = submit().parentElement!;
+    expect(row).toHaveClass("close-thread__row");
+    // Panned out: Close ↩ alone in row 2.
+    expect([...row.children]).toEqual([submit()]);
+    await user.click(within(d).getByRole("radio", { name: "Dead end" }));
+    // Dead end: Reason, then Close ↩, in the same row.
+    expect([...row.children]).toEqual([within(d).getByLabelText("Reason"), submit()]);
+    await user.click(within(d).getByRole("radio", { name: "Panned out" }));
+    expect([...row.children]).toEqual([submit()]);
+    // jsdom lays nothing out: the button keeps the row's second, right-hand column either way.
+    const css = readFileSync("src/features/notes/CloseThreadPopover/CloseThreadPopover.scss", "utf8");
+    expect(css).toMatch(/\.close-thread__row \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto;/);
+    expect(css).toMatch(/\.close-thread__submit \{[^}]*grid-column: 2;/);
   });
 
   it("↩ on the Panned out segment closes the thread", async () => {

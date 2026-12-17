@@ -84,6 +84,7 @@ The owner changed these after earlier hand-offs. **They win over the specs and t
 | §2.5 Log entry tab, kinds | The fourth kind is "Other" (⌘4) everywhere the app names a kind; still stored as `note`. Labels in `src/features/log/kindLabels.ts`. | RAV-105 |
 | Every "nothing scrolls" | The frame never overflows: window, chrome bar, rail, tab strip, panel headers and status bar never scroll. A content region may scroll inside itself. See `.impeccable/design-full.md`, Scrolling. | RAV-116 |
 | §5.7 Report, Page | The sheet's bottom margin is 95px, worked out from the PDF's 24mm like every other sheet value (`sheetGeometry`), not the 94 the `Report` artboards draw. No line break moves. | RAV-289 |
+| §1.4 Explorer, Opening | A host's Findings folder row opens nothing, like the engagement row: a click anywhere on it, or Enter or Space, folds or unfolds it. Every other row opens in a tab; a host's findings open from the finding rows inside the folder. Owner, 2026-12-16: kept as built. | RAV-286 |
 | §2.4 Terminal engine | 20px rows: `lineHeight` 20/16, since xterm.js multiplies Ioskeley Mono Term's 16px glyph, not the font size. | RAV-124 |
 
 ## Changed since the 2026-11-30 export

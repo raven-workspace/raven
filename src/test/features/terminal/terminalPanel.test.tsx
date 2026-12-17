@@ -567,6 +567,19 @@ describe("terminal panel (design spec §2.3)", () => {
     await waitFor(() => expect(document.querySelector(".notice-toast")).toHaveTextContent("Screenshot saved to zzweb01"));
   });
 
+  it("⌘⇧S with no Target saves the entry on the engagement with no host, and its toast says so (design §2.3)", async () => {
+    const user = userEvent.setup();
+    await mount("/e/e1");
+    await user.keyboard(toggleKey);
+    await terminals();
+    expect(useTargetStore.getState().byEngagement.e1 ?? null).toBeNull();
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+    await user.keyboard("{Meta>}{Shift>}s{/Shift}{/Meta}");
+    await waitFor(() => expect(m.logCreate).toHaveBeenCalledTimes(1));
+    expect(m.logCreate.mock.calls[0]![1]).toMatchObject({ hostIds: [], content: { kind: "screenshot" } });
+    await waitFor(() => expect(document.querySelector(".notice-toast")).toHaveTextContent("Screenshot saved to the engagement log"));
+  });
+
   it("Screenshot takes the split pane while it has focus", async () => {
     const user = userEvent.setup();
     await mount("/e/e1/h/h1");
@@ -1872,5 +1885,29 @@ describe("Minimize (design spec §2.3, Minimized; RAV-219)", () => {
     await act(() => useTerminalPanelStore.getState().sendToTerminal("e1", "h1", "id"));
     await waitFor(() => expect(h.terms.find((x) => x.textarea && mainPane()?.contains(x.textarea))?.pasted).toEqual(["id"]));
     expect(minimized()).toBe(false);
+  });
+
+  it("New terminal restores it at the height it had, then focuses the new pane", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    await user.click(button("New terminal"));
+    await waitFor(async () => expect(await termTabs()).toHaveLength(3));
+    expect(minimized()).toBe(false);
+    expect(within(panel()!).getByRole("separator", { name: "Resize terminal" })).toHaveAttribute("aria-valuenow", "440");
+    await waitFor(() => expect(paneInput()).toHaveFocus());
+  });
+
+  it("Split pane's session pick restores it at the height it had, then focuses the split pane", async () => {
+    const user = userEvent.setup();
+    await shownAt(user, 440);
+    await user.click(button("Minimize terminal"));
+    await user.click(button("Split pane"));
+    expect(minimized()).toBe(true);
+    await user.click(screen.getByRole("menuitem", { name: "New terminal" }));
+    const split = await screen.findByRole("region", { name: /^Split pane/ });
+    expect(minimized()).toBe(false);
+    expect(within(panel()!).getByRole("separator", { name: "Resize terminal" })).toHaveAttribute("aria-valuenow", "440");
+    await waitFor(() => expect(split.querySelector("textarea")).toHaveFocus());
   });
 });

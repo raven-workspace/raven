@@ -1,6 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../../../App";
@@ -573,5 +574,23 @@ describe("SQL panel folds finished steps", () => {
     // Nothing above the open step but fold lines.
     expect(items.indexOf(open[0]!)).toBe(3);
     expect(sql.getByRole("textbox", { name: "Columns" })).toHaveFocus();
+  });
+});
+
+describe("Payloads columns at narrow widths (design §5.5, §1.7)", () => {
+  // jsdom lays nothing out, so the rules themselves.
+  const css = (path: string) => readFileSync(path, "utf8");
+
+  it("the side columns are 320 and 280 at full width and shrink together to 240 and 200; the generator takes the rest", () => {
+    const workbench = css("src/features/payloads/PayloadsWorkbench/PayloadsWorkbench.scss");
+    expect(workbench).toMatch(
+      /\.payloads-workbench \{[^}]*grid-template-columns: clamp\(240px, 30%, 320px\) minmax\(0, 1fr\) clamp\(200px, 26%, 280px\);/,
+    );
+    // No breakpoint switches the layout at any width.
+    expect(workbench).not.toMatch(/@(media|container)\b/);
+  });
+
+  it("the generator tabs row scrolls sideways", () => {
+    expect(css("src/features/payloads/GeneratorTabs/GeneratorTabs.scss")).toMatch(/\.generator-tabs \{[^}]*overflow-x: auto;/);
   });
 });
